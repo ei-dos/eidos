@@ -109,3 +109,61 @@ These examples are conceptual and intentionally do not prescribe JSON fields.
 ## Acceptance boundary
 
 Before implementation, the integrator should approve the selected semantics and identify whether canonical schema changes are needed. Storage, observations, ingestion, and retrieval owners should review their dependencies. Until then, this document is a design proposal only; no memory code, shared contract, or fixture is changed by it.
+
+## Proposed first slice: read stored observations over time
+
+### Sequence and prerequisite
+
+This work should start **after the storage MVP has landed and its repository interfaces are stable**. Storage must first persist and return canonical v1 `Message`, `ObservationCandidate`, `EvidenceSpan`, and `UserAnnotation` records with tenant ownership checks, stable IDs, lineage, and deletion behavior. Memory should consume those repository interfaces; it must not read storage tables directly or create a parallel persistence model.
+
+The initial memory slice is a read-only, deterministic projection over stored v1 records. It groups records for a user-selected dimension or topic and orders them by the available temporal evidence while keeping each candidate and user annotation distinct. It does not infer a single current state, merge claims, or modify review status. A later write-capable memory model depends on the decisions and contract review listed below.
+
+### What canonical v1 can represent
+
+Without changing canonical v1, the first slice can:
+
+- Preserve and display the twelve registered dimension IDs, including unclassified candidates as unclassified.
+- Distinguish message/candidate `event_time`, import/message `observed_at`, and entity `recorded_at` as separate available clocks; retain typed precision, source expression, bounds, and unknown event time already provided by v1.
+- Order results using a documented query ordering (event-time bounds when known, then recorded time as a stable fallback) while visibly marking unknown or overlapping times as uncertain. This is a presentation ordering, not a claim about when a trait became valid.
+- Keep extraction runs, observation candidates, evidence spans, and user annotations linked by their existing IDs and provenance. Show epistemic type, confidence when present, candidate status, and explicit annotation evidence links.
+- Show multiple candidates and annotations side by side, including apparently inconsistent claims, without resolving them. The user remains the interpreter.
+- Replay/read the same stored inputs deterministically and honor storage's user scoping and deletion results.
+
+These are read/query behaviors over existing records; they do not create persisted memory assertions. A candidate's `event_time` is not valid time. Annotation `supersedes_annotation_id` applies only to annotation history under the approved v1 definition; it does not mean one observation candidate supersedes another.
+
+### What requires a separately reviewed contract or migration
+
+The following require explicit domain decisions and a reviewed versioned contract/migration before they are persisted or treated as canonical:
+
+- A separate valid-time assertion, including its time basis, partial bounds, uncertainty, provenance, and author/review status.
+- Durable `duplicate`, `possible_duplicate`, or `distinct` relations, their symmetry/scope, review lifecycle, and any automatic decision criteria.
+- Durable conflict relations or multi-member conflict groups, including context/time scope, provenance, and resolution/reopening states.
+- Memory-level supersession between candidates or interpretations, its scope, branching rules, and which actor may assert it. Do not overload `candidate_status: superseded` or annotation supersession without defining their semantics.
+- Any new user interpretation entity beyond the existing append-only `UserAnnotation`, or a reinterpretation of `accept`, `edit`, `hold`, or `reject` as a canonical memory state.
+- Policies that infer a current preference, resolve a conflict from recency/confidence, merge provenance, or assign a single dimension score/type.
+
+If these are explored only as transient, clearly labeled hypotheses in a future prototype, they still need agreed behavior and evaluation, and must not be presented as persisted or user-confirmed truth. The first slice should avoid generating them until the integrator selects scope.
+
+### Minimum user-visible query scenario
+
+Provide one query such as **“Show me how my stated goals have appeared over time.”** The user selects the `goals_aspirations` dimension; the view returns matching v1 candidates and any linked user annotations in temporal order. Each item exposes its source time expression and precision (or unknown), observed/recorded times separately, evidence reference, epistemic type, confidence if present, review action/status, and whether the wording is AI-generated or user-authored. If two items appear to disagree, both remain visible with their evidence and dates; the view does not label either one correct or claim that the later recorded item replaced the earlier one. The user can inspect source evidence and make their own interpretation.
+
+This scenario is intentionally limited to retrieval from stored v1 records. Persisting a new user interpretation or changing a review action remains the existing annotation workflow and is not expanded by this memory slice.
+
+### Synthetic acceptance cases
+
+The storage and memory owners should agree on fixture IDs and repository interfaces before implementation. The following cases define observable behavior, not new schema fields:
+
+1. **Different clocks:** A candidate has an event time in January, its source is observed in March, and the candidate is recorded in April. The query displays all available times in their distinct roles and does not substitute March or April for event time.
+2. **Unknown/partial time:** One candidate has unknown event time; another has a year-precision period. Both are returned. The partial/unknown expressions remain intact, the UI marks their order as uncertain, and no exact date is fabricated.
+3. **Apparent change:** Two supported goal candidates from different dates say that the person wanted to travel alone and later wanted to travel with friends. Both candidates and their own evidence remain visible; the newer one does not auto-supersede the earlier one.
+4. **Contextual tension:** A preference candidate says the person likes spontaneous plans; another says they need advance planning for family travel. Both are returned with their separate evidence and available context; the system does not deduplicate or label the person inconsistent.
+5. **AI versus user wording:** An inference candidate and a user-edited annotation are shown as different authorship types. The annotation shows only evidence explicitly linked to it; the candidate's evidence is not inherited silently.
+6. **Tenant/deletion boundary:** A query returns only records belonging to the authorized user. After storage reports deletion for the synthetic import and its descendants, the same query no longer returns those records.
+7. **Stable replay:** Given the same stored v1 records and query parameters, projection ordering and displayed uncertainty are deterministic; no write or mutation occurs.
+
+Do not treat cases 3–4 as requiring conflict groups or case 5 as requiring memory-level supersession. They validate safe display of existing v1 evidence. Any test that creates persisted duplicate/conflict/valid-time/supersession records belongs to a later reviewed contract slice.
+
+### Remaining decisions and handoff
+
+Before implementation, the integrator should confirm the storage prerequisite/interfaces and the read-only v1 scope, and choose the ordering behavior for partially overlapping/unknown times. The owner should separately decide whether to authorize a later contract proposal for valid time, duplicates, conflicts, and memory supersession. These questions remain open; this brief recommends no automatic duplicate threshold, conflict resolution policy, or canonical current-state interpretation.
