@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from psycopg.errors import ForeignKeyViolation
 
 from eidos.ingestion.synthetic import _message_digest
-from eidos.storage import CanonicalStorage, OwnershipError, RecordConflict
+from eidos.storage import CanonicalStorage, OwnershipError, RecordConflict, StorageValidationError
 from eidos.storage.migrations import apply_migrations
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -254,6 +254,22 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.assertEqual(stored_second, second)
         with self.assertRaises(RecordConflict):
             self.storage.append_user_annotation(self.user_id, second | {"revision": 3})
+
+    def test_annotation_rejects_evidence_from_another_candidate(self):
+        records = self.records
+        self.storage.create_source_import(self.user_id, records["source_import"])
+        for message in records["messages"]:
+            self.storage.create_message(self.user_id, message)
+        self.storage.create_or_get_extraction_run(self.user_id, records["extraction_run"])
+        for candidate in records["observation_candidates"]:
+            self.storage.create_observation_candidate(self.user_id, candidate)
+        for evidence in records["evidence_spans"]:
+            self.storage.create_evidence_span(self.user_id, evidence)
+
+        annotation = copy.deepcopy(records["user_annotations"][0])
+        annotation["evidence_span_ids"] = [records["evidence_spans"][1]["evidence_span_id"]]
+        with self.assertRaisesRegex(StorageValidationError, "ANNOTATION_EVIDENCE_CANDIDATE_MISMATCH"):
+            self.storage.append_user_annotation(self.user_id, annotation)
 
 
 if __name__ == "__main__":
