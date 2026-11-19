@@ -4,7 +4,7 @@
 
 Implement the first PostgreSQL persistence slice for canonical contract v1. Provide tenant-scoped repositories and durable source-to-annotation lineage while preserving exact source content needed to validate evidence offsets. This brief defines the engineering work and its acceptance evidence; it is not approval for production personal-data processing.
 
-Non-goals: production consent policy or authorization, identical-upload deduplication, physical deletion/retention policy, enabling RLS, API or worker orchestration, external object storage, production model-provider data, and non-PostgreSQL queue/vector/graph services. Do not add a `jobs`, `consent_records`, or `feature_snapshots` table as part of this slice unless its owning workstream and the integrator approve the dependency.
+Non-goals: production consent policy or authorization, physical deletion/retention policy, enabling RLS, API or worker orchestration, external object storage, production model-provider data, and non-PostgreSQL queue/vector/graph services. Identical uploads within one tenant resolve to the existing import, as decided by the project owner. Do not add a `jobs`, `consent_records`, or `feature_snapshots` table as part of this slice unless its owning workstream and the integrator approve the dependency.
 
 ## Driver / reviewer
 
@@ -45,7 +45,6 @@ The integrator must resolve the following before the dependent feature is implem
 | --- | --- | --- |
 | Migration runner and confirmed path | Needed to make schema creation and upgrades repeatable in the project environment. | Repository interfaces and mapping review may proceed; do not author migration files until confirmed. |
 | Extraction replay uniqueness scope and retry semantics | Contract v1 requires equal replay tuples within the persistence scope to map to the same result; concurrent inserts and retry attempts must agree. | Persist/round-trip the tuple in the design. Do not choose a uniqueness constraint, derived hash, or attempt-replacement behavior until the integrator defines scope. |
-| Identical-upload deduplication | Decision 0001 leaves whether same-byte uploads collapse open. A unique source hash would silently select policy. | Store the exact-byte digest as integrity metadata. Do not add a uniqueness constraint or collapse imports. |
 | Deletion, retention, revocation, and completion criteria | Determines FK delete actions, tombstone behavior, status transitions, and whether private source bytes need coordinated cleanup. | Keep deletion out of repository write APIs except for explicitly agreed lifecycle updates. Do not choose cascades, soft delete, or a completion/audit model. |
 | Consent persistence and production authorization | v1 references a consent record, but no canonical consent entity or production scope policy is defined. | Round-trip the reference and status in synthetic records. Do not treat fixture consent as production authorization or create a consent table. |
 | RLS policy and runtime tenant context | RLS depends on pool state, trusted transaction-local tenant context, and worker/admin access rules. | Enforce tenant predicates and composite tenant foreign keys in the repository/schema design. Do not enable RLS until connection-pool and privileged-operation behavior is approved. |
@@ -65,11 +64,11 @@ If a gated decision is not resolved, implement only the independent repository/s
 
 - A fresh PostgreSQL database can be migrated to the agreed schema, and migration state is recorded using the approved runner/version convention.
 - All six canonical v1 entity types and their required fields round-trip through repositories without dropping nullable fields, schema versions, statuses, provenance, exact content-part ordering, event-time detail, or annotation evidence links.
-- UUIDv7 internal IDs and contract-scoped source identity rules are validated. Identical-upload collapse is not assumed or tested until its policy is selected.
+- UUIDv7 internal IDs and contract-scoped source identity rules are validated. Identical upload within a tenant returns the existing import; the same hash in a different tenant remains separate.
 
 ### Storage behavior and replay
 
-- Re-import behavior follows only the subsequently approved duplicate-upload decision; no unique source hash is introduced by default.
+- Re-import of identical bytes follows the project-owner decision and is independent from extraction-run idempotency.
 - Reprocessing does not mutate original source/message content, prior run records, previous derived outputs, or user-authored annotation revisions.
 - Once replay scope is approved, concurrent equal replay tuples produce the approved single logical result; changed input/version tuples produce distinct runs. Conflict behavior and retryable/terminal failure attempts are explicit.
 - Candidate and evidence persistence retains source import, run, message, and content-part linkage. Annotation evidence links remain explicit and do not inherit candidate evidence implicitly.
@@ -100,4 +99,4 @@ Use synthetic contract fixtures only. Source text, claims, interpretations, cons
 
 ## Handoff notes
 
-This task brief is ready for implementation after the stated engineering setup decisions are confirmed. It recommends tenant predicates plus composite tenant foreign keys and append-only reprocessing/annotation history. Consent authorization, physical deletion/retention, identical-upload deduplication, and RLS remain owner/security decisions and are intentionally not settled here. No schema, SQL, migration, or runtime behavior is changed by this brief update.
+This task brief records the approved same-tenant identical-upload behavior. Consent authorization, physical deletion/retention, and RLS remain owner/security decisions and are intentionally not settled here.
