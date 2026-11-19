@@ -1,0 +1,60 @@
+# Storage MVP acceptance checklist
+
+## Goal / non-goals
+
+Implement and review the first persistent PostgreSQL storage slice for canonical EIDOS contract v1. Demonstrate durable ownership, replay, job-state, consent-reference, and deletion behavior using synthetic records.
+
+This checklist does not select production consent purposes, source eligibility, retention duration, identical-upload deduplication policy, or deletion completion policy. The project owner and appropriate privacy/legal reviewers must approve those values before production use. Do not add production data or external model transfer as part of this slice.
+
+## Driver / reviewer
+
+- Driver: Storage Engineer
+- Reviewer: Integration Lead and Data Engineer
+
+## Owned paths / excluded paths
+
+- Owned: `src/eidos/storage/`, storage migrations, and assigned storage integration tests.
+- Excluded unless separately assigned: canonical schemas under `contracts/`, parser/extractor code, production API authorization policy, consent policy values, and provider integrations.
+- Propose any contract or security-boundary changes to the integration lead for review before implementation.
+
+## Inputs and outputs (contract versions)
+
+- Input: canonical contract v1 entities and synthetic v1 fixture records only.
+- Persist `SourceImport`, `Message`, `ExtractionRun`, `ObservationCandidate`, `EvidenceSpan`, and `UserAnnotation` with their v1 IDs, `user_id`, statuses, provenance, digest, and version semantics.
+- Store consent references as references to separately owned consent records; do not treat `consent_version` by itself as authorization.
+- Preserve source records and annotations as append-only where required by v1. Reprocessing creates a distinct run and does not overwrite prior outputs.
+
+## Acceptance evidence
+
+- [ ] **Canonical persistence:** Each supported entity round-trips through storage without changing its v1 meaning; stored/read records validate against the canonical v1 schema. Schema or migration changes have an approved version and migration note.
+- [ ] **Retry and job state:** Exercise the agreed lifecycle `queued -> running -> succeeded | retryable_failed | terminal_failed | cancelled`, including lease expiry/reclaim, bounded retry behavior, cancellation checks, and attempts that do not duplicate completed side effects. Assert the selected retry schedule and limits from configuration or an approved decision; do not invent a product-wide quality threshold.
+- [ ] **Tenant isolation:** Create synthetic tenants A and B. For every repository read, update, delete, list, and relationship lookup, prove that A cannot observe or mutate B's records, including by supplying B's entity IDs under A's authenticated context. Cover consent, imports, messages, runs, candidates, evidence, annotations, and jobs. Verify database constraints and any selected row-level security as defense in depth.
+- [ ] **Identical-upload policy:** Obtain an explicit project-owner decision on whether identical uploads create separate imports, return an existing import, or follow another defined behavior. Test that policy independently from extraction-run idempotency. Until approved, keep this case marked blocked/open; do not infer a policy from the fixture.
+- [ ] **Replay uniqueness:** Enforce uniqueness for the approved run idempotency key: import, operation, ordered input message IDs, parser version, extractor name/version, and schema version. Test concurrent duplicate submissions, exact replay returning the existing result, changed input under a reused key failing safely, and a changed processing version creating a new run while preserving prior outputs. Keep import deduplication separate.
+- [ ] **Deletion propagation:** With synthetic lineage spanning raw import/object reference, messages, runs, candidates, evidence, annotations, and any indexes/caches, verify the approved deletion scope propagates to every descendant. Repeat requests to prove idempotency; simulate a partial failure/retry; expose a completion status only when all in-scope descendants satisfy the owner-approved completion criteria. Keep retention and legal-hold behavior pending separate policy approval.
+- [ ] **Consent reference ownership:** Reject a missing, revoked, expired, or unverified consent reference for processing according to the approved contract and policy. Prove the consent record belongs to the same `user_id` as the import, the required named scope is present, and cross-tenant consent IDs cannot authorize an import. Verify revocation blocks new processing and initiates the approved deletion workflow. A consent version string alone must not authorize processing.
+- [ ] **Failure privacy:** Expected storage/job failures expose stable non-sensitive codes and safe metadata; captured logs contain no source text, credentials, or provider payload. Do not put personal values into exception messages or database diagnostics surfaced to callers.
+- [ ] **Synthetic reproducibility:** Provide deterministic setup/teardown or isolated disposable database fixtures, synthetic-only data, documented commands, migration checks, and test results. Report each checklist item as pass, fail, blocked, or not covered with evidence; do not collapse results into an unapproved score.
+
+## Failure states
+
+- Distinguish validation/authorization failures from retryable infrastructure failures and terminal failures using the agreed job contract.
+- A failed transaction must not leave a partially visible lineage state or duplicate durable side effects. If deletion spans independently committed systems, persist progress and retry safely.
+- Never silently skip an invalid record, ownership mismatch, failed deletion descendant, or consent mismatch.
+
+## Privacy and security boundary
+
+- Use synthetic fixtures only. Fixture consent is illustrative and is not production authorization.
+- Enforce authenticated `user_id` on every storage operation, and verify owner equality across foreign-key relationships, including consent references.
+- Keep raw source content out of logs and test failure output. Digests and internal IDs are integrity metadata, not anonymization; restrict access accordingly.
+
+## Dependencies / integration order
+
+1. Confirm canonical contract v1 and any required reviewed migration changes.
+2. Obtain owner-approved decisions for identical-upload handling and production deletion/retention/consent policy before claiming those production behaviors.
+3. Implement tenant-scoped repositories and constraints, then job/replay behavior, then deletion propagation.
+4. Run storage integration tests against a disposable PostgreSQL instance and rerun the v1 contract, golden fixture, and quality harness checks.
+
+## Handoff notes
+
+Report owned paths, migration identifiers, test commands/results, each checklist status, unresolved policy decisions, and any remaining tenant/privacy risks. Do not merge shared contract or security-boundary changes without the integration review.
