@@ -653,6 +653,19 @@ class CanonicalStorage:
             if candidate is None:
                 raise RecordNotFound("OBSERVATION_CANDIDATE_NOT_FOUND")
 
+            if evidence_ids:
+                evidence_candidates = connection.execute(
+                    """
+                    SELECT observation_candidate_id FROM evidence_spans
+                    WHERE user_id = %s AND evidence_span_id = ANY(%s)
+                    """,
+                    (user_id, evidence_ids),
+                ).fetchall()
+                if len(evidence_candidates) != len(evidence_ids):
+                    raise RecordNotFound("EVIDENCE_SPAN_NOT_FOUND")
+                if any(str(row[0]) != value["observation_candidate_id"] for row in evidence_candidates):
+                    raise StorageValidationError("ANNOTATION_EVIDENCE_CANDIDATE_MISMATCH")
+
             existing = self._get_user_annotation(connection, user_id, annotation_id)
             if existing is not None:
                 if existing != value:
