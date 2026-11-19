@@ -142,7 +142,7 @@ class CanonicalStorage:
                     %s, %s, %s, %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s, %s, %s, %s, %s
                 )
-                ON CONFLICT (user_id, source_import_id) DO NOTHING
+                ON CONFLICT DO NOTHING
                 RETURNING source_import_id
                 """,
                 (
@@ -166,10 +166,30 @@ class CanonicalStorage:
                 ),
             )
             inserted = cursor.fetchone() is not None
+            if inserted:
+                stored = self._get_source_import(connection, user_id, source_import_id)
+                if stored is None:
+                    raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+                return stored
+
+            duplicate_id = connection.execute(
+                """
+                SELECT source_import_id FROM source_imports
+                WHERE user_id = %s AND source_content_hash = %s
+                """,
+                (user_id, value["source_content_hash"]),
+            ).fetchone()
+            if duplicate_id is not None:
+                existing_id = _string_id(duplicate_id[0])
+                stored = self._get_source_import(connection, user_id, existing_id)
+                if stored is None:
+                    raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+                return stored
+
             stored = self._get_source_import(connection, user_id, source_import_id)
             if stored is None:
                 raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
-            if not inserted and stored != value:
+            if stored != value:
                 raise RecordConflict("SOURCE_IMPORT_ID_ALREADY_EXISTS")
             return stored
 

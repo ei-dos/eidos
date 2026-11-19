@@ -109,6 +109,41 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             source_import,
         )
 
+    def test_identical_upload_reuses_import_within_tenant_only(self):
+        original = self.records["source_import"]
+        stored = self.storage.create_source_import(self.user_id, original)
+
+        duplicate = copy.deepcopy(original)
+        duplicate["source_import_id"] = "0196f456-789a-7123-8123-456789abc009"
+        duplicate["recorded_at"] = "2026-02-01T10:00:00Z"
+        duplicate["source_locator"] = "synthetic://reuploaded-file"
+        self.assertEqual(self.storage.create_source_import(self.user_id, duplicate), stored)
+
+        concurrent_duplicates = [copy.deepcopy(duplicate), copy.deepcopy(duplicate)]
+        concurrent_duplicates[1]["source_import_id"] = "0196f456-789a-7123-8123-456789abc011"
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            duplicate_results = list(
+                executor.map(
+                    lambda record: self.storage.create_source_import(self.user_id, record),
+                    concurrent_duplicates,
+                )
+            )
+        self.assertEqual(duplicate_results, [stored, stored])
+
+        other_tenant_record = copy.deepcopy(original)
+        other_tenant_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc010"
+        other_tenant_record["user_id"] = self.other_user_id
+        self.assertEqual(
+            self.storage.create_source_import(self.other_user_id, other_tenant_record),
+            other_tenant_record,
+        )
+
+        with self.assertRaises(RecordConflict):
+            self.storage.create_source_import(
+                self.user_id,
+                original | {"source_content_hash": "sha256:raw-v1:" + "b" * 64},
+            )
+
     def test_every_read_is_scoped_to_authenticated_user(self):
         records = self.records
         self.storage.create_source_import(self.user_id, records["source_import"])

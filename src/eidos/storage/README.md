@@ -18,4 +18,4 @@ python -m pytest tests/storage
 
 Integration tests apply migrations and require a disposable database named by `DATABASE_URL`. They skip when that variable is unset and remove their own synthetic tenant rows after each test. No test creates or manages a persistent PostgreSQL service.
 
-This MVP intentionally has no production consent validation, upload deduplication, destructive delete API, retention/deletion coordinator, RLS policy, or job table.
+Within one tenant, an identical source content hash resolves to the existing import; different tenants retain separate imports. This import-level behavior is independent of extraction-run replay. The hash is integrity metadata, not anonymization. The MVP still has no production consent validation, destructive delete API, retention/deletion coordinator, RLS policy, or job table.
