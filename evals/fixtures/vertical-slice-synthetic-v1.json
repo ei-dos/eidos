@@ -2,220 +2,311 @@
   "fixture_version": "1",
   "fixture_status": "synthetic_illustrative",
   "fixture_id": "synthetic-conversation-walk-energy-001",
-  "schema_version": "1",
-  "source_input": {
-    "fixture_id": "synthetic-conversation-walk-energy-001",
+  "source_file": "sources/conversation-walk-energy-001.json",
+  "parser": {
+    "name": "synthetic-json-fixture-parser",
+    "version": "0.2.0"
+  },
+  "import_context": {
+    "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+    "user_id": "user_synthetic_001",
+    "source_type": "synthetic_json_fixture",
+    "consent_record_id": "01a1f25d-2b64-7051-8e70-ed3bb0a3d97e",
+    "consent_version": "synthetic-consent-v1",
+    "consent_scope_ids": [
+      "synthetic_fixture_processing"
+    ],
+    "consent_status": "verified",
+    "status": "completed",
+    "observed_at": "2026-01-10T10:00:00Z",
+    "recorded_at": "2026-01-10T10:00:01Z",
+    "source_locator": "fixture://synthetic-conversation-walk-energy-001"
+  },
+  "run_context": {
+    "started_at": "2026-01-10T10:01:00Z",
+    "finished_at": "2026-01-10T10:01:00Z",
+    "extractor_name": "deterministic_fixture_extractor",
+    "extractor_version": "0.2.0"
+  },
+  "review_inputs": [
+    {
+      "candidate_index": 0,
+      "action": "hold",
+      "edited_claim": null,
+      "interpretation": "This single example is not enough to establish a lasting emotional pattern.",
+      "evidence_span_indexes": [],
+      "recorded_at": "2026-01-10T10:05:00Z"
+    },
+    {
+      "candidate_index": 1,
+      "action": "hold",
+      "edited_claim": null,
+      "interpretation": "This stated intention does not establish a repeated behavior pattern.",
+      "evidence_span_indexes": [],
+      "recorded_at": "2026-01-10T10:05:01Z"
+    }
+  ],
+  "synthetic_id_plan": {
+    "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+    "consent_record_id": "01a1f25d-2b64-7051-8e70-ed3bb0a3d97e",
+    "message_ids": [
+      "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+      "01a1f25d-2b64-7051-8e70-ed3db477f466"
+    ],
+    "content_part_ids": [
+      "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
+      "01a1f25d-2b64-7051-8e70-ed3f96fae7d7"
+    ],
+    "extraction_run_id": "01a1f25d-2b64-7051-8e70-ed40a186e3a1",
+    "observation_candidate_ids": [
+      "01a1f25d-2b64-7051-8e70-ed41e6422d01",
+      "01a1f25d-2b64-7051-8e70-ed42d7eaf391"
+    ],
+    "evidence_span_ids": [
+      "01a1f25d-2b64-7051-8e70-ed438a1e109b",
+      "01a1f25d-2b64-7051-8e70-ed4423ae541b",
+      "01a1f25d-2b64-7051-8e70-ed459e52219d"
+    ],
+    "user_annotation_ids": [
+      "01a1f25d-2b64-7051-8e70-ed4627e70926",
+      "01a1f25d-2b64-7051-8e70-ed4747ee0369"
+    ]
+  },
+  "expected_records": {
     "source_import": {
-      "source_import_id": "si_synthetic_001",
+      "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
       "user_id": "user_synthetic_001",
       "source_type": "synthetic_json_fixture",
-      "source_content_hash": "sha256:example-digest-not-computed",
+      "source_content_hash": "sha256:raw-v1:889ba1010923f91dbf99c198e12b9ecc488fc4f63c90e1e9ce9902c6f31fc769",
+      "consent_record_id": "01a1f25d-2b64-7051-8e70-ed3bb0a3d97e",
       "consent_version": "synthetic-consent-v1",
+      "consent_scope_ids": [
+        "synthetic_fixture_processing"
+      ],
+      "consent_status": "verified",
       "status": "completed",
       "observed_at": "2026-01-10T10:00:00Z",
       "recorded_at": "2026-01-10T10:00:01Z",
-      "source_locator": "fixture://synthetic-conversation-walk-energy-001"
+      "source_locator": "fixture://synthetic-conversation-walk-energy-001",
+      "parser_name": "synthetic-json-fixture-parser",
+      "parser_version": "0.2.0",
+      "failure_code": null,
+      "schema_version": "1"
     },
-    "parser_name": "fixture-parser",
-    "parser_version": "0.1.0",
-    "conversation_id": "conv_synthetic_001",
     "messages": [
       {
-        "assigned_message_id": "msg_synthetic_001",
+        "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+        "user_id": "user_synthetic_001",
+        "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+        "conversation_id": "source-conversation-001",
         "source_message_id": "source-msg-1",
+        "source_record_locator": {
+          "conversation_id": "source-conversation-001",
+          "record_index": 0,
+          "parser_version": "0.2.0"
+        },
         "role": "user",
+        "original_role": "user",
         "sequence": 1,
         "content_parts": [
           {
-            "content_part_id": "part_synthetic_001",
+            "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
             "type": "text",
             "text": "After my morning walk, I felt energized and want to do it again tomorrow."
           }
         ],
-        "event_time": "2026-01-10T07:30:00+09:00",
-        "event_time_precision": "minute",
-        "content_digest": "sha256:example-message-digest-not-computed"
+        "event_time": {
+          "kind": "interval",
+          "start": "2026-01-10T07:30:00+09:00",
+          "end": "2026-01-10T07:31:00+09:00",
+          "precision": "minute",
+          "source_expression": "2026-01-10T07:30+09:00"
+        },
+        "observed_at": "2026-01-10T10:00:00Z",
+        "recorded_at": "2026-01-10T10:00:01Z",
+        "parser_version": "0.2.0",
+        "content_digest": "sha256:jcs-rfc8785-message-v1:346b447b873cfd207ea20faf5158fe3bd6518113f265830250642f02e66ff139",
+        "provenance": {
+          "source_locator": "fixture://synthetic-conversation-walk-energy-001",
+          "record_index": 0
+        },
+        "schema_version": "1"
       },
       {
-        "assigned_message_id": "msg_synthetic_002",
-        "source_message_id": "source-msg-2",
+        "message_id": "01a1f25d-2b64-7051-8e70-ed3db477f466",
+        "user_id": "user_synthetic_001",
+        "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+        "conversation_id": "source-conversation-001",
+        "source_message_id": null,
+        "source_record_locator": {
+          "conversation_id": "source-conversation-001",
+          "record_index": 1,
+          "parser_version": "0.2.0"
+        },
         "role": "assistant",
+        "original_role": "assistant",
         "sequence": 2,
         "content_parts": [
           {
-            "content_part_id": "part_synthetic_002",
+            "content_part_id": "01a1f25d-2b64-7051-8e70-ed3f96fae7d7",
             "type": "text",
             "text": "That sounds like a positive routine."
           }
         ],
         "event_time": null,
-        "event_time_precision": null,
-        "content_digest": "sha256:example-assistant-digest-not-computed"
+        "observed_at": "2026-01-10T10:00:00Z",
+        "recorded_at": "2026-01-10T10:00:01Z",
+        "parser_version": "0.2.0",
+        "content_digest": "sha256:jcs-rfc8785-message-v1:e568fd7dbe54c55988ee911a0e4fda4b5cc9cad61262aa9be0cdd8f3ada7a159",
+        "provenance": {
+          "source_locator": "fixture://synthetic-conversation-walk-energy-001",
+          "record_index": 1
+        },
+        "schema_version": "1"
+      }
+    ],
+    "extraction_run": {
+      "extraction_run_id": "01a1f25d-2b64-7051-8e70-ed40a186e3a1",
+      "user_id": "user_synthetic_001",
+      "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+      "input_message_ids": [
+        "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+        "01a1f25d-2b64-7051-8e70-ed3db477f466"
+      ],
+      "idempotency_key": {
+        "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+        "operation": "observation_extraction",
+        "input_message_ids": [
+          "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+          "01a1f25d-2b64-7051-8e70-ed3db477f466"
+        ],
+        "parser_version": "0.2.0",
+        "extractor_name": "deterministic_fixture_extractor",
+        "extractor_version": "0.2.0",
+        "schema_version": "1"
+      },
+      "extractor_name": "deterministic_fixture_extractor",
+      "extractor_version": "0.2.0",
+      "prompt_version": null,
+      "provider": null,
+      "model": null,
+      "schema_version": "1",
+      "started_at": "2026-01-10T10:01:00Z",
+      "finished_at": "2026-01-10T10:01:00Z",
+      "status": "succeeded",
+      "attempt": 1,
+      "failure_code": null,
+      "metrics": {}
+    },
+    "observation_candidates": [
+      {
+        "observation_candidate_id": "01a1f25d-2b64-7051-8e70-ed41e6422d01",
+        "user_id": "user_synthetic_001",
+        "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+        "extraction_run_id": "01a1f25d-2b64-7051-8e70-ed40a186e3a1",
+        "dimension_id": "emotional_responses",
+        "dimension_registry_version": "1",
+        "claim": "The user reports feeling energized after a morning walk.",
+        "epistemic_type": "observation",
+        "confidence": null,
+        "event_time": {
+          "kind": "interval",
+          "start": "2026-01-10T07:30:00+09:00",
+          "end": "2026-01-10T07:31:00+09:00",
+          "precision": "minute",
+          "source_expression": "2026-01-10T07:30+09:00"
+        },
+        "candidate_status": "evidence_validated",
+        "created_at": "2026-01-10T10:01:00Z",
+        "schema_version": "1"
+      },
+      {
+        "observation_candidate_id": "01a1f25d-2b64-7051-8e70-ed42d7eaf391",
+        "user_id": "user_synthetic_001",
+        "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+        "extraction_run_id": "01a1f25d-2b64-7051-8e70-ed40a186e3a1",
+        "dimension_id": "goals_aspirations",
+        "dimension_registry_version": "1",
+        "claim": "The user intends to repeat the morning walk tomorrow.",
+        "epistemic_type": "observation",
+        "confidence": null,
+        "event_time": null,
+        "candidate_status": "evidence_validated",
+        "created_at": "2026-01-10T10:01:00Z",
+        "schema_version": "1"
+      }
+    ],
+    "evidence_spans": [
+      {
+        "evidence_span_id": "01a1f25d-2b64-7051-8e70-ed438a1e109b",
+        "user_id": "user_synthetic_001",
+        "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+        "observation_candidate_id": "01a1f25d-2b64-7051-8e70-ed41e6422d01",
+        "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+        "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
+        "start_offset": 0,
+        "end_offset": 39,
+        "offset_unit": "unicode_code_point",
+        "quote_digest": null,
+        "validation_status": "valid",
+        "schema_version": "1"
+      },
+      {
+        "evidence_span_id": "01a1f25d-2b64-7051-8e70-ed4423ae541b",
+        "user_id": "user_synthetic_001",
+        "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+        "observation_candidate_id": "01a1f25d-2b64-7051-8e70-ed42d7eaf391",
+        "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+        "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
+        "start_offset": 9,
+        "end_offset": 21,
+        "offset_unit": "unicode_code_point",
+        "quote_digest": null,
+        "validation_status": "valid",
+        "schema_version": "1"
+      },
+      {
+        "evidence_span_id": "01a1f25d-2b64-7051-8e70-ed459e52219d",
+        "user_id": "user_synthetic_001",
+        "source_import_id": "01a1f25d-2b64-7051-8e70-ed3a1adf9a81",
+        "observation_candidate_id": "01a1f25d-2b64-7051-8e70-ed42d7eaf391",
+        "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+        "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
+        "start_offset": 44,
+        "end_offset": 72,
+        "offset_unit": "unicode_code_point",
+        "quote_digest": null,
+        "validation_status": "valid",
+        "schema_version": "1"
+      }
+    ],
+    "user_annotations": [
+      {
+        "user_annotation_id": "01a1f25d-2b64-7051-8e70-ed4627e70926",
+        "user_id": "user_synthetic_001",
+        "observation_candidate_id": "01a1f25d-2b64-7051-8e70-ed41e6422d01",
+        "revision": 1,
+        "action": "hold",
+        "edited_claim": null,
+        "interpretation": "This single example is not enough to establish a lasting emotional pattern.",
+        "recorded_at": "2026-01-10T10:05:00Z",
+        "supersedes_annotation_id": null,
+        "evidence_span_ids": [],
+        "schema_version": "1"
+      },
+      {
+        "user_annotation_id": "01a1f25d-2b64-7051-8e70-ed4747ee0369",
+        "user_id": "user_synthetic_001",
+        "observation_candidate_id": "01a1f25d-2b64-7051-8e70-ed42d7eaf391",
+        "revision": 1,
+        "action": "hold",
+        "edited_claim": null,
+        "interpretation": "This stated intention does not establish a repeated behavior pattern.",
+        "recorded_at": "2026-01-10T10:05:01Z",
+        "supersedes_annotation_id": null,
+        "evidence_span_ids": [],
+        "schema_version": "1"
       }
     ]
-  },
-  "run_config": {
-    "extraction_run_id": "run_synthetic_001",
-    "idempotency_key": "fixture-extractor-v1:si_synthetic_001",
-    "extractor_name": "deterministic_fixture_extractor",
-    "extractor_version": "0.1.0",
-    "started_at": "2026-01-10T10:01:00Z",
-    "finished_at": "2026-01-10T10:01:00Z",
-    "candidate_ids": ["oc_synthetic_001"],
-    "evidence_span_ids": ["ev_synthetic_001"]
-  },
-  "review_input": {
-    "user_annotation_id": "ua_synthetic_001",
-    "action": "hold",
-    "edited_claim": null,
-    "interpretation": "This single example is not enough to establish a lasting pattern.",
-    "recorded_at": "2026-01-10T10:05:00Z"
-  },
-  "source_import": {
-    "source_import_id": "si_synthetic_001",
-    "user_id": "user_synthetic_001",
-    "source_type": "synthetic_json_fixture",
-    "source_content_hash": "sha256:example-digest-not-computed",
-    "consent_version": "synthetic-consent-v1",
-    "status": "completed",
-    "observed_at": "2026-01-10T10:00:00Z",
-    "recorded_at": "2026-01-10T10:00:01Z",
-    "source_locator": "fixture://synthetic-conversation-walk-energy-001",
-    "parser_name": "fixture-parser",
-    "parser_version": "0.1.0",
-    "failure_code": null,
-    "schema_version": "1"
-  },
-  "messages": [
-    {
-      "message_id": "msg_synthetic_001",
-      "user_id": "user_synthetic_001",
-      "source_import_id": "si_synthetic_001",
-      "conversation_id": "conv_synthetic_001",
-      "source_message_id": "source-msg-1",
-      "role": "user",
-      "original_role": "user",
-      "sequence": 1,
-      "content_parts": [
-        {
-          "content_part_id": "part_synthetic_001",
-          "type": "text",
-          "text": "After my morning walk, I felt energized and want to do it again tomorrow."
-        }
-      ],
-      "event_time": "2026-01-10T07:30:00+09:00",
-      "event_time_precision": "minute",
-      "observed_at": "2026-01-10T10:00:00Z",
-      "recorded_at": "2026-01-10T10:00:01Z",
-      "parser_version": "0.1.0",
-      "content_digest": "sha256:example-message-digest-not-computed",
-      "provenance": {
-        "source_locator": "fixture://synthetic-conversation-walk-energy-001",
-        "record_index": 0
-      },
-      "schema_version": "1"
-    },
-    {
-      "message_id": "msg_synthetic_002",
-      "user_id": "user_synthetic_001",
-      "source_import_id": "si_synthetic_001",
-      "conversation_id": "conv_synthetic_001",
-      "source_message_id": "source-msg-2",
-      "role": "assistant",
-      "original_role": "assistant",
-      "sequence": 2,
-      "content_parts": [
-        {
-          "content_part_id": "part_synthetic_002",
-          "type": "text",
-          "text": "That sounds like a positive routine."
-        }
-      ],
-      "event_time": null,
-      "event_time_precision": null,
-      "observed_at": "2026-01-10T10:00:00Z",
-      "recorded_at": "2026-01-10T10:00:01Z",
-      "parser_version": "0.1.0",
-      "content_digest": "sha256:example-assistant-digest-not-computed",
-      "provenance": {
-        "source_locator": "fixture://synthetic-conversation-walk-energy-001",
-        "record_index": 1
-      },
-      "schema_version": "1"
-    }
-  ],
-  "extraction_run": {
-    "extraction_run_id": "run_synthetic_001",
-    "user_id": "user_synthetic_001",
-    "source_import_id": "si_synthetic_001",
-    "input_message_ids": ["msg_synthetic_001", "msg_synthetic_002"],
-    "idempotency_key": "fixture-extractor-v1:si_synthetic_001",
-    "extractor_name": "deterministic_fixture_extractor",
-    "extractor_version": "0.1.0",
-    "prompt_version": null,
-    "schema_version": "1",
-    "provider": null,
-    "model": null,
-    "started_at": "2026-01-10T10:01:00Z",
-    "finished_at": "2026-01-10T10:01:00Z",
-    "status": "succeeded",
-    "attempt": 1,
-    "failure_code": null,
-    "metrics": {}
-  },
-  "expected_observation_candidates": [
-    {
-      "observation_candidate_id": "oc_synthetic_001",
-      "user_id": "user_synthetic_001",
-      "source_import_id": "si_synthetic_001",
-      "extraction_run_id": "run_synthetic_001",
-      "dimension_id": null,
-      "claim": "The user reports feeling energized after a morning walk and intends to repeat it tomorrow.",
-      "epistemic_type": "observation",
-      "confidence": null,
-      "event_time_start": "2026-01-10T07:30:00+09:00",
-      "event_time_end": "2026-01-10T07:30:00+09:00",
-      "event_time_precision": "minute",
-      "candidate_status": "evidence_validated",
-      "created_at": "2026-01-10T10:01:00Z",
-      "schema_version": "1"
-    }
-  ],
-  "expected_evidence_spans": [
-    {
-      "evidence_span_id": "ev_synthetic_001",
-      "user_id": "user_synthetic_001",
-      "source_import_id": "si_synthetic_001",
-      "observation_candidate_id": "oc_synthetic_001",
-      "message_id": "msg_synthetic_001",
-      "content_part_id": "part_synthetic_001",
-      "start_offset": 0,
-      "end_offset": 73,
-      "offset_unit": "unicode_code_point",
-      "quote_digest": null,
-      "validation_status": "valid",
-      "schema_version": "1"
-    }
-  ],
-  "expected_user_annotations": [
-    {
-      "user_annotation_id": "ua_synthetic_001",
-      "user_id": "user_synthetic_001",
-      "observation_candidate_id": "oc_synthetic_001",
-      "revision": 1,
-      "action": "hold",
-      "edited_claim": null,
-      "interpretation": "This single example is not enough to establish a lasting pattern.",
-      "recorded_at": "2026-01-10T10:05:00Z",
-      "supersedes_annotation_id": null,
-      "schema_version": "1"
-    }
-  ],
-  "expected_invariants": [
-    "Both messages remain in their original order and retain their roles.",
-    "Only the user message can be referenced as direct evidence.",
-    "The evidence span resolves exactly to the full user-authored text part using Unicode code-point half-open offsets.",
-    "The candidate claim and the user's hold annotation are stored independently.",
-    "Replaying the same source and extractor version is idempotent; a new extractor version creates a distinct run."
-  ]
+  }
 }

@@ -1,0 +1,2 @@
+"""Canonical contract tests."""
+
