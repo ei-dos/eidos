@@ -55,7 +55,11 @@ def _content_part_ids(id_plan: Mapping[str, Any], message_index: int, part_count
         ids = entry
     else:
         ids = []
-    if len(ids) != part_count or any(not isinstance(value, str) or not value for value in ids):
+    if (
+        len(ids) != part_count
+        or any(not isinstance(value, str) or not value for value in ids)
+        or len(set(ids)) != len(ids)
+    ):
         raise ImportFormatError("INVALID_CONTENT_PART")
     return ids
 
