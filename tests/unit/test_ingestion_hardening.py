@@ -104,6 +104,16 @@ class IngestionHardeningTests(unittest.TestCase):
                     self.parse(inputs)
                 self.assertEqual(raised.exception.code, expected_code)
 
+    def test_duplicate_source_message_ids_within_import_are_rejected(self):
+        inputs = list(parser_inputs())
+        first_source_id = inputs[0]["messages"][0]["source_message_id"]
+        inputs[0]["messages"][1]["source_message_id"] = first_source_id
+
+        with self.assertRaises(ImportFormatError) as raised:
+            self.parse(inputs)
+
+        self.assertEqual(raised.exception.code, "DUPLICATE_SOURCE_MESSAGE_ID")
+
 
 if __name__ == "__main__":
     unittest.main()

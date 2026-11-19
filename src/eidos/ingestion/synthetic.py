@@ -133,6 +133,7 @@ def parse_synthetic_input(
     messages: list[dict[str, Any]] = []
     seen_sequences: set[int] = set()
     seen_content_part_ids: set[str] = set()
+    seen_source_message_ids: set[str] = set()
     for index, raw in enumerate(source["messages"]):
         if not isinstance(raw, Mapping):
             raise ImportFormatError("INVALID_MESSAGE_RECORD")
@@ -170,10 +171,14 @@ def parse_synthetic_input(
         source_id = raw.get("source_message_id")
         if source_id is not None and (not isinstance(source_id, str) or not source_id):
             raise ImportFormatError("INVALID_SOURCE_MESSAGE_ID")
+        if source_id is not None and source_id in seen_source_message_ids:
+            raise ImportFormatError("DUPLICATE_SOURCE_MESSAGE_ID")
         event_time = raw.get("event_time")
         if event_time is not None and not isinstance(event_time, Mapping):
             raise ImportFormatError("INVALID_EVENT_TIME")
         seen_sequences.add(sequence)
+        if source_id is not None:
+            seen_source_message_ids.add(source_id)
         messages.append({
             "message_id": id_plan["message_ids"][index],
             "user_id": import_context["user_id"],
