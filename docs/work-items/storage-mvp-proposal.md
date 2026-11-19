@@ -1,10 +1,10 @@
-# PostgreSQL storage MVP proposal
+# PostgreSQL storage MVP implementation brief
 
 ## Goal / non-goals
 
-Map canonical contract v1 entities to a PostgreSQL-centered persistence design and identify authorization, deletion, migration, and replay decisions that need integrator review.
+Implement the first PostgreSQL persistence slice for canonical contract v1. Provide tenant-scoped repositories and durable source-to-annotation lineage while preserving exact source content needed to validate evidence offsets. This brief defines the engineering work and its acceptance evidence; it is not approval for production personal-data processing.
 
-This is a proposal only. It does not select a migration tool, finalize identical-upload deduplication or deletion policy, enable row-level security (RLS), or define production consent policy. It adds no code, SQL, or external database/queue.
+Non-goals: production consent policy or authorization, identical-upload deduplication, physical deletion/retention policy, enabling RLS, API or worker orchestration, external object storage, production model-provider data, and non-PostgreSQL queue/vector/graph services. Do not add a `jobs`, `consent_records`, or `feature_snapshots` table as part of this slice unless its owning workstream and the integrator approve the dependency.
 
 ## Driver / reviewer
 
@@ -13,84 +13,91 @@ This is a proposal only. It does not select a migration tool, finalize identical
 
 ## Owned paths / excluded paths
 
-- Owned: `docs/work-items/storage-mvp-proposal.md`
-- Excluded: contracts, source code, migrations, tests, fixtures, and all other work-item files.
+- Storage implementation: `src/eidos/storage/`.
+- Migration files: proposed at `src/eidos/storage/migrations/`, subject to integrator confirmation of migration location and runner before implementation.
+- Storage-specific tests: proposed at `tests/storage/`; coordinate shared integration-test fixtures with the integrator.
+- Excluded: `contracts/`, `src/eidos/ingestion/`, `src/eidos/memory/`, `src/eidos/observations/`, `src/eidos/api/`, `src/eidos/security/`, `src/eidos/worker/`, `evals/`, and other teams' files.
 
 ## Inputs and outputs (contract versions)
 
-- Input: approved canonical contract v1 in `contracts/schemas/eidos-contracts-v1.schema.json`, its migration note, and Decision 0001.
-- Output: the relational mapping and open decision points below. The proposal treats the six schema entities as canonical; it does not add a canonical Conversation, Account, Consent, Job, or FeatureSnapshot entity.
+- Input: approved canonical entities in `contracts/schemas/eidos-contracts-v1.schema.json`, the v1 migration note, Decision 0001, and synthetic fixtures only.
+- Inputs to repository operations include the authenticated server-side `user_id`; do not accept row-supplied ownership as authorization.
+- Output: migrations and repository interfaces/adapters for `SourceImport`, `Message`, `ExtractionRun`, `ObservationCandidate`, `EvidenceSpan`, and `UserAnnotation`, round-trippable to canonical v1 records. This workstream persists contract meaning; ingestion owns parsing/normalization and stable ID generation, observations owns candidate/evidence validation, and memory owns temporal, deduplication, and conflict semantics.
+- Candidate relational mapping: one table per canonical entity, plus ordered `message_content_parts`, `extraction_run_inputs`, and `user_annotation_evidence_spans` child tables. Store typed content-part fields and any extensible source fields without changing exact text or part order. Preserve the ordered extraction input IDs. Store nested contract values such as event time and numeric metrics in a form that round-trips without semantic loss; document the chosen representation in implementation review.
+- Use UUIDv7 for internal IDs as specified by v1. Use composite tenant-scoped keys/foreign keys for rows linked across entities. Keep `conversation_id` as a message grouping identifier unless query needs justify a separately reviewed table. Treat `consent_record_id` as a reference only until the consent owner provides an agreed persistence target; do not invent a consent schema.
 
-## Proposed relational mapping
+## Engineering recommendations
 
-| Canonical entity | Candidate table / relational notes |
-| --- | --- |
-| `SourceImport` | `source_imports`, keyed by UUIDv7 `source_import_id`; store `user_id`, exact-byte `source_content_hash`, consent reference/scope/status, parser metadata, opaque `source_locator`, lifecycle status, timestamps, failure code, and `schema_version`. Do not make the content hash unique until the open identical-upload policy is decided. |
-| `Message` | `messages`, keyed by UUIDv7 `message_id`; include `user_id`, `source_import_id`, `conversation_id`, nullable source ID, source-record locator, role/original role, sequence, event time, timestamps, parser version, content digest, provenance, and version. Scope source-ID uniqueness to an import. For fallback identity, consider uniqueness on `(user_id, source_import_id, conversation_id, record_index, parser_version)`. `conversation_id` is a contract identifier, not a separate canonical entity; a grouping table is optional only if query needs justify it. |
-| `Message.content_parts` | The contract requires ordered typed content parts with stable `content_part_id`, optional text/reference, and extensible fields. Candidate mapping: `message_content_parts` child rows with `(user_id, message_id, content_part_id, ordinal)` and a JSONB payload for the typed part, or another representation that preserves the exact text and ordering required by evidence offsets. The proposal does not settle JSONB versus typed columns. |
-| `ExtractionRun` | `extraction_runs`, keyed by UUIDv7 `extraction_run_id`; include import, user, operation/version fields, status/times/attempt/failure/metrics, schema version, and idempotency-key components. Store ordered `input_message_ids` as child rows with an ordinal so the contract's significant order is explicit and tenant-scoped. The uniqueness constraint for the composite replay tuple and its persistence scope need a decision (see below). |
-| `ObservationCandidate` | `observation_candidates`, keyed by UUIDv7 `observation_candidate_id`; reference import and extraction run and store dimension/registry version, claim, epistemic type, confidence, event time, candidate status, creation time, and schema version. Rows are append-only with respect to reprocessing; a new run gets new output rows. |
-| `EvidenceSpan` | `evidence_spans`, keyed by UUIDv7 `evidence_span_id`; reference the candidate, message, and content part, and store half-open code-point offsets, `offset_unit`, quote digest, validation status, and version. Persist only references and offsets, not a copied quote, so the exact source remains in the message content part. |
-| `UserAnnotation` | `user_annotations`, keyed by UUIDv7 `user_annotation_id`; store user, candidate, revision, action, optional edited claim/interpretation, server-recorded time, superseded annotation reference, and schema version. Use a separate join table such as `user_annotation_evidence_spans` for its explicit `evidence_span_ids`; do not copy or inherit candidate evidence implicitly. Append revisions rather than updating prior user-authored content. |
+These are implementation defaults for integrator review, not product/privacy policy:
 
-The JSON Schema's `consent_record_id` is a reference, but no canonical Consent entity is defined in v1. Decide whether the MVP has a consent table owned by the account/security boundary, validates that reference in the service layer, or uses an FK to a separately agreed table. Likewise, jobs are in the architecture but are not a canonical v1 entity; include a jobs table only through a separately agreed worker/storage scope.
+1. Prefer reviewable, versioned PostgreSQL SQL migrations. The proposed migration directory is `src/eidos/storage/migrations/`; the integrator must confirm migration runner, version tracking, locking, and deployment convention before the first migration is authored.
+2. Use relational columns for IDs, tenant IDs, statuses, versions, timestamps, ordinals, and queryable relationships. Keep ordered input IDs and annotation-evidence links relational. Preserve extensible nested payloads in JSONB only where they can round-trip exactly and do not weaken evidence-offset validation.
+3. Add tenant-scoped unique keys and foreign keys so a child row cannot point to a parent owned by another user. Include the authenticated tenant in every repository query and write predicate. Return a non-disclosing not-found result for inaccessible IDs.
+4. Keep source imports/messages immutable after acceptance except for contract-defined lifecycle status updates. Reprocessing creates a new extraction run and new outputs. Do not replace earlier run results or user annotations. Assign annotation revisions atomically per candidate and append them.
+5. Implement the contract's extraction replay tuple without inventing a digest format: persist import ID, operation, ordered input IDs, parser version, extractor name/version, and schema version. Make replay lookup/creation concurrency-safe only after the integrator confirms the uniqueness scope and duplicate-attempt behavior.
+6. Scope initial support and acceptance fixtures to synthetic data. The storage layer persists v1 consent references/status; it does not independently grant consent or authorize production imports.
 
-## Ownership and repository boundary
+## Decisions that block or gate implementation
 
-- Derive the effective `user_id` from the authenticated server context. Repository entry points should require it explicitly and must not authorize from a row's caller-supplied `user_id` alone.
-- Candidate tenant-safe relational pattern: primary or unique keys include `(user_id, id)` and child foreign keys carry `(user_id, parent_id)` to the corresponding parent key. Apply this consistently to import→message/run/candidate, message→content part/evidence, run→candidate, candidate→evidence/annotation, and annotation→evidence links. This makes cross-tenant references fail at the database boundary.
-- Every select, update, append, and delete is constrained by the authenticated user. Updates should additionally constrain the target ID and expected lifecycle/revision where applicable. Append-only entities should expose insert/read operations rather than general replacement methods.
-- RLS is an optional defense-in-depth layer, not a substitute for repository authorization. Compare application-only user-scoped queries, RLS using a transaction-local tenant setting, and both together. If RLS is selected, decide how pooled connections reset tenant state and how migrations/admin jobs operate before relying on it.
+The integrator must resolve the following before the dependent feature is implemented. Until then, the brief does not choose a policy:
 
-## Idempotency and replay
-
-- Keep source-import deduplication distinct from extraction-run idempotency. Decision 0001 specifies exact-byte SHA-256 for `source_content_hash`, but explicitly leaves identical-upload collapse open; the hash is integrity metadata, not by itself a unique key.
-- Contract v1's extraction replay tuple includes import ID, operation, ordered input message IDs, parser version, extractor name/version, and schema version. Changed versions or inputs produce a distinct run; an equal tuple maps to the same result within the agreed persistence scope. The database design must make concurrent attempts race-safe and retain enough tuple data to detect a digest collision if a compact derived key is used.
-- Decide whether replay uniqueness is global per user/import, limited to an operation lifecycle, or scoped another way; define whether the run row itself is the idempotency record and how retries increment `attempt` without overwriting prior terminal output. Keep failed-attempt behavior consistent with job orchestration.
-- Message source IDs are unique only within their source import per contract. Do not infer a global uniqueness constraint or deduplicate candidates by claim text in storage.
-
-## Deletion propagation options
-
-Canonical status includes `deletion_pending` and `deleted` for SourceImport, but the contract migration note leaves retention, revocation handling, and deletion-completion criteria open.
-
-- **Synchronous relational cascade:** User deletion and source-import deletion cascade to tenant-owned descendants, including messages/content parts, extraction runs/inputs, candidates, evidence, annotations, and annotation-evidence links. This gives simple atomic cleanup for relational rows, but can create long transactions and cannot itself confirm removal of private object-store bytes referenced by `source_locator`.
-- **Coordinated deletion workflow:** Mark source import `deletion_pending`, have the security/worker boundary remove relational and any private-store descendants, then mark `deleted` after defined checks. This supports retries and completion tracking but needs an agreed coordinator, idempotent steps, and a durable deletion status/audit representation. Keep raw text and provider payloads out of that audit.
-- **Retention/tombstone policy:** Decide whether deleted imports leave a minimal tombstone (and which non-sensitive fields survive), or whether all identifying rows are physically removed. Define how consent revocation triggers the workflow and what “complete” means before selecting cascade/soft-delete behavior.
-
-For candidate relation options, use FK cascade for pure descendants only if physical deletion is approved; use explicit workflow ownership where external/private storage or completion checks exist. Do not cascade an annotation into model output or overwrite it: preserve the separate authored lineage until the approved deletion policy removes it.
-
-## Migration and RLS choices for review
-
-| Concern | Options | Decision needed |
+| Decision | Why it matters | Safe work before decision |
 | --- | --- | --- |
-| Migration files | Numbered SQL migrations with a small runner; or a PostgreSQL-aware migration framework already accepted by the team. Keep schema changes reviewable and forward-only unless a rollback is demonstrably safe. | Select tool, location, and version table/locking convention before creating migration files. |
-| Tenant enforcement | Server-side repository predicates plus composite tenant foreign keys; PostgreSQL RLS with transaction-local `user_id`; or both. | Decide threat model, connection-pool behavior, admin/worker bypass policy, and integration evidence required. |
-| Physical deletion | FK cascade for relational descendants; coordinated deletion state machine for cross-resource cleanup; or a defined combination. | Agree retention, revocation, tombstone, completion, retry, and audit rules with security/project owner. |
-| Identical imports | Allow separate imports with same exact-byte hash; or collapse/reuse an existing import within an agreed user/source scope. | Product/policy decision; do not add uniqueness on `source_content_hash` before approval. |
-| Extraction replay key | Persist and uniquely constrain the full normalized tuple; or store a derived key plus tuple for collision verification. | Define scope and canonical serialization/hash if a derived key is chosen, plus retry/attempt semantics. |
-| Consent reference | FK to an agreed consent store; or service-validated opaque ID until that table's owner/schema is agreed. | Identify the contract/table owner and production authorization rules. |
+| Migration runner and confirmed path | Needed to make schema creation and upgrades repeatable in the project environment. | Repository interfaces and mapping review may proceed; do not author migration files until confirmed. |
+| Extraction replay uniqueness scope and retry semantics | Contract v1 requires equal replay tuples within the persistence scope to map to the same result; concurrent inserts and retry attempts must agree. | Persist/round-trip the tuple in the design. Do not choose a uniqueness constraint, derived hash, or attempt-replacement behavior until the integrator defines scope. |
+| Identical-upload deduplication | Decision 0001 leaves whether same-byte uploads collapse open. A unique source hash would silently select policy. | Store the exact-byte digest as integrity metadata. Do not add a uniqueness constraint or collapse imports. |
+| Deletion, retention, revocation, and completion criteria | Determines FK delete actions, tombstone behavior, status transitions, and whether private source bytes need coordinated cleanup. | Keep deletion out of repository write APIs except for explicitly agreed lifecycle updates. Do not choose cascades, soft delete, or a completion/audit model. |
+| Consent persistence and production authorization | v1 references a consent record, but no canonical consent entity or production scope policy is defined. | Round-trip the reference and status in synthetic records. Do not treat fixture consent as production authorization or create a consent table. |
+| RLS policy and runtime tenant context | RLS depends on pool state, trusted transaction-local tenant context, and worker/admin access rules. | Enforce tenant predicates and composite tenant foreign keys in the repository/schema design. Do not enable RLS until connection-pool and privileged-operation behavior is approved. |
+
+If a gated decision is not resolved, implement only the independent repository/schema portions that the integrator explicitly approves; do not infer the missing behavior.
 
 ## Failure states
 
-- Reject or return not-found for cross-user reads and writes without disclosing whether another user's ID exists.
-- Treat tenant composite-FK violations as authorization/integrity failures; do not retry them as transient storage faults.
-- Treat duplicate idempotency tuple submission as a replay lookup/result, with concurrent insert conflicts resolved atomically; never silently replace an existing run or output.
-- Keep unsupported deletion state, missing consent reference, invalid foreign key, and DB availability failures explicit. Do not log source text, claims, interpretations, consent payloads, or provider payloads.
+- Cross-tenant foreign-key violations and unauthorized IDs are authorization/integrity failures, not transient retry candidates. Do not reveal another user's row existence.
+- A replay conflict must resolve to the agreed existing result or an explicit conflict; never silently overwrite a run or candidate.
+- Preserve explicit database and validation failures without logging message text, claims, annotation interpretations, consent payloads, or provider payloads.
+- Do not acknowledge deletion completion unless the separately approved deletion workflow and its completion criteria have actually been met.
 
 ## Acceptance evidence
 
-- Integrator review confirms the mapping covers each canonical v1 entity and preserves source→run→candidate→evidence→annotation lineage.
-- Integrator chooses or explicitly defers each item in the migration/RLS/deletion/deduplication/replay/consent table.
-- No migration, code, or contract change is part of this proposal task.
+### Migration and schema
+
+- A fresh PostgreSQL database can be migrated to the agreed schema, and migration state is recorded using the approved runner/version convention.
+- All six canonical v1 entity types and their required fields round-trip through repositories without dropping nullable fields, schema versions, statuses, provenance, exact content-part ordering, event-time detail, or annotation evidence links.
+- UUIDv7 internal IDs and contract-scoped source identity rules are validated. Identical-upload collapse is not assumed or tested until its policy is selected.
+
+### Storage behavior and replay
+
+- Re-import behavior follows only the subsequently approved duplicate-upload decision; no unique source hash is introduced by default.
+- Reprocessing does not mutate original source/message content, prior run records, previous derived outputs, or user-authored annotation revisions.
+- Once replay scope is approved, concurrent equal replay tuples produce the approved single logical result; changed input/version tuples produce distinct runs. Conflict behavior and retryable/terminal failure attempts are explicit.
+- Candidate and evidence persistence retains source import, run, message, and content-part linkage. Annotation evidence links remain explicit and do not inherit candidate evidence implicitly.
+
+### Tenant authorization and security
+
+- Every repository read/write path requires the authenticated `user_id` and applies it to the database predicate.
+- Composite tenant foreign keys reject attempts to connect rows belonging to different users; tests cover create, read, append, and approved lifecycle-update paths. Destructive delete tests wait for an approved deletion policy.
+- RLS remains disabled unless separately approved; if approval later enables it, add tests for transaction-local context, pooled connection reset, and worker/admin access before release.
+- Logs and errors contain no raw source text, user claims, interpretations, consent payloads, or provider payloads.
+
+### Deletion and consent gates
+
+- Destructive repository operations and cascade actions remain absent until deletion policy is approved. Tests must not claim deletion propagation/completion before the owning workflow exists.
+- Synthetic consent references round-trip, but no test interprets fixture values as production authorization.
 
 ## Privacy and security boundary
 
-Only synthetic contract content is used as reference. Raw message text, claims, annotation interpretations, consent details, and external payloads are sensitive. Tenant ownership is required on every repository operation; IDs remain behind authorized backend boundaries. A content digest is integrity metadata, not anonymization. Production consent scopes, retention periods, permitted sources/purposes, and deletion completion need separate owner/privacy decisions.
+Use synthetic contract fixtures only. Source text, claims, interpretations, consent details, and provider payloads are sensitive. Keep authorization at the server boundary, enforce tenant scoping in repositories and relational links, and keep internal IDs behind authorized backend interfaces. Digests are integrity metadata, not anonymization. No production import or external provider transfer is in scope.
 
 ## Dependencies / integration order
 
-Canonical contract v1 and Decision 0001 are approved inputs. The integrator should resolve migration location/tool and ownership/deletion/replay choices before storage implementation or migration authoring. Jobs and any consent/account schema require their owning module's agreement.
+1. Integrator confirms the migration runner/location and resolves (or explicitly scopes out) replay uniqueness behavior.
+2. Project owner and security/privacy owner decide consent and deletion policy before production authorization or destructive deletion is implemented.
+3. Integrator and security reviewer decide whether RLS is needed and approve connection-pool/worker/admin behavior before enabling it.
+4. Storage implements the approved v1 mapping and tenant-scoped repositories; module owners review cross-module repository inputs without changing their files.
+5. Add PostgreSQL storage tests and pass the acceptance evidence above for the approved scope.
 
 ## Handoff notes
 
-This document proposes relational mappings and decision options only. It deliberately leaves migration tooling, RLS, identical-import deduplication, deletion semantics, replay uniqueness scope, and consent persistence unresolved for integrator review.
+This task brief is ready for implementation after the stated engineering setup decisions are confirmed. It recommends tenant predicates plus composite tenant foreign keys and append-only reprocessing/annotation history. Consent authorization, physical deletion/retention, identical-upload deduplication, and RLS remain owner/security decisions and are intentionally not settled here. No schema, SQL, migration, or runtime behavior is changed by this brief update.
