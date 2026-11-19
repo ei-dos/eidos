@@ -1,0 +1,19 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+# Personal imports and derived content must never enter version control.
+data/raw/
+data/private/
+data/processed/
+*.sqlite
+*.db

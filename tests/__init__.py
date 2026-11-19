@@ -1,0 +1,2 @@
+"""EIDOS test suite."""
+
