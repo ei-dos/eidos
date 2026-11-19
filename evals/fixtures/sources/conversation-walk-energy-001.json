@@ -1,0 +1,35 @@
+{
+  "conversation_id": "source-conversation-001",
+  "messages": [
+    {
+      "source_message_id": "source-msg-1",
+      "role": "user",
+      "sequence": 1,
+      "content_parts": [
+        {
+          "type": "text",
+          "text": "After my morning walk, I felt energized and want to do it again tomorrow."
+        }
+      ],
+      "event_time": {
+        "kind": "interval",
+        "start": "2026-01-10T07:30:00+09:00",
+        "end": "2026-01-10T07:31:00+09:00",
+        "precision": "minute",
+        "source_expression": "2026-01-10T07:30+09:00"
+      }
+    },
+    {
+      "source_message_id": null,
+      "role": "assistant",
+      "sequence": 2,
+      "content_parts": [
+        {
+          "type": "text",
+          "text": "That sounds like a positive routine."
+        }
+      ],
+      "event_time": null
+    }
+  ]
+}

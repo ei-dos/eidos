@@ -24,13 +24,11 @@ scripts/         Local developer and data-quality utilities
 
 See [parallel-work guide](docs/parallel-work.md) before splitting implementation across agents and [architecture](docs/architecture/system.md) for initial boundaries.
 
-## Initial stage
+## Current stage
 
-This repository is a structured starting point. Agree on a representative synthetic import fixture and versioned canonical contract before independent implementation. Do not connect production personal data or external model providers until consent, retention, and transfer boundaries are agreed.
+Canonical contract v1 and dimension registry v1 are approved. The runnable synthetic pipeline uses the canonical v1 contract. No production personal data, external model provider, persistent API, database, or job queue is enabled.
 
-The first approved vertical slice is implemented as a deterministic synthetic fixture pipeline. It demonstrates role-preserving parsing, candidate generation, evidence validation, append-only review records, and an in-memory replay guard. The replay guard is evaluation-only; this is not yet a persistent API or worker deployment.
-
-## Run the synthetic slice
+## Run the v1 synthetic demonstration
 
 ```bash
 python3 -m venv .venv
@@ -40,7 +38,7 @@ python scripts/run_synthetic_fixture.py
 python -m unittest discover -s tests -v
 ```
 
-The fixture contains fabricated text and placeholder digests only. IDs and digest generation remain implementation-specific open decisions; the fixture adapter receives its example values rather than defining production policies.
+The demo reads exact source bytes and prints records that match the v1 golden fixture. It uses synthetic data only, with computed source/message digests, fixed UUIDv7 example IDs, separate dimension candidates, explicit fixture consent metadata, typed event time, and replay checks. Production consent scopes, retention, revocation/deletion handling, and identical-upload deduplication remain open policy decisions. Production consent scopes, retention, revocation/deletion handling, and identical-upload deduplication remain open policy decisions.
 
 ## Notion references
 

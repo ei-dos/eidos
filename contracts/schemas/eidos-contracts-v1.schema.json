@@ -2,185 +2,1049 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:eidos:canonical-entities:1",
   "title": "EIDOS Canonical Entity Contracts v1",
-  "description": "Canonical entity shapes for the first synthetic conversation-to-observation vertical slice.",
+  "description": "Canonical entity shapes after approval of the dimension registry, identity, digest, consent-reference, evidence, review, and event-time decisions.",
   "oneOf": [
-    { "$ref": "#/$defs/SourceImport" },
-    { "$ref": "#/$defs/Message" },
-    { "$ref": "#/$defs/ExtractionRun" },
-    { "$ref": "#/$defs/ObservationCandidate" },
-    { "$ref": "#/$defs/EvidenceSpan" },
-    { "$ref": "#/$defs/UserAnnotation" }
+    {
+      "$ref": "#/$defs/SourceImport"
+    },
+    {
+      "$ref": "#/$defs/Message"
+    },
+    {
+      "$ref": "#/$defs/ExtractionRun"
+    },
+    {
+      "$ref": "#/$defs/ObservationCandidate"
+    },
+    {
+      "$ref": "#/$defs/EvidenceSpan"
+    },
+    {
+      "$ref": "#/$defs/UserAnnotation"
+    }
   ],
   "$defs": {
     "SourceImport": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "source_import_id", "user_id", "source_type", "source_content_hash", "consent_version",
-        "status", "observed_at", "recorded_at", "source_locator", "parser_name", "parser_version", "schema_version"
+        "source_import_id",
+        "user_id",
+        "source_type",
+        "source_content_hash",
+        "consent_record_id",
+        "consent_version",
+        "consent_scope_ids",
+        "consent_status",
+        "status",
+        "observed_at",
+        "recorded_at",
+        "source_locator",
+        "parser_name",
+        "parser_version",
+        "schema_version"
       ],
       "properties": {
-        "source_import_id": { "$ref": "#/$defs/Identifier" },
-        "user_id": { "$ref": "#/$defs/Identifier" },
-        "source_type": { "type": "string", "minLength": 1 },
-        "source_content_hash": { "type": "string", "minLength": 1, "description": "Digest and algorithm/version format remain implementation decisions." },
-        "consent_version": { "type": "string", "minLength": 1, "description": "Reference to the applicable consent version; consent scope semantics are not defined by this schema." },
-        "status": { "enum": ["created", "validating", "processing", "completed", "completed_with_errors", "failed", "cancelled", "deletion_pending", "deleted"] },
-        "observed_at": { "$ref": "#/$defs/DateTime" },
-        "recorded_at": { "$ref": "#/$defs/DateTime" },
-        "source_locator": { "type": "string", "minLength": 1, "description": "Opaque private-storage or source-record reference; must not contain raw personal content." },
-        "parser_name": { "type": "string", "minLength": 1 },
-        "parser_version": { "type": "string", "minLength": 1 },
-        "failure_code": { "type": ["string", "null"] },
-        "schema_version": { "$ref": "#/$defs/SchemaVersion" }
-      }
+        "source_import_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "user_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_content_hash": {
+          "type": "string",
+          "pattern": "^sha256:raw-v1:[0-9a-f]{64}$",
+          "description": "SHA-256 of the exact imported source bytes; format sha256:raw-v1:<lowercase hex>."
+        },
+        "consent_version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Reference to the applicable consent version; consent scope semantics are not defined by this schema."
+        },
+        "status": {
+          "enum": [
+            "created",
+            "validating",
+            "processing",
+            "completed",
+            "completed_with_errors",
+            "failed",
+            "cancelled",
+            "deletion_pending",
+            "deleted"
+          ]
+        },
+        "observed_at": {
+          "$ref": "#/$defs/DateTime"
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/DateTime"
+        },
+        "source_locator": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque private-storage or source-record reference; must not contain raw personal content."
+        },
+        "parser_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parser_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "failure_code": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Stable, non-sensitive uppercase English code; localized display text is stored outside this record."
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "consent_record_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "consent_scope_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "consent_status": {
+          "enum": [
+            "pending",
+            "verified",
+            "revoked",
+            "expired"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "processing",
+                  "completed",
+                  "completed_with_errors"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "consent_status": {
+                "const": "verified"
+              }
+            }
+          }
+        }
+      ]
     },
     "Message": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "message_id", "user_id", "source_import_id", "conversation_id", "source_message_id", "role",
-        "original_role", "sequence", "content_parts", "event_time", "event_time_precision", "observed_at",
-        "recorded_at", "parser_version", "content_digest", "provenance", "schema_version"
+        "message_id",
+        "user_id",
+        "source_import_id",
+        "conversation_id",
+        "source_message_id",
+        "source_record_locator",
+        "role",
+        "original_role",
+        "sequence",
+        "content_parts",
+        "event_time",
+        "observed_at",
+        "recorded_at",
+        "parser_version",
+        "content_digest",
+        "provenance",
+        "schema_version"
       ],
       "properties": {
-        "message_id": { "$ref": "#/$defs/Identifier" },
-        "user_id": { "$ref": "#/$defs/Identifier" },
-        "source_import_id": { "$ref": "#/$defs/Identifier" },
-        "conversation_id": { "$ref": "#/$defs/Identifier" },
-        "source_message_id": { "$ref": "#/$defs/Identifier" },
-        "role": { "enum": ["user", "assistant", "tool", "system", "developer", "unknown"] },
-        "original_role": { "type": ["string", "null"] },
-        "sequence": { "type": "integer", "minimum": 0 },
-        "content_parts": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/ContentPart" } },
-        "event_time": { "type": ["string", "null"], "description": "Source-provided time relevant to the event; exact representation for uncertain times remains open." },
-        "event_time_precision": { "type": ["string", "null"] },
-        "observed_at": { "$ref": "#/$defs/DateTime" },
-        "recorded_at": { "$ref": "#/$defs/DateTime" },
-        "parser_version": { "type": "string", "minLength": 1 },
-        "content_digest": { "type": "string", "minLength": 1, "description": "Digest and algorithm/version format remain implementation decisions." },
-        "provenance": { "$ref": "#/$defs/Provenance" },
-        "schema_version": { "$ref": "#/$defs/SchemaVersion" }
+        "message_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "user_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_import_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "conversation_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_message_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "enum": [
+            "user",
+            "assistant",
+            "tool",
+            "system",
+            "developer",
+            "unknown"
+          ]
+        },
+        "original_role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "content_parts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/ContentPart"
+          }
+        },
+        "event_time": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/EventTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at": {
+          "$ref": "#/$defs/DateTime"
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/DateTime"
+        },
+        "parser_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content_digest": {
+          "type": "string",
+          "pattern": "^sha256:jcs-rfc8785-message-v1:[0-9a-f]{64}$",
+          "description": "SHA-256 over RFC 8785 JCS bytes for original_role, sequence, and source typed content parts (excluding generated EIDOS IDs); format sha256:jcs-rfc8785-message-v1:<lowercase hex>."
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "source_record_locator": {
+          "$ref": "#/$defs/SourceRecordLocator"
+        }
       }
     },
     "ExtractionRun": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "extraction_run_id", "user_id", "source_import_id", "input_message_ids", "idempotency_key",
-        "extractor_name", "extractor_version", "prompt_version", "provider", "model", "schema_version",
-        "started_at", "finished_at", "status", "attempt", "failure_code", "metrics"
+        "extraction_run_id",
+        "user_id",
+        "source_import_id",
+        "input_message_ids",
+        "idempotency_key",
+        "extractor_name",
+        "extractor_version",
+        "prompt_version",
+        "provider",
+        "model",
+        "schema_version",
+        "started_at",
+        "finished_at",
+        "status",
+        "attempt",
+        "failure_code",
+        "metrics"
       ],
       "properties": {
-        "extraction_run_id": { "$ref": "#/$defs/Identifier" },
-        "user_id": { "$ref": "#/$defs/Identifier" },
-        "source_import_id": { "$ref": "#/$defs/Identifier" },
-        "input_message_ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/Identifier" } },
-        "idempotency_key": { "type": "string", "minLength": 1 },
-        "extractor_name": { "type": "string", "minLength": 1 },
-        "extractor_version": { "type": "string", "minLength": 1 },
-        "prompt_version": { "type": ["string", "null"] },
-        "provider": { "type": ["string", "null"], "description": "Null for the approved deterministic synthetic fixture slice." },
-        "model": { "type": ["string", "null"], "description": "Null for the approved deterministic synthetic fixture slice." },
-        "started_at": { "oneOf": [{ "$ref": "#/$defs/DateTime" }, { "type": "null" }] },
-        "finished_at": { "oneOf": [{ "$ref": "#/$defs/DateTime" }, { "type": "null" }] },
-        "status": { "enum": ["queued", "running", "succeeded", "retryable_failed", "terminal_failed", "cancelled"] },
-        "attempt": { "type": "integer", "minimum": 1 },
-        "failure_code": { "type": ["string", "null"] },
-        "metrics": { "type": "object", "additionalProperties": { "type": "number" }, "description": "Non-sensitive numeric operational metrics only." },
-        "schema_version": { "$ref": "#/$defs/SchemaVersion" }
+        "extraction_run_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "user_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_import_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "input_message_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/InternalId"
+          },
+          "description": "Input order is significant and participates in idempotency."
+        },
+        "idempotency_key": {
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        "extractor_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "extractor_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "prompt_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Null for the approved deterministic synthetic fixture slice."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Null for the approved deterministic synthetic fixture slice."
+        },
+        "started_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DateTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DateTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "retryable_failed",
+            "terminal_failed",
+            "cancelled"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "failure_code": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Stable, non-sensitive uppercase English code; localized display text is stored outside this record."
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "description": "Non-sensitive numeric operational metrics only."
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        }
       }
     },
     "ObservationCandidate": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "observation_candidate_id", "user_id", "source_import_id", "extraction_run_id", "dimension_id",
-        "claim", "epistemic_type", "confidence", "event_time_start", "event_time_end", "event_time_precision",
-        "candidate_status", "created_at", "schema_version"
+        "observation_candidate_id",
+        "user_id",
+        "source_import_id",
+        "extraction_run_id",
+        "dimension_id",
+        "dimension_registry_version",
+        "claim",
+        "epistemic_type",
+        "confidence",
+        "event_time",
+        "candidate_status",
+        "created_at",
+        "schema_version"
       ],
       "properties": {
-        "observation_candidate_id": { "$ref": "#/$defs/Identifier" },
-        "user_id": { "$ref": "#/$defs/Identifier" },
-        "source_import_id": { "$ref": "#/$defs/Identifier" },
-        "extraction_run_id": { "$ref": "#/$defs/Identifier" },
-        "dimension_id": { "oneOf": [{ "$ref": "#/$defs/Identifier" }, { "type": "null" }], "description": "Null is permitted until the versioned dimension registry is approved." },
-        "claim": { "type": "string", "minLength": 1 },
-        "epistemic_type": { "enum": ["fact", "observation", "inference", "prediction"] },
-        "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-        "event_time_start": { "type": ["string", "null"] },
-        "event_time_end": { "type": ["string", "null"] },
-        "event_time_precision": { "type": ["string", "null"] },
-        "candidate_status": { "enum": ["candidate", "evidence_validated", "quarantined", "invalidated", "superseded"] },
-        "created_at": { "$ref": "#/$defs/DateTime" },
-        "schema_version": { "$ref": "#/$defs/SchemaVersion" }
-      }
+        "observation_candidate_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "user_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_import_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "extraction_run_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "dimension_id": {
+          "oneOf": [
+            {
+              "enum": [
+                "interest_topics",
+                "inquiry_depth",
+                "preferences",
+                "aesthetics_expression",
+                "core_values",
+                "decision_criteria",
+                "goals_aspirations",
+                "motivation_drivers",
+                "thinking_style",
+                "emotional_responses",
+                "behavior_patterns",
+                "relationship_style"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "claim": {
+          "type": "string",
+          "minLength": 1
+        },
+        "epistemic_type": {
+          "enum": [
+            "fact",
+            "observation",
+            "inference",
+            "prediction"
+          ]
+        },
+        "confidence": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "candidate_status": {
+          "enum": [
+            "candidate",
+            "evidence_validated",
+            "quarantined",
+            "invalidated",
+            "superseded"
+          ]
+        },
+        "created_at": {
+          "$ref": "#/$defs/DateTime"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "dimension_registry_version": {
+          "oneOf": [
+            {
+              "const": "1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event_time": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/EventTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "dimension_id": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "dimension_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "dimension_registry_version": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "dimension_registry_version": {
+                "const": "1"
+              }
+            }
+          }
+        }
+      ]
     },
     "EvidenceSpan": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "evidence_span_id", "user_id", "source_import_id", "observation_candidate_id", "message_id",
-        "content_part_id", "start_offset", "end_offset", "offset_unit", "quote_digest", "validation_status", "schema_version"
+        "evidence_span_id",
+        "user_id",
+        "source_import_id",
+        "observation_candidate_id",
+        "message_id",
+        "content_part_id",
+        "start_offset",
+        "end_offset",
+        "offset_unit",
+        "quote_digest",
+        "validation_status",
+        "schema_version"
       ],
       "properties": {
-        "evidence_span_id": { "$ref": "#/$defs/Identifier" },
-        "user_id": { "$ref": "#/$defs/Identifier" },
-        "source_import_id": { "$ref": "#/$defs/Identifier" },
-        "observation_candidate_id": { "$ref": "#/$defs/Identifier" },
-        "message_id": { "$ref": "#/$defs/Identifier" },
-        "content_part_id": { "$ref": "#/$defs/Identifier" },
-        "start_offset": { "type": "integer", "minimum": 0 },
-        "end_offset": { "type": "integer", "minimum": 1, "description": "Exclusive end offset; start_offset must be less than end_offset." },
-        "offset_unit": { "const": "unicode_code_point" },
-        "quote_digest": { "type": ["string", "null"] },
-        "validation_status": { "enum": ["pending", "valid", "invalid"] },
-        "schema_version": { "$ref": "#/$defs/SchemaVersion" }
+        "evidence_span_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "user_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_import_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "observation_candidate_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "message_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "content_part_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "start_offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end_offset": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Exclusive end offset; start_offset must be less than end_offset."
+        },
+        "offset_unit": {
+          "const": "unicode_code_point"
+        },
+        "quote_digest": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^sha256:utf8-span-v1:[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional SHA-256 of the exact selected UTF-8 text bytes; not anonymization."
+        },
+        "validation_status": {
+          "enum": [
+            "pending",
+            "valid",
+            "invalid"
+          ]
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        }
       }
     },
     "UserAnnotation": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "user_annotation_id", "user_id", "observation_candidate_id", "revision", "action",
-        "edited_claim", "interpretation", "recorded_at", "supersedes_annotation_id", "schema_version"
+        "user_annotation_id",
+        "user_id",
+        "observation_candidate_id",
+        "revision",
+        "action",
+        "edited_claim",
+        "interpretation",
+        "recorded_at",
+        "supersedes_annotation_id",
+        "schema_version",
+        "evidence_span_ids"
       ],
       "properties": {
-        "user_annotation_id": { "$ref": "#/$defs/Identifier" },
-        "user_id": { "$ref": "#/$defs/Identifier" },
-        "observation_candidate_id": { "$ref": "#/$defs/Identifier" },
-        "revision": { "type": "integer", "minimum": 1, "description": "Monotonically increasing per candidate; assigned atomically when appending an annotation." },
-        "action": { "enum": ["accept", "edit", "hold", "reject"] },
-        "edited_claim": { "type": ["string", "null"] },
-        "interpretation": { "type": ["string", "null"] },
-        "recorded_at": { "$ref": "#/$defs/DateTime", "description": "Server-recorded append time; the highest valid revision is the effective review state." },
-        "supersedes_annotation_id": { "oneOf": [{ "$ref": "#/$defs/Identifier" }, { "type": "null" }] },
-        "schema_version": { "$ref": "#/$defs/SchemaVersion" }
-      }
+        "user_annotation_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "user_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "observation_candidate_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Monotonically increasing per candidate; assigned atomically when appending an annotation."
+        },
+        "action": {
+          "enum": [
+            "accept",
+            "edit",
+            "hold",
+            "reject"
+          ]
+        },
+        "edited_claim": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interpretation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/DateTime",
+          "description": "Server-recorded append time; the highest valid revision is the effective review state."
+        },
+        "supersedes_annotation_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersion"
+        },
+        "evidence_span_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/InternalId"
+          },
+          "description": "Evidence explicitly attached to or confirmed for the user-authored annotation; candidate evidence is not inherited automatically."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "edit"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "properties": {
+              "edited_claim": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
     },
     "ContentPart": {
       "type": "object",
-      "required": ["content_part_id", "type"],
+      "required": [
+        "content_part_id",
+        "type"
+      ],
       "properties": {
-        "content_part_id": { "$ref": "#/$defs/Identifier" },
-        "type": { "type": "string", "minLength": 1 },
-        "text": { "type": "string" },
-        "reference": { "type": ["string", "null"], "description": "Opaque reference for non-text content; not the content payload itself." }
+        "content_part_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string"
+        },
+        "reference": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Opaque reference for non-text content; not the content payload itself."
+        }
       },
       "additionalProperties": true
     },
     "Provenance": {
       "type": "object",
-      "required": ["source_locator", "record_index"],
+      "required": [
+        "source_locator",
+        "record_index"
+      ],
       "properties": {
-        "source_locator": { "type": "string", "minLength": 1 },
-        "record_index": { "type": "integer", "minimum": 0 },
-        "source_offsets": { "type": "object", "additionalProperties": { "type": ["integer", "string"] } }
+        "source_locator": {
+          "type": "string",
+          "minLength": 1
+        },
+        "record_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_offsets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "integer",
+              "string"
+            ]
+          }
+        }
       },
       "additionalProperties": false
     },
-    "Identifier": { "type": "string", "minLength": 1 },
-    "DateTime": { "type": "string", "format": "date-time" },
-    "SchemaVersion": { "const": "1" }
+    "Identifier": {
+      "type": "string",
+      "minLength": 1
+    },
+    "DateTime": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "SchemaVersion": {
+      "const": "1"
+    },
+    "InternalId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "Lowercase UUIDv7 internal identifier."
+    },
+    "SourceRecordLocator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conversation_id",
+        "record_index",
+        "parser_version"
+      ],
+      "properties": {
+        "conversation_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "record_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "parser_version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "description": "Import-scoped fallback locator for a source message without a source-provided ID."
+    },
+    "IdempotencyKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_import_id",
+        "operation",
+        "input_message_ids",
+        "parser_version",
+        "extractor_name",
+        "extractor_version",
+        "schema_version"
+      ],
+      "properties": {
+        "source_import_id": {
+          "$ref": "#/$defs/InternalId"
+        },
+        "operation": {
+          "const": "observation_extraction"
+        },
+        "input_message_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/InternalId"
+          }
+        },
+        "parser_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "extractor_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "extractor_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schema_version": {
+          "const": "1"
+        }
+      },
+      "description": "Composite replay key. Input message order is significant; repeated equal tuples map to the same result within the persistence scope."
+    },
+    "EventTime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "start",
+        "end",
+        "precision",
+        "source_expression"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "instant",
+            "interval",
+            "date",
+            "period",
+            "unknown"
+          ]
+        },
+        "start": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "precision": {
+          "enum": [
+            "millisecond",
+            "second",
+            "minute",
+            "hour",
+            "day",
+            "month",
+            "year",
+            "unknown"
+          ]
+        },
+        "source_expression": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "instant"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "end": {
+                "type": "null"
+              },
+              "precision": {
+                "enum": [
+                  "millisecond",
+                  "second"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "interval"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "end": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "precision": {
+                "enum": [
+                  "millisecond",
+                  "second",
+                  "minute",
+                  "hour",
+                  "day"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "date"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date"
+              },
+              "end": {
+                "type": "null"
+              },
+              "precision": {
+                "const": "day"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "period"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date"
+              },
+              "end": {
+                "type": "string",
+                "format": "date"
+              },
+              "precision": {
+                "enum": [
+                  "month",
+                  "year"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "unknown"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "start": {
+                "type": "null"
+              },
+              "end": {
+                "type": "null"
+              },
+              "precision": {
+                "const": "unknown"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Interval and period bounds use start-inclusive/end-exclusive semantics. Period bounds are calendar dates. Unknown time preserves source_expression without fabricated bounds."
+    }
   }
 }

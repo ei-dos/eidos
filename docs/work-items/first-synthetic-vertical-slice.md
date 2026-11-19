@@ -1,12 +1,12 @@
-# First synthetic vertical slice
+# Canonical v1 synthetic vertical slice
 
 ## Goal / non-goals
 
-Parse the approved synthetic conversation fixture, create one deterministic observation candidate, validate its evidence, append a separate synthetic review event, and check replay behavior. This task does not implement production ingestion, persistent storage, an API, a queue, or a model provider.
+Run the approved canonical v1 flow from exact synthetic source bytes through parsing, typed event-time preservation, deterministic candidate extraction, evidence validation, append-only review annotations, and idempotent replay. No production ingestion, persistent storage, API, queue, or model provider is included.
 
 ## Driver / reviewer
 
-- Driver: Integration Lead (current Codex session)
+- Driver: Integration Lead
 - Reviewer: Project owner
 
 ## Owned paths
@@ -15,33 +15,24 @@ Parse the approved synthetic conversation fixture, create one deterministic obse
 - `src/eidos/observations/`
 - `src/eidos/worker/`
 - `scripts/`
-- `tests/unit/`
-- `pyproject.toml`
-- `evals/fixtures/vertical-slice-synthetic-v1.json`
+- `tests/`
+- `evals/fixtures/`
 
 ## Contract input/output
 
-- Input: synthetic fixture format v1 in `evals/fixtures/vertical-slice-synthetic-v1.json`.
-- Output: `SourceImport`, `Message`, `ExtractionRun`, `ObservationCandidate`, `EvidenceSpan`, and `UserAnnotation` records conforming to canonical contract schema version `1`.
-- IDs and digest placeholders are fixture supplied; this implementation does not standardize production ID allocation or digest canonicalization.
-
-## Failure states
-
-Invalid fixture structure returns stable non-sensitive format codes. Invalid evidence is marked `invalid` and its candidate is quarantined. Reusing one synthetic idempotency key with different fixture input returns `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_INPUT`.
+- Input: synthetic v1 fixture manifest and its exact raw JSON source file.
+- Output: SourceImport, Message, ExtractionRun, ObservationCandidate, EvidenceSpan, and UserAnnotation records conforming to canonical schema v1.
+- Stable IDs are injected only by the synthetic fixture ID plan. Production ID generation is outside this demo.
 
 ## Acceptance evidence
 
-- All generated records validate against the v1 JSON Schema.
-- Both messages and their roles/order are preserved.
-- Only user-authored text can validate as direct evidence, with Unicode code-point half-open offsets into exact text.
-- The user annotation remains separate and append-only.
-- Same fixture replay returns the same result; a new extractor version creates a separate run and candidate.
-- Unit suite passes with synthetic data only.
+- All generated records validate against the canonical v1 JSON Schema and equal the golden records.
+- Raw byte and message digests match their documented inputs.
+- Missing source message IDs use a source-record locator without fabricating an ID.
+- Only user-authored text can validate as direct evidence; every declared span must validate or quarantine its candidate.
+- Annotations remain separate and append-only, with no implicit evidence links.
+- Identical replay returns the same result; a changed input under a reused key fails.
 
-## Privacy and security boundary
+## Privacy boundary
 
-All content is fabricated. No production personal record, credential, network provider, or persistent store is used.
-
-## Dependencies / integration order
-
-Contract v1 is approved. Parser -> fixture extractor/evidence validator -> worker composition -> golden contract validation.
+All content is fabricated. The fixture consent scope is illustrative and is not production authorization. No external provider or persistent store is used.
