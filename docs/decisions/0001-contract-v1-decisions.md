@@ -89,7 +89,9 @@ The complete error-code registry should be versioned with the API contract.
 
 ## 8. M1 input and duplicate-upload scope
 
-**Project-owner decision:** The M1 MVP accepts user-provided conversation exports only. Directly authored notes are deferred for a later decision. The first supported export format remains undecided.
+**Project-owner decision:** The M1 MVP accepts user-provided conversation exports only. Directly authored notes are deferred for a later decision. ChatGPT conversation export is the first target format.
+
+**Implementation note:** `docs/chatgpt-export-adapter.md` documents an experimental adapter for the community-inferred inner JSON shape. OpenAI documents the ZIP export envelope but not a stable inner message schema. Validate the adapter against an owner-approved export sample before processing personal records.
 
 Identical-upload handling is documented in Section 2. These decisions define product scope for the synthetic implementation; they do not establish production consent purposes, source eligibility beyond this MVP boundary, or retention policy.
 

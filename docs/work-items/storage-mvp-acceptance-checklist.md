@@ -36,6 +36,10 @@ This checklist does not select production consent purposes, source eligibility, 
 - [ ] **Failure privacy:** Expected storage/job failures expose stable non-sensitive codes and safe metadata; captured logs contain no source text, credentials, or provider payload. Do not put personal values into exception messages or database diagnostics surfaced to callers.
 - [ ] **Synthetic reproducibility:** Provide deterministic setup/teardown or isolated disposable database fixtures, synthetic-only data, documented commands, migration checks, and test results. Report each checklist item as pass, fail, blocked, or not covered with evidence; do not collapse results into an unapproved score.
 
+## Implementation checkpoint (2026-11-24)
+
+Commit `3acb969` adds a storage-only `ExtractionRun` lease/retry table and repository methods. Lease duration and retry bounds are caller-supplied; canonical contracts are unchanged. Python syntax compilation and diff checks passed, but the PostgreSQL integration suite has not been run. The retry/job-state acceptance item remains unchecked until lease expiry, reclaim, fencing, configured retry limits, cancellation, and tenant isolation are exercised against a disposable PostgreSQL database. Output persistence is not atomic with marking a run successful, so callers must persist outputs first.
+
 ## Failure states
 
 - Distinguish validation/authorization failures from retryable infrastructure failures and terminal failures using the agreed job contract.
