@@ -1,0 +1,176 @@
+"""Experimental adapter for observed ChatGPT conversation export JSON.
+
+The payload shape is community-inferred and is not an OpenAI-supported contract.
+Only text-only legacy ``mapping`` conversations are accepted; unsupported shapes
+fail closed so content is never silently dropped.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+import json
+from typing import Any
+
+from eidos.ingestion.synthetic import ImportFormatError, parse_synthetic_input
+
+
+def _active_path(conversation: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    mapping = conversation.get("mapping")
+    current = conversation.get("current_node")
+    if not isinstance(mapping, Mapping) or not isinstance(current, str):
+        raise ImportFormatError("UNSUPPORTED_CHATGPT_EXPORT_SHAPE")
+    path: list[Mapping[str, Any]] = []
+    visited: set[str] = set()
+    node_id: str | None = current
+    while node_id is not None:
+        if node_id in visited or node_id not in mapping:
+            raise ImportFormatError("INVALID_CHATGPT_MESSAGE_GRAPH")
+        visited.add(node_id)
+        node = mapping[node_id]
+        if not isinstance(node, Mapping):
+            raise ImportFormatError("INVALID_CHATGPT_MESSAGE_GRAPH")
+        path.append(node)
+        parent = node.get("parent")
+        if parent is not None and not isinstance(parent, str):
+            raise ImportFormatError("INVALID_CHATGPT_MESSAGE_GRAPH")
+        node_id = parent
+    path.reverse()
+    return path
+
+
+def _conversation_to_source(conversation: Mapping[str, Any]) -> dict[str, Any]:
+    conversation_id = conversation.get("conversation_id")
+    if not isinstance(conversation_id, str) or not conversation_id:
+        raise ImportFormatError("INVALID_CHATGPT_CONVERSATION")
+    messages: list[dict[str, Any]] = []
+    for node in _active_path(conversation):
+        message = node.get("message")
+        if message is None:
+            continue
+        if not isinstance(message, Mapping):
+            raise ImportFormatError("INVALID_CHATGPT_MESSAGE")
+        author = message.get("author")
+        content = message.get("content")
+        if not isinstance(author, Mapping) or not isinstance(author.get("role"), str):
+            raise ImportFormatError("INVALID_CHATGPT_MESSAGE")
+        if not isinstance(content, Mapping) or not isinstance(content.get("parts"), list):
+            raise ImportFormatError("UNSUPPORTED_CHATGPT_CONTENT")
+        parts: list[dict[str, str]] = []
+        for part in content["parts"]:
+            if not isinstance(part, str):
+                raise ImportFormatError("UNSUPPORTED_CHATGPT_CONTENT_PART")
+            parts.append({"type": "text", "text": part})
+        # Empty/tool-only nodes are structural events rather than message evidence.
+        if not parts:
+            continue
+        message_id = message.get("id")
+        if message_id is not None and not isinstance(message_id, str):
+            raise ImportFormatError("INVALID_CHATGPT_MESSAGE")
+        messages.append({
+            "source_message_id": message_id,
+            "role": author["role"],
+            "sequence": len(messages),
+            "content_parts": parts,
+        })
+    if not messages:
+        raise ImportFormatError("EMPTY_OR_INVALID_MESSAGE_LIST")
+    return {"conversation_id": conversation_id, "messages": messages}
+
+
+def parse_chatgpt_export_json(source_bytes: bytes) -> list[dict[str, Any]]:
+    """Return canonical-parser input sources for a ChatGPT ``conversations.json``.
+
+    Accepts a JSON array or one conversation object. ZIP unpacking and newer
+    payload variants are deliberately outside this initial adapter.
+    """
+    try:
+        payload = json.loads(source_bytes)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON") from error
+    if isinstance(payload, Mapping):
+        conversations = [payload]
+    elif isinstance(payload, list):
+        conversations = payload
+    else:
+        raise ImportFormatError("UNSUPPORTED_CHATGPT_EXPORT_SHAPE")
+    if not conversations:
+        raise ImportFormatError("EMPTY_CHATGPT_EXPORT")
+    sources: list[dict[str, Any]] = []
+    for conversation in conversations:
+        if not isinstance(conversation, Mapping):
+            raise ImportFormatError("INVALID_CHATGPT_CONVERSATION")
+        sources.append(_conversation_to_source(conversation))
+    return sources
+
+
+def parse_chatgpt_export_input(
+    source_bytes: bytes,
+    import_context: Mapping[str, Any],
+    parser: Mapping[str, Any],
+    id_plan: Mapping[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Normalize a whole JSON export as one file-level import.
+
+    IDs in ``id_plan`` are allocated in flattened conversation/message order.
+    Every resulting message references the same SourceImport and exact-file hash,
+    which preserves the approved identical-upload reuse boundary.
+    """
+    sources = parse_chatgpt_export_json(source_bytes)
+    total_messages = sum(len(source["messages"]) for source in sources)
+    message_ids = id_plan.get("message_ids")
+    part_ids = id_plan.get("content_part_ids")
+    if not isinstance(message_ids, list) or len(message_ids) != total_messages:
+        raise ImportFormatError("INVALID_MESSAGE_RECORD")
+    if not isinstance(part_ids, list) or len(part_ids) != total_messages:
+        raise ImportFormatError("INVALID_CONTENT_PART")
+
+    source_import: dict[str, Any] | None = None
+    all_messages: list[dict[str, Any]] = []
+    seen_message_ids: set[str] = set()
+    seen_part_ids: set[str] = set()
+    seen_source_ids: set[str] = set()
+    seen_conversation_ids: set[str] = set()
+    offset = 0
+    for source in sources:
+        conversation_id = source["conversation_id"]
+        if conversation_id in seen_conversation_ids:
+            raise ImportFormatError("DUPLICATE_CHATGPT_CONVERSATION_ID")
+        seen_conversation_ids.add(conversation_id)
+        count = len(source["messages"])
+        local_plan = {
+            "source_import_id": id_plan.get("source_import_id"),
+            "consent_record_id": id_plan.get("consent_record_id"),
+            "message_ids": message_ids[offset : offset + count],
+            "content_part_ids": part_ids[offset : offset + count],
+        }
+        current_import, current_messages = parse_synthetic_input(
+            source, import_context, source_bytes, parser, local_plan
+        )
+        if source_import is None:
+            source_import = current_import
+        elif source_import != current_import:
+            raise ImportFormatError("INCONSISTENT_CHATGPT_SOURCE_IMPORT")
+        for message, allocated_id, allocated_parts in zip(
+            current_messages,
+            local_plan["message_ids"],
+            local_plan["content_part_ids"],
+            strict=True,
+        ):
+            if allocated_id in seen_message_ids:
+                raise ImportFormatError("DUPLICATE_MESSAGE_ID")
+            seen_message_ids.add(allocated_id)
+            normalized_part_ids = [allocated_parts] if isinstance(allocated_parts, str) else allocated_parts
+            for part_id in normalized_part_ids:
+                if part_id in seen_part_ids:
+                    raise ImportFormatError("INVALID_CONTENT_PART")
+                seen_part_ids.add(part_id)
+            source_id = message["source_message_id"]
+            if source_id is not None:
+                if source_id in seen_source_ids:
+                    raise ImportFormatError("DUPLICATE_SOURCE_MESSAGE_ID")
+                seen_source_ids.add(source_id)
+        all_messages.extend(current_messages)
+        offset += count
+    if source_import is None:
+        raise ImportFormatError("EMPTY_CHATGPT_EXPORT")
+    return source_import, all_messages
