@@ -2,7 +2,8 @@
 
 The payload shape is community-inferred and is not an OpenAI-supported contract.
 Only text-only legacy ``mapping`` conversations are accepted; unsupported shapes
-fail closed so content is never silently dropped.
+and non-text parts fail closed. Structural nodes and empty-content events are
+intentionally omitted because they contain no supported text evidence.
 """
 
 from __future__ import annotations
