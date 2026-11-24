@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
@@ -919,37 +919,152 @@ class CanonicalStorage:
         ):
             raise StorageValidationError("INVALID_RUN_METRICS")
         with self._transaction(user_id) as connection:
-            updated = connection.execute(
-                """
-                UPDATE extraction_runs AS run
-                SET status = 'succeeded', finished_at = %s, failure_code = NULL, metrics = %s
-                FROM extraction_run_leases AS lease
-                WHERE run.user_id = %s
-                  AND run.extraction_run_id = %s
-                  AND run.status = 'running'
-                  AND lease.user_id = run.user_id
-                  AND lease.extraction_run_id = run.extraction_run_id
-                  AND lease.lease_owner = %s
-                  AND lease.lease_token = %s
-                  AND lease.lease_expires_at > clock_timestamp()
-                RETURNING run.extraction_run_id
-                """,
-                (
-                    finished_at,
-                    Jsonb(dict(metrics)),
-                    user_id,
-                    extraction_run_id,
-                    worker_id,
-                    lease_token,
-                ),
-            ).fetchone()
-            if updated is None:
-                raise LeaseLost("EXTRACTION_RUN_LEASE_LOST")
-            self._clear_extraction_run_lease(connection, user_id, extraction_run_id)
+            return self._complete_extraction_run(
+                connection,
+                user_id,
+                worker_id,
+                extraction_run_id,
+                lease_token,
+                finished_at=finished_at,
+                metrics=metrics,
+            )
+
+    @staticmethod
+    def _complete_extraction_run(
+        connection: psycopg.Connection[Any],
+        user_id: str,
+        worker_id: str,
+        extraction_run_id: str,
+        lease_token: str,
+        *,
+        finished_at: str,
+        metrics: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        updated = connection.execute(
+            """
+            UPDATE extraction_runs AS run
+            SET status = 'succeeded', finished_at = %s, failure_code = NULL, metrics = %s
+            FROM extraction_run_leases AS lease
+            WHERE run.user_id = %s
+              AND run.extraction_run_id = %s
+              AND run.status = 'running'
+              AND lease.user_id = run.user_id
+              AND lease.extraction_run_id = run.extraction_run_id
+              AND lease.lease_owner = %s
+              AND lease.lease_token = %s
+              AND lease.lease_expires_at > clock_timestamp()
+            RETURNING run.extraction_run_id
+            """,
+            (
+                finished_at,
+                Jsonb(dict(metrics)),
+                user_id,
+                extraction_run_id,
+                worker_id,
+                lease_token,
+            ),
+        ).fetchone()
+        if updated is None:
+            raise LeaseLost("EXTRACTION_RUN_LEASE_LOST")
+        CanonicalStorage._clear_extraction_run_lease(connection, user_id, extraction_run_id)
+        run = CanonicalStorage._get_extraction_run(connection, user_id, extraction_run_id)
+        if run is None:
+            raise RecordNotFound("EXTRACTION_RUN_NOT_FOUND")
+        return run
+
+    def persist_extraction_result(
+        self,
+        user_id: str,
+        worker_id: str,
+        extraction_run_id: str,
+        lease_token: str,
+        *,
+        candidates: Sequence[Mapping[str, Any]],
+        evidence_spans: Sequence[Mapping[str, Any]],
+        annotations: Sequence[Mapping[str, Any]],
+        finished_at: str,
+        metrics: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Persist one run's derived outputs and complete it in the same transaction."""
+        self._validate_lease_owner(user_id, worker_id)
+        _record_id({"extraction_run_id": extraction_run_id}, "extraction_run_id")
+        lease_token = _lease_token_value(lease_token)
+        if not isinstance(finished_at, str) or not finished_at:
+            raise StorageValidationError("INVALID_FINISHED_AT")
+        if not isinstance(metrics, Mapping) or any(
+            not isinstance(metric, (int, float))
+            or isinstance(metric, bool)
+            or not math.isfinite(float(metric))
+            for metric in metrics.values()
+        ):
+            raise StorageValidationError("INVALID_RUN_METRICS")
+
+        output_sets = {
+            "candidates": candidates,
+            "evidence_spans": evidence_spans,
+            "annotations": annotations,
+        }
+        owned: dict[str, list[dict[str, Any]]] = {}
+        for name, records in output_sets.items():
+            if isinstance(records, (str, bytes)) or not isinstance(records, Sequence):
+                raise StorageValidationError("INVALID_EXTRACTION_OUTPUTS")
+            owned[name] = [_owner_record(user_id, record) for record in records]
+
+        candidate_ids = {
+            _record_id(record, "observation_candidate_id") for record in owned["candidates"]
+        }
+        for candidate in owned["candidates"]:
+            if candidate.get("extraction_run_id") != extraction_run_id:
+                raise StorageValidationError("CANDIDATE_EXTRACTION_RUN_MISMATCH")
+            _record_id(candidate, "source_import_id")
+        for evidence in owned["evidence_spans"]:
+            _record_id(evidence, "evidence_span_id")
+            _record_id(evidence, "source_import_id")
+            _record_id(evidence, "message_id")
+            _record_id(evidence, "content_part_id")
+            if evidence.get("observation_candidate_id") not in candidate_ids:
+                raise StorageValidationError("EVIDENCE_CANDIDATE_NOT_IN_RESULT")
+        for annotation in owned["annotations"]:
+            _record_id(annotation, "user_annotation_id")
+            if annotation.get("observation_candidate_id") not in candidate_ids:
+                raise StorageValidationError("ANNOTATION_CANDIDATE_NOT_IN_RESULT")
+
+        stored_candidates: list[dict[str, Any]] = []
+        stored_evidence: list[dict[str, Any]] = []
+        stored_annotations: list[dict[str, Any]] = []
+        with self._transaction(user_id) as connection:
             run = self._get_extraction_run(connection, user_id, extraction_run_id)
             if run is None:
                 raise RecordNotFound("EXTRACTION_RUN_NOT_FOUND")
-            return run
+            for candidate in owned["candidates"]:
+                if candidate["source_import_id"] != run["source_import_id"]:
+                    raise StorageValidationError("CANDIDATE_SOURCE_IMPORT_MISMATCH")
+                stored_candidates.append(
+                    self._create_observation_candidate(connection, user_id, candidate)
+                )
+            for evidence in owned["evidence_spans"]:
+                if evidence["source_import_id"] != run["source_import_id"]:
+                    raise StorageValidationError("EVIDENCE_SOURCE_IMPORT_MISMATCH")
+                stored_evidence.append(self._create_evidence_span(connection, user_id, evidence))
+            for annotation in owned["annotations"]:
+                stored_annotations.append(
+                    self._append_user_annotation(connection, user_id, annotation)
+                )
+            completed_run = self._complete_extraction_run(
+                connection,
+                user_id,
+                worker_id,
+                extraction_run_id,
+                lease_token,
+                finished_at=finished_at,
+                metrics=metrics,
+            )
+            return {
+                "extraction_run": completed_run,
+                "observation_candidates": stored_candidates,
+                "evidence_spans": stored_evidence,
+                "user_annotations": stored_annotations,
+            }
 
     def fail_extraction_run(
         self,
@@ -1132,34 +1247,41 @@ class CanonicalStorage:
         _record_id(value, "source_import_id")
         _record_id(value, "extraction_run_id")
         with self._transaction(user_id) as connection:
-            connection.execute(
-                """
-                INSERT INTO observation_candidates (
-                    user_id, observation_candidate_id, source_import_id, extraction_run_id,
-                    dimension_id, dimension_registry_version, claim, epistemic_type,
-                    confidence, event_time, candidate_status, created_at, schema_version
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    user_id,
-                    candidate_id,
-                    value["source_import_id"],
-                    value["extraction_run_id"],
-                    value["dimension_id"],
-                    value["dimension_registry_version"],
-                    value["claim"],
-                    value["epistemic_type"],
-                    value["confidence"],
-                    _json_value(value["event_time"]),
-                    value["candidate_status"],
-                    value["created_at"],
-                    value["schema_version"],
-                ),
-            )
-            stored = self._get_observation_candidate(connection, user_id, candidate_id)
-            if stored is None:
-                raise RecordNotFound("OBSERVATION_CANDIDATE_NOT_FOUND")
-            return stored
+            return self._create_observation_candidate(connection, user_id, value)
+
+    @staticmethod
+    def _create_observation_candidate(
+        connection: psycopg.Connection[Any], user_id: str, value: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        candidate_id = _record_id(value, "observation_candidate_id")
+        connection.execute(
+            """
+            INSERT INTO observation_candidates (
+                user_id, observation_candidate_id, source_import_id, extraction_run_id,
+                dimension_id, dimension_registry_version, claim, epistemic_type,
+                confidence, event_time, candidate_status, created_at, schema_version
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                user_id,
+                candidate_id,
+                value["source_import_id"],
+                value["extraction_run_id"],
+                value["dimension_id"],
+                value["dimension_registry_version"],
+                value["claim"],
+                value["epistemic_type"],
+                value["confidence"],
+                _json_value(value["event_time"]),
+                value["candidate_status"],
+                value["created_at"],
+                value["schema_version"],
+            ),
+        )
+        stored = CanonicalStorage._get_observation_candidate(connection, user_id, candidate_id)
+        if stored is None:
+            raise RecordNotFound("OBSERVATION_CANDIDATE_NOT_FOUND")
+        return stored
 
     def get_observation_candidate(
         self, user_id: str, observation_candidate_id: str
@@ -1297,33 +1419,40 @@ class CanonicalStorage:
         for field in ("source_import_id", "observation_candidate_id", "message_id", "content_part_id"):
             _record_id(value, field)
         with self._transaction(user_id) as connection:
-            connection.execute(
-                """
-                INSERT INTO evidence_spans (
-                    user_id, evidence_span_id, source_import_id, observation_candidate_id,
-                    message_id, content_part_id, start_offset, end_offset, offset_unit,
-                    quote_digest, validation_status, schema_version
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    user_id,
-                    evidence_id,
-                    value["source_import_id"],
-                    value["observation_candidate_id"],
-                    value["message_id"],
-                    value["content_part_id"],
-                    value["start_offset"],
-                    value["end_offset"],
-                    value["offset_unit"],
-                    value["quote_digest"],
-                    value["validation_status"],
-                    value["schema_version"],
-                ),
-            )
-            stored = self._get_evidence_span(connection, user_id, evidence_id)
-            if stored is None:
-                raise RecordNotFound("EVIDENCE_SPAN_NOT_FOUND")
-            return stored
+            return self._create_evidence_span(connection, user_id, value)
+
+    @staticmethod
+    def _create_evidence_span(
+        connection: psycopg.Connection[Any], user_id: str, value: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        evidence_id = _record_id(value, "evidence_span_id")
+        connection.execute(
+            """
+            INSERT INTO evidence_spans (
+                user_id, evidence_span_id, source_import_id, observation_candidate_id,
+                message_id, content_part_id, start_offset, end_offset, offset_unit,
+                quote_digest, validation_status, schema_version
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                user_id,
+                evidence_id,
+                value["source_import_id"],
+                value["observation_candidate_id"],
+                value["message_id"],
+                value["content_part_id"],
+                value["start_offset"],
+                value["end_offset"],
+                value["offset_unit"],
+                value["quote_digest"],
+                value["validation_status"],
+                value["schema_version"],
+            ),
+        )
+        stored = CanonicalStorage._get_evidence_span(connection, user_id, evidence_id)
+        if stored is None:
+            raise RecordNotFound("EVIDENCE_SPAN_NOT_FOUND")
+        return stored
 
     def get_evidence_span(self, user_id: str, evidence_span_id: str) -> dict[str, Any] | None:
         _require_user(user_id)

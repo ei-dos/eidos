@@ -402,6 +402,61 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(exhausted["status"], "terminal_failed")
 
+    def test_extraction_outputs_commit_with_fenced_run_completion(self):
+        records = self.records
+        self.storage.create_source_import(self.user_id, records["source_import"])
+        for message in records["messages"]:
+            self.storage.create_message(self.user_id, message)
+        run = copy.deepcopy(records["extraction_run"])
+        run["status"] = "queued"
+        run["started_at"] = None
+        run["finished_at"] = None
+        self.storage.create_or_get_extraction_run(self.user_id, run)
+        lease = self.storage.claim_next_extraction_run(
+            self.user_id,
+            "worker-atomic-output",
+            lease_duration=timedelta(seconds=5),
+            retry_policy=RetryPolicy(
+                max_attempts=1,
+                base_delay=timedelta(milliseconds=1),
+                max_delay=timedelta(milliseconds=1),
+            ),
+        )
+        self.assertIsNotNone(lease)
+
+        kwargs = {
+            "candidates": records["observation_candidates"],
+            "evidence_spans": records["evidence_spans"],
+            "annotations": records["user_annotations"],
+            "finished_at": "2026-11-24T00:00:00Z",
+            "metrics": {},
+        }
+        with self.assertRaises(LeaseLost):
+            self.storage.persist_extraction_result(
+                self.user_id,
+                "worker-atomic-output",
+                run["extraction_run_id"],
+                str(uuid4()),
+                **kwargs,
+            )
+        self.assertIsNone(
+            self.storage.get_observation_candidate(
+                self.user_id, records["observation_candidates"][0]["observation_candidate_id"]
+            )
+        )
+
+        result = self.storage.persist_extraction_result(
+            self.user_id,
+            "worker-atomic-output",
+            run["extraction_run_id"],
+            lease.lease_token,
+            **kwargs,
+        )
+        self.assertEqual(result["extraction_run"]["status"], "succeeded")
+        self.assertEqual(result["observation_candidates"], records["observation_candidates"])
+        self.assertEqual(result["evidence_spans"], records["evidence_spans"])
+        self.assertEqual(result["user_annotations"], records["user_annotations"])
+
     def test_deletion_request_is_idempotent_fences_runs_and_never_claims_completion(self):
         records = self.records
         source_import = self.storage.create_source_import(self.user_id, records["source_import"])
