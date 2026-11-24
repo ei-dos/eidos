@@ -80,6 +80,7 @@ function statusTag(record) {
     accepted: ['approved', '내가 확인함'],
     held: ['held', '보류함'],
     rejected: ['rejected', '제외함'],
+    edited: ['approved', '내가 수정함'],
   };
   const [style, label] = labels[record.status];
   return `<span class="tag ${style}">${label}</span>`;
@@ -96,7 +97,7 @@ function renderCard(record) {
          <button class="action-button danger" data-action="rejected" data-id="${record.id}" type="button">제외</button>
        </div>`
     : `<div class="card-actions">
-         <span class="tag ${record.status === 'accepted' ? 'approved' : record.status}">${record.status === 'accepted' ? '내가 확인함' : record.status === 'held' ? '보류함' : '제외함'}</span>
+         <span class="tag ${record.status === 'accepted' || record.status === 'edited' ? 'approved' : record.status}">${record.status === 'accepted' ? '내가 확인함' : record.status === 'edited' ? '내가 수정함' : record.status === 'held' ? '보류함' : '제외함'}</span>
          <button class="action-button" data-action="undo" data-id="${record.id}" type="button">다시 검토</button>
        </div>`;
   const quote = escapeHtml(record.quote).replace('After my morning walk, I felt energized', 'After my morning walk, I felt <span class="quote-highlight">energized</span>');
@@ -105,9 +106,10 @@ function renderCard(record) {
     <article class="candidate-card" aria-labelledby="claim-${record.id}">
       <div class="candidate-topline"><span class="tag dimension">${dimensionName(record.dimension)}</span>${statusTag(record)}<span class="card-source"><span class="source-dot"></span>${record.source}</span></div>
       <h3 class="claim" id="claim-${record.id}">${escapeHtml(record.claim)}</h3>
-      <div class="evidence"><span class="evidence-label">${record.evidenceLabel}</span>“${quote}”</div>
+      ${record.userEdit ? `<div class="user-note"><span class="evidence-label">내가 수정한 문구 · 원본 관측과 별도</span>${escapeHtml(record.userEdit)}</div>` : ''}
+      <div class="evidence"><span class="evidence-label">${record.evidenceLabel} · 위 원본 관측의 근거</span>“${quote}”</div>
       <div class="card-meta"><span>◷ ${record.timeKnown ? `기록 시점 ${record.recordedDate}` : '사건 시점 미상'}</span><span class="meta-separator">·</span><span>사용자 메시지</span></div>
-      ${record.editing ? `<label class="sr-only" for="edit-${record.id}">관측 문구 수정</label><textarea class="edit-box" id="edit-${record.id}">${escapeHtml(record.claim)}</textarea><div class="card-actions"><button class="action-button primary" data-action="save-edit" data-id="${record.id}" type="button">수정 저장</button><button class="action-button" data-action="cancel-edit" data-id="${record.id}" type="button">취소</button></div>` : actionButtons}
+      ${record.editing ? `<label class="sr-only" for="edit-${record.id}">내 수정 문구</label><textarea class="edit-box" id="edit-${record.id}">${escapeHtml(record.userEdit ?? record.claim)}</textarea><div class="card-actions"><button class="action-button primary" data-action="save-edit" data-id="${record.id}" type="button">수정 저장</button><button class="action-button" data-action="cancel-edit" data-id="${record.id}" type="button">취소</button></div>` : actionButtons}
     </article>
   </div>`;
 }
@@ -164,9 +166,9 @@ timeline.addEventListener('click', (event) => {
   if (button.dataset.action === 'save-edit') {
     const editedClaim = document.querySelector(`#edit-${record.id}`).value.trim();
     if (!editedClaim) { showToast('문구를 입력해 주세요.'); return; }
-    record.claim = editedClaim;
+    record.userEdit = editedClaim;
     record.editing = false;
-    record.status = 'review';
+    record.status = 'edited';
     render();
     showToast('이 프로토타입 화면에서만 수정했어요.');
     return;
