@@ -18,7 +18,9 @@ python -m pytest tests/storage
 
 Integration tests apply migrations and require a disposable database named by `DATABASE_URL`. They skip when that variable is unset and remove their own synthetic tenant rows after each test. No test creates or manages a persistent PostgreSQL service.
 
-Within one tenant, an identical source content hash resolves to the existing import; different tenants retain separate imports. This import-level behavior is independent of extraction-run replay. The hash is integrity metadata, not anonymization. The MVP still has no production consent validation, destructive delete API, retention/deletion coordinator, RLS policy, or job table.
+Import-request replay and retention semantics are described in [Decision 0002](../../../docs/decisions/0002-import-intent-retention.md). The same tenant, idempotency key, and canonical request return one import; reusing the key with changed request data conflicts. A new upload intent creates a distinct import even when its source hash matches another import. Migration 004 stores immutable `accepted_at` and generated `retention_due_at = accepted_at + INTERVAL '1 year'`. The hash is integrity metadata, not anonymization or identity. The repository still has no production consent validation, destructive delete API, retention worker, purge coordinator, or production job orchestration.
+
+Migration 004 enables and forces RLS for tenant tables. Repository transactions set `eidos.tenant_id` locally; child rows and source imports become unreadable/unwritable to normal tenant roles after `deletion_pending`, `deleted`, or retention expiry. Deletion uses a transaction-local `eidos.operation=deletion_fence` transition path, constrained by a database trigger to a one-way status change; the context disappears at transaction end. RLS is not production authorization unless the authenticated API sets the tenant context and its database role is neither superuser, table owner with bypass, nor `BYPASSRLS`. A dedicated `eidos_maintenance` role is reserved in policy for purge/retention access but is not provisioned. No purge or retention worker exists.
 
 ## Extraction-run leases
 

@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import hashlib
+import json
 import math
 import re
 from typing import Any, Iterator
@@ -198,16 +200,69 @@ class CanonicalStorage:
             raise StorageValidationError("WORKER_ID_REQUIRED")
 
     @contextmanager
-    def _transaction(self) -> Iterator[psycopg.Connection[Any]]:
+    def _transaction(self, user_id: str) -> Iterator[psycopg.Connection[Any]]:
+        _require_user(user_id)
         with self._connect() as connection:
             with connection.transaction():
+                connection.execute(
+                    "SELECT set_config('eidos.tenant_id', %s, true)", (user_id,)
+                )
                 yield connection
 
-    def create_source_import(self, user_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
+    def create_source_import(
+        self,
+        user_id: str,
+        record: Mapping[str, Any],
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
         value = _owner_record(user_id, record)
         source_import_id = _record_id(value, "source_import_id")
         _record_id(value, "consent_record_id")
-        with self._transaction() as connection:
+        key_digest: str | None = None
+        request_digest: str | None = None
+        if idempotency_key is not None:
+            if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+                raise StorageValidationError("INVALID_IDEMPOTENCY_KEY")
+            key_digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+            request_fields = (
+                "source_type",
+                "source_content_hash",
+                "consent_record_id",
+                "consent_version",
+                "consent_scope_ids",
+                "consent_status",
+                "parser_name",
+                "parser_version",
+                "schema_version",
+            )
+            request = {key: value.get(key) for key in request_fields}
+            request_digest = hashlib.sha256(
+                json.dumps(request, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+        with self._transaction(user_id) as connection:
+            if key_digest is not None:
+                lock_name = f"{user_id}:{key_digest}"
+                connection.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                    (lock_name,),
+                )
+                prior = connection.execute(
+                    """
+                    SELECT source_import_id, request_digest
+                    FROM source_import_idempotency
+                    WHERE user_id = %s AND idempotency_key_digest = %s
+                    """,
+                    (user_id, key_digest),
+                ).fetchone()
+                if prior is not None:
+                    if prior[1] != request_digest:
+                        raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                    stored = self._get_source_import(connection, user_id, _string_id(prior[0]))
+                    if stored is None:
+                        raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+                    return stored
+
             cursor = connection.execute(
                 """
                 INSERT INTO source_imports (
@@ -243,36 +298,155 @@ class CanonicalStorage:
                 ),
             )
             inserted = cursor.fetchone() is not None
-            if inserted:
-                stored = self._get_source_import(connection, user_id, source_import_id)
-                if stored is None:
-                    raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
-                return stored
-
-            duplicate_id = connection.execute(
-                """
-                SELECT source_import_id FROM source_imports
-                WHERE user_id = %s AND source_content_hash = %s
-                """,
-                (user_id, value["source_content_hash"]),
-            ).fetchone()
-            if duplicate_id is not None:
-                existing_id = _string_id(duplicate_id[0])
-                stored = self._get_source_import(connection, user_id, existing_id)
-                if stored is None:
-                    raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
-                return stored
-
             stored = self._get_source_import(connection, user_id, source_import_id)
             if stored is None:
                 raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
-            if stored != value:
+            if not inserted and stored != value:
                 raise RecordConflict("SOURCE_IMPORT_ID_ALREADY_EXISTS")
+            if key_digest is not None:
+                connection.execute(
+                    """
+                    INSERT INTO source_import_idempotency (
+                        user_id, idempotency_key_digest, request_digest, source_import_id
+                    ) VALUES (%s, %s, %s, %s)
+                    """,
+                    (user_id, key_digest, request_digest, source_import_id),
+                )
             return stored
+
+    def get_source_import_retention(
+        self, user_id: str, source_import_id: str
+    ) -> dict[str, datetime] | None:
+        """Return the immutable acceptance and one-year retention timestamps."""
+        _require_user(user_id)
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
+        with self._transaction(user_id) as connection:
+            row = connection.execute(
+                """
+                SELECT accepted_at, retention_due_at
+                FROM source_imports
+                WHERE user_id = %s AND source_import_id = %s
+                """,
+                (user_id, source_import_id),
+            ).fetchone()
+            if row is None:
+                return None
+            return {"accepted_at": row[0], "retention_due_at": row[1]}
+
+    def request_source_import_deletion(
+        self, user_id: str, source_import_id: str
+    ) -> dict[str, Any] | None:
+        """Fence a tenant import and cancel active extraction leases atomically.
+
+        This starts deletion and blocks normal tenant access through RLS. It
+        does not purge data or mark the import deleted.
+        """
+        _require_user(user_id)
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
+        with self._transaction(user_id) as connection:
+            connection.execute(
+                "SELECT set_config('eidos.operation', 'deletion_fence', true)"
+            )
+            prior = connection.execute(
+                """
+                SELECT requested_at, status
+                FROM source_import_deletion_requests
+                WHERE user_id = %s AND source_import_id = %s
+                """,
+                (user_id, source_import_id),
+            ).fetchone()
+            if prior is not None:
+                return {
+                    "source_import_id": source_import_id,
+                    "status": prior[1],
+                    "requested_at": prior[0],
+                }
+
+            source = connection.execute(
+                """
+                SELECT status FROM source_imports
+                WHERE user_id = %s AND source_import_id = %s
+                FOR UPDATE
+                """,
+                (user_id, source_import_id),
+            ).fetchone()
+            if source is None:
+                prior = connection.execute(
+                    """
+                    SELECT requested_at, status
+                    FROM source_import_deletion_requests
+                    WHERE user_id = %s AND source_import_id = %s
+                    """,
+                    (user_id, source_import_id),
+                ).fetchone()
+                if prior is None:
+                    return None
+                return {
+                    "source_import_id": source_import_id,
+                    "status": prior[1],
+                    "requested_at": prior[0],
+                }
+
+            connection.execute(
+                """
+                UPDATE extraction_runs
+                SET status = 'cancelled',
+                    finished_at = to_char(clock_timestamp() AT TIME ZONE 'UTC',
+                        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                    failure_code = NULL
+                WHERE user_id = %s AND source_import_id = %s
+                  AND status IN ('queued', 'running', 'retryable_failed')
+                """,
+                (user_id, source_import_id),
+            )
+            connection.execute(
+                """
+                UPDATE extraction_run_leases AS lease
+                SET lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
+                    available_at = clock_timestamp()
+                FROM extraction_runs AS run
+                WHERE lease.user_id = run.user_id
+                  AND lease.extraction_run_id = run.extraction_run_id
+                  AND run.user_id = %s AND run.source_import_id = %s
+                """,
+                (user_id, source_import_id),
+            )
+            request = connection.execute(
+                """
+                INSERT INTO source_import_deletion_requests (user_id, source_import_id)
+                VALUES (%s, %s)
+                ON CONFLICT (user_id, source_import_id) DO NOTHING
+                RETURNING requested_at, status
+                """,
+                (user_id, source_import_id),
+            ).fetchone()
+            if request is None:
+                request = connection.execute(
+                    """
+                    SELECT requested_at, status
+                    FROM source_import_deletion_requests
+                    WHERE user_id = %s AND source_import_id = %s
+                    """,
+                    (user_id, source_import_id),
+                ).fetchone()
+            updated = connection.execute(
+                """
+                UPDATE source_imports SET status = 'deletion_pending'
+                WHERE user_id = %s AND source_import_id = %s
+                """,
+                (user_id, source_import_id),
+            )
+            if updated.rowcount != 1 or request is None:
+                raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+            return {
+                "source_import_id": source_import_id,
+                "status": request[1],
+                "requested_at": request[0],
+            }
 
     def get_source_import(self, user_id: str, source_import_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             return self._get_source_import(connection, user_id, source_import_id)
 
     @staticmethod
@@ -347,7 +521,7 @@ class CanonicalStorage:
         if not isinstance(provenance, Mapping):
             raise StorageValidationError("INVALID_PROVENANCE")
 
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             cursor = connection.execute(
                 """
                 INSERT INTO messages (
@@ -404,12 +578,12 @@ class CanonicalStorage:
 
     def get_message(self, user_id: str, message_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             return self._get_message(connection, user_id, message_id)
 
     def list_messages(self, user_id: str, source_import_id: str) -> list[dict[str, Any]]:
         _require_user(user_id)
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             rows = connection.execute(
                 "SELECT message_id FROM messages WHERE user_id = %s AND source_import_id = %s ORDER BY sequence, message_id",
                 (user_id, source_import_id),
@@ -473,7 +647,7 @@ class CanonicalStorage:
         replay_tuple = validate_replay_tuple(value)
         for message_id in value["input_message_ids"]:
             _record_id({"message_id": message_id}, "message_id")
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             cursor = connection.execute(
                 """
                 INSERT INTO extraction_runs (
@@ -561,7 +735,7 @@ class CanonicalStorage:
             raise StorageValidationError("RETRY_POLICY_REQUIRED")
 
         lease_token = uuid4()
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             exhausted = connection.execute(
                 """
                 UPDATE extraction_runs AS run
@@ -679,7 +853,7 @@ class CanonicalStorage:
         _record_id({"extraction_run_id": extraction_run_id}, "extraction_run_id")
         lease_token = _lease_token_value(lease_token)
         _positive_duration(lease_duration, "INVALID_LEASE_DURATION")
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             row = connection.execute(
                 """
                 UPDATE extraction_run_leases AS lease
@@ -732,7 +906,7 @@ class CanonicalStorage:
             for metric in metrics.values()
         ):
             raise StorageValidationError("INVALID_RUN_METRICS")
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             updated = connection.execute(
                 """
                 UPDATE extraction_runs AS run
@@ -793,7 +967,7 @@ class CanonicalStorage:
         if not isinstance(retryable, bool):
             raise StorageValidationError("INVALID_RETRYABLE_FLAG")
 
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             active = connection.execute(
                 """
                 SELECT run.attempt
@@ -855,7 +1029,7 @@ class CanonicalStorage:
         _record_id({"extraction_run_id": extraction_run_id}, "extraction_run_id")
         if not isinstance(finished_at, str) or not finished_at:
             raise StorageValidationError("INVALID_FINISHED_AT")
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             row = connection.execute(
                 """
                 UPDATE extraction_runs
@@ -893,7 +1067,7 @@ class CanonicalStorage:
 
     def get_extraction_run(self, user_id: str, extraction_run_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             return self._get_extraction_run(connection, user_id, extraction_run_id)
 
     @staticmethod
@@ -945,7 +1119,7 @@ class CanonicalStorage:
         candidate_id = _record_id(value, "observation_candidate_id")
         _record_id(value, "source_import_id")
         _record_id(value, "extraction_run_id")
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             connection.execute(
                 """
                 INSERT INTO observation_candidates (
@@ -979,13 +1153,13 @@ class CanonicalStorage:
         self, user_id: str, observation_candidate_id: str
     ) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             return self._get_observation_candidate(connection, user_id, observation_candidate_id)
 
     def list_candidate_exploration_records(self, user_id: str) -> list[dict[str, Any]]:
         """Return tenant-owned candidates with their evidence, source messages, times, and annotations."""
         _require_user(user_id)
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             candidate_ids = connection.execute(
                 """
                 SELECT observation_candidate_id
@@ -1110,7 +1284,7 @@ class CanonicalStorage:
         evidence_id = _record_id(value, "evidence_span_id")
         for field in ("source_import_id", "observation_candidate_id", "message_id", "content_part_id"):
             _record_id(value, field)
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             connection.execute(
                 """
                 INSERT INTO evidence_spans (
@@ -1141,7 +1315,7 @@ class CanonicalStorage:
 
     def get_evidence_span(self, user_id: str, evidence_span_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             return self._get_evidence_span(connection, user_id, evidence_span_id)
 
     @staticmethod
@@ -1187,7 +1361,7 @@ class CanonicalStorage:
             or len(set(evidence_ids)) != len(evidence_ids)
         ):
             raise StorageValidationError("INVALID_ANNOTATION_EVIDENCE_IDS")
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             return self._append_user_annotation(connection, user_id, value)
 
     def append_review_intent(
@@ -1219,7 +1393,7 @@ class CanonicalStorage:
                 "schema_version": "1",
             },
         )
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             candidate = connection.execute(
                 """
                 SELECT observation_candidate_id FROM observation_candidates
@@ -1333,7 +1507,7 @@ class CanonicalStorage:
         self, user_id: str, user_annotation_id: str
     ) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction() as connection:
+        with self._transaction(user_id) as connection:
             return self._get_user_annotation(connection, user_id, user_annotation_id)
 
     @staticmethod

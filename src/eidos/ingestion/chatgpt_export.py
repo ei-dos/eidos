@@ -222,8 +222,8 @@ def parse_chatgpt_export_input(
     """Normalize a whole JSON export as one file-level import.
 
     IDs in ``id_plan`` are allocated in flattened conversation/message order.
-    Every resulting message references the same SourceImport and exact-file hash,
-    which preserves the approved identical-upload reuse boundary.
+    Every resulting message references the upload intent's SourceImport and
+    exact-file hash. Storage request idempotency is separate from this parser.
     """
     sources = parse_chatgpt_export_file(source_bytes, archive_limits=archive_limits)
     total_messages = sum(len(source["messages"]) for source in sources)

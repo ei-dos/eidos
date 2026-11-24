@@ -22,9 +22,11 @@ covering the flattened messages across all conversations. For a ZIP, also pass a
 `ChatGPTExportLimits` value with caller-selected archive size, member count,
 per-conversation-file size, and total conversation data size bounds. It accepts
 `conversations.json` and numbered siblings, reads matching members in numeric
-order, and leaves other archive contents opaque. It creates one file-hash-based
-`SourceImport` and associates all normalized messages with that import, matching
-the approved same-tenant identical-upload reuse behavior.
+order, and leaves other archive contents opaque. It creates one `SourceImport`
+for the upload intent and associates all normalized messages with that import.
+The exact file hash is integrity metadata; retry reuse is handled by storage
+only when the same idempotency key and canonical request are supplied. A new
+upload intent creates a new import.
 
 The adapter does not establish consent or generate canonical record IDs. Callers
 must supply a verified import context and a complete canonical ID plan.

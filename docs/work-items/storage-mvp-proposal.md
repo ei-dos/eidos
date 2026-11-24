@@ -4,7 +4,7 @@
 
 Implement the first PostgreSQL persistence slice for canonical contract v1. Provide tenant-scoped repositories and durable source-to-annotation lineage while preserving exact source content needed to validate evidence offsets. This brief defines the engineering work and its acceptance evidence; it is not approval for production personal-data processing.
 
-Non-goals: production consent policy or authorization, physical deletion/retention policy, enabling RLS, API or worker orchestration, external object storage, production model-provider data, and non-PostgreSQL queue/vector/graph services. Identical uploads within one tenant resolve to the existing import, as decided by the project owner. Do not add a `jobs`, `consent_records`, or `feature_snapshots` table as part of this slice unless its owning workstream and the integrator approve the dependency.
+Non-goals: production consent policy or authorization, physical deletion/purge orchestration, API or worker orchestration, external object storage, production model-provider data, and non-PostgreSQL queue/vector/graph services. Current import intent and retention semantics are in [Decision 0002](../decisions/0002-import-intent-retention.md). Do not add a `jobs`, `consent_records`, or `feature_snapshots` table as part of this slice unless its owning workstream and the integrator approve the dependency.
 
 ## Driver / reviewer
 
@@ -64,7 +64,7 @@ If a gated decision is not resolved, implement only the independent repository/s
 
 - A fresh PostgreSQL database can be migrated to the agreed schema, and migration state is recorded using the approved runner/version convention.
 - All six canonical v1 entity types and their required fields round-trip through repositories without dropping nullable fields, schema versions, statuses, provenance, exact content-part ordering, event-time detail, or annotation evidence links.
-- UUIDv7 internal IDs and contract-scoped source identity rules are validated. Identical upload within a tenant returns the existing import; the same hash in a different tenant remains separate.
+- UUIDv7 internal IDs and contract-scoped source identity rules are validated. Same-key/same-request retries return the existing import; new upload intents are separate even when hashes match.
 
 ### Storage behavior and replay
 
@@ -99,4 +99,4 @@ Use synthetic contract fixtures only. Source text, claims, interpretations, cons
 
 ## Handoff notes
 
-This task brief records the approved same-tenant identical-upload behavior. Consent authorization, physical deletion/retention, and RLS remain owner/security decisions and are intentionally not settled here.
+This task brief predates [Decision 0002](../decisions/0002-import-intent-retention.md); that decision defines current import replay semantics. Production consent authorization and physical deletion/purge remain unimplemented.

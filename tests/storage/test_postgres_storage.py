@@ -4,8 +4,10 @@ import copy
 import json
 import os
 import unittest
+from datetime import timedelta
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import time
 from uuid import uuid4
 
 import psycopg
@@ -13,7 +15,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from psycopg.errors import ForeignKeyViolation
 
 from eidos.ingestion.synthetic import _message_digest
-from eidos.storage import CanonicalStorage, OwnershipError, RecordConflict, StorageValidationError
+from eidos.storage import CanonicalStorage, LeaseLost, OwnershipError, RecordConflict, RetryPolicy, StorageValidationError
 from eidos.storage.migrations import apply_migrations
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,6 +57,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                     "user_annotations",
                     "evidence_spans",
                     "observation_candidates",
+                    "extraction_run_leases",
                     "extraction_run_inputs",
                     "extraction_runs",
                     "message_content_parts",
@@ -109,7 +112,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             source_import,
         )
 
-    def test_identical_upload_reuses_import_within_tenant_only(self):
+    def test_identical_file_new_intents_create_independent_imports(self):
         original = self.records["source_import"]
         stored = self.storage.create_source_import(self.user_id, original)
 
@@ -117,7 +120,9 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         duplicate["source_import_id"] = "0196f456-789a-7123-8123-456789abc009"
         duplicate["recorded_at"] = "2026-02-01T10:00:00Z"
         duplicate["source_locator"] = "synthetic://reuploaded-file"
-        self.assertEqual(self.storage.create_source_import(self.user_id, duplicate), stored)
+        second = self.storage.create_source_import(self.user_id, duplicate)
+        self.assertNotEqual(second["source_import_id"], stored["source_import_id"])
+        self.assertEqual(second["source_content_hash"], stored["source_content_hash"])
 
         concurrent_duplicates = [copy.deepcopy(duplicate), copy.deepcopy(duplicate)]
         concurrent_duplicates[1]["source_import_id"] = "0196f456-789a-7123-8123-456789abc011"
@@ -128,7 +133,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                     concurrent_duplicates,
                 )
             )
-        self.assertEqual(duplicate_results, [stored, stored])
+        self.assertEqual(len({result["source_import_id"] for result in duplicate_results}), 2)
 
         other_tenant_record = copy.deepcopy(original)
         other_tenant_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc010"
@@ -143,6 +148,81 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                 self.user_id,
                 original | {"source_content_hash": "sha256:raw-v1:" + "b" * 64},
             )
+
+    def test_import_idempotency_and_retention_clock(self):
+        original = self.records["source_import"]
+        accepted = self.storage.create_source_import(
+            self.user_id, original, idempotency_key="request-1"
+        )
+        retry = copy.deepcopy(original)
+        retry["source_import_id"] = "0196f456-789a-7123-8123-456789abc012"
+        retry["source_locator"] = "synthetic://same-request-retry"
+        replayed = self.storage.create_source_import(
+            self.user_id, retry, idempotency_key="request-1"
+        )
+        self.assertEqual(replayed, accepted)
+
+        retention = self.storage.get_source_import_retention(
+            self.user_id, accepted["source_import_id"]
+        )
+        self.assertIsNotNone(retention)
+        self.assertEqual(
+            retention["retention_due_at"],
+            retention["accepted_at"].replace(year=retention["accepted_at"].year + 1),
+        )
+
+        changed = copy.deepcopy(retry)
+        changed["consent_version"] = "different-consent-version"
+        with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            self.storage.create_source_import(
+                self.user_id, changed, idempotency_key="request-1"
+            )
+
+        with self.assertRaises(psycopg.errors.RaiseException):
+            with psycopg.connect(DATABASE_URL) as connection:
+                connection.execute(
+                    "UPDATE source_imports SET accepted_at = accepted_at + INTERVAL '1 day' WHERE user_id = %s AND source_import_id = %s",
+                    (self.user_id, accepted["source_import_id"]),
+                )
+
+    def test_rls_is_enabled_and_forced_for_all_tenant_tables(self):
+        expected_tables = {
+            "source_imports",
+            "source_import_idempotency",
+            "source_import_deletion_requests",
+            "messages",
+            "message_content_parts",
+            "extraction_runs",
+            "extraction_run_inputs",
+            "extraction_run_leases",
+            "observation_candidates",
+            "evidence_spans",
+            "user_annotations",
+            "user_annotation_evidence_spans",
+        }
+        with psycopg.connect(DATABASE_URL) as connection:
+            rows = connection.execute(
+                "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = ANY(%s)",
+                (list(expected_tables),),
+            ).fetchall()
+        self.assertEqual({name for name, _, _ in rows}, expected_tables)
+        self.assertTrue(all(enabled and forced for _, enabled, forced in rows))
+
+    def test_concurrent_import_request_retries_resolve_to_one_import(self):
+        first = copy.deepcopy(self.records["source_import"])
+        second = copy.deepcopy(first)
+        second["source_import_id"] = "0196f456-789a-7123-8123-456789abc013"
+        requests = (first, second)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(
+                executor.map(
+                    lambda record: self.storage.create_source_import(
+                        self.user_id, record, idempotency_key="concurrent-import"
+                    ),
+                    requests,
+                )
+            )
+        self.assertEqual(results[0], results[1])
 
     def test_every_read_is_scoped_to_authenticated_user(self):
         records = self.records
@@ -238,6 +318,136 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(sum(created for _, created in results), 1)
         self.assertEqual(results[0][0], results[1][0])
+
+    def test_worker_lease_fencing_and_bounded_retry(self):
+        records = self.records
+        self.storage.create_source_import(self.user_id, records["source_import"])
+        for message in records["messages"]:
+            self.storage.create_message(self.user_id, message)
+
+        run = copy.deepcopy(records["extraction_run"])
+        run["status"] = "queued"
+        run["finished_at"] = None
+        run["failure_code"] = None
+        self.storage.create_or_get_extraction_run(self.user_id, run)
+        policy = RetryPolicy(max_attempts=2, base_delay=timedelta(milliseconds=5), max_delay=timedelta(milliseconds=10))
+        first = self.storage.claim_next_extraction_run(
+            self.user_id, "worker-a", lease_duration=timedelta(milliseconds=20), retry_policy=policy
+        )
+        self.assertIsNotNone(first)
+        time.sleep(0.03)
+        second = self.storage.claim_next_extraction_run(
+            self.user_id, "worker-b", lease_duration=timedelta(seconds=1), retry_policy=policy
+        )
+        self.assertIsNotNone(second)
+        self.assertNotEqual(first.lease_token, second.lease_token)
+        self.assertEqual(second.run["attempt"], 2)
+        with self.assertRaises(LeaseLost):
+            self.storage.complete_extraction_run(
+                self.user_id,
+                "worker-a",
+                run["extraction_run_id"],
+                first.lease_token,
+                finished_at="2026-11-24T00:00:00Z",
+                metrics={},
+            )
+        completed = self.storage.complete_extraction_run(
+            self.user_id,
+            "worker-b",
+            run["extraction_run_id"],
+            second.lease_token,
+            finished_at="2026-11-24T00:00:01Z",
+            metrics={},
+        )
+        self.assertEqual(completed["status"], "succeeded")
+
+        retry_run = copy.deepcopy(run)
+        retry_run["extraction_run_id"] = "0196f456-789a-7123-8123-456789abc014"
+        retry_run["extractor_version"] = "retry-test-v2"
+        retry_run["idempotency_key"] = dict(retry_run["idempotency_key"], extractor_version="retry-test-v2")
+        self.storage.create_or_get_extraction_run(self.user_id, retry_run)
+        claimed = self.storage.claim_next_extraction_run(
+            self.user_id, "worker-c", lease_duration=timedelta(seconds=1), retry_policy=policy
+        )
+        failed = self.storage.fail_extraction_run(
+            self.user_id,
+            "worker-c",
+            retry_run["extraction_run_id"],
+            claimed.lease_token,
+            finished_at="2026-11-24T00:00:02Z",
+            failure_code="TEMPORARY_STORAGE_FAILURE",
+            retryable=True,
+            retry_policy=policy,
+        )
+        self.assertEqual(failed["status"], "retryable_failed")
+        self.assertIsNone(
+            self.storage.claim_next_extraction_run(
+                self.user_id, "worker-d", lease_duration=timedelta(seconds=1), retry_policy=policy
+            )
+        )
+        time.sleep(0.02)
+        claimed = self.storage.claim_next_extraction_run(
+            self.user_id, "worker-d", lease_duration=timedelta(seconds=1), retry_policy=policy
+        )
+        self.assertEqual(claimed.run["attempt"], 2)
+        exhausted = self.storage.fail_extraction_run(
+            self.user_id,
+            "worker-d",
+            retry_run["extraction_run_id"],
+            claimed.lease_token,
+            finished_at="2026-11-24T00:00:03Z",
+            failure_code="TEMPORARY_STORAGE_FAILURE",
+            retryable=True,
+            retry_policy=policy,
+        )
+        self.assertEqual(exhausted["status"], "terminal_failed")
+
+    def test_deletion_request_is_idempotent_fences_runs_and_never_claims_completion(self):
+        records = self.records
+        source_import = self.storage.create_source_import(self.user_id, records["source_import"])
+        for message in records["messages"]:
+            self.storage.create_message(self.user_id, message)
+        run = copy.deepcopy(records["extraction_run"])
+        run["status"] = "queued"
+        run["finished_at"] = None
+        run["failure_code"] = None
+        self.storage.create_or_get_extraction_run(self.user_id, run)
+        claimed = self.storage.claim_next_extraction_run(
+            self.user_id,
+            "worker-delete-test",
+            lease_duration=timedelta(seconds=30),
+            retry_policy=RetryPolicy(max_attempts=3, base_delay=timedelta(seconds=1), max_delay=timedelta(seconds=4)),
+        )
+        self.assertIsNotNone(claimed)
+
+        deletion = self.storage.request_source_import_deletion(
+            self.user_id, source_import["source_import_id"]
+        )
+        self.assertEqual(deletion["status"], "pending")
+        self.assertEqual(
+            self.storage.request_source_import_deletion(self.user_id, source_import["source_import_id"]),
+            deletion,
+        )
+
+        self.assertEqual(
+            self.storage.get_extraction_run(self.user_id, run["extraction_run_id"])["status"],
+            "cancelled",
+        )
+        with self.assertRaises(LeaseLost):
+            self.storage.complete_extraction_run(
+                self.user_id,
+                "worker-delete-test",
+                run["extraction_run_id"],
+                claimed.lease_token,
+                finished_at="2026-11-24T00:00:00Z",
+                metrics={},
+            )
+        with self.assertRaises(psycopg.errors.RaiseException):
+            with psycopg.connect(DATABASE_URL) as connection:
+                connection.execute(
+                    "UPDATE source_imports SET status = 'deleted' WHERE user_id = %s AND source_import_id = %s",
+                    (self.user_id, source_import["source_import_id"]),
+                )
 
     def test_content_parts_keep_order_and_extensions_for_evidence_links(self):
         records = self.records
