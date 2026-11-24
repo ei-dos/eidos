@@ -19,3 +19,9 @@ python -m pytest tests/storage
 Integration tests apply migrations and require a disposable database named by `DATABASE_URL`. They skip when that variable is unset and remove their own synthetic tenant rows after each test. No test creates or manages a persistent PostgreSQL service.
 
 Within one tenant, an identical source content hash resolves to the existing import; different tenants retain separate imports. This import-level behavior is independent of extraction-run replay. The hash is integrity metadata, not anonymization. The MVP still has no production consent validation, destructive delete API, retention/deletion coordinator, RLS policy, or job table.
+
+## Extraction-run leases
+
+Migration `003_extraction_run_leases.sql` adds internal lease metadata for the existing canonical `ExtractionRun` state machine; it does not introduce a shared Job entity. Claims are scoped to a required `user_id`, use PostgreSQL row locking, and return an opaque fencing token. Renew, complete, and fail operations require the current worker ID and token. Cancellation clears an active lease and prevents stale workers from completing the run.
+
+Callers must supply a `RetryPolicy` (`max_attempts`, `base_delay`, and `max_delay`) and a positive lease duration explicitly. There are no implicit retry or lease bounds. The lease API manages run state only; callers must persist outputs before marking a run successful. Atomic output persistence with run completion and full worker orchestration remain outside this storage primitive.

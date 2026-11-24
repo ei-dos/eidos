@@ -5,8 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+import math
+import re
 from typing import Any, Iterator
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -32,6 +36,73 @@ class RecordConflict(StorageError):
 
 class StorageValidationError(StorageError):
     """Raised when a canonical record is internally inconsistent."""
+
+
+class LeaseLost(StorageError):
+    """Raised when a lease token is missing, expired, or superseded."""
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    """Explicit attempt and delay bounds supplied by the worker configuration."""
+
+    max_attempts: int
+    base_delay: timedelta
+    max_delay: timedelta
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.max_attempts, int)
+            or isinstance(self.max_attempts, bool)
+            or self.max_attempts < 1
+        ):
+            raise StorageValidationError("INVALID_MAX_ATTEMPTS")
+        if (
+            not isinstance(self.base_delay, timedelta)
+            or not isinstance(self.max_delay, timedelta)
+            or self.base_delay <= timedelta(0)
+            or self.max_delay < self.base_delay
+        ):
+            raise StorageValidationError("INVALID_RETRY_DELAY_BOUNDS")
+
+    def delay_for_attempt(self, attempt: int) -> timedelta:
+        """Return capped exponential delay; no implicit retry values are provided."""
+        if not isinstance(attempt, int) or isinstance(attempt, bool) or attempt < 1:
+            raise StorageValidationError("INVALID_ATTEMPT")
+        delay = self.base_delay
+        for _ in range(attempt - 1):
+            if delay >= self.max_delay:
+                break
+            delay = self.max_delay if delay >= self.max_delay - delay else delay + delay
+        return delay
+
+
+@dataclass(frozen=True)
+class ExtractionRunLease:
+    """A claimed run and its private fencing token."""
+
+    run: dict[str, Any]
+    lease_owner: str
+    lease_token: str
+    lease_expires_at: datetime
+
+
+def _positive_duration(value: timedelta, error_code: str) -> timedelta:
+    if not isinstance(value, timedelta) or value <= timedelta(0):
+        raise StorageValidationError(error_code)
+    return value
+
+
+def _lease_token_value(value: str) -> str:
+    if not isinstance(value, str):
+        raise StorageValidationError("INVALID_LEASE_TOKEN")
+    try:
+        parsed = UUID(value)
+    except ValueError as error:
+        raise StorageValidationError("INVALID_LEASE_TOKEN") from error
+    if str(parsed) != value:
+        raise StorageValidationError("INVALID_LEASE_TOKEN")
+    return value
 
 
 def validate_replay_tuple(run: Mapping[str, Any]) -> dict[str, Any]:
@@ -119,6 +190,12 @@ class CanonicalStorage:
             self._connect = lambda: psycopg.connect(database_url)
         else:
             self._connect = connect
+
+    @staticmethod
+    def _validate_lease_owner(user_id: str, worker_id: str) -> None:
+        _require_user(user_id)
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise StorageValidationError("WORKER_ID_REQUIRED")
 
     @contextmanager
     def _transaction(self) -> Iterator[psycopg.Connection[Any]]:
@@ -441,6 +518,13 @@ class CanonicalStorage:
                         """,
                         (user_id, run_id, source_import_id, message_id, ordinal),
                     )
+                connection.execute(
+                    """
+                    INSERT INTO extraction_run_leases (user_id, extraction_run_id)
+                    VALUES (%s, %s)
+                    """,
+                    (user_id, run_id),
+                )
             else:
                 existing = connection.execute(
                     """
@@ -456,6 +540,356 @@ class CanonicalStorage:
             if stored is None:
                 raise RecordNotFound("EXTRACTION_RUN_NOT_FOUND")
             return stored, inserted
+
+    def claim_next_extraction_run(
+        self,
+        user_id: str,
+        worker_id: str,
+        *,
+        lease_duration: timedelta,
+        retry_policy: RetryPolicy,
+    ) -> ExtractionRunLease | None:
+        """Claim one available run for this tenant with a fencing token.
+
+        The configured maximum attempt count is enforced for both explicit
+        retries and expired running leases. The initial queued attempt uses its
+        existing attempt number; every later claim advances it.
+        """
+        self._validate_lease_owner(user_id, worker_id)
+        _positive_duration(lease_duration, "INVALID_LEASE_DURATION")
+        if not isinstance(retry_policy, RetryPolicy):
+            raise StorageValidationError("RETRY_POLICY_REQUIRED")
+
+        lease_token = uuid4()
+        with self._transaction() as connection:
+            exhausted = connection.execute(
+                """
+                UPDATE extraction_runs AS run
+                SET status = 'terminal_failed',
+                    finished_at = to_char(clock_timestamp() AT TIME ZONE 'UTC',
+                        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                    failure_code = 'RETRY_LIMIT_EXHAUSTED'
+                FROM extraction_run_leases AS lease
+                WHERE run.user_id = %s
+                  AND lease.user_id = run.user_id
+                  AND lease.extraction_run_id = run.extraction_run_id
+                  AND (
+                      (run.status = 'queued' AND run.attempt > %s AND lease.lease_token IS NULL)
+                      OR (run.status = 'retryable_failed' AND run.attempt >= %s AND lease.lease_token IS NULL)
+                      OR (run.status = 'running' AND run.attempt >= %s
+                          AND (lease.lease_token IS NULL OR lease.lease_expires_at <= clock_timestamp()))
+                  )
+                RETURNING run.extraction_run_id
+                """,
+                (
+                    user_id,
+                    retry_policy.max_attempts,
+                    retry_policy.max_attempts,
+                    retry_policy.max_attempts,
+                ),
+            ).fetchall()
+            for (exhausted_run_id,) in exhausted:
+                connection.execute(
+                    """
+                    UPDATE extraction_run_leases
+                    SET lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
+                        available_at = clock_timestamp()
+                    WHERE user_id = %s AND extraction_run_id = %s
+                    """,
+                    (user_id, exhausted_run_id),
+                )
+
+            candidate = connection.execute(
+                """
+                SELECT run.extraction_run_id, run.status, run.attempt
+                FROM extraction_runs AS run
+                JOIN extraction_run_leases AS lease
+                  ON lease.user_id = run.user_id
+                 AND lease.extraction_run_id = run.extraction_run_id
+                WHERE run.user_id = %s
+                  AND lease.available_at <= clock_timestamp()
+                  AND (
+                      (run.status = 'queued' AND run.attempt <= %s AND lease.lease_token IS NULL)
+                      OR (run.status = 'retryable_failed' AND run.attempt < %s AND lease.lease_token IS NULL)
+                      OR (run.status = 'running' AND run.attempt < %s
+                          AND (lease.lease_token IS NULL OR lease.lease_expires_at <= clock_timestamp()))
+                  )
+                ORDER BY lease.available_at, run.extraction_run_id
+                LIMIT 1
+                FOR UPDATE OF run, lease SKIP LOCKED
+                """,
+                (
+                    user_id,
+                    retry_policy.max_attempts,
+                    retry_policy.max_attempts,
+                    retry_policy.max_attempts,
+                ),
+            ).fetchone()
+            if candidate is None:
+                return None
+
+            run_id, previous_status, attempt = candidate
+            run_id = _string_id(run_id)
+            next_attempt = attempt if previous_status == "queued" else attempt + 1
+            connection.execute(
+                """
+                UPDATE extraction_runs
+                SET status = 'running', attempt = %s,
+                    started_at = to_char(clock_timestamp() AT TIME ZONE 'UTC',
+                        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                    finished_at = NULL, failure_code = NULL
+                WHERE user_id = %s AND extraction_run_id = %s
+                """,
+                (next_attempt, user_id, run_id),
+            )
+            lease = connection.execute(
+                """
+                UPDATE extraction_run_leases
+                SET lease_owner = %s, lease_token = %s,
+                    lease_expires_at = clock_timestamp() + %s,
+                    available_at = clock_timestamp() + %s
+                WHERE user_id = %s AND extraction_run_id = %s
+                RETURNING lease_expires_at
+                """,
+                (worker_id, lease_token, lease_duration, lease_duration, user_id, run_id),
+            ).fetchone()
+            if lease is None:
+                raise RecordNotFound("EXTRACTION_RUN_LEASE_NOT_FOUND")
+            run = self._get_extraction_run(connection, user_id, run_id)
+            if run is None:
+                raise RecordNotFound("EXTRACTION_RUN_NOT_FOUND")
+            return ExtractionRunLease(
+                run=run,
+                lease_owner=worker_id,
+                lease_token=str(lease_token),
+                lease_expires_at=lease[0],
+            )
+
+    def renew_extraction_run_lease(
+        self,
+        user_id: str,
+        worker_id: str,
+        extraction_run_id: str,
+        lease_token: str,
+        *,
+        lease_duration: timedelta,
+    ) -> datetime:
+        """Renew a live lease; expired or superseded workers are fenced out."""
+        self._validate_lease_owner(user_id, worker_id)
+        _record_id({"extraction_run_id": extraction_run_id}, "extraction_run_id")
+        lease_token = _lease_token_value(lease_token)
+        _positive_duration(lease_duration, "INVALID_LEASE_DURATION")
+        with self._transaction() as connection:
+            row = connection.execute(
+                """
+                UPDATE extraction_run_leases AS lease
+                SET lease_expires_at = clock_timestamp() + %s,
+                    available_at = clock_timestamp() + %s
+                FROM extraction_runs AS run
+                WHERE lease.user_id = %s
+                  AND lease.extraction_run_id = %s
+                  AND lease.lease_owner = %s
+                  AND lease.lease_token = %s
+                  AND lease.lease_expires_at > clock_timestamp()
+                  AND run.user_id = lease.user_id
+                  AND run.extraction_run_id = lease.extraction_run_id
+                  AND run.status = 'running'
+                RETURNING lease.lease_expires_at
+                """,
+                (
+                    lease_duration,
+                    lease_duration,
+                    user_id,
+                    extraction_run_id,
+                    worker_id,
+                    lease_token,
+                ),
+            ).fetchone()
+            if row is None:
+                raise LeaseLost("EXTRACTION_RUN_LEASE_LOST")
+            return row[0]
+
+    def complete_extraction_run(
+        self,
+        user_id: str,
+        worker_id: str,
+        extraction_run_id: str,
+        lease_token: str,
+        *,
+        finished_at: str,
+        metrics: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Mark a live leased run successful after its outputs are persisted."""
+        self._validate_lease_owner(user_id, worker_id)
+        _record_id({"extraction_run_id": extraction_run_id}, "extraction_run_id")
+        lease_token = _lease_token_value(lease_token)
+        if not isinstance(finished_at, str) or not finished_at:
+            raise StorageValidationError("INVALID_FINISHED_AT")
+        if not isinstance(metrics, Mapping) or any(
+            not isinstance(metric, (int, float))
+            or isinstance(metric, bool)
+            or not math.isfinite(float(metric))
+            for metric in metrics.values()
+        ):
+            raise StorageValidationError("INVALID_RUN_METRICS")
+        with self._transaction() as connection:
+            updated = connection.execute(
+                """
+                UPDATE extraction_runs AS run
+                SET status = 'succeeded', finished_at = %s, failure_code = NULL, metrics = %s
+                FROM extraction_run_leases AS lease
+                WHERE run.user_id = %s
+                  AND run.extraction_run_id = %s
+                  AND run.status = 'running'
+                  AND lease.user_id = run.user_id
+                  AND lease.extraction_run_id = run.extraction_run_id
+                  AND lease.lease_owner = %s
+                  AND lease.lease_token = %s
+                  AND lease.lease_expires_at > clock_timestamp()
+                RETURNING run.extraction_run_id
+                """,
+                (
+                    finished_at,
+                    Jsonb(dict(metrics)),
+                    user_id,
+                    extraction_run_id,
+                    worker_id,
+                    lease_token,
+                ),
+            ).fetchone()
+            if updated is None:
+                raise LeaseLost("EXTRACTION_RUN_LEASE_LOST")
+            self._clear_extraction_run_lease(connection, user_id, extraction_run_id)
+            run = self._get_extraction_run(connection, user_id, extraction_run_id)
+            if run is None:
+                raise RecordNotFound("EXTRACTION_RUN_NOT_FOUND")
+            return run
+
+    def fail_extraction_run(
+        self,
+        user_id: str,
+        worker_id: str,
+        extraction_run_id: str,
+        lease_token: str,
+        *,
+        finished_at: str,
+        failure_code: str | None,
+        retryable: bool,
+        retry_policy: RetryPolicy,
+    ) -> dict[str, Any]:
+        """Record failure and schedule a retry using only the supplied policy."""
+        self._validate_lease_owner(user_id, worker_id)
+        _record_id({"extraction_run_id": extraction_run_id}, "extraction_run_id")
+        lease_token = _lease_token_value(lease_token)
+        if not isinstance(finished_at, str) or not finished_at:
+            raise StorageValidationError("INVALID_FINISHED_AT")
+        if not isinstance(retry_policy, RetryPolicy):
+            raise StorageValidationError("RETRY_POLICY_REQUIRED")
+        if failure_code is not None and (
+            not isinstance(failure_code, str)
+            or re.fullmatch(r"[A-Z][A-Z0-9_]*", failure_code) is None
+        ):
+            raise StorageValidationError("INVALID_FAILURE_CODE")
+        if not isinstance(retryable, bool):
+            raise StorageValidationError("INVALID_RETRYABLE_FLAG")
+
+        with self._transaction() as connection:
+            active = connection.execute(
+                """
+                SELECT run.attempt
+                FROM extraction_runs AS run
+                JOIN extraction_run_leases AS lease
+                  ON lease.user_id = run.user_id
+                 AND lease.extraction_run_id = run.extraction_run_id
+                WHERE run.user_id = %s
+                  AND run.extraction_run_id = %s
+                  AND run.status = 'running'
+                  AND lease.lease_owner = %s
+                  AND lease.lease_token = %s
+                  AND lease.lease_expires_at > clock_timestamp()
+                FOR UPDATE OF run, lease
+                """,
+                (user_id, extraction_run_id, worker_id, lease_token),
+            ).fetchone()
+            if active is None:
+                raise LeaseLost("EXTRACTION_RUN_LEASE_LOST")
+            attempt = active[0]
+            will_retry = retryable and attempt < retry_policy.max_attempts
+            if will_retry:
+                delay = retry_policy.delay_for_attempt(attempt)
+                status = "retryable_failed"
+            else:
+                delay = timedelta(0)
+                status = "terminal_failed"
+
+            updated = connection.execute(
+                """
+                UPDATE extraction_runs
+                SET status = %s, finished_at = %s, failure_code = %s
+                WHERE user_id = %s AND extraction_run_id = %s AND status = 'running'
+                RETURNING extraction_run_id
+                """,
+                (status, finished_at, failure_code, user_id, extraction_run_id),
+            ).fetchone()
+            if updated is None:
+                raise LeaseLost("EXTRACTION_RUN_LEASE_LOST")
+            connection.execute(
+                """
+                UPDATE extraction_run_leases
+                SET lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
+                    available_at = clock_timestamp() + %s
+                WHERE user_id = %s AND extraction_run_id = %s
+                """,
+                (delay, user_id, extraction_run_id),
+            )
+            run = self._get_extraction_run(connection, user_id, extraction_run_id)
+            if run is None:
+                raise RecordNotFound("EXTRACTION_RUN_NOT_FOUND")
+            return run
+
+    def cancel_extraction_run(
+        self, user_id: str, extraction_run_id: str, *, finished_at: str
+    ) -> dict[str, Any]:
+        """Cancel a nonterminal run and invalidate any outstanding lease."""
+        _require_user(user_id)
+        _record_id({"extraction_run_id": extraction_run_id}, "extraction_run_id")
+        if not isinstance(finished_at, str) or not finished_at:
+            raise StorageValidationError("INVALID_FINISHED_AT")
+        with self._transaction() as connection:
+            row = connection.execute(
+                """
+                UPDATE extraction_runs
+                SET status = 'cancelled', finished_at = %s
+                WHERE user_id = %s AND extraction_run_id = %s
+                  AND status IN ('queued', 'running', 'retryable_failed')
+                RETURNING extraction_run_id
+                """,
+                (finished_at, user_id, extraction_run_id),
+            ).fetchone()
+            if row is None:
+                existing = self._get_extraction_run(connection, user_id, extraction_run_id)
+                if existing is None:
+                    raise RecordNotFound("EXTRACTION_RUN_NOT_FOUND")
+                return existing
+            self._clear_extraction_run_lease(connection, user_id, extraction_run_id)
+            cancelled = self._get_extraction_run(connection, user_id, extraction_run_id)
+            if cancelled is None:
+                raise RecordNotFound("EXTRACTION_RUN_NOT_FOUND")
+            return cancelled
+
+    @staticmethod
+    def _clear_extraction_run_lease(
+        connection: psycopg.Connection[Any], user_id: str, extraction_run_id: str
+    ) -> None:
+        connection.execute(
+            """
+            UPDATE extraction_run_leases
+            SET lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
+                available_at = clock_timestamp()
+            WHERE user_id = %s AND extraction_run_id = %s
+            """,
+            (user_id, extraction_run_id),
+        )
 
     def get_extraction_run(self, user_id: str, extraction_run_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
