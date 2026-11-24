@@ -31,7 +31,7 @@ Do not choose availability, latency, queue, deletion, restore, or error-rate obj
 3. Set alert thresholds from the approved objectives and measured capacity; name an alert owner and response expectation.
 4. Review false positives and missed incidents during a controlled exercise before enabling paging.
 
-No numeric targets or response windows are set by this runbook.
+No numeric service SLO or response windows are set by this runbook. The approved cost guardrail is a warning at 70% and a stop on nonessential paid processing at 100% of a monthly hard spend cap. That cap must be set from workload measurements and vendor quotes; no metering, alert, or stop control is implemented yet.
 
 ## Incident handling
 

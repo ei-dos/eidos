@@ -2,6 +2,18 @@
 
 **Status:** In progress; M7 is not complete.
 
+## Approved gates and current readiness
+
+The owner approved the ADR recommended defaults as final policy on 2026-11-24. These are acceptance criteria, not evidence of implementation:
+
+- Mapping: Korean and English contextual gold sets of 200 examples each, two independent annotators, and held-out precision@1 with the 95% Wilson lower bound at or above 0.85 for high-confidence automatic display. No gold set or mapping implementation/evaluation is present in this repository.
+- Retry: at most five transient retries. The lease primitive enforces up to six total attempts (initial attempt plus five retries) and full jitter; production failure classification and orchestration remain absent.
+- Spend: warn at 70% and stop nonessential paid processing at 100% of an approved monthly hard cap. The control is approved, but the cap, vendor quote, metering, warning, and stop mechanism are not present.
+- Pilot: at most 10 participants in two cohorts of five; require at least 8/10 to complete the core journey and explain evidence/uncertainty, deletion proof for every participant, and zero severe privacy/security incidents. No pilot is authorized before M7 approval and immediate physical purge/restore evidence.
+- Data boundary: synthetic data only until an eligible backup configuration proves immediate physical deletion and a restore rehearsal proves deleted data cannot reappear. No provider or rehearsal evidence exists.
+
+Approved source defaults are WordNet 3.0 for the English layer, ConceptNet 5.7.0 allowlisted by edge rights, OMW only after resource-level license and Korean coverage checks, SUMO held out of MVP, and no approved statistical baseline corpus. Repository code contains no approved source/license manifest or M4 mapping/RDF/Differential implementation. These remain upstream evidence and implementation gates; this page does not declare them complete.
+
 ## Evidence checked
 
 The current M7 Notion page defines service authentication and tenant isolation/RLS, secret/key handling, sensitive-data logging controls, worker fencing/retry, retention/deletion, backup/restore, incident/support procedures, SLO/SLI, deployment/rollback rehearsal, and operational ownership as the scope. The system design, PostgreSQL model, API contract, privacy/deletion design, and ingestion state machine pages were read on 2026-11-24. Their proposed schemas and runbooks are not treated as implemented evidence.
@@ -25,7 +37,18 @@ Before this work, repository inspection found PostgreSQL migrations 001–003, c
 - A backup provider whose configuration supports immediate physical deletion, plus isolated restore/deletion rehearsal. No provider is selected.
 - Worker orchestration and atomic output/state/outbox persistence; lease expiry, bounded retry, stale-worker fencing, and deletion cancellation passed focused local PostgreSQL integration tests, but still need deployed-worker fault tests.
 - Content-safe application logs, metrics/traces, dashboards, alerts, capacity and failure-injection evidence in a deployed environment.
-- Candidate SLI definitions are in the runbook, but cannot be instrumented without service events. Numeric SLOs, thresholds, owners, and response windows require measured load and an operating team; none are selected here.
+- Candidate SLI definitions are in the runbook, but cannot be instrumented without service events. Numeric SLOs and the monthly hard spend cap require measured load and vendor quotes; the approved 70% warning/100% nonessential-spend stop rule still needs metering and enforcement. Owners and response windows also need an operating team.
 - Incident, escalation, support, migration/rollback and release runbooks tied to actual deployment controls and named owners.
 
 M7 stays open until these controls are deployed and the evidence in the current Notion M7 exit gate is recorded and approved. No M8/pilot authorization follows from this work.
+
+## Next implementation order
+
+1. Keep production/pilot ingestion disabled; select and verify a backup provider/configuration that physically purges immediately, then run an isolated restore/deletion rehearsal before handling any personal data.
+2. Implement a durable deletion manifest and retention/purge coordinator with idempotent per-target progress and evidence; keep completion impossible until every configured target, including backup/restore paths, has verified receipts.
+3. Add authenticated service/API tenant derivation, least-privilege runtime roles, and end-to-end read/new-job/provider-dispatch fencing; verify role grants and tenant isolation in a deployment-like environment.
+4. Add worker orchestration, explicit transient/permanent classification, privacy-safe telemetry, retry-exhaustion alerting, and atomic output/state/outbox handling; exercise cancellation and partial failure.
+5. After representative load and provider quotes, implement SLI metering, the approved 70% warning/100% nonessential-spend stop, then approve numeric SLOs and a monthly cap before M8 recruitment.
+6. In parallel only when source permissions are available, build the two 200-example mapping gold sets and independent annotation/evaluation workflow; record source release rights and Wilson-gate results. Do not elevate unlicensed sources or unsupported baselines.
+
+M8 remains gated on M7 approval and the approved two-cohort pilot criteria; no M8 data processing starts before deletion proof is available.
