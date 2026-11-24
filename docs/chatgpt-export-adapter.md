@@ -1,13 +1,19 @@
-# Experimental ChatGPT export adapter
+# Experimental ChatGPT export adapter — not approved for user records
 
-The adapter in `src/eidos/ingestion/chatgpt_export.py` accepts decoded JSON
-payloads or a downloaded ZIP export, then converts conversations into the source
-shape consumed by the canonical v1 ingestion parser.
+The code in `src/eidos/ingestion/chatgpt_export.py` can parse decoded JSON
+payloads or a downloaded ZIP and convert conversation content into canonical
+records. That full-content path is **not approved for user-provided OpenAI
+exports**. The accepted product scope for those exports is limited to checking
+structure and the presence, format, and timezone of timestamp fields. Do not
+inspect, analyze, upload, or persist conversation text. The current code does
+not yet provide the required metadata-only audit path; actual exports must not
+be passed to these parser functions.
 
 This is based on public, community-inferred examples. OpenAI documents that
 exports contain conversation JSON, but does not publish a stable inner JSON
-schema. Treat this adapter as experimental and validate it against an actual
-export before relying on it for personal records.
+schema. Do not validate this parser against an actual user export. The metadata-
+only audit contract and synthetic fixtures must be established before any
+format or timestamp claim is made.
 
 The initial implementation supports an array of conversations (or one
 conversation object) with a legacy `mapping` node graph and `current_node`. It
@@ -17,16 +23,13 @@ structural nodes without messages and empty-content events, and rejects other
 content parts or unsupported shapes explicitly. It does not interpret multimodal
 payloads or export timestamps into event time.
 
-For file-level ingestion, call `parse_chatgpt_export_input` with one ID plan
-covering the flattened messages across all conversations. For a ZIP, also pass a
-`ChatGPTExportLimits` value with caller-selected archive size, member count,
-per-conversation-file size, and total conversation data size bounds. It accepts
-`conversations.json` and numbered siblings, reads matching members in numeric
-order, and leaves other archive contents opaque. It creates one `SourceImport`
-for the upload intent and associates all normalized messages with that import.
-The exact file hash is integrity metadata; retry reuse is handled by storage
-only when the same idempotency key and canonical request are supplied. A new
-upload intent creates a new import.
+The functions currently exposed by the module perform full-content parsing and
+must not be called with an actual user export. They remain only for synthetic
+adapter regression fixtures. A separate metadata-only audit path is a required
+follow-up; it may report structural validity and timestamp field presence,
+format, timezone, and precision, but must not return, persist, or analyze
+conversation text. The audit must be tested on synthetic fixtures before use;
+no actual export has been opened or validated for this change.
 
 The adapter does not establish consent or generate canonical record IDs. Callers
 must supply a verified import context and a complete canonical ID plan.

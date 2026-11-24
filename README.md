@@ -26,7 +26,7 @@ See [parallel-work guide](docs/parallel-work.md) before splitting implementation
 
 ## Current stage
 
-Canonical contract v1 and dimension registry v1 are approved. The runnable synthetic pipeline uses the canonical v1 contract, and PostgreSQL storage has migrations and tenant-scoped repository operations. Import idempotency and retention metadata are governed by [Decision 0002](docs/decisions/0002-import-intent-retention.md). No production personal data, external model provider, authenticated API, deployed job queue, or purge worker is enabled.
+Canonical contract v1 and dimension registry v1 are approved. The runnable synthetic pipeline uses the canonical v1 contract, and PostgreSQL storage has migrations and tenant-scoped repository operations. Import idempotency and retention metadata are governed by [Decision 0002](docs/decisions/0002-import-intent-retention.md); current data boundaries and acceptance gates are in [Decision 0003](docs/decisions/0003-current-data-scope-and-acceptance-gates.md). User-provided OpenAI exports are limited to a not-yet-implemented metadata-only audit; the legacy full-content adapter is for synthetic fixtures only. No production personal data, external model provider, authenticated API, deployed job queue, or purge worker is enabled.
 
 ## Run the v1 synthetic demonstration
 

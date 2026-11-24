@@ -89,12 +89,12 @@ The complete error-code registry should be versioned with the API contract.
 
 ## 8. M1 input and duplicate-upload scope
 
-**Project-owner decision:** The M1 MVP accepts user-provided conversation exports only. Directly authored notes are deferred for a later decision. ChatGPT conversation export is the first target format.
+**Historical project-scope decision:** The synthetic M1 demonstration targeted user-provided conversation exports. For actual OpenAI exports, this is superseded by [Decision 0003](0003-current-data-scope-and-acceptance-gates.md): metadata-only structure/timestamp validation is allowed; conversation text processing is not.
 
-**Implementation note:** `docs/chatgpt-export-adapter.md` documents an experimental adapter for the community-inferred inner JSON shape. OpenAI documents the ZIP export envelope but not a stable inner message schema. Validate the adapter against an owner-approved export sample before processing personal records.
+**Implementation note (superseded for user exports):** The legacy parser is synthetic-fixture-only. Per [Decision 0003](0003-current-data-scope-and-acceptance-gates.md), user-provided OpenAI exports may receive metadata-only structure and timestamp-field validation. Do not inspect, analyze, upload, or persist conversation text. The metadata-only audit path and actual field evidence remain incomplete.
 
 Identical-upload handling is documented in Section 2. These decisions define product scope for the synthetic implementation; they do not establish production consent purposes, source eligibility beyond this MVP boundary, or retention policy.
 
-## Remaining policy decisions
+## Current policy source
 
-Approval of the contract structure does not define organization-specific policy values. Before production import, the project owner and appropriate privacy/legal reviewers must define allowed purposes and scope IDs, source eligibility, retention periods, revocation handling, and deletion completion criteria. Same-tenant identical-upload behavior is decided as documented in Section 2. The fixture uses only `synthetic_fixture_processing` and makes no production policy claim.
+The current owner-approved defaults and acceptance gates are recorded in [Decision 0003](0003-current-data-scope-and-acceptance-gates.md) and the current Notion ADRs. They supersede conflicting earlier defaults in this historical record. Implementation and operational evidence remain required before personal-data processing. The fixture uses only `synthetic_fixture_processing` and makes no production policy claim.

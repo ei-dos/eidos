@@ -2,11 +2,36 @@ from __future__ import annotations
 
 import unittest
 
-from eidos.ingestion.chatgpt_export import ChatGPTExportLimits
+from eidos.ingestion.chatgpt_export import (
+    ChatGPTExportLimits,
+    parse_chatgpt_export_file,
+    parse_chatgpt_export_input,
+    parse_chatgpt_export_json,
+)
 from eidos.quality.chatgpt_export_eval import _load_fixture, _zip_export, evaluate_chatgpt_export_bytes
+from eidos.ingestion.synthetic import ImportFormatError
 
 
 class ChatGPTExportEvaluationTests(unittest.TestCase):
+    def test_full_content_parser_requires_explicit_synthetic_fixture_mode(self) -> None:
+        fixture, source_bytes = _load_fixture()
+        parsers = (
+            lambda: parse_chatgpt_export_json(source_bytes),
+            lambda: parse_chatgpt_export_file(source_bytes),
+            lambda: parse_chatgpt_export_input(
+                source_bytes,
+                fixture["import_context"],
+                fixture["parser"],
+                fixture["synthetic_id_plan"],
+            ),
+        )
+        for parser in parsers:
+            with self.subTest(parser=parser):
+                with self.assertRaisesRegex(
+                    ImportFormatError, "OPENAI_EXPORT_CONTENT_INGESTION_DISABLED"
+                ):
+                    parser()
+
     def test_synthetic_json_export_to_m2_projection(self) -> None:
         _, source_bytes = _load_fixture()
         report = evaluate_chatgpt_export_bytes(source_bytes)

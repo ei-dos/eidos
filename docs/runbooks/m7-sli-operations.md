@@ -1,10 +1,10 @@
 # M7 SLI and operations runbook baseline
 
-**Status:** Definition draft; no service, metrics backend, alert routes, numeric SLOs, or on-call owners are configured.
+**Status:** Approved pilot targets below are acceptance thresholds, not measured results. No service, metrics backend, alert routes, cost controls, or on-call owners are configured.
 
 ## Candidate service indicators
 
-These definitions avoid target values until load and pilot evidence exist. Use bounded labels such as operation, stage, safe error code, and parser version. Never label metrics with user/tenant IDs, source hash, filename, content, prompt, or evidence text.
+Use bounded labels such as operation, stage, safe error code, and parser version. Never label metrics with user/tenant IDs, source hash, filename, content, prompt, or evidence text.
 
 | Indicator | Event definition | Required dimensions |
 | --- | --- | --- |
@@ -18,20 +18,39 @@ These definitions avoid target values until load and pilot evidence exist. Use b
 | Restore validation | Successful isolated restore exercises divided by attempted exercises, with measured restore duration and recovery point | environment, schema/migration version |
 | Tenant denial | Cross-tenant authorization denials and RLS denials, counted without entity identifiers | route/repository operation |
 
-These are definitions, not configured SLIs: the repository currently has no API events, persistent deletion targets, service telemetry, backup provider, or deployed worker from which to emit them.
+These are definitions, not configured SLIs: the repository currently has no API events, persistent deletion targets, service telemetry, recorded provider/resource configuration, or deployed worker from which to emit them.
 
 The PostgreSQL lease primitive caps retries at five after the initial attempt and applies full jitter to transient retry delays. The caller still decides whether a failure is transient; production classification, orchestration, dead-letter handling, and alerting are not deployed.
 
-## Numeric SLO and alert setting
+## Approved pilot SLO targets (unmeasured)
 
-Do not choose availability, latency, queue, deletion, restore, or error-rate objectives from synthetic fixtures. After a service and pilot environment exist:
+| Objective | Approved target | Status |
+| --- | --- | --- |
+| Calendar-month API availability | ≥99.0% | Not measured |
+| Valid authenticated API requests returning 5xx | ≤1.0% | Not measured |
+| Read/search API latency | P95 ≤2 seconds | Not measured |
+| Evidence-grounded answer latency | P95 ≤60 seconds | Not measured |
+| Import latency, up to 10k user messages | P95 ≤30 minutes | Not measured |
+| Import latency, up to 100k user messages | P95 ≤2 hours | Not measured |
+| Valid imports, up to 100k messages, reaching terminal or user-visible partial success | ≥99% within 6 hours | Not measured |
+| Deletion request read/new-job/provider-dispatch block | P99 ≤1 second | Not measured |
+
+Targets must be tested with representative load/failure profiles and the same measurement definitions. Do not present target values as performance evidence.
+
+## Approved monthly operations cap
+
+The monthly hard cap is **USD 1,000**. Warn at **USD 700**. At the cap, stop new imports and nonessential analysis. Authentication, read/deletion blocking, retention/deletion, and security operations continue. Development labor is excluded; infrastructure, storage, processing, and observability are included. No metering, warning route, or stop control is currently implemented, and no provider quote/load basis is attached to a measured cost model.
+
+## Alert ownership and measured results
+
+After the service and pilot environment exist:
 
 1. Capture a representative load and failure baseline with privacy-safe telemetry.
 2. Select user-visible objectives and observation windows with the service owner and privacy/security reviewer.
 3. Set alert thresholds from the approved objectives and measured capacity; name an alert owner and response expectation.
 4. Review false positives and missed incidents during a controlled exercise before enabling paging.
 
-No numeric service SLO or response windows are set by this runbook. The approved cost guardrail is a warning at 70% and a stop on nonessential paid processing at 100% of a monthly hard spend cap. That cap must be set from workload measurements and vendor quotes; no metering, alert, or stop control is implemented yet.
+Alert owners and response windows remain unassigned. Record actual measured values, workload profile, test environment, sample window, commit, and migration version alongside each target evaluation.
 
 ## Incident handling
 

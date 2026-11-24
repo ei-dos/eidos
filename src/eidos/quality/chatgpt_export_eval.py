@@ -129,6 +129,7 @@ def evaluate_chatgpt_export_bytes(
             fixture["parser"],
             fixture["synthetic_id_plan"],
             archive_limits=archive_limits,
+            synthetic_fixture_only=True,
         )
         runtime_fixture = {
             "synthetic_id_plan": fixture["synthetic_id_plan"],

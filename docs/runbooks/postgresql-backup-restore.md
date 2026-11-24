@@ -2,9 +2,9 @@
 
 ## Status and scope
 
-This runbook describes a manual, reviewable procedure for backing up and validating a PostgreSQL database. It does not authorize production data processing or define a production recovery service. The example commands are documentation only and have not been run against a database.
+This runbook describes a manual, reviewable procedure for backing up and validating a PostgreSQL database. It does not authorize production data processing or define a production recovery service. The owner has confirmed that the current provider/configuration meets the immediate physical purge requirement, so provider selection is closed. The actual provider/service/resource configuration, purge API/contract scope, and purge-plus-restore rehearsal evidence have not been recorded here. The example commands are documentation only and have not been run against a database.
 
-Until the blockers in [Policy blockers](#policy-blockers) are resolved, treat this runbook as a draft for non-production recovery exercises. Do not store EIDOS source messages, claims, annotations, credentials, or other personal data in a backup destination whose encryption, privacy, and access controls have not been approved.
+Until the service/resource configuration and full purge/restore rehearsal are recorded and verified, treat this runbook as a draft for non-production recovery exercises. Do not store EIDOS source messages, claims, annotations, credentials, or other personal data in a backup destination whose encryption, privacy, and access controls have not been approved.
 
 ## Destination and prerequisites
 
@@ -120,9 +120,10 @@ Store evidence in the approved restricted operations record system, not alongsid
 
 This runbook does not choose the following policies. Production backups and production restore exercises remain blocked until their owners approve and document them:
 
-1. **Retention and deletion:** define backup retention duration, rotation, legal holds, purge timing, deletion propagation, and how deletion requests interact with immutable or replicated backups. No retention period is assumed here.
-2. **KMS and encryption-key policy:** name the key owner and approved KMS, key creation and access controls, rotation cadence, recovery access, audit requirements, revocation behavior, and the procedure for restoring when a key is unavailable. No key or KMS is selected here.
-3. **Recovery objectives and authorization:** approve production RPO/RTO targets, who can authorize a restore, incident escalation, acceptable validation data, and the criteria for declaring recovery complete.
-4. **Backup coverage:** decide whether PostgreSQL dumps alone meet recovery needs, including extensions, roles/grants, configuration, WAL/point-in-time recovery, and any separately stored source artifacts.
+1. **Retention and deletion evidence:** apply the approved one-year per-import retention and immediate physical deletion on request. Immutable/PITR backup and crypto-erasure are prohibited. Record purge semantics for every copy and restore path, then prove them in rehearsal; do not mark deletion complete before receipts exist.
+2. **Provider/resource inventory:** provider selection is complete by owner confirmation, but the actual service, account, resource, configuration identifiers, purge API/contract scope, and access owner must be recorded and verified before a production acceptance claim.
+3. **KMS and encryption-key policy:** record the key owner, KMS, key creation/access controls, rotation, recovery access, audit requirements, and restore behavior. Provider confirmation does not by itself prove these controls.
+4. **Recovery objectives and authorization:** approve production RPO/RTO targets, who can authorize a restore, incident escalation, acceptable validation data, and criteria for declaring recovery complete.
+5. **Backup coverage:** record coverage for PostgreSQL, extensions, roles/grants, configuration, and any separately stored source artifacts. Do not use immutable snapshots or point-in-time recovery that prevent immediate physical purge.
 
 Document these decisions with their owners before marking this runbook production-ready.

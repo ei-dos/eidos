@@ -1,6 +1,10 @@
-"""Experimental adapter for observed ChatGPT conversation export JSON.
+"""Synthetic-fixture-only legacy parser for observed ChatGPT export JSON.
 
 The payload shape is community-inferred and is not an OpenAI-supported contract.
+This module performs full-content parsing and is not approved for user exports.
+The accepted user-export scope is metadata-only structure and timestamp audit;
+that path is not implemented here. Do not pass actual user exports to these
+functions.
 Only text-only legacy ``mapping`` conversations are accepted; unsupported shapes
 and non-text parts fail closed. Structural nodes and empty-content events are
 intentionally omitted because they contain no supported text evidence.
@@ -103,12 +107,21 @@ def _conversation_to_source(conversation: Mapping[str, Any]) -> dict[str, Any]:
     return {"conversation_id": conversation_id, "messages": messages}
 
 
-def parse_chatgpt_export_json(source_bytes: bytes) -> list[dict[str, Any]]:
+def parse_chatgpt_export_json(
+    source_bytes: bytes, *, synthetic_fixture_only: bool = False
+) -> list[dict[str, Any]]:
     """Return canonical-parser input sources for a ChatGPT ``conversations.json``.
 
+    This legacy full-content parser requires explicit synthetic-fixture mode.
     Accepts a JSON array or one conversation object. ZIP unpacking and newer
     payload variants are deliberately outside this initial adapter.
     """
+    if synthetic_fixture_only is not True:
+        raise ImportFormatError("OPENAI_EXPORT_CONTENT_INGESTION_DISABLED")
+    return _parse_synthetic_fixture_json(source_bytes)
+
+
+def _parse_synthetic_fixture_json(source_bytes: bytes) -> list[dict[str, Any]]:
     try:
         payload = json.loads(source_bytes)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -133,6 +146,7 @@ def parse_chatgpt_export_file(
     source_bytes: bytes,
     *,
     archive_limits: ChatGPTExportLimits | None = None,
+    synthetic_fixture_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Read direct JSON or a bounded export ZIP and return its conversations.
 
@@ -141,6 +155,8 @@ def parse_chatgpt_export_file(
     """
     if not isinstance(source_bytes, bytes):
         raise ImportFormatError("INVALID_CHATGPT_EXPORT_FILE")
+    if synthetic_fixture_only is not True:
+        raise ImportFormatError("OPENAI_EXPORT_CONTENT_INGESTION_DISABLED")
     if archive_limits is not None and not isinstance(archive_limits, ChatGPTExportLimits):
         raise ImportFormatError("INVALID_CHATGPT_EXPORT_LIMITS")
     if not source_bytes.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")):
@@ -149,7 +165,7 @@ def parse_chatgpt_export_file(
             and len(source_bytes) > archive_limits.max_total_conversation_bytes
         ):
             raise ImportFormatError("CHATGPT_CONVERSATION_DATA_TOO_LARGE")
-        return parse_chatgpt_export_json(source_bytes)
+        return _parse_synthetic_fixture_json(source_bytes)
     if archive_limits is None:
         raise ImportFormatError("CHATGPT_ARCHIVE_LIMITS_REQUIRED")
     if len(source_bytes) > archive_limits.max_archive_bytes:
@@ -195,7 +211,7 @@ def parse_chatgpt_export_file(
                 total_bytes += len(raw)
                 if total_bytes > archive_limits.max_total_conversation_bytes:
                     raise ImportFormatError("CHATGPT_CONVERSATION_DATA_TOO_LARGE")
-                sources.extend(parse_chatgpt_export_json(raw))
+                sources.extend(_parse_synthetic_fixture_json(raw))
             return sources
     except ImportFormatError:
         raise
@@ -218,6 +234,7 @@ def parse_chatgpt_export_input(
     id_plan: Mapping[str, Any],
     *,
     archive_limits: ChatGPTExportLimits | None = None,
+    synthetic_fixture_only: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Normalize a whole JSON export as one file-level import.
 
@@ -225,7 +242,13 @@ def parse_chatgpt_export_input(
     Every resulting message references the upload intent's SourceImport and
     exact-file hash. Storage request idempotency is separate from this parser.
     """
-    sources = parse_chatgpt_export_file(source_bytes, archive_limits=archive_limits)
+    if synthetic_fixture_only is not True:
+        raise ImportFormatError("OPENAI_EXPORT_CONTENT_INGESTION_DISABLED")
+    sources = parse_chatgpt_export_file(
+        source_bytes,
+        archive_limits=archive_limits,
+        synthetic_fixture_only=True,
+    )
     total_messages = sum(len(source["messages"]) for source in sources)
     message_ids = id_plan.get("message_ids")
     part_ids = id_plan.get("content_part_ids")
