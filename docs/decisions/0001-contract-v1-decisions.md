@@ -39,7 +39,9 @@ Source formats may not provide a message ID, so the contract uses an import-scop
 - Preserve source-provided IDs separately and scope their uniqueness to their source import.
 - For a source without message IDs, use a source locator composed from source import, conversation, and source record position. Mark the locator as parser-versioned; do not fabricate a source ID.
 - Make reprocessing idempotent on the import, ordered input message IDs, operation, and parser/extractor/schema versions. A changed version creates a new run; it does not overwrite old output.
-- Keep import deduplication separate from run idempotency. Whether identical uploads should collapse into one import is a product decision and remains open.
+- Keep import deduplication separate from run idempotency.
+
+**Subsequent project-owner decision:** For identical source bytes within the same tenant, return the existing import. The same bytes under a different tenant create a separate import. This does not update the existing import's consent metadata or authorize processing; production consent validation remains a separate gate.
 
 UUIDv7 is specified in [RFC 9562, Section 5.7](https://www.rfc-editor.org/rfc/rfc9562#section-5.7) and includes a timestamp-derived ordered field. Keep IDs behind authorized backend boundaries; do not expose them in public URLs or logs where their creation-time ordering is unnecessary.
 
@@ -85,6 +87,12 @@ Event times preserve their source precision and expression, with typed bounds an
 
 The complete error-code registry should be versioned with the API contract.
 
+## 8. M1 input and duplicate-upload scope
+
+**Project-owner decision:** The M1 MVP accepts user-provided conversation exports only. Directly authored notes are deferred for a later decision. The first supported export format remains undecided.
+
+Identical-upload handling is documented in Section 2. These decisions define product scope for the synthetic implementation; they do not establish production consent purposes, source eligibility beyond this MVP boundary, or retention policy.
+
 ## Remaining policy decisions
 
-Approval of the contract structure does not define organization-specific policy values. Before production import, the project owner and appropriate privacy/legal reviewers must define allowed purposes and scope IDs, source eligibility, retention periods, revocation handling, and deletion completion criteria. Import deduplication for identical uploads also remains a product decision. The fixture uses only `synthetic_fixture_processing` and makes no production policy claim.
+Approval of the contract structure does not define organization-specific policy values. Before production import, the project owner and appropriate privacy/legal reviewers must define allowed purposes and scope IDs, source eligibility, retention periods, revocation handling, and deletion completion criteria. Same-tenant identical-upload behavior is decided as documented in Section 2. The fixture uses only `synthetic_fixture_processing` and makes no production policy claim.

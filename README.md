@@ -26,7 +26,7 @@ See [parallel-work guide](docs/parallel-work.md) before splitting implementation
 
 ## Current stage
 
-Canonical contract v1 and dimension registry v1 are approved. The runnable synthetic pipeline uses the canonical v1 contract. No production personal data, external model provider, persistent API, database, or job queue is enabled.
+Canonical contract v1 and dimension registry v1 are approved. The runnable synthetic pipeline uses the canonical v1 contract, and a PostgreSQL storage package with migrations and repositories is integrated. No production personal data, external model provider, persistent API, or job queue is enabled.
 
 ## Run the v1 synthetic demonstration
 
@@ -38,7 +38,7 @@ python scripts/run_synthetic_fixture.py
 python -m unittest discover -s tests -v
 ```
 
-The demo reads exact source bytes and prints records that match the v1 golden fixture. It uses synthetic data only, with computed source/message digests, fixed UUIDv7 example IDs, separate dimension candidates, explicit fixture consent metadata, typed event time, and replay checks. Production consent scopes, retention, revocation/deletion handling, and identical-upload deduplication remain open policy decisions. Production consent scopes, retention, revocation/deletion handling, and identical-upload deduplication remain open policy decisions.
+The demo reads exact source bytes and prints records that match the v1 golden fixture. It uses synthetic data only, with computed source/message digests, fixed UUIDv7 example IDs, separate dimension candidates, explicit fixture consent metadata, typed event time, and replay checks. PostgreSQL repositories support canonical records and same-tenant identical-upload reuse. Production consent scopes, retention, revocation/deletion handling, job orchestration, and deletion propagation remain open or unimplemented.
 
 ## Notion references
 
