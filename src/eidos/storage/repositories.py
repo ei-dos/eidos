@@ -1059,6 +1059,22 @@ class CanonicalStorage:
                 finished_at=finished_at,
                 metrics=metrics,
             )
+            connection.execute(
+                "SELECT set_config('eidos.operation', 'import_completion', true)"
+            )
+            completed_import = connection.execute(
+                """
+                UPDATE source_imports
+                SET status = 'completed'
+                WHERE user_id = %s
+                  AND source_import_id = %s
+                  AND status = 'processing'
+                RETURNING source_import_id
+                """,
+                (user_id, run["source_import_id"]),
+            ).fetchone()
+            if completed_import is None:
+                raise RecordConflict("SOURCE_IMPORT_NOT_ACTIVE")
             return {
                 "extraction_run": completed_run,
                 "observation_candidates": stored_candidates,

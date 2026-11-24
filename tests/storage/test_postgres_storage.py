@@ -404,7 +404,8 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
 
     def test_extraction_outputs_commit_with_fenced_run_completion(self):
         records = self.records
-        self.storage.create_source_import(self.user_id, records["source_import"])
+        source_import = records["source_import"] | {"status": "processing"}
+        self.storage.create_source_import(self.user_id, source_import)
         for message in records["messages"]:
             self.storage.create_message(self.user_id, message)
         run = copy.deepcopy(records["extraction_run"])
@@ -444,6 +445,10 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                 self.user_id, records["observation_candidates"][0]["observation_candidate_id"]
             )
         )
+        self.assertEqual(
+            self.storage.get_source_import(self.user_id, source_import["source_import_id"])["status"],
+            "processing",
+        )
 
         result = self.storage.persist_extraction_result(
             self.user_id,
@@ -456,6 +461,10 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.assertEqual(result["observation_candidates"], records["observation_candidates"])
         self.assertEqual(result["evidence_spans"], records["evidence_spans"])
         self.assertEqual(result["user_annotations"], records["user_annotations"])
+        self.assertEqual(
+            self.storage.get_source_import(self.user_id, source_import["source_import_id"])["status"],
+            "completed",
+        )
 
     def test_deletion_request_is_idempotent_fences_runs_and_never_claims_completion(self):
         records = self.records
