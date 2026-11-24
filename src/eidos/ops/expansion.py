@@ -56,14 +56,22 @@ def evaluate_expansion_proposal(
         raise TypeError("EXPANSION_PROPOSAL_REQUIRED")
     if not isinstance(m6_readiness, ReadinessResult):
         raise TypeError("M6_READINESS_RESULT_REQUIRED")
+    if not isinstance(proposal.kind, ExpansionKind):
+        raise TypeError("EXPANSION_KIND_REQUIRED")
 
     requirements: dict[str, str | None] = {
+        "proposal_id": proposal.proposal_id,
         "user_value_evidence": proposal.user_value_evidence,
         "operational_need_evidence": proposal.operational_need_evidence,
         "measured_need_evidence": proposal.measured_need_evidence,
         "m6_pilot_evidence": proposal.m6_pilot_evidence,
     }
-    if not m6_readiness.pilot_ready:
+    if (
+        not m6_readiness.pilot_ready
+        or m6_readiness.pending_gates
+        or m6_readiness.failed_gates
+        or m6_readiness.missing_evidence_gates
+    ):
         requirements["m6_readiness_gate"] = None
     if proposal.kind == ExpansionKind.SOURCE:
         requirements.update(

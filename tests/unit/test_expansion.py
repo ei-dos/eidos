@@ -42,6 +42,13 @@ class ExpansionGateTests(unittest.TestCase):
         self.assertFalse(decision.eligible_for_prioritization)
         self.assertEqual(decision.unmet_requirements, ("measured_need_evidence", "m6_pilot_evidence", "m6_readiness_gate"))
 
+    def test_inconsistent_m6_result_does_not_open_gate(self) -> None:
+        inconsistent = ReadinessResult(True, (), ("security_review",), ())
+        proposal = ExpansionProposal("proposal-4", ExpansionKind.DIMENSION, "value://1", "ops://1", "metric://1", "pilot://1")
+        decision = evaluate_expansion_proposal(proposal, m6_readiness=inconsistent)
+        self.assertFalse(decision.eligible_for_prioritization)
+        self.assertEqual(decision.unmet_requirements, ("m6_readiness_gate",))
+
 
 if __name__ == "__main__":
     unittest.main()
