@@ -121,10 +121,16 @@ class ReviewFlowTests(unittest.TestCase):
         self.assertEqual(self.repository.intents[0]["candidate_id"], CANDIDATE_ID)
         self.assertIsInstance(self.repository.intents[0]["evidence_span_ids"], list)
 
-    def test_edit_requires_explicit_evidence(self):
-        with self.assertRaisesRegex(ReviewFlowError, "^EDIT_REQUIRES_EXPLICIT_EVIDENCE$"):
-            self.service.review(USER_ID, CANDIDATE_ID, "edit", edited_claim="A revised claim")
-        self.assertEqual(self.repository.annotations, [])
+    def test_edit_without_evidence_does_not_inherit_candidate_evidence(self):
+        annotation = self.service.review(
+            USER_ID,
+            CANDIDATE_ID,
+            "edit",
+            edited_claim="A revised claim",
+        )
+        self.assertEqual(annotation["edited_claim"], "A revised claim")
+        self.assertEqual(annotation["evidence_span_ids"], [])
+        self.assertEqual(self.repository.annotations, [annotation])
 
     def test_edit_rejects_evidence_from_another_candidate(self):
         with self.assertRaisesRegex(ReviewFlowError, "^ANNOTATION_EVIDENCE_CANDIDATE_MISMATCH$"):
