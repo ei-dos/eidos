@@ -20,6 +20,8 @@ These definitions avoid target values until load and pilot evidence exist. Use b
 
 These are definitions, not configured SLIs: the repository currently has no API events, persistent deletion targets, service telemetry, backup provider, or deployed worker from which to emit them.
 
+The PostgreSQL lease primitive caps retries at five after the initial attempt and applies full jitter to transient retry delays. The caller still decides whether a failure is transient; production classification, orchestration, dead-letter handling, and alerting are not deployed.
+
 ## Numeric SLO and alert setting
 
 Do not choose availability, latency, queue, deletion, restore, or error-rate objectives from synthetic fixtures. After a service and pilot environment exist:

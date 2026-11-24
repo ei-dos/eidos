@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import re
+import secrets
 from typing import Any, Iterator
 from uuid import UUID, uuid4
 
@@ -46,7 +47,7 @@ class LeaseLost(StorageError):
 
 @dataclass(frozen=True)
 class RetryPolicy:
-    """Explicit attempt and delay bounds supplied by the worker configuration."""
+    """Bounded retry policy with an initial attempt and at most five retries."""
 
     max_attempts: int
     base_delay: timedelta
@@ -57,6 +58,7 @@ class RetryPolicy:
             not isinstance(self.max_attempts, int)
             or isinstance(self.max_attempts, bool)
             or self.max_attempts < 1
+            or self.max_attempts > 6
         ):
             raise StorageValidationError("INVALID_MAX_ATTEMPTS")
         if (
@@ -68,7 +70,7 @@ class RetryPolicy:
             raise StorageValidationError("INVALID_RETRY_DELAY_BOUNDS")
 
     def delay_for_attempt(self, attempt: int) -> timedelta:
-        """Return capped exponential delay; no implicit retry values are provided."""
+        """Return the capped exponential delay ceiling for a failed attempt."""
         if not isinstance(attempt, int) or isinstance(attempt, bool) or attempt < 1:
             raise StorageValidationError("INVALID_ATTEMPT")
         delay = self.base_delay
@@ -77,6 +79,16 @@ class RetryPolicy:
                 break
             delay = self.max_delay if delay >= self.max_delay - delay else delay + delay
         return delay
+
+    def jittered_delay_for_attempt(self, attempt: int) -> timedelta:
+        """Return full jitter in [0, capped exponential delay] for transient retry."""
+        ceiling = self.delay_for_attempt(attempt)
+        ceiling_microseconds = (
+            ceiling.days * 86_400_000_000
+            + ceiling.seconds * 1_000_000
+            + ceiling.microseconds
+        )
+        return timedelta(microseconds=secrets.randbelow(ceiling_microseconds + 1))
 
 
 @dataclass(frozen=True)
@@ -990,7 +1002,7 @@ class CanonicalStorage:
             attempt = active[0]
             will_retry = retryable and attempt < retry_policy.max_attempts
             if will_retry:
-                delay = retry_policy.delay_for_attempt(attempt)
+                delay = retry_policy.jittered_delay_for_attempt(attempt)
                 status = "retryable_failed"
             else:
                 delay = timedelta(0)
