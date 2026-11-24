@@ -69,8 +69,8 @@ class ReviewFlowService:
         """Append an accept/edit/hold/reject annotation for an owned candidate.
 
         Evidence links are only those explicitly supplied in this request.
-        Edits require at least one explicit, validated span for the same
-        candidate; existing machine evidence is never inherited automatically.
+        When an edit claims evidence, its supplied spans must be validated and
+        belong to the same candidate; machine evidence is never inherited.
         """
         if not isinstance(user_id, str) or not user_id.strip():
             raise ReviewFlowError("AUTHENTICATED_USER_REQUIRED")
@@ -84,8 +84,6 @@ class ReviewFlowService:
         if action == "edit":
             if not isinstance(edited_claim, str) or not edited_claim.strip():
                 raise ReviewFlowError("EDIT_REQUIRES_CLAIM")
-            if not evidence_span_ids:
-                raise ReviewFlowError("EDIT_REQUIRES_EXPLICIT_EVIDENCE")
         elif edited_claim is not None:
             raise ReviewFlowError("EDITED_CLAIM_REQUIRES_EDIT_ACTION")
 
