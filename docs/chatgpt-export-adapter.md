@@ -1,7 +1,7 @@
 # Experimental ChatGPT export adapter
 
-The adapter in `src/eidos/ingestion/chatgpt_export.py` accepts decoded JSON bytes
-for a `conversations.json` payload and converts each conversation into the source
+The adapter in `src/eidos/ingestion/chatgpt_export.py` accepts decoded JSON
+payloads or a downloaded ZIP export, then converts conversations into the source
 shape consumed by the canonical v1 ingestion parser.
 
 This is based on public, community-inferred examples. OpenAI documents that
@@ -14,13 +14,17 @@ conversation object) with a legacy `mapping` node graph and `current_node`. It
 walks the selected node's parent chain to preserve the active branch and order.
 It accepts text-only `content.parts`, carries message IDs where present, ignores
 structural nodes without messages and empty-content events, and rejects other
-content parts or unsupported shapes explicitly. It does not unpack ZIP files,
-merge numbered shards, or interpret multimodal payloads.
+content parts or unsupported shapes explicitly. It does not interpret multimodal
+payloads or export timestamps into event time.
 
 For file-level ingestion, call `parse_chatgpt_export_input` with one ID plan
-covering the flattened messages across all conversations. It creates one
-file-hash-based `SourceImport` and associates all normalized messages with that
-import, matching the approved same-tenant identical-upload reuse behavior.
+covering the flattened messages across all conversations. For a ZIP, also pass a
+`ChatGPTExportLimits` value with caller-selected archive size, member count,
+per-conversation-file size, and total conversation data size bounds. It accepts
+`conversations.json` and numbered siblings, reads matching members in numeric
+order, and leaves other archive contents opaque. It creates one file-hash-based
+`SourceImport` and associates all normalized messages with that import, matching
+the approved same-tenant identical-upload reuse behavior.
 
 The adapter does not establish consent or generate canonical record IDs. Callers
 must supply a verified import context and a complete canonical ID plan.

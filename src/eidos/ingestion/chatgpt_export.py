@@ -9,10 +9,35 @@ intentionally omitted because they contain no supported text evidence.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from io import BytesIO
 import json
+import re
 from typing import Any
+from zipfile import BadZipFile, ZipFile
+from zlib import error as ZlibError
 
 from eidos.ingestion.synthetic import ImportFormatError, parse_synthetic_input
+
+
+@dataclass(frozen=True)
+class ChatGPTExportLimits:
+    """Caller-selected resource limits for a downloaded export ZIP."""
+
+    max_archive_bytes: int
+    max_members: int
+    max_member_bytes: int
+    max_total_conversation_bytes: int
+
+    def __post_init__(self) -> None:
+        values = (
+            self.max_archive_bytes,
+            self.max_members,
+            self.max_member_bytes,
+            self.max_total_conversation_bytes,
+        )
+        if any(not isinstance(value, int) or isinstance(value, bool) or value <= 0 for value in values):
+            raise ImportFormatError("INVALID_CHATGPT_EXPORT_LIMITS")
 
 
 def _active_path(conversation: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -104,11 +129,95 @@ def parse_chatgpt_export_json(source_bytes: bytes) -> list[dict[str, Any]]:
     return sources
 
 
+def parse_chatgpt_export_file(
+    source_bytes: bytes,
+    *,
+    archive_limits: ChatGPTExportLimits | None = None,
+) -> list[dict[str, Any]]:
+    """Read direct JSON or a bounded export ZIP and return its conversations.
+
+    ZIP support recognizes only ``conversations.json`` and numbered siblings.
+    Other archive members are left opaque and are never extracted to disk.
+    """
+    if not isinstance(source_bytes, bytes):
+        raise ImportFormatError("INVALID_CHATGPT_EXPORT_FILE")
+    if archive_limits is not None and not isinstance(archive_limits, ChatGPTExportLimits):
+        raise ImportFormatError("INVALID_CHATGPT_EXPORT_LIMITS")
+    if not source_bytes.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")):
+        if (
+            archive_limits is not None
+            and len(source_bytes) > archive_limits.max_total_conversation_bytes
+        ):
+            raise ImportFormatError("CHATGPT_CONVERSATION_DATA_TOO_LARGE")
+        return parse_chatgpt_export_json(source_bytes)
+    if archive_limits is None:
+        raise ImportFormatError("CHATGPT_ARCHIVE_LIMITS_REQUIRED")
+    if len(source_bytes) > archive_limits.max_archive_bytes:
+        raise ImportFormatError("CHATGPT_ARCHIVE_TOO_LARGE")
+
+    try:
+        with ZipFile(BytesIO(source_bytes)) as archive:
+            members = archive.infolist()
+            if len(members) > archive_limits.max_members:
+                raise ImportFormatError("CHATGPT_ARCHIVE_TOO_MANY_MEMBERS")
+            names = [member.filename for member in members]
+            if len(names) != len(set(names)):
+                raise ImportFormatError("DUPLICATE_CHATGPT_ARCHIVE_MEMBER")
+            conversation_members = [
+                member
+                for member in members
+                if re.fullmatch(r"conversations(?:-\d+)?\.json", member.filename)
+            ]
+            conversation_members.sort(
+                key=lambda member: (
+                    member.filename != "conversations.json",
+                    int(re.fullmatch(r"conversations-(\d+)\.json", member.filename).group(1))
+                    if member.filename != "conversations.json"
+                    else -1,
+                )
+            )
+            if not conversation_members:
+                raise ImportFormatError("CHATGPT_CONVERSATION_JSON_NOT_FOUND")
+
+            sources: list[dict[str, Any]] = []
+            total_bytes = 0
+            for member in conversation_members:
+                if member.flag_bits & 0x1:
+                    raise ImportFormatError("ENCRYPTED_CHATGPT_ARCHIVE_MEMBER")
+                if member.file_size > archive_limits.max_member_bytes:
+                    raise ImportFormatError("CHATGPT_ARCHIVE_MEMBER_TOO_LARGE")
+                if total_bytes + member.file_size > archive_limits.max_total_conversation_bytes:
+                    raise ImportFormatError("CHATGPT_CONVERSATION_DATA_TOO_LARGE")
+                with archive.open(member) as content:
+                    raw = content.read(archive_limits.max_member_bytes + 1)
+                if len(raw) > archive_limits.max_member_bytes or len(raw) != member.file_size:
+                    raise ImportFormatError("CHATGPT_ARCHIVE_MEMBER_SIZE_MISMATCH")
+                total_bytes += len(raw)
+                if total_bytes > archive_limits.max_total_conversation_bytes:
+                    raise ImportFormatError("CHATGPT_CONVERSATION_DATA_TOO_LARGE")
+                sources.extend(parse_chatgpt_export_json(raw))
+            return sources
+    except ImportFormatError:
+        raise
+    except (
+        BadZipFile,
+        EOFError,
+        NotImplementedError,
+        OSError,
+        RuntimeError,
+        ValueError,
+        ZlibError,
+    ) as error:
+        raise ImportFormatError("INVALID_CHATGPT_EXPORT_ARCHIVE") from error
+
+
 def parse_chatgpt_export_input(
     source_bytes: bytes,
     import_context: Mapping[str, Any],
     parser: Mapping[str, Any],
     id_plan: Mapping[str, Any],
+    *,
+    archive_limits: ChatGPTExportLimits | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Normalize a whole JSON export as one file-level import.
 
@@ -116,7 +225,7 @@ def parse_chatgpt_export_input(
     Every resulting message references the same SourceImport and exact-file hash,
     which preserves the approved identical-upload reuse boundary.
     """
-    sources = parse_chatgpt_export_json(source_bytes)
+    sources = parse_chatgpt_export_file(source_bytes, archive_limits=archive_limits)
     total_messages = sum(len(source["messages"]) for source in sources)
     message_ids = id_plan.get("message_ids")
     part_ids = id_plan.get("content_part_ids")
