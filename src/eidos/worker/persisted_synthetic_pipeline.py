@@ -29,9 +29,10 @@ def process_and_persist_synthetic_fixture(
         raise ValueError("SYNTHETIC_FIXTURE_REQUIRED")
     records = process_synthetic_fixture(fixture, source_bytes)
     user_id = records["source_import"]["user_id"]
+    staged_import = dict(records["source_import"], status="processing")
     storage.create_source_import(
         user_id,
-        records["source_import"],
+        staged_import,
         idempotency_key=f"m1-synthetic-fixture:{fixture['fixture_id']}",
     )
     stored_messages = [storage.create_message(user_id, message) for message in records["messages"]]

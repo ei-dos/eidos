@@ -2,7 +2,7 @@
 
 ## Goal / non-goals
 
-Run the approved canonical v1 flow from exact synthetic source bytes through parsing, typed event-time preservation, deterministic candidate extraction, evidence validation, append-only review annotations, and idempotent replay. No production ingestion, persistent storage, API, queue, or model provider is included.
+The original slice runs the approved canonical v1 flow from exact synthetic source bytes through parsing, typed event-time preservation, deterministic candidate extraction, evidence validation, append-only review annotations, and idempotent replay in memory. The current M1 restart adds a separate PostgreSQL-backed driver; neither path is production ingestion, an authenticated API, or an operational queue.
 
 ## Driver / reviewer
 
