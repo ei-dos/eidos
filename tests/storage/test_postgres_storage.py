@@ -290,6 +290,39 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         with self.assertRaises(RecordConflict):
             self.storage.append_user_annotation(self.user_id, second | {"revision": 3})
 
+    def test_review_intents_assign_revisions_and_supersede_atomically(self):
+        records = self.records
+        self.storage.create_source_import(self.user_id, records["source_import"])
+        for message in records["messages"]:
+            self.storage.create_message(self.user_id, message)
+        self.storage.create_or_get_extraction_run(self.user_id, records["extraction_run"])
+        candidate = records["observation_candidates"][0]
+        self.storage.create_observation_candidate(self.user_id, candidate)
+        evidence = records["evidence_spans"][0]
+        self.storage.create_evidence_span(self.user_id, evidence)
+
+        intent = {
+            "user_annotation_id": "0196f456-789a-7123-8123-456789abc008",
+            "candidate_id": candidate["observation_candidate_id"],
+            "action": "accept",
+            "edited_claim": None,
+            "interpretation": "Confirmed by the user.",
+            "recorded_at": "2026-11-24T00:00:00Z",
+            "evidence_span_ids": [evidence["evidence_span_id"]],
+        }
+        first = self.storage.append_review_intent(self.user_id, intent)
+        self.assertEqual(first["revision"], 1)
+        self.assertIsNone(first["supersedes_annotation_id"])
+        self.assertEqual(self.storage.append_review_intent(self.user_id, intent), first)
+
+        second = self.storage.append_review_intent(
+            self.user_id,
+            intent | {"user_annotation_id": "0196f456-789a-7123-8123-456789abc009"},
+        )
+        self.assertEqual(second["revision"], 2)
+        self.assertEqual(second["supersedes_annotation_id"], first["user_annotation_id"])
+        self.assertEqual(second["evidence_span_ids"], [evidence["evidence_span_id"]])
+
     def test_annotation_rejects_evidence_from_another_candidate(self):
         records = self.records
         self.storage.create_source_import(self.user_id, records["source_import"])

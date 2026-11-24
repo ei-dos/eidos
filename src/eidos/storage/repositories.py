@@ -982,6 +982,97 @@ class CanonicalStorage:
         with self._transaction() as connection:
             return self._get_observation_candidate(connection, user_id, observation_candidate_id)
 
+    def list_candidate_exploration_records(self, user_id: str) -> list[dict[str, Any]]:
+        """Return tenant-owned candidates with their evidence, source messages, times, and annotations."""
+        _require_user(user_id)
+        with self._transaction() as connection:
+            candidate_ids = connection.execute(
+                """
+                SELECT observation_candidate_id
+                FROM observation_candidates
+                WHERE user_id = %s
+                ORDER BY created_at, observation_candidate_id
+                """,
+                (user_id,),
+            ).fetchall()
+            records: list[dict[str, Any]] = []
+            for candidate_row in candidate_ids:
+                candidate_id = _string_id(candidate_row[0])
+                candidate = self._get_observation_candidate(connection, user_id, candidate_id)
+                if candidate is None:
+                    continue
+
+                import_row = connection.execute(
+                    """
+                    SELECT observed_at, recorded_at
+                    FROM source_imports
+                    WHERE user_id = %s AND source_import_id = %s
+                    """,
+                    (user_id, candidate["source_import_id"]),
+                ).fetchone()
+                if import_row is None:
+                    raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+
+                evidence_rows = connection.execute(
+                    """
+                    SELECT evidence_span_id, message_id
+                    FROM evidence_spans
+                    WHERE user_id = %s AND observation_candidate_id = %s
+                    ORDER BY evidence_span_id
+                    """,
+                    (user_id, candidate_id),
+                ).fetchall()
+                evidence_spans: list[dict[str, Any]] = []
+                message_ids: list[str] = []
+                for evidence_row in evidence_rows:
+                    evidence_id = _string_id(evidence_row[0])
+                    evidence = self._get_evidence_span(connection, user_id, evidence_id)
+                    if evidence is None:
+                        raise RecordNotFound("EVIDENCE_SPAN_NOT_FOUND")
+                    evidence_spans.append(evidence)
+                    message_id = _string_id(evidence_row[1])
+                    if message_id not in message_ids:
+                        message_ids.append(message_id)
+
+                source_messages = []
+                for message_id in message_ids:
+                    message = self._get_message(connection, user_id, message_id)
+                    if message is None:
+                        raise RecordNotFound("MESSAGE_NOT_FOUND")
+                    source_messages.append(message)
+
+                annotation_ids = connection.execute(
+                    """
+                    SELECT user_annotation_id
+                    FROM user_annotations
+                    WHERE user_id = %s AND observation_candidate_id = %s
+                    ORDER BY revision
+                    """,
+                    (user_id, candidate_id),
+                ).fetchall()
+                annotations = []
+                for annotation_row in annotation_ids:
+                    annotation = self._get_user_annotation(
+                        connection, user_id, _string_id(annotation_row[0])
+                    )
+                    if annotation is None:
+                        raise RecordNotFound("USER_ANNOTATION_NOT_FOUND")
+                    annotations.append(annotation)
+
+                records.append(
+                    {
+                        "candidate": candidate,
+                        "evidence_spans": evidence_spans,
+                        "source_messages": source_messages,
+                        "source_import_time": {
+                            "observed_at": import_row[0],
+                            "recorded_at": import_row[1],
+                        },
+                        "annotations": annotations,
+                    }
+                )
+            return records
+
     @staticmethod
     def _get_observation_candidate(
         connection: psycopg.Connection[Any], user_id: str, candidate_id: str
@@ -1097,78 +1188,146 @@ class CanonicalStorage:
         ):
             raise StorageValidationError("INVALID_ANNOTATION_EVIDENCE_IDS")
         with self._transaction() as connection:
+            return self._append_user_annotation(connection, user_id, value)
+
+    def append_review_intent(
+        self, user_id: str, intent: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Append a review intent with its revision and supersession assigned atomically."""
+        if not isinstance(intent, Mapping):
+            raise StorageValidationError("INVALID_REVIEW_INTENT")
+        candidate_id = _record_id(intent, "candidate_id")
+        annotation_id = _record_id(intent, "user_annotation_id")
+        evidence_ids = intent.get("evidence_span_ids")
+        if (
+            not isinstance(evidence_ids, list)
+            or any(not isinstance(item, str) for item in evidence_ids)
+            or len(set(evidence_ids)) != len(evidence_ids)
+        ):
+            raise StorageValidationError("INVALID_ANNOTATION_EVIDENCE_IDS")
+        value = _owner_record(
+            user_id,
+            {
+                "user_id": user_id,
+                "user_annotation_id": annotation_id,
+                "observation_candidate_id": candidate_id,
+                "action": intent.get("action"),
+                "edited_claim": intent.get("edited_claim"),
+                "interpretation": intent.get("interpretation"),
+                "recorded_at": intent.get("recorded_at"),
+                "evidence_span_ids": evidence_ids,
+                "schema_version": "1",
+            },
+        )
+        with self._transaction() as connection:
             candidate = connection.execute(
                 """
                 SELECT observation_candidate_id FROM observation_candidates
                 WHERE user_id = %s AND observation_candidate_id = %s FOR UPDATE
                 """,
-                (user_id, value["observation_candidate_id"]),
+                (user_id, candidate_id),
             ).fetchone()
             if candidate is None:
                 raise RecordNotFound("OBSERVATION_CANDIDATE_NOT_FOUND")
-
-            if evidence_ids:
-                evidence_candidates = connection.execute(
-                    """
-                    SELECT observation_candidate_id FROM evidence_spans
-                    WHERE user_id = %s AND evidence_span_id = ANY(%s)
-                    """,
-                    (user_id, evidence_ids),
-                ).fetchall()
-                if len(evidence_candidates) != len(evidence_ids):
-                    raise RecordNotFound("EVIDENCE_SPAN_NOT_FOUND")
-                if any(str(row[0]) != value["observation_candidate_id"] for row in evidence_candidates):
-                    raise StorageValidationError("ANNOTATION_EVIDENCE_CANDIDATE_MISMATCH")
-
             existing = self._get_user_annotation(connection, user_id, annotation_id)
             if existing is not None:
-                if existing != value:
+                if any(existing.get(key) != item for key, item in value.items()):
                     raise RecordConflict("USER_ANNOTATION_ID_ALREADY_EXISTS")
                 return existing
-
-            current_revision = connection.execute(
+            revision, previous_id = connection.execute(
                 """
-                SELECT COALESCE(MAX(revision), 0) FROM user_annotations
+                SELECT revision, user_annotation_id
+                FROM user_annotations
                 WHERE user_id = %s AND observation_candidate_id = %s
+                ORDER BY revision DESC
+                LIMIT 1
                 """,
-                (user_id, value["observation_candidate_id"]),
-            ).fetchone()[0]
-            if value["revision"] != current_revision + 1:
-                raise RecordConflict("ANNOTATION_REVISION_CONFLICT")
+                (user_id, candidate_id),
+            ).fetchone() or (0, None)
+            value["revision"] = revision + 1
+            value["supersedes_annotation_id"] = (
+                _string_id(previous_id) if previous_id is not None else None
+            )
+            return self._append_user_annotation(connection, user_id, value)
+
+    @staticmethod
+    def _append_user_annotation(
+        connection: psycopg.Connection[Any], user_id: str, value: dict[str, Any]
+    ) -> dict[str, Any]:
+        annotation_id = value["user_annotation_id"]
+        evidence_ids = value["evidence_span_ids"]
+        candidate = connection.execute(
+            """
+            SELECT observation_candidate_id FROM observation_candidates
+            WHERE user_id = %s AND observation_candidate_id = %s FOR UPDATE
+            """,
+            (user_id, value["observation_candidate_id"]),
+        ).fetchone()
+        if candidate is None:
+            raise RecordNotFound("OBSERVATION_CANDIDATE_NOT_FOUND")
+
+        if evidence_ids:
+            evidence_candidates = connection.execute(
+                """
+                SELECT observation_candidate_id FROM evidence_spans
+                WHERE user_id = %s AND evidence_span_id = ANY(%s)
+                """,
+                (user_id, evidence_ids),
+            ).fetchall()
+            if len(evidence_candidates) != len(evidence_ids):
+                raise RecordNotFound("EVIDENCE_SPAN_NOT_FOUND")
+            if any(str(row[0]) != value["observation_candidate_id"] for row in evidence_candidates):
+                raise StorageValidationError("ANNOTATION_EVIDENCE_CANDIDATE_MISMATCH")
+
+        existing = CanonicalStorage._get_user_annotation(connection, user_id, annotation_id)
+        if existing is not None:
+            if existing != value:
+                raise RecordConflict("USER_ANNOTATION_ID_ALREADY_EXISTS")
+            return existing
+
+        current_revision = connection.execute(
+            """
+            SELECT COALESCE(MAX(revision), 0) FROM user_annotations
+            WHERE user_id = %s AND observation_candidate_id = %s
+            """,
+            (user_id, value["observation_candidate_id"]),
+        ).fetchone()[0]
+        if value["revision"] != current_revision + 1:
+            raise RecordConflict("ANNOTATION_REVISION_CONFLICT")
+        connection.execute(
+            """
+            INSERT INTO user_annotations (
+                user_id, user_annotation_id, observation_candidate_id, revision,
+                action, edited_claim, interpretation, recorded_at,
+                supersedes_annotation_id, schema_version
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                user_id,
+                annotation_id,
+                value["observation_candidate_id"],
+                value["revision"],
+                value["action"],
+                value["edited_claim"],
+                value["interpretation"],
+                value["recorded_at"],
+                value["supersedes_annotation_id"],
+                value["schema_version"],
+            ),
+        )
+        for ordinal, evidence_id in enumerate(evidence_ids):
             connection.execute(
                 """
-                INSERT INTO user_annotations (
-                    user_id, user_annotation_id, observation_candidate_id, revision,
-                    action, edited_claim, interpretation, recorded_at,
-                    supersedes_annotation_id, schema_version
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO user_annotation_evidence_spans (
+                    user_id, user_annotation_id, evidence_span_id, ordinal
+                ) VALUES (%s, %s, %s, %s)
                 """,
-                (
-                    user_id,
-                    annotation_id,
-                    value["observation_candidate_id"],
-                    value["revision"],
-                    value["action"],
-                    value["edited_claim"],
-                    value["interpretation"],
-                    value["recorded_at"],
-                    value["supersedes_annotation_id"],
-                    value["schema_version"],
-                ),
+                (user_id, annotation_id, evidence_id, ordinal),
             )
-            for ordinal, evidence_id in enumerate(evidence_ids):
-                connection.execute(
-                    """
-                    INSERT INTO user_annotation_evidence_spans (
-                        user_id, user_annotation_id, evidence_span_id, ordinal
-                    ) VALUES (%s, %s, %s, %s)
-                    """,
-                    (user_id, annotation_id, evidence_id, ordinal),
-                )
-            stored = self._get_user_annotation(connection, user_id, annotation_id)
-            if stored is None:
-                raise RecordNotFound("USER_ANNOTATION_NOT_FOUND")
-            return stored
+        stored = CanonicalStorage._get_user_annotation(connection, user_id, annotation_id)
+        if stored is None:
+            raise RecordNotFound("USER_ANNOTATION_NOT_FOUND")
+        return stored
 
     def get_user_annotation(
         self, user_id: str, user_annotation_id: str
