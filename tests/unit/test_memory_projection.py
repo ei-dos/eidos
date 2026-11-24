@@ -60,6 +60,14 @@ class MemoryProjectionTests(unittest.TestCase):
                         "evidence_span_ids": [],
                     }
                 ],
+                source_messages=[
+                    {
+                        "message_id": "m-goal",
+                        "content_parts": [
+                            {"type": "text", "text": "I want a quiet morning walk."}
+                        ],
+                    }
+                ],
             ),
             exploration_record(
                 "c-value", None, "Prioritize family", dimension="core_values"
@@ -77,6 +85,10 @@ class MemoryProjectionTests(unittest.TestCase):
         self.assertEqual(
             results[0]["annotations"][0]["edited_claim"], "A quiet trip with friends"
         )
+        source_match = retrieve_observations(
+            records, dimension_id="goals_aspirations", query="MORNING WALK"
+        )
+        self.assertEqual(len(source_match), 1)
 
     def test_timeline_orders_by_candidate_time_without_substituting_source_time(self):
         old = exploration_record(

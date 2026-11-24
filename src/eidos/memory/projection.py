@@ -141,6 +141,10 @@ def _normalize_query(query: str | None) -> str | None:
 def _matches(bundle: ExplorationRecord, query: str) -> bool:
     candidate = bundle["candidate"]
     searchable = [candidate.get("claim", "")]
+    for message in bundle["source_messages"]:
+        for part in message.get("content_parts", []):
+            if isinstance(part, Mapping) and part.get("type") == "text":
+                searchable.append(part.get("text", ""))
     for annotation in bundle["annotations"]:
         searchable.extend(
             (annotation.get("edited_claim", ""), annotation.get("interpretation", ""))
