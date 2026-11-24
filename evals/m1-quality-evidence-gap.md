@@ -12,6 +12,8 @@ This is evidence for fabricated fixtures only. Existing assertions are inspected
 
 ## M1 persistence proof
 
-The M1 driver is `scripts/run_synthetic_postgres_slice.py`. It stores the fixture import and messages, claims an extraction run, atomically persists candidates/evidence/annotations with successful run completion, and builds the draft projection from persisted records. The missing evidence is one run against a disposable PostgreSQL database with the output compared to the approved synthetic golden records. No `DATABASE_URL` is configured in the current workspace, so this run is pending.
+The M1 driver is `scripts/run_synthetic_postgres_slice.py`. It stores the fixture import and messages, claims an extraction run, atomically persists candidates/evidence/annotations with successful run completion, and builds the draft projection from persisted records. It was run twice against a temporary local PostgreSQL database after migrations 001–004; both runs matched the approved synthetic golden records. The temporary database was discarded. The focused storage integration case for stale-lease rollback and successful atomic completion passed. No persistent `DATABASE_URL` is configured in the workspace.
+
+The remaining M1 gate is Engineering Lead review and Product Owner approval; this evidence does not authorize real user data processing or mark M1 complete.
 
 The metadata-only audit for actual OpenAI exports is a separate follow-up. No actual export should be opened, and inferred fields in synthetic fixtures do not establish the actual format contract.
