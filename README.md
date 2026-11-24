@@ -38,7 +38,11 @@ python scripts/run_synthetic_fixture.py
 python -m unittest discover -s tests -v
 ```
 
-The demo reads exact source bytes and prints records that match the v1 golden fixture. It uses synthetic data only, with computed source/message digests, fixed UUIDv7 example IDs, separate dimension candidates, explicit fixture consent metadata, typed event time, and replay checks. PostgreSQL repositories support request-key idempotency, per-import one-year retention metadata, and forced tenant RLS. Production authentication, retention execution, deletion/purge propagation, worker orchestration, and deletion evidence remain unimplemented.
+The in-memory demo reads exact source bytes and prints records that match the v1 golden fixture. It uses synthetic data only, with computed source/message digests, fixed UUIDv7 example IDs, separate dimension candidates, illustrative fixture consent metadata, typed event time, and replay checks.
+
+For the M1 PostgreSQL vertical slice, configure `DATABASE_URL` for a disposable database after applying migrations with `python -m eidos.storage.migrations`, then run `python scripts/run_synthetic_postgres_slice.py --worker-id <local-worker> --lease-seconds <seconds> --retry-base-delay-seconds <seconds> --retry-max-delay-seconds <seconds>`. The command checks persisted output against the synthetic golden fixture and prints `SYNTHETIC_POSTGRES_SLICE_MATCHED_GOLDEN` on success. Run it twice to inspect replay behavior. Do not point it at personal or production data; the fixture consent is not production authorization.
+
+PostgreSQL repositories support request-key idempotency, per-import one-year retention metadata, and forced tenant RLS. Production authentication, actual OpenAI export metadata auditing, retention execution, deletion/purge propagation, deployed worker orchestration, and deletion evidence remain unimplemented.
 
 ## Notion references
 

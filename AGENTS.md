@@ -25,3 +25,12 @@ These rules apply to all contributors and coding agents working in this reposito
 - Update the relevant contract, documentation, and evaluation cases when behavior or interfaces change.
 - Do not change shared schemas or security boundaries unilaterally; follow the review process in `docs/parallel-work.md`.
 - Use English for branch names and commit messages. Prefer imperative, specific commit subjects.
+
+## Verification economy
+
+- Keep evaluation, verification, and testing to the minimum needed to make the requested change reliable. Prefer implementation progress over broad test suites, exhaustive audits, or repeated checks that add little evidence.
+- Do not add tests, benchmarks, evaluation datasets, or validation infrastructure unless the user requests them or they are necessary to prevent a concrete correctness, data-loss, privacy, security, or compatibility risk introduced by the change.
+- For routine changes, run at most the narrowest relevant check, and only when it is likely to catch a material regression. Avoid rerunning checks whose inputs and affected code have not changed.
+- Do not run the full test suite by default. Run it only when the user asks, a repository rule requires it, or the change has broad impact that a focused check cannot cover; state the reason briefly.
+- When checks are skipped or unavailable, report that plainly and continue with the implementation. Do not expand the task to install tools, create test scaffolding, or investigate unrelated failures unless requested or necessary for the change.
+- Preserve mandatory security and privacy safeguards. This rule limits verification effort; it does not permit weakening production safety gates or claiming unverified behavior as verified.
