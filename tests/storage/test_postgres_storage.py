@@ -603,11 +603,17 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             self.assertEqual(state, "terminal_failed" if attempt == 6 else "retryable_failed")
             if attempt < 6:
                 with psycopg.connect(DATABASE_URL) as connection:
-                    connection.execute(
-                        """UPDATE conversation_jobs SET available_at = statement_timestamp()
-                           WHERE user_id = %s AND job_id = %s""",
-                        (self.user_id, claim["job_id"]),
-                    )
+                    with connection.transaction():
+                        connection.execute(
+                            "SELECT set_config('eidos.tenant_id', %s, true)",
+                            (self.user_id,),
+                        )
+                        changed = connection.execute(
+                            """UPDATE conversation_jobs SET available_at = statement_timestamp()
+                               WHERE user_id = %s AND job_id = %s""",
+                            (self.user_id, claim["job_id"]),
+                        ).rowcount
+                        self.assertEqual(changed, 1)
         self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-worker"))
 
     def test_replay_tuple_is_idempotent_and_versioned(self):
