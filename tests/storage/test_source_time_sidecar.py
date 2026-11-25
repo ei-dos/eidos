@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+from urllib.parse import urlsplit, urlunsplit
 import unittest
 from pathlib import Path
 from time import sleep
@@ -216,7 +217,31 @@ class SourceTimeSidecarStorageTests(unittest.TestCase):
                        WHERE user_id = %s AND source_import_id = %s AND message_id = %s""",
                     (self.user_id, first["source_import_id"], first["message_id"]),
                 ).rowcount
-        self.assertEqual(updated, 0, "no UPDATE policy should make provenance immutable")
+                stored_raw_timestamp = connection.execute(
+                    """SELECT raw_timestamp FROM active_message_source_time_sidecars
+                       WHERE user_id = %s AND source_import_id = %s AND message_id = %s""",
+                    (self.user_id, first["source_import_id"], first["message_id"]),
+                ).fetchone()[0]
+        self.assertEqual(updated, 0, "application role UPDATE should be filtered by RLS")
+        self.assertEqual(stored_raw_timestamp, first_record["raw_timestamp"])
+        database_url_parts = urlsplit(DATABASE_URL)
+        owner_database_url = urlunsplit((
+            database_url_parts.scheme,
+            "eidos_sidecar_admin@" + database_url_parts.netloc.rsplit("@", 1)[-1],
+            database_url_parts.path,
+            database_url_parts.query,
+            database_url_parts.fragment,
+        ))
+        with psycopg.connect(owner_database_url) as connection:
+            with connection.transaction():
+                with self.assertRaises(CheckViolation):
+                    with connection.transaction():
+                        connection.execute(
+                            """UPDATE message_source_time_sidecars
+                               SET raw_timestamp = 'modified by owner'
+                               WHERE user_id = %s AND source_import_id = %s AND message_id = %s""",
+                            (self.user_id, first["source_import_id"], first["message_id"]),
+                        )
         with self.assertRaises(CheckViolation):
             self._insert_directly(
                 first,
