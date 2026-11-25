@@ -20,7 +20,7 @@ class MetadataOnlyExportAuditTests(unittest.TestCase):
         sentinel = "SYNTHETIC_PRIVATE_TRANSCRIPT_SENTINEL"
         payload = (
             '{"records":[{"stamp":"2026-11-25T10:20:30.123+09:00",'
-            '"content":{"parts":["' + sentinel + '"]}}]}'
+            '"content":{"parts":["' + sentinel + '"],"' + sentinel + '":"opaque"}}]}'
         ).encode()
         archive = BytesIO()
         with ZipFile(archive, "w", ZIP_DEFLATED) as zipped:
@@ -117,15 +117,12 @@ class MetadataOnlyExportAuditTests(unittest.TestCase):
             audit_chatgpt_export_metadata(archive.getvalue(), manifest=manifest)
         self.assertEqual(str(raised.exception), "DUPLICATE_ARCHIVE_MEMBER")
 
-    def test_duplicate_json_key_in_opaque_content_is_rejected_safely(self) -> None:
+    def test_duplicate_keys_in_allowlisted_structure_are_rejected(self) -> None:
         sentinel = "SYNTHETIC_DUPLICATE_KEY_SENTINEL"
         archive = BytesIO()
         with ZipFile(archive, "w") as zipped:
-            zipped.writestr(
-                "fixture.json",
-                ('{"content":{"part":"' + sentinel + '","part":"x"}}').encode(),
-            )
-        manifest = MetadataAuditManifest(("fixture.json",), (), (("content",),))
+            zipped.writestr("fixture.json", b'{"stamp":"2026-01-01T00:00:00Z","stamp":"x"}')
+        manifest = MetadataAuditManifest(("fixture.json",), (MetadataField(("stamp",)),), ())
         with self.assertRaises(MetadataAuditError) as raised:
             audit_chatgpt_export_metadata(archive.getvalue(), manifest=manifest)
         self.assertEqual(str(raised.exception), "DUPLICATE_JSON_KEY")

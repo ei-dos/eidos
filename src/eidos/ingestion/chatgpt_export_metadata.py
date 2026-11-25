@@ -235,12 +235,9 @@ class _Scanner:
             self._take(); self._ws()
             if self._peek() == 125:
                 self._take(); return
-            keys: set[str] = set()
             while True:
-                self._ws(); key = self._string(True); self._ws()
-                if key in keys:
-                    raise MetadataAuditError("DUPLICATE_JSON_KEY")
-                keys.add(key); self._expect(58); self._skip(depth + 1); self._ws()
+                self._ws(); self._string(False); self._ws()
+                self._expect(58); self._skip(depth + 1); self._ws()
                 if self._peek() == 125:
                     self._take(); return
                 self._expect(44)
