@@ -7,6 +7,8 @@ import hashlib
 import hmac
 from typing import Any
 
+from eidos.observations.attribution import classify_evidence_attribution
+
 
 def validate_evidence_span(
     span: Mapping[str, Any],
@@ -20,6 +22,10 @@ def validate_evidence_span(
     v1, so bounds are checked without modifying source content.
     """
     result = dict(span)
+    attribution = classify_evidence_attribution(
+        span.get("start_offset"), span.get("end_offset"), span.get("attribution")
+    )
+    result.update(attribution)
     message_id = span.get("message_id")
     matches = [message for message in messages if message.get("message_id") == message_id]
     valid = len(matches) == 1
@@ -63,5 +69,6 @@ def validate_evidence_span(
                     ).hexdigest()
                     valid = valid and hmac.compare_digest(quote_digest, expected_digest)
 
+    valid = valid and attribution["attribution_status"] == "direct_evidence"
     result["validation_status"] = "valid" if valid else "invalid"
     return result

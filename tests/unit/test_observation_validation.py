@@ -41,6 +41,14 @@ def evidence_pair(message, start: int, end: int):
         "start_offset": start,
         "end_offset": end,
         "offset_unit": "unicode_code_point",
+        "attribution": {
+            "start_offset": 0,
+            "end_offset": len(message["content_parts"][0]["text"]),
+            "role": "user",
+            "kind": "user_authored",
+            "adoption": "explicit",
+            "adoption_scope": "surrounding_user_span",
+        },
         "validation_status": "pending",
     }
     return candidate, span
@@ -81,6 +89,15 @@ class ObservationValidationTests(unittest.TestCase):
         second_user = deepcopy(messages[0])
         second_user["message_id"] = "synthetic-extra-message"
         second_user["content_parts"][0]["content_part_id"] = "synthetic-extra-part"
+        fixture["attribution_spans"].append({
+            "message_id": second_user["message_id"],
+            "content_part_id": second_user["content_parts"][0]["content_part_id"],
+            "start_offset": 0,
+            "end_offset": len(second_user["content_parts"][0]["text"]),
+            "role": "user",
+            "kind": "user_authored",
+            "adoption": "none",
+        })
 
         with self.assertRaisesRegex(ValueError, "^SYNTHETIC_ID_PLAN_EXHAUSTED$"):
             DeterministicFixtureGenerator().generate(source_import, [messages[0], second_user], fixture)
@@ -98,6 +115,60 @@ class ObservationValidationTests(unittest.TestCase):
         self.assertEqual(candidates, [])
         self.assertEqual(spans, [])
         self.assertEqual(holds, [{"message_id": user_message["message_id"], "reason": "NO_DETERMINISTIC_RULE_MATCH"}])
+
+    def test_quote_and_ambiguous_attribution_are_invalid_evidence(self):
+        _, _, messages = parsed_fixture()
+        message = deepcopy(messages[0])
+        candidate, span = evidence_pair(message, 0, 5)
+        span["attribution"].update({"kind": "third_party_quote", "adoption": "explicit"})
+        quote_result = validate_evidence_span(span, candidate, [message])
+        self.assertEqual(quote_result["attribution_status"], "context_only")
+        self.assertEqual(quote_result["attribution_label_verification"], "unverified")
+        self.assertEqual(quote_result["validation_status"], "invalid")
+
+        span["attribution"].update({"kind": "user_authored", "adoption": "ambiguous"})
+        ambiguous_result = validate_evidence_span(span, candidate, [message])
+        self.assertEqual(ambiguous_result["attribution_status"], "uncertain")
+        self.assertEqual(ambiguous_result["validation_status"], "invalid")
+
+    def test_missing_attribution_quarantines_and_holds_candidate(self):
+        fixture, source_import, messages = parsed_fixture()
+        fixture.pop("attribution_spans", None)
+        _, candidates, spans, holds = DeterministicFixtureGenerator().generate(source_import, messages, fixture)
+        self.assertTrue(candidates)
+        self.assertTrue(all(candidate["candidate_status"] == "quarantined" for candidate in candidates))
+        self.assertTrue(all(candidate["displayable"] is False for candidate in candidates))
+        self.assertTrue(all(span["validation_status"] == "invalid" for span in spans))
+        self.assertTrue(any(item["reason"] == "EVIDENCE_ATTRIBUTION_UNVERIFIED_OR_INSUFFICIENT" for item in holds))
+
+    def test_overlapping_quote_blocks_broader_user_authored_span(self):
+        fixture, source_import, messages = parsed_fixture()
+        message = messages[0]
+        fixture["attribution_spans"] = [
+            {
+                "message_id": message["message_id"],
+                "content_part_id": message["content_parts"][0]["content_part_id"],
+                "start_offset": 0,
+                "end_offset": len(message["content_parts"][0]["text"]),
+                "role": "user",
+                "kind": "user_authored",
+                "adoption": "explicit",
+                "adoption_scope": "surrounding_user_span",
+            },
+            {
+                "message_id": message["message_id"],
+                "content_part_id": message["content_parts"][0]["content_part_id"],
+                "start_offset": 2,
+                "end_offset": 12,
+                "role": "user",
+                "kind": "third_party_quote",
+                "adoption": "explicit",
+            },
+        ]
+        _, candidates, spans, _ = DeterministicFixtureGenerator().generate(source_import, messages, fixture)
+        self.assertEqual(spans[0]["attribution_status"], "context_only")
+        self.assertEqual(candidates[0]["candidate_status"], "quarantined")
+        self.assertFalse(candidates[0]["displayable"])
 
 
 if __name__ == "__main__":
