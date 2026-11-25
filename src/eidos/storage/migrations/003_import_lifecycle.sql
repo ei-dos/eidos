@@ -34,7 +34,13 @@ CREATE INDEX source_imports_retention_due
 -- A pending or deleted import cannot return to active processing states.
 CREATE FUNCTION eidos_guard_import_lifecycle() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF OLD.status IN ('deletion_pending', 'deleted') AND NEW.status <> OLD.status THEN
+    IF OLD.status = 'deleted' AND NEW.status <> 'deleted' THEN
+        RAISE EXCEPTION 'IMPORT_LIFECYCLE_TERMINAL' USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.status = 'deletion_pending' AND NEW.status NOT IN ('deletion_pending', 'deleted') THEN
+        RAISE EXCEPTION 'IMPORT_LIFECYCLE_TERMINAL' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.status = 'deleted' AND OLD.status <> 'deletion_pending' THEN
         RAISE EXCEPTION 'IMPORT_LIFECYCLE_TERMINAL' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.accepted_at IS DISTINCT FROM OLD.accepted_at THEN
@@ -50,12 +56,15 @@ CREATE TRIGGER source_import_lifecycle_guard
 
 -- Child writes are fenced in the database, including writes from workers.
 CREATE FUNCTION eidos_require_active_import() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE current_status text;
+DECLARE
+    current_status text;
+    current_retention_due_at timestamptz;
 BEGIN
-    SELECT status INTO current_status FROM source_imports
+    SELECT status, retention_due_at INTO current_status, current_retention_due_at FROM source_imports
     WHERE user_id = NEW.user_id AND source_import_id = NEW.source_import_id
     FOR UPDATE;
-    IF current_status IS NULL OR current_status IN ('deletion_pending', 'deleted') THEN
+    IF current_status IS NULL OR current_status IN ('deletion_pending', 'deleted')
+       OR current_retention_due_at <= transaction_timestamp() THEN
         RAISE EXCEPTION 'IMPORT_NOT_ACTIVE' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -72,14 +81,17 @@ CREATE TRIGGER evidence_spans_active_import BEFORE INSERT OR UPDATE ON evidence_
     FOR EACH ROW EXECUTE FUNCTION eidos_require_active_import();
 
 CREATE FUNCTION eidos_require_active_message_import() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE current_status text;
+DECLARE
+    current_status text;
+    current_retention_due_at timestamptz;
 BEGIN
-    SELECT i.status INTO current_status
+    SELECT i.status, i.retention_due_at INTO current_status, current_retention_due_at
     FROM messages m JOIN source_imports i
       ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
     WHERE m.user_id = NEW.user_id AND m.message_id = NEW.message_id
     FOR UPDATE OF i;
-    IF current_status IS NULL OR current_status IN ('deletion_pending', 'deleted') THEN
+    IF current_status IS NULL OR current_status IN ('deletion_pending', 'deleted')
+       OR current_retention_due_at <= transaction_timestamp() THEN
         RAISE EXCEPTION 'IMPORT_NOT_ACTIVE' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -93,15 +105,18 @@ CREATE TRIGGER extraction_inputs_active_import BEFORE INSERT OR UPDATE ON extrac
     FOR EACH ROW EXECUTE FUNCTION eidos_require_active_import();
 
 CREATE FUNCTION eidos_require_active_annotation() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE current_status text;
+DECLARE
+    current_status text;
+    current_retention_due_at timestamptz;
 BEGIN
-    SELECT i.status INTO current_status
+    SELECT i.status, i.retention_due_at INTO current_status, current_retention_due_at
     FROM observation_candidates c JOIN source_imports i
       ON i.user_id = c.user_id AND i.source_import_id = c.source_import_id
     WHERE c.user_id = NEW.user_id
       AND c.observation_candidate_id = NEW.observation_candidate_id
     FOR UPDATE OF i;
-    IF current_status IS NULL OR current_status IN ('deletion_pending', 'deleted') THEN
+    IF current_status IS NULL OR current_status IN ('deletion_pending', 'deleted')
+       OR current_retention_due_at <= transaction_timestamp() THEN
         RAISE EXCEPTION 'IMPORT_NOT_ACTIVE' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -112,16 +127,19 @@ CREATE TRIGGER user_annotations_active_import BEFORE INSERT OR UPDATE ON user_an
     FOR EACH ROW EXECUTE FUNCTION eidos_require_active_annotation();
 
 CREATE FUNCTION eidos_require_active_annotation_evidence() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE current_status text;
+DECLARE
+    current_status text;
+    current_retention_due_at timestamptz;
 BEGIN
-    SELECT i.status INTO current_status
+    SELECT i.status, i.retention_due_at INTO current_status, current_retention_due_at
     FROM user_annotations a
     JOIN observation_candidates c
       ON c.user_id = a.user_id AND c.observation_candidate_id = a.observation_candidate_id
     JOIN source_imports i ON i.user_id = c.user_id AND i.source_import_id = c.source_import_id
     WHERE a.user_id = NEW.user_id AND a.user_annotation_id = NEW.user_annotation_id
     FOR UPDATE OF i;
-    IF current_status IS NULL OR current_status IN ('deletion_pending', 'deleted') THEN
+    IF current_status IS NULL OR current_status IN ('deletion_pending', 'deleted')
+       OR current_retention_due_at <= transaction_timestamp() THEN
         RAISE EXCEPTION 'IMPORT_NOT_ACTIVE' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;

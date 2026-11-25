@@ -330,6 +330,7 @@ class CanonicalStorage:
             FROM source_imports
             WHERE user_id = %s AND source_import_id = %s
               AND status NOT IN ('deletion_pending', 'deleted')
+              AND retention_due_at > transaction_timestamp()
             """,
             (user_id, source_import_id),
         ).fetchone()
@@ -458,6 +459,7 @@ class CanonicalStorage:
                    ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
                    WHERE m.user_id = %s AND m.source_import_id = %s
                      AND i.status NOT IN ('deletion_pending', 'deleted')
+                     AND i.retention_due_at > transaction_timestamp()
                    ORDER BY m.sequence, m.message_id""",
                 (user_id, source_import_id),
             ).fetchall()
@@ -478,6 +480,7 @@ class CanonicalStorage:
               ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
             WHERE m.user_id = %s AND m.message_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
+              AND i.retention_due_at > transaction_timestamp()
             """,
             (user_id, message_id),
         ).fetchone()
@@ -602,6 +605,7 @@ class CanonicalStorage:
               ON i.user_id = r.user_id AND i.source_import_id = r.source_import_id
             WHERE r.user_id = %s AND r.extraction_run_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
+              AND i.retention_due_at > transaction_timestamp()
             """,
             (user_id, extraction_run_id),
         ).fetchone()
@@ -691,6 +695,7 @@ class CanonicalStorage:
               ON i.user_id = c.user_id AND i.source_import_id = c.source_import_id
             WHERE c.user_id = %s AND c.observation_candidate_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
+              AND i.retention_due_at > transaction_timestamp()
             """,
             (user_id, candidate_id),
         ).fetchone()
@@ -764,6 +769,7 @@ class CanonicalStorage:
               ON i.user_id = e.user_id AND i.source_import_id = e.source_import_id
             WHERE e.user_id = %s AND e.evidence_span_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
+              AND i.retention_due_at > transaction_timestamp()
             """,
             (user_id, evidence_id),
         ).fetchone()
@@ -892,6 +898,7 @@ class CanonicalStorage:
             JOIN source_imports i ON i.user_id = c.user_id AND i.source_import_id = c.source_import_id
             WHERE a.user_id = %s AND a.user_annotation_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
+              AND i.retention_due_at > transaction_timestamp()
             """,
             (user_id, annotation_id),
         ).fetchone()
