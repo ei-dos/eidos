@@ -89,13 +89,19 @@ class DataLifecycleApplication:
         if not isinstance(verified, Mapping):
             return ApplicationResponse(422, {"error": "consent_required"})
         try:
+            request_digest = _digest({
+                "method": "POST", "route": REACTIVATION_ROUTE, "consent": dict(consent)
+            })
+        except ValueError:
+            return ApplicationResponse(422, {"error": "consent_required"})
+        try:
             result = self.storage.reactivate_tenant(
                 principal.tenant_id,
                 consent_record_id=verified["consent_record_id"],
                 consent_version=verified["consent_version"],
                 consent_scope_ids=verified["consent_scope_ids"],
                 idempotency_key=idempotency_key,
-                request_digest=_digest({"method": "POST", "route": REACTIVATION_ROUTE, "consent": dict(consent)}),
+                request_digest=request_digest,
                 authenticated=True,
             )
         except RecordConflict:

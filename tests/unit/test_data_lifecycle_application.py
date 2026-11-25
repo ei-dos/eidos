@@ -125,6 +125,16 @@ class DataLifecycleApplicationTests(unittest.TestCase):
         self.assertEqual(first.status_code, 204)
         self.assertEqual(mismatch.status_code, 409)
 
+    def test_noncanonical_consent_is_rejected_without_exception(self):
+        class NonJsonValue:
+            pass
+
+        result = self.app.reactivate_data(
+            principal=OWNER, idempotency_key="react-key",
+            consent={"accepted": True, "version": "consent-v2", "extra": NonJsonValue()},
+        )
+        self.assertEqual((result.status_code, result.body), (422, {"error": "consent_required"}))
+
 
 if __name__ == "__main__":
     unittest.main()
