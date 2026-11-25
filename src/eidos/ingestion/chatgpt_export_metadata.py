@@ -144,8 +144,12 @@ class _Scanner:
             self.i += 1; self._ws()
             if self.i < len(self.data) and self.data[self.i] == 125:
                 self.i += 1; return
+            keys: set[str] = set()
             while True:
                 self._ws(); key = self._string(True); self._ws()
+                if key in keys:
+                    raise MetadataAuditError("DUPLICATE_JSON_KEY")
+                keys.add(key)
                 if self.i >= len(self.data) or self.data[self.i] != 58:
                     raise MetadataAuditError("INVALID_JSON")
                 self.i += 1
@@ -195,8 +199,12 @@ class _Scanner:
             self.structure["object_count"] += 1
             self.i += 1; self._ws()
             if self.i < len(self.data) and self.data[self.i] == 125: self.i += 1; return
+            keys: set[str] = set()
             while True:
-                self._ws(); self._string(False); self._ws()
+                self._ws(); key = self._string(True); self._ws()
+                if key in keys:
+                    raise MetadataAuditError("DUPLICATE_JSON_KEY")
+                keys.add(key)
                 if self.i >= len(self.data) or self.data[self.i] != 58: raise MetadataAuditError("INVALID_JSON")
                 self.i += 1; self._skip_value(depth + 1); self._ws()
                 if self.i < len(self.data) and self.data[self.i] == 125: self.i += 1; return
@@ -246,14 +254,27 @@ def audit_chatgpt_export_metadata(
         raise MetadataAuditError("INVALID_AUDIT_MANIFEST")
     if any(field.kind != "timestamp" or not field.path for field in manifest.fields):
         raise MetadataAuditError("INVALID_AUDIT_MANIFEST")
+    if any(not path for path in manifest.opaque_paths) or any(
+        len(field.path) >= len(opaque) and field.path[:len(opaque)] == opaque
+        for field in manifest.fields for opaque in manifest.opaque_paths
+    ):
+        raise MetadataAuditError("INVALID_AUDIT_MANIFEST")
+    if len(set(manifest.allowed_members)) != len(manifest.allowed_members):
+        raise MetadataAuditError("INVALID_AUDIT_MANIFEST")
     try:
         with ZipFile(BytesIO(archive_bytes)) as archive:
             infos = archive.infolist()
             if len(infos) > limits.max_members:
                 raise MetadataAuditError("ARCHIVE_MEMBER_LIMIT")
+            allowed = set(manifest.allowed_members)
+            seen_allowed: set[str] = set()
+            for info in infos:
+                if info.filename in allowed:
+                    if info.filename in seen_allowed:
+                        raise MetadataAuditError("DUPLICATE_ARCHIVE_MEMBER")
+                    seen_allowed.add(info.filename)
             total = 0
             results = []
-            allowed = set(manifest.allowed_members)
             for info in infos:
                 total += info.file_size
                 if info.file_size > limits.max_member_bytes or total > limits.max_total_uncompressed_bytes:

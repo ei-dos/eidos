@@ -70,6 +70,41 @@ class MetadataOnlyExportAuditTests(unittest.TestCase):
         self.assertEqual(str(raised.exception), "INVALID_JSON")
         self.assertNotIn(sentinel, str(raised.exception))
 
+    def test_manifest_rejects_fields_inside_opaque_path(self) -> None:
+        manifest = MetadataAuditManifest(
+            allowed_members=("fixture.json",),
+            fields=(MetadataField(("records", "*", "content", "stamp")),),
+            opaque_paths=(("records", "*", "content"),),
+        )
+        with self.assertRaises(MetadataAuditError) as raised:
+            audit_chatgpt_export_metadata(b"{}", manifest=manifest)
+        self.assertEqual(str(raised.exception), "INVALID_AUDIT_MANIFEST")
+
+    def test_duplicate_allowlisted_zip_member_is_rejected(self) -> None:
+        archive = BytesIO()
+        with self.assertWarns(UserWarning):
+            with ZipFile(archive, "w") as zipped:
+                zipped.writestr("fixture.json", "{}")
+                zipped.writestr("fixture.json", "[]")
+        manifest = MetadataAuditManifest(("fixture.json",), (), ())
+        with self.assertRaises(MetadataAuditError) as raised:
+            audit_chatgpt_export_metadata(archive.getvalue(), manifest=manifest)
+        self.assertEqual(str(raised.exception), "DUPLICATE_ARCHIVE_MEMBER")
+
+    def test_duplicate_json_key_in_opaque_content_is_rejected_safely(self) -> None:
+        sentinel = "SYNTHETIC_DUPLICATE_KEY_SENTINEL"
+        archive = BytesIO()
+        with ZipFile(archive, "w") as zipped:
+            zipped.writestr(
+                "fixture.json",
+                ('{"content":{"part":"' + sentinel + '","part":"x"}}').encode(),
+            )
+        manifest = MetadataAuditManifest(("fixture.json",), (), (("content",),))
+        with self.assertRaises(MetadataAuditError) as raised:
+            audit_chatgpt_export_metadata(archive.getvalue(), manifest=manifest)
+        self.assertEqual(str(raised.exception), "DUPLICATE_JSON_KEY")
+        self.assertNotIn(sentinel, str(raised.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
