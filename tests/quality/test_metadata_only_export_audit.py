@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from io import BytesIO
+import json
+import unittest
+from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from eidos.ingestion.chatgpt_export_metadata import (
+    MetadataAuditError,
+    MetadataAuditManifest,
+    MetadataAuditLimits,
+    MetadataField,
+    audit_chatgpt_export_metadata,
+)
+
+
+class MetadataOnlyExportAuditTests(unittest.TestCase):
+    def test_scans_only_manifest_fields_and_skips_opaque_content_strings(self) -> None:
+        sentinel = "SYNTHETIC_PRIVATE_TRANSCRIPT_SENTINEL"
+        payload = (
+            '{"records":[{"stamp":"2026-11-25T10:20:30.123+09:00",'
+            '"content":{"parts":["' + sentinel + '"]}}]}'
+        ).encode()
+        archive = BytesIO()
+        with ZipFile(archive, "w", ZIP_DEFLATED) as zipped:
+            zipped.writestr("fixture.json", payload)
+            zipped.writestr("ignored.txt", sentinel)
+        manifest = MetadataAuditManifest(
+            allowed_members=("fixture.json",),
+            fields=(MetadataField(("records", "*", "stamp")),),
+            opaque_paths=(("records", "*", "content"),),
+        )
+
+        decoded_json_arguments: list[bytes | str] = []
+        real_loads = json.loads
+
+        def observe_loads(value, *args, **kwargs):
+            decoded_json_arguments.append(value)
+            return real_loads(value, *args, **kwargs)
+
+        with patch("eidos.ingestion.chatgpt_export_metadata.json.loads", side_effect=observe_loads):
+            report = audit_chatgpt_export_metadata(
+                archive.getvalue(), manifest=manifest,
+                limits=MetadataAuditLimits(100_000, 4, 50_000, 100_000),
+            )
+
+        self.assertNotIn(sentinel, repr(report))
+        self.assertTrue(all(sentinel.encode() not in (
+            value if isinstance(value, bytes) else value.encode()
+        ) for value in decoded_json_arguments))
+        stats = report["members"][0]["fields"][0]
+        self.assertEqual(report["members"][0]["root_type"], "object")
+        self.assertEqual(report["members"][0]["structure_counts"]["array_count"], 2)
+        self.assertEqual(stats["occurrences"], 1)
+        self.assertEqual(stats["format_valid"], 1)
+        self.assertEqual(stats["timezone_present"], 1)
+        self.assertEqual(stats["fractional_precision_max"], 3)
+
+    def test_invalid_opaque_json_reports_content_free_error(self) -> None:
+        sentinel = "SYNTHETIC_SECRET_SENTINEL"
+        archive = BytesIO()
+        with ZipFile(archive, "w") as zipped:
+            zipped.writestr("fixture.json", ('{"content":["' + sentinel + '",]}').encode())
+        manifest = MetadataAuditManifest(
+            allowed_members=("fixture.json",), fields=(), opaque_paths=(("content",),)
+        )
+        with self.assertRaises(MetadataAuditError) as raised:
+            audit_chatgpt_export_metadata(archive.getvalue(), manifest=manifest)
+        self.assertEqual(str(raised.exception), "INVALID_JSON")
+        self.assertNotIn(sentinel, str(raised.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
