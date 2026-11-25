@@ -55,20 +55,45 @@ CREATE TABLE message_source_time_sidecars (
             AND parsed_instant IS NULL
             AND semantics_evidence_ref IS NULL)
     ),
-    CHECK (
-        parsed_instant IS NULL
-        OR (
-            timezone_present IS TRUE
-            AND semantics_evidence_ref IS NOT NULL
-            AND length(btrim(semantics_evidence_ref)) > 0
-        )
-    )
+    CHECK (parsed_instant IS NULL)
 );
 
--- The existing database-side active-import guard fences sidecar inserts and updates.
+-- Use statement time so a long transaction cannot keep a sidecar writable after expiry.
+CREATE FUNCTION eidos_require_active_source_time_import()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    current_status text;
+    current_retention_due_at timestamptz;
+BEGIN
+    SELECT status, retention_due_at
+      INTO current_status, current_retention_due_at
+      FROM source_imports
+     WHERE user_id = NEW.user_id AND source_import_id = NEW.source_import_id
+     FOR UPDATE;
+    IF current_status IS NULL
+       OR current_status IN ('deletion_pending', 'deleted')
+       OR current_retention_due_at <= statement_timestamp() THEN
+        RAISE EXCEPTION 'IMPORT_NOT_ACTIVE' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
 CREATE TRIGGER message_source_time_sidecars_active_import
-    BEFORE INSERT OR UPDATE ON message_source_time_sidecars
-    FOR EACH ROW EXECUTE FUNCTION eidos_require_active_import();
+    BEFORE INSERT ON message_source_time_sidecars
+    FOR EACH ROW EXECUTE FUNCTION eidos_require_active_source_time_import();
+
+CREATE FUNCTION eidos_reject_source_time_sidecar_update()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'SOURCE_TIME_SIDECAR_IMMUTABLE'
+        USING ERRCODE = 'check_violation';
+END;
+$$;
+
+CREATE TRIGGER message_source_time_sidecars_immutable
+    BEFORE UPDATE ON message_source_time_sidecars
+    FOR EACH ROW EXECUTE FUNCTION eidos_reject_source_time_sidecar_update();
 
 -- Sidecar access is tenant-scoped; reads and writes are also fenced by import lifecycle.
 ALTER TABLE message_source_time_sidecars ENABLE ROW LEVEL SECURITY;
@@ -83,7 +108,7 @@ CREATE POLICY message_source_time_sidecars_active_select
             WHERE i.user_id = message_source_time_sidecars.user_id
               AND i.source_import_id = message_source_time_sidecars.source_import_id
               AND i.status NOT IN ('deletion_pending', 'deleted')
-              AND i.retention_due_at > transaction_timestamp()
+              AND i.retention_due_at > statement_timestamp()
         )
     );
 
@@ -96,30 +121,7 @@ CREATE POLICY message_source_time_sidecars_active_insert
             WHERE i.user_id = message_source_time_sidecars.user_id
               AND i.source_import_id = message_source_time_sidecars.source_import_id
               AND i.status NOT IN ('deletion_pending', 'deleted')
-              AND i.retention_due_at > transaction_timestamp()
-        )
-    );
-
-CREATE POLICY message_source_time_sidecars_active_update
-    ON message_source_time_sidecars FOR UPDATE
-    USING (
-        user_id = current_setting('eidos.tenant_id', true)
-        AND EXISTS (
-            SELECT 1 FROM source_imports i
-            WHERE i.user_id = message_source_time_sidecars.user_id
-              AND i.source_import_id = message_source_time_sidecars.source_import_id
-              AND i.status NOT IN ('deletion_pending', 'deleted')
-              AND i.retention_due_at > transaction_timestamp()
-        )
-    )
-    WITH CHECK (
-        user_id = current_setting('eidos.tenant_id', true)
-        AND EXISTS (
-            SELECT 1 FROM source_imports i
-            WHERE i.user_id = message_source_time_sidecars.user_id
-              AND i.source_import_id = message_source_time_sidecars.source_import_id
-              AND i.status NOT IN ('deletion_pending', 'deleted')
-              AND i.retention_due_at > transaction_timestamp()
+              AND i.retention_due_at > statement_timestamp()
         )
     );
 
@@ -138,4 +140,4 @@ JOIN source_imports AS source_import
  AND source_import.source_import_id = sidecar.source_import_id
 WHERE sidecar.user_id = current_setting('eidos.tenant_id', true)
   AND source_import.status NOT IN ('deletion_pending', 'deleted')
-  AND source_import.retention_due_at > transaction_timestamp();
+  AND source_import.retention_due_at > statement_timestamp();

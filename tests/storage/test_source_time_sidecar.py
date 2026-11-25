@@ -5,6 +5,7 @@ import json
 import os
 import unittest
 from pathlib import Path
+from time import sleep
 from uuid import uuid4
 
 import psycopg
@@ -99,6 +100,8 @@ class SourceTimeSidecarStorageTests(unittest.TestCase):
         tenant_id: str,
         adapter_version: str,
         raw_timestamp: str,
+        parsed_instant: str | None = None,
+        semantics_evidence_ref: str | None = None,
     ):
         with psycopg.connect(DATABASE_URL) as connection:
             with connection.transaction():
@@ -113,7 +116,7 @@ class SourceTimeSidecarStorageTests(unittest.TestCase):
                            timezone_present, fractional_precision, parsed_instant,
                            semantics_evidence_ref
                        ) VALUES (
-                           %s, %s, %s, '1', %s, %s, %s, 'present', true, 4, NULL, NULL
+                           %s, %s, %s, '1', %s, %s, %s, 'present', true, 4, %s, %s
                        )""",
                     (
                         self.user_id,
@@ -122,6 +125,8 @@ class SourceTimeSidecarStorageTests(unittest.TestCase):
                         adapter_version,
                         ["metadata", "timestamp"],
                         raw_timestamp,
+                        parsed_instant,
+                        semantics_evidence_ref,
                     ),
                 )
 
@@ -199,6 +204,28 @@ class SourceTimeSidecarStorageTests(unittest.TestCase):
             ),
             [first_record],
         )
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute(
+                    "SELECT set_config('eidos.tenant_id', %s, true)",
+                    (self.user_id,),
+                )
+                updated = connection.execute(
+                    """UPDATE message_source_time_sidecars
+                       SET raw_timestamp = 'modified synthetic timestamp'
+                       WHERE user_id = %s AND source_import_id = %s AND message_id = %s""",
+                    (self.user_id, first["source_import_id"], first["message_id"]),
+                ).rowcount
+        self.assertEqual(updated, 0, "no UPDATE policy should make provenance immutable")
+        with self.assertRaises(CheckViolation):
+            self._insert_directly(
+                first,
+                tenant_id=self.user_id,
+                adapter_version="premature-parsed-instant-v1",
+                raw_timestamp="2030-06-01T12:34:56.1200+09:00",
+                parsed_instant="2030-06-01T03:34:56.1200Z",
+                semantics_evidence_ref="source-doc://synthetic-reference-only",
+            )
         self.assertEqual(
             self.storage.list_source_time_sidecars(
                 "another-synthetic-tenant",
@@ -265,6 +292,81 @@ class SourceTimeSidecarStorageTests(unittest.TestCase):
         self.assertEqual(self._active_sidecar_count(message["message_id"]), 0)
         with self.assertRaises(CheckViolation):
             self._insert_present_sidecar(message, adapter_version="synthetic-adapter-v2")
+
+    def test_long_transaction_observes_expiry_at_statement_time(self):
+        message = self.messages[0]
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute(
+                    "SELECT set_config('eidos.tenant_id', %s, true)",
+                    (self.user_id,),
+                )
+                connection.execute(
+                    "ALTER TABLE source_imports DISABLE TRIGGER source_import_lifecycle_guard"
+                )
+                connection.execute(
+                    """UPDATE source_imports
+                       SET accepted_at = statement_timestamp() - interval '1 year'
+                                         + interval '2 seconds'
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, self.records["source_import"]["source_import_id"]),
+                )
+                connection.execute(
+                    "ALTER TABLE source_imports ENABLE TRIGGER source_import_lifecycle_guard"
+                )
+                connection.execute(
+                    """INSERT INTO message_source_time_sidecars (
+                           user_id, source_import_id, message_id, contract_version,
+                           adapter_version, source_field_path, raw_timestamp, status,
+                           timezone_present, fractional_precision, parsed_instant,
+                           semantics_evidence_ref
+                       ) VALUES (
+                           %s, %s, %s, '1', 'before-expiry-v1', %s,
+                           '2030-06-01T12:34:56Z', 'present', true, 0, NULL, NULL
+                       )""",
+                    (
+                        self.user_id,
+                        message["source_import_id"],
+                        message["message_id"],
+                        ["metadata", "timestamp"],
+                    ),
+                )
+                self.assertEqual(
+                    connection.execute(
+                        """SELECT count(*) FROM active_message_source_time_sidecars
+                           WHERE user_id = %s AND message_id = %s""",
+                        (self.user_id, message["message_id"]),
+                    ).fetchone()[0],
+                    1,
+                )
+                sleep(2.1)
+                self.assertEqual(
+                    connection.execute(
+                        """SELECT count(*) FROM active_message_source_time_sidecars
+                           WHERE user_id = %s AND message_id = %s""",
+                        (self.user_id, message["message_id"]),
+                    ).fetchone()[0],
+                    0,
+                )
+                with self.assertRaises(CheckViolation):
+                    with connection.transaction():
+                        connection.execute(
+                            """INSERT INTO message_source_time_sidecars (
+                                   user_id, source_import_id, message_id, contract_version,
+                                   adapter_version, source_field_path, raw_timestamp, status,
+                                   timezone_present, fractional_precision, parsed_instant,
+                                   semantics_evidence_ref
+                               ) VALUES (
+                                   %s, %s, %s, '1', 'after-expiry-v1', %s,
+                                   '2030-06-01T12:34:56Z', 'present', true, 0, NULL, NULL
+                               )""",
+                            (
+                                self.user_id,
+                                message["source_import_id"],
+                                message["message_id"],
+                                ["metadata", "timestamp"],
+                            ),
+                        )
 
 
 if __name__ == "__main__":

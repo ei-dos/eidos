@@ -81,12 +81,8 @@
       "description": "Exact number of fractional-second digits in the raw timestamp string, when detected."
     },
     "parsed_instant": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "format": "date-time",
-      "description": "Null until timezone and source semantics are justified by an evidence reference."
+      "type": "null",
+      "description": "Must remain null in sidecar contract v1 until a trusted approved semantics gate exists."
     },
     "semantics_evidence_ref": {
       "type": [
@@ -182,30 +178,6 @@
           },
           "parsed_instant": {
             "type": "null"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "parsed_instant": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "parsed_instant"
-        ]
-      },
-      "then": {
-        "properties": {
-          "timezone_present": {
-            "const": true
-          },
-          "semantics_evidence_ref": {
-            "type": "string",
-            "minLength": 1,
-            "pattern": "\\S"
           }
         }
       }

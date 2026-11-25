@@ -53,17 +53,11 @@ class SourceTimeSidecarContractTests(unittest.TestCase):
                 self.validator.validate(record)
                 self.assertIsNone(record["parsed_instant"])
 
-    def test_parsed_instant_requires_timezone_and_semantics_reference(self):
+    def test_v1_rejects_parsed_instant_even_with_timezone_and_reference(self):
         record = valid_sidecar("present")
         record["parsed_instant"] = "2030-06-01T03:34:56.1200Z"
-        with self.assertRaises(ValidationError):
-            self.validator.validate(record)
-
         record["timezone_present"] = True
         record["semantics_evidence_ref"] = "source-doc://synthetic-approved-semantics"
-        self.validator.validate(record)
-
-        record["timezone_present"] = False
         with self.assertRaises(ValidationError):
             self.validator.validate(record)
 
