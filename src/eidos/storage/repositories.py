@@ -217,6 +217,59 @@ def _source_time_sidecar_record(
     return value
 
 
+def _message_record(user_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate the stored subset of a canonical Message v1 record."""
+    value = _owner_record(user_id, record)
+    required = {
+        "message_id", "user_id", "source_import_id", "conversation_id", "source_message_id",
+        "source_record_locator", "role", "original_role", "sequence", "content_parts",
+        "event_time", "observed_at", "recorded_at", "parser_version", "content_digest",
+        "provenance", "schema_version",
+    }
+    if set(value) != required:
+        raise StorageValidationError("INVALID_MESSAGE_FIELDS")
+    _record_id(value, "message_id")
+    _record_id(value, "source_import_id")
+    if value["schema_version"] != "1":
+        raise StorageValidationError("INVALID_MESSAGE_VERSION")
+    if value["role"] not in {"user", "assistant", "tool", "system", "developer", "unknown"}:
+        raise StorageValidationError("INVALID_MESSAGE_ROLE")
+    for key in ("conversation_id", "original_role", "observed_at", "recorded_at", "parser_version"):
+        if not isinstance(value[key], str) or not value[key]:
+            raise StorageValidationError("INVALID_MESSAGE_" + key.upper())
+    if len(value["conversation_id"]) > 256 or len(value["original_role"]) > 128 or len(value["parser_version"]) > 128:
+        raise StorageValidationError("INVALID_MESSAGE_FIELD_LENGTH")
+    if value["source_message_id"] is not None and not isinstance(value["source_message_id"], str):
+        raise StorageValidationError("INVALID_SOURCE_MESSAGE_ID")
+    if not isinstance(value["sequence"], int) or isinstance(value["sequence"], bool) or value["sequence"] < 0:
+        raise StorageValidationError("INVALID_MESSAGE_SEQUENCE")
+    if not isinstance(value["content_digest"], str) or not re.fullmatch(
+        r"sha256:jcs-rfc8785-message-v1:[0-9a-f]{64}", value["content_digest"]
+    ):
+        raise StorageValidationError("INVALID_MESSAGE_CONTENT_DIGEST")
+    locator = value["source_record_locator"]
+    if (not isinstance(locator, Mapping) or locator.get("conversation_id") != value["conversation_id"]
+        or not isinstance(locator.get("record_index"), int) or isinstance(locator.get("record_index"), bool)
+        or locator["record_index"] < 0 or not isinstance(locator.get("parser_version"), str)
+        or not locator["parser_version"]):
+        raise StorageValidationError("INVALID_SOURCE_RECORD_LOCATOR")
+    parts = value["content_parts"]
+    if not isinstance(parts, list) or not parts:
+        raise StorageValidationError("INVALID_CONTENT_PARTS")
+    for part in parts:
+        if not isinstance(part, Mapping) or set(part) not in ({"content_part_id", "type", "text"}, {"content_part_id", "type", "reference"}):
+            raise StorageValidationError("UNSUPPORTED_CONTENT_PART_SHAPE")
+        _record_id(part, "content_part_id")
+        if part["type"] == "text":
+            if set(part) != {"content_part_id", "type", "text"} or not isinstance(part["text"], str):
+                raise StorageValidationError("UNSUPPORTED_CONTENT_PART_SHAPE")
+        elif set(part) != {"content_part_id", "type", "reference"} or (part["reference"] is not None and not isinstance(part["reference"], str)):
+            raise StorageValidationError("UNSUPPORTED_CONTENT_PART_SHAPE")
+    if not isinstance(value["provenance"], Mapping) or not isinstance(value["event_time"], Mapping):
+        raise StorageValidationError("INVALID_MESSAGE_PROVENANCE")
+    return value
+
+
 class CanonicalStorage:
     """PostgreSQL repositories; every public operation is tenant-scoped."""
 
@@ -649,6 +702,386 @@ class CanonicalStorage:
             )
             return {"job_id": str(job_id), "state": row[1], "attempts": row[2], "available_at": row[3]}
 
+    def fanout_import_job(
+        self, user_id: str, job_id: str, lease_token: str, jobs: Sequence[Mapping[str, Any]]
+    ) -> list[str]:
+        """Atomically replace the leased ingest job with conversation jobs."""
+        _require_user(user_id)
+        _record_id({"job_id": job_id}, "job_id")
+        _internal_id(lease_token, "lease_token")
+        if not isinstance(jobs, Sequence) or isinstance(jobs, (str, bytes)) or not jobs:
+            raise StorageValidationError("INVALID_CONVERSATION_JOBS")
+        normalized: list[tuple[str, str, str]] = []
+        seen: set[str] = set()
+        for job in jobs:
+            if not isinstance(job, Mapping) or set(job) != {"conversation_id", "job_type", "job_version", "idempotency_key"}:
+                raise StorageValidationError("INVALID_CONVERSATION_JOB_SPEC")
+            conversation_id = job["conversation_id"]
+            if not isinstance(conversation_id, str) or not conversation_id or len(conversation_id) > 256:
+                raise StorageValidationError("INVALID_CONVERSATION_ID")
+            for key in ("job_type", "job_version", "idempotency_key"):
+                limit = 128 if key in {"job_type", "job_version"} else 256
+                if not isinstance(job[key], str) or not job[key] or len(job[key]) > limit:
+                    raise StorageValidationError("INVALID_CONVERSATION_JOB_SPEC")
+            if job["job_type"] != "ingest_conversation" or job["idempotency_key"] in seen:
+                raise StorageValidationError("INVALID_CONVERSATION_JOB_SPEC")
+            seen.add(job["idempotency_key"])
+            normalized.append((conversation_id, job["job_version"], job["idempotency_key"]))
+        if len({item[0] for item in normalized}) != len(normalized):
+            raise StorageValidationError("DUPLICATE_CONVERSATION_JOB")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            source = connection.execute(
+                """SELECT i.source_import_id, i.status, i.consent_status
+                   FROM source_imports i JOIN conversation_jobs j
+                     ON j.user_id = i.user_id AND j.source_import_id = i.source_import_id
+                   WHERE j.user_id = %s AND j.job_id = %s FOR UPDATE OF i""",
+                (user_id, job_id),
+            ).fetchone()
+            if source is None or source[1] != "processing" or source[2] != "verified":
+                raise RecordConflict("IMPORT_FENCE_ACTIVE")
+            lease = connection.execute(
+                """SELECT state, lease_token, job_type
+                   FROM conversation_jobs WHERE user_id = %s AND job_id = %s
+                     AND source_import_id = %s AND lease_token = %s FOR UPDATE""",
+                (user_id, job_id, source[0], lease_token),
+            ).fetchone()
+            if lease is None or lease[0] != "running" or str(lease[1]) != lease_token or lease[2] != "ingest_import":
+                raise RecordConflict("JOB_LEASE_FENCED")
+            live = connection.execute(
+                """SELECT i.retention_due_at > clock_timestamp(),
+                          j.lease_expires_at > clock_timestamp()
+                   FROM source_imports i JOIN conversation_jobs j
+                     ON j.user_id = i.user_id AND j.source_import_id = i.source_import_id
+                   WHERE i.user_id = %s AND i.source_import_id = %s AND j.job_id = %s""",
+                (user_id, source[0], job_id),
+            ).fetchone()
+            if live is None or not live[0]:
+                raise RecordConflict("IMPORT_FENCE_ACTIVE")
+            if not live[1]:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            job_ids: list[str] = []
+            existing_children = connection.execute(
+                """SELECT conversation_id FROM conversation_jobs
+                   WHERE user_id = %s AND source_import_id = %s AND job_type = 'ingest_conversation'
+                     AND state <> 'cancelled' ORDER BY conversation_id""", (user_id, source[0]),
+            ).fetchall()
+            expected_conversations = sorted(item[0] for item in normalized)
+            if existing_children and sorted(item[0] for item in existing_children) != expected_conversations:
+                raise RecordConflict("IMPORT_FANOUT_ALREADY_COMMITTED")
+            for conversation_id, version, key in normalized:
+                row = connection.execute(
+                    """INSERT INTO conversation_jobs
+                       (user_id, source_import_id, conversation_id, job_type, job_version, idempotency_key)
+                       VALUES (%s, %s, %s, 'ingest_conversation', %s, %s)
+                       ON CONFLICT (user_id, source_import_id, idempotency_key) DO NOTHING
+                       RETURNING job_id""", (user_id, source[0], conversation_id, version, key),
+                ).fetchone()
+                if row is None:
+                    existing = connection.execute(
+                        """SELECT job_id, conversation_id, job_type, job_version FROM conversation_jobs
+                           WHERE user_id = %s AND source_import_id = %s AND idempotency_key = %s""",
+                        (user_id, source[0], key),
+                    ).fetchone()
+                    if existing[1:] != (conversation_id, "ingest_conversation", version):
+                        raise RecordConflict("JOB_IDEMPOTENCY_KEY_REUSED")
+                    row = (existing[0],)
+                child_id = str(row[0])
+                connection.execute(
+                    """INSERT INTO job_outbox_events
+                       (user_id, source_import_id, job_id, event_type, idempotency_key)
+                       VALUES (%s, %s, %s, 'conversation_job_queued', %s)
+                       ON CONFLICT (user_id, idempotency_key) DO NOTHING""",
+                    (user_id, source[0], child_id, "job:" + child_id),
+                )
+                connection.execute(
+                    """INSERT INTO import_job_outcomes (user_id, source_import_id, job_id)
+                       VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""", (user_id, source[0], child_id),
+                )
+                job_ids.append(child_id)
+            live_lease = connection.execute(
+                "SELECT lease_expires_at > clock_timestamp() FROM conversation_jobs WHERE user_id = %s AND job_id = %s AND lease_token = %s",
+                (user_id, job_id, lease_token),
+            ).fetchone()
+            if live_lease is None or not live_lease[0]:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            live_import = connection.execute(
+                "SELECT retention_due_at > clock_timestamp() FROM source_imports WHERE user_id = %s AND source_import_id = %s",
+                (user_id, source[0]),
+            ).fetchone()
+            if live_import is None or not live_import[0]:
+                raise RecordConflict("IMPORT_FENCE_ACTIVE")
+            changed = connection.execute(
+                """UPDATE conversation_jobs SET state = 'succeeded', lease_owner = NULL,
+                   lease_token = NULL, lease_expires_at = NULL, finished_at = statement_timestamp(),
+                   updated_at = statement_timestamp()
+                   WHERE user_id = %s AND job_id = %s AND state = 'running' AND lease_token = %s
+                     AND lease_expires_at > clock_timestamp()""", (user_id, job_id, lease_token),
+            ).rowcount
+            if not changed:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            return job_ids
+
+    def validate_job_dispatch(self, user_id: str, job_id: str, lease_token: str) -> None:
+        """Recheck lease, active retention, and verified consent immediately before dispatch."""
+        _require_user(user_id)
+        _record_id({"job_id": job_id}, "job_id")
+        _internal_id(lease_token, "lease_token")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            row = connection.execute(
+                """SELECT j.state, j.lease_token,
+                          i.status, i.consent_status
+                   FROM conversation_jobs j JOIN source_imports i
+                     ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
+                   WHERE j.user_id = %s AND j.job_id = %s AND j.lease_token = %s
+                   FOR UPDATE OF i, j""", (user_id, job_id, lease_token),
+            ).fetchone()
+            if row is None or row[0] != "running" or str(row[1]) != lease_token or row[2:] != ("processing", "verified"):
+                raise RecordConflict("JOB_DISPATCH_FENCED")
+            live = connection.execute(
+                """SELECT j.lease_expires_at > clock_timestamp(),
+                          i.retention_due_at > clock_timestamp()
+                   FROM conversation_jobs j JOIN source_imports i
+                     ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
+                   WHERE j.user_id = %s AND j.job_id = %s""", (user_id, job_id),
+            ).fetchone()
+            if live is None or not all(live):
+                raise RecordConflict("JOB_DISPATCH_FENCED")
+
+    def commit_conversation_job(
+        self, user_id: str, job_id: str, lease_token: str, *,
+        messages: Sequence[Mapping[str, Any]],
+        source_time_sidecars: Sequence[Mapping[str, Any]],
+        quarantines: Sequence[Mapping[str, Any]],
+        counts: Mapping[str, int], safe_error_categories: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """Atomically persist one conversation result, outcome totals and terminal state."""
+        _require_user(user_id)
+        _record_id({"job_id": job_id}, "job_id")
+        _internal_id(lease_token, "lease_token")
+        if not isinstance(messages, Sequence) or isinstance(messages, (str, bytes)):
+            raise StorageValidationError("INVALID_MESSAGES")
+        values = [_message_record(user_id, item) for item in messages]
+        if not isinstance(source_time_sidecars, Sequence) or isinstance(source_time_sidecars, (str, bytes)):
+            raise StorageValidationError("INVALID_SOURCE_TIME_SIDECARS")
+        sidecars = [_source_time_sidecar_record(user_id, item) for item in source_time_sidecars]
+        if not isinstance(quarantines, Sequence) or isinstance(quarantines, (str, bytes)):
+            raise StorageValidationError("INVALID_QUARANTINES")
+        allowed_reasons = {"unsupported_content_part"}
+        quarantine_values: list[dict[str, Any]] = []
+        for item in quarantines:
+            if not isinstance(item, Mapping) or set(item) != {
+                "conversation_id", "source_record_index", "locator_parser_version",
+                "original_role", "reason", "unsupported_type", "unsupported_count",
+            }:
+                raise StorageValidationError("INVALID_QUARANTINE_METADATA")
+            if (not isinstance(item["conversation_id"], str) or not item["conversation_id"] or len(item["conversation_id"]) > 256
+                or not isinstance(item["source_record_index"], int) or isinstance(item["source_record_index"], bool)
+                or item["source_record_index"] < 0
+                or not isinstance(item["locator_parser_version"], str) or not 1 <= len(item["locator_parser_version"]) <= 128
+                or not isinstance(item["original_role"], str) or not 1 <= len(item["original_role"]) <= 128
+                or not isinstance(item["reason"], str) or item["reason"] not in allowed_reasons
+                or not isinstance(item["unsupported_type"], str) or not 1 <= len(item["unsupported_type"]) <= 128
+                or not isinstance(item["unsupported_count"], int) or isinstance(item["unsupported_count"], bool)
+                or item["unsupported_count"] < 1):
+                raise StorageValidationError("INVALID_QUARANTINE_METADATA")
+            quarantine_values.append(dict(item))
+        expected_count_keys = {"accepted", "rejected", "unsupported", "quarantined"}
+        if not isinstance(counts, Mapping) or set(counts) != expected_count_keys or any(
+            not isinstance(v, int) or isinstance(v, bool) or v < 0 for v in counts.values()
+        ):
+            raise StorageValidationError("INVALID_IMPORT_OUTCOME_COUNTS")
+        if counts["accepted"] != len(values) or counts["quarantined"] != len(quarantine_values):
+            raise StorageValidationError("IMPORT_OUTCOME_COUNT_MISMATCH")
+        if counts["unsupported"] != sum(item["unsupported_count"] for item in quarantine_values):
+            raise StorageValidationError("IMPORT_OUTCOME_COUNT_MISMATCH")
+        categories = sorted(set(safe_error_categories))
+        allowed_categories = {
+            "input_validation", "unsupported_content", "schema_validation", "consent",
+            "storage", "transient_infrastructure", "permanent_processing",
+        }
+        if any(not isinstance(item, str) or item not in allowed_categories for item in categories):
+            raise StorageValidationError("INVALID_SAFE_ERROR_CATEGORY")
+        if len({m["message_id"] for m in values}) != len(values):
+            raise StorageValidationError("DUPLICATE_MESSAGE_ID")
+        expected_content_keys = {"content_part_id", "type", "text"}
+        expected_reference_keys = {"content_part_id", "type", "reference"}
+        for value in values:
+            for part in value["content_parts"]:
+                if (part["type"] == "text" and set(part) != expected_content_keys) or (
+                    part["type"] != "text" and set(part) != expected_reference_keys
+                ):
+                    raise StorageValidationError("UNSUPPORTED_CONTENT_PART_SHAPE")
+        message_ids = {m["message_id"] for m in values}
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            job = connection.execute(
+                """SELECT j.source_import_id, j.conversation_id, j.state, j.lease_token,
+                          i.status, i.consent_status, j.job_type
+                   FROM conversation_jobs j JOIN source_imports i
+                     ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
+                   WHERE j.user_id = %s AND j.job_id = %s FOR UPDATE OF i, j""", (user_id, job_id),
+            ).fetchone()
+            if job is None or job[2] != "running" or str(job[3]) != lease_token:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            if job[4] != "processing" or job[5] != "verified":
+                raise RecordConflict("IMPORT_FENCE_ACTIVE")
+            if job[6] != "ingest_conversation":
+                raise RecordConflict("CONVERSATION_JOB_REQUIRED")
+            source_import_id, conversation_id = str(job[0]), job[1]
+            live = connection.execute(
+                """SELECT j.lease_expires_at > clock_timestamp(),
+                          i.retention_due_at > clock_timestamp()
+                   FROM conversation_jobs j JOIN source_imports i
+                     ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
+                   WHERE j.user_id = %s AND j.job_id = %s""", (user_id, job_id),
+            ).fetchone()
+            if live is None or not live[0]:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            if not live[1]:
+                raise RecordConflict("IMPORT_FENCE_ACTIVE")
+            if not isinstance(conversation_id, str):
+                raise RecordConflict("CONVERSATION_JOB_REQUIRED")
+            if any(m["source_import_id"] != source_import_id or m["conversation_id"] != conversation_id for m in values):
+                raise StorageValidationError("MESSAGE_JOB_SCOPE_MISMATCH")
+            for value in values:
+                # Use the same insert shape as create_message, within this transaction.
+                locator = value["source_record_locator"]
+                inserted = connection.execute(
+                    """INSERT INTO messages (
+                        user_id, message_id, source_import_id, conversation_id, source_message_id,
+                        source_record_index, locator_parser_version, role, original_role, sequence,
+                        event_time, observed_at, recorded_at, parser_version, content_digest, provenance, schema_version
+                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT (user_id, message_id) DO NOTHING RETURNING message_id""",
+                    (user_id, value["message_id"], source_import_id, conversation_id, value["source_message_id"],
+                     locator["record_index"], locator["parser_version"], value["role"], value["original_role"],
+                     value["sequence"], _json_value(value["event_time"]), value["observed_at"], value["recorded_at"],
+                     value["parser_version"], value["content_digest"], Jsonb(dict(value["provenance"])), value["schema_version"]),
+                )
+                if inserted.fetchone() is not None:
+                    for ordinal, part in enumerate(value["content_parts"]):
+                        connection.execute(
+                            """INSERT INTO message_content_parts
+                               (user_id, message_id, content_part_id, ordinal, part_type, payload)
+                               VALUES (%s,%s,%s,%s,%s,%s)""",
+                            (user_id, value["message_id"], part["content_part_id"], ordinal, part["type"], Jsonb(dict(part))),
+                        )
+                stored = self._get_message(connection, user_id, value["message_id"])
+                if stored is None or stored != value:
+                    if stored is None:
+                        raise RecordNotFound("MESSAGE_NOT_FOUND")
+                    raise RecordConflict("MESSAGE_ID_ALREADY_EXISTS")
+            for sidecar in sidecars:
+                if sidecar["source_import_id"] != source_import_id or sidecar["message_id"] not in message_ids:
+                    raise StorageValidationError("SOURCE_TIME_SIDECAR_JOB_SCOPE_MISMATCH")
+                connection.execute(
+                    """INSERT INTO message_source_time_sidecars (
+                        user_id, source_import_id, message_id, contract_version, adapter_version,
+                        source_field_path, raw_timestamp, status, timezone_present, fractional_precision,
+                        parsed_instant, semantics_evidence_ref
+                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,%s) ON CONFLICT DO NOTHING""",
+                    (user_id, source_import_id, sidecar["message_id"], sidecar["contract_version"],
+                     sidecar["adapter_version"], sidecar["source_field_path"], sidecar["raw_timestamp"],
+                     sidecar["status"], sidecar["timezone_present"], sidecar["fractional_precision"], sidecar["semantics_evidence_ref"]),
+                )
+                stored_sidecar = connection.execute(
+                    """SELECT source_import_id::text, message_id::text, contract_version, adapter_version,
+                              source_field_path, raw_timestamp, status, timezone_present,
+                              fractional_precision, parsed_instant, semantics_evidence_ref
+                       FROM active_message_source_time_sidecars
+                       WHERE user_id = %s AND source_import_id = %s AND message_id = %s
+                         AND contract_version = %s AND adapter_version = %s""",
+                    (user_id, source_import_id, sidecar["message_id"], sidecar["contract_version"], sidecar["adapter_version"]),
+                ).fetchone()
+                expected_sidecar = (source_import_id, sidecar["message_id"], sidecar["contract_version"],
+                                    sidecar["adapter_version"], sidecar["source_field_path"], sidecar["raw_timestamp"],
+                                    sidecar["status"], sidecar["timezone_present"], sidecar["fractional_precision"],
+                                    None, sidecar["semantics_evidence_ref"])
+                if stored_sidecar is None or tuple(stored_sidecar) != expected_sidecar:
+                    raise RecordConflict("SOURCE_TIME_SIDECAR_VERSION_CONFLICT")
+            for quarantine in quarantine_values:
+                if quarantine["conversation_id"] != conversation_id:
+                    raise StorageValidationError("QUARANTINE_JOB_SCOPE_MISMATCH")
+                connection.execute(
+                    """INSERT INTO import_quarantine_records (
+                        user_id, source_import_id, conversation_id, source_record_index,
+                        locator_parser_version, original_role, reason, unsupported_type, unsupported_count
+                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                    (user_id, source_import_id, quarantine["conversation_id"], quarantine["source_record_index"],
+                     quarantine["locator_parser_version"], quarantine["original_role"], quarantine["reason"],
+                     quarantine["unsupported_type"], quarantine["unsupported_count"]),
+                )
+                stored_quarantine = connection.execute(
+                    """SELECT conversation_id, source_record_index, locator_parser_version,
+                              original_role, reason, unsupported_type, unsupported_count
+                       FROM import_quarantine_records WHERE user_id = %s AND source_import_id = %s
+                         AND conversation_id = %s AND source_record_index = %s""",
+                    (user_id, source_import_id, quarantine["conversation_id"], quarantine["source_record_index"]),
+                ).fetchone()
+                expected_quarantine = tuple(quarantine[key] for key in (
+                    "conversation_id", "source_record_index", "locator_parser_version", "original_role",
+                    "reason", "unsupported_type", "unsupported_count",
+                ))
+                if stored_quarantine is None or tuple(stored_quarantine) != expected_quarantine:
+                    raise RecordConflict("QUARANTINE_METADATA_CONFLICT")
+            updated = connection.execute(
+                """UPDATE import_job_outcomes SET accepted_count = %s, rejected_count = %s,
+                   unsupported_count = %s, quarantined_count = %s, safe_error_categories = %s,
+                   updated_at = statement_timestamp() WHERE user_id = %s AND job_id = %s""",
+                (counts["accepted"], counts["rejected"], counts["unsupported"], counts["quarantined"], categories, user_id, job_id),
+            )
+            if updated.rowcount != 1:
+                raise RecordNotFound("IMPORT_JOB_OUTCOME_NOT_FOUND")
+            live_lease = connection.execute(
+                "SELECT lease_expires_at > clock_timestamp() FROM conversation_jobs WHERE user_id = %s AND job_id = %s AND lease_token = %s",
+                (user_id, job_id, lease_token),
+            ).fetchone()
+            if live_lease is None or not live_lease[0]:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            changed = connection.execute(
+                "SELECT lease_expires_at > clock_timestamp(), source_imports.retention_due_at > clock_timestamp() FROM conversation_jobs JOIN source_imports USING (user_id, source_import_id) WHERE conversation_jobs.user_id = %s AND job_id = %s AND lease_token = %s",
+                (user_id, job_id, lease_token),
+            ).fetchone()
+            if changed is None or not changed[0]:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            if not changed[1]:
+                raise RecordConflict("IMPORT_FENCE_ACTIVE")
+            changed = connection.execute(
+                """UPDATE conversation_jobs SET state = 'succeeded', lease_owner = NULL,
+                   lease_token = NULL, lease_expires_at = NULL, finished_at = statement_timestamp(),
+                   updated_at = statement_timestamp() WHERE user_id = %s AND job_id = %s
+                   AND state = 'running' AND lease_token = %s AND lease_expires_at > clock_timestamp()""",
+                (user_id, job_id, lease_token),
+            ).rowcount
+            if not changed:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            terminal_guard = connection.execute(
+                """SELECT status FROM source_imports WHERE user_id = %s AND source_import_id = %s
+                   AND status = 'processing' AND consent_status = 'verified'
+                     AND retention_due_at > clock_timestamp() FOR UPDATE""", (user_id, source_import_id),
+            ).fetchone()
+            if terminal_guard is None:
+                raise RecordConflict("IMPORT_FENCE_ACTIVE")
+            connection.execute(
+                """UPDATE source_imports SET status = CASE WHEN EXISTS (
+                       SELECT 1 FROM conversation_jobs j WHERE j.user_id = %s AND j.source_import_id = %s
+                         AND j.job_type = 'ingest_conversation' AND j.state NOT IN ('succeeded','terminal_failed','cancelled')
+                   ) THEN status WHEN EXISTS (
+                       SELECT 1 FROM import_job_outcomes o WHERE o.user_id = %s AND o.source_import_id = %s
+                         AND (o.rejected_count > 0 OR o.unsupported_count > 0 OR o.quarantined_count > 0 OR cardinality(o.safe_error_categories) > 0)
+                   ) OR EXISTS (
+                       SELECT 1 FROM conversation_jobs j WHERE j.user_id = %s AND j.source_import_id = %s
+                         AND j.job_type = 'ingest_conversation' AND j.state = 'terminal_failed'
+                   ) THEN 'completed_with_errors' ELSE 'completed' END
+                   WHERE user_id = %s AND source_import_id = %s AND status = 'processing'
+                     AND consent_status = 'verified' AND retention_due_at > clock_timestamp()""",
+                (user_id, source_import_id, user_id, source_import_id, user_id, source_import_id,
+                 user_id, source_import_id),
+            )
+            return {"job_state": "succeeded", "source_import_id": source_import_id}
+
     def claim_next_job(self, user_id: str, worker_id: str, *, lease_seconds: int = 60) -> dict[str, Any] | None:
         """Claim one due job; returned lease token fences stale workers."""
         _require_user(user_id)
@@ -801,14 +1234,31 @@ class CanonicalStorage:
         with self._transaction() as connection:
             _set_tenant(connection, user_id)
             row = connection.execute(
-                """SELECT attempts, max_attempts FROM conversation_jobs WHERE user_id = %s AND job_id = %s
+                """SELECT j.attempts, j.max_attempts, j.source_import_id, j.job_type,
+                          j.lease_token, i.status, i.consent_status
+                   FROM conversation_jobs j JOIN source_imports i
+                     ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
+                   WHERE j.user_id = %s AND j.job_id = %s
                    AND state = 'running' AND lease_token = %s
-                   AND lease_expires_at > statement_timestamp() FOR UPDATE""",
+                   FOR UPDATE OF i, j""",
                 (user_id, job_id, lease_token),
             ).fetchone()
-            if row is None:
+            if row is None or str(row[4]) != lease_token:
                 raise RecordConflict("JOB_LEASE_FENCED")
-            attempts, max_attempts = row
+            attempts, max_attempts, source_import_id, job_type = row[:4]
+            live = connection.execute(
+                """SELECT j.lease_expires_at > clock_timestamp(), i.retention_due_at > clock_timestamp(),
+                          i.status, i.consent_status
+                   FROM conversation_jobs j JOIN source_imports i
+                     ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
+                   WHERE j.user_id = %s AND j.job_id = %s""", (user_id, job_id),
+            ).fetchone()
+            if live is None or not live[0]:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            if job_type in {"ingest_import", "ingest_conversation"} and (
+                not live[1] or live[2] != "processing" or live[3] != "verified"
+            ):
+                raise RecordConflict("IMPORT_FENCE_ACTIVE")
             if outcome == "succeeded":
                 state, delay = "succeeded", 0
             elif outcome == "permanent_failure" or attempts >= max_attempts:
@@ -829,6 +1279,24 @@ class CanonicalStorage:
                    WHERE user_id = %s AND job_id = %s""",
                 (state, delay, error_code, state, user_id, job_id),
             )
+            if state == "terminal_failed" and job_type == "ingest_import":
+                connection.execute(
+                    """UPDATE source_imports SET status = 'failed'
+                       WHERE user_id = %s AND source_import_id = %s AND status = 'processing'
+                         AND consent_status = 'verified' AND retention_due_at > clock_timestamp()""",
+                    (user_id, source_import_id),
+                )
+            elif state == "terminal_failed" and job_type == "ingest_conversation":
+                connection.execute(
+                    """UPDATE source_imports SET status = 'completed_with_errors'
+                       WHERE user_id = %s AND source_import_id = %s AND status = 'processing'
+                         AND consent_status = 'verified' AND retention_due_at > clock_timestamp()
+                         AND NOT EXISTS (SELECT 1 FROM conversation_jobs pending
+                           WHERE pending.user_id = %s AND pending.source_import_id = %s
+                             AND pending.job_type = 'ingest_conversation'
+                             AND pending.state NOT IN ('succeeded', 'terminal_failed', 'cancelled'))""",
+                    (user_id, source_import_id, user_id, source_import_id),
+                )
             return state
 
     def get_deletion_manifest(self, user_id: str, source_import_id: str) -> list[dict[str, Any]]:
