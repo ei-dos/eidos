@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from enum import Enum
 
 
@@ -15,20 +16,206 @@ class GateStatus(str, Enum):
     PENDING = "pending"
 
 
+@dataclass(frozen=True)
+class RequiredCriterion:
+    """One M3 acceptance row, separating repository evidence from deployed proof."""
+
+    key: str
+    evidence_expectation: str
+    repository_evidence: tuple[str, ...] = ()
+    external_evidence_expectation: str | None = None
+
+
 REQUIRED_M3_CRITERIA = (
-    "actual_export_timestamp_verification",
-    "production_auth_consent_tenant_proof",
-    "retention_deletion_backup_purge_restore",
-    "content_free_logging",
+    RequiredCriterion(
+        "verified_upload_consent_scope",
+        "Approved source and purpose scope, consent validity, and revocation handling.",
+        ("tests/unit/test_canonical_v1_pipeline.py::test_unverified_consent_is_blocked_before_import",),
+        "Owner-approved production consent policy and deployed enforcement/revocation evidence.",
+    ),
+    RequiredCriterion(
+        "authenticated_principal_tenant_binding",
+        "Server-derived principal-to-tenant binding and cross-tenant denial evidence.",
+        ("tests/storage/test_storage_unit.py::test_requires_authenticated_user_context_before_connecting",),
+        "Deployed authentication/principal binding and authorization review or test evidence.",
+    ),
+    RequiredCriterion(
+        "upload_bounds_and_preflight_safety",
+        "File/member/expanded-size limits, archive/path defenses, timeout bounds, and fail-closed preflight.",
+        (
+            "Synthetic code evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/unit/test_upload_preflight.py::test_checks_synthetic_zip_metadata_without_decoding_member_content",
+            "Synthetic code evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/unit/test_synthetic_import_coordinator.py::test_upload_accepts_before_parse_and_worker_redacts_quarantine",
+        ),
+        "Approved upload limits plus deployed preflight, archive, and timeout verification.",
+    ),
+    RequiredCriterion(
+        "synthetic_adapter_role_locator_and_order",
+        "Supported synthetic adapter preserves role, sequence, source locator, and user-only direct evidence.",
+        (
+            "Synthetic code evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/unit/test_synthetic_import_coordinator.py::test_ordering_retry_mismatch_partial_summary_and_non_disclosure",
+            "Synthetic code evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/storage/test_postgres_storage.py::test_atomic_observation_commit_preserves_lineage_and_holds_unverified_candidates",
+            "Synthetic fail-closed attribution evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/storage/test_postgres_storage.py::test_standalone_evidence_write_recomputes_forged_direct_labels",
+            "Synthetic fail-closed attribution evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/unit/test_observation_validation.py::test_missing_attribution_quarantines_and_holds_candidate",
+            "Synthetic fixture — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "evals/fixtures/vertical-slice-synthetic-v1.json",
+        ),
+    ),
+    RequiredCriterion(
+        "synthetic_timestamp_provenance_and_unknowns",
+        "Synthetic timestamp source, format/timezone/precision preservation, and missing-as-unknown behavior.",
+        (
+            "Synthetic code evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/contract/test_source_time_sidecar_contract.py::test_all_statuses_keep_parsed_instant_unknown",
+            "Synthetic PostgreSQL evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/storage/test_source_time_sidecar.py::test_repository_round_trips_source_time_statuses_by_adapter_version",
+            "Synthetic fixture — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "evals/fixtures/vertical-slice-synthetic-v1.json",
+        ),
+    ),
+    RequiredCriterion(
+        "actual_export_format_and_timestamp_verification",
+        "Separately reviewed actual-export field and timestamp verification; synthetic fixtures do not satisfy this row.",
+        (),
+        "Reviewed external export samples and field/timestamp verification report; synthetic fixtures are ineligible.",
+    ),
+    RequiredCriterion(
+        "import_request_idempotency",
+        "Same tenant/key/canonical request reuses the result; a new upload intent remains distinct.",
+        (
+            "Synthetic PostgreSQL evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/storage/test_postgres_storage.py::test_atomic_import_acceptance_replay_conflict_and_status",
+            "Synthetic PostgreSQL evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/storage/test_postgres_storage.py::test_same_hash_new_intent_creates_import_and_idempotency_replays",
+            "Synthetic code evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/unit/test_synthetic_import_coordinator.py::test_ordering_retry_mismatch_partial_summary_and_non_disclosure",
+        ),
+        "Operational/API replay evidence for the approved request key semantics.",
+    ),
+    RequiredCriterion(
+        "changed_request_conflict_409",
+        "Changed canonical payload under a reused idempotency key returns the approved conflict response.",
+        (
+            "Synthetic PostgreSQL conflict evidence only; HTTP 409 is not implemented — PR #19 @ "
+            "488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/storage/test_postgres_storage.py::test_atomic_import_acceptance_replay_conflict_and_status",
+            "Synthetic safe-outcome evidence only; HTTP 409 is not implemented — PR #19 @ "
+            "488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/unit/test_synthetic_import_coordinator.py::test_ordering_retry_mismatch_partial_summary_and_non_disclosure",
+        ),
+        "Deployed HTTP/API evidence that changed requests return the approved 409 response.",
+    ),
+    RequiredCriterion(
+        "bounded_transient_retry_at_most_five",
+        "Transient-only retries are bounded to at most five retries after the initial attempt.",
+        (
+            "Synthetic PostgreSQL evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/storage/test_postgres_storage.py::test_job_allows_five_retries_after_initial_attempt",
+        ),
+        "Configured worker retry execution evidence, including transient classification and attempt counts.",
+    ),
+    RequiredCriterion(
+        "checkpoint_resume_idempotency",
+        "Interrupted processing resumes from checkpoints without duplicating completed side effects.",
+        (),
+        "Worker interruption/reclaim run evidence proving checkpoint resume and side-effect idempotency.",
+    ),
+    RequiredCriterion(
+        "visible_partial_success_and_error_counts",
+        "Partial completion, rejected/failed units, and safe error categories are visible to the user.",
+        (
+            "Synthetic PostgreSQL status evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/storage/test_postgres_storage.py::test_atomic_fanout_and_conversation_commit_redacts_quarantine_and_finishes_import",
+            "Synthetic code/non-disclosure evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/unit/test_synthetic_import_coordinator.py::test_ordering_retry_mismatch_partial_summary_and_non_disclosure",
+        ),
+        "Operational/API evidence showing partial-result and safe error counts in the user response.",
+    ),
+    RequiredCriterion(
+        "tenant_scoped_read_fence",
+        "Authenticated reads cannot cross tenant boundaries or expose fenced/expired imports.",
+        ("tests/storage/test_storage_unit.py::test_requires_authenticated_user_context_before_connecting", "tests/storage/test_postgres_storage.py::test_every_read_is_scoped_to_authenticated_user"),
+        "Deployed authenticated cross-tenant and expired/deleted import read-denial evidence.",
+    ),
+    RequiredCriterion(
+        "tenant_scoped_write_fence",
+        "Authenticated writes and worker commits cannot cross tenant boundaries or bypass fencing.",
+        ("tests/storage/test_storage_unit.py::test_rejects_record_owner_mismatch_before_connecting", "tests/storage/test_postgres_storage.py::test_cross_tenant_row_links_are_rejected_by_composite_foreign_key"),
+        "Deployed cross-tenant write and worker-commit denial evidence.",
+    ),
+    RequiredCriterion(
+        "retention_expiry_fence",
+        "Retention expiry blocks reads and new processing according to the approved policy.",
+        (
+            "Synthetic PostgreSQL lock-wait evidence only — PR #20 @ 8ed160d20621c8b57f53ef5b48b1c5dddff03c4e: "
+            "tests/storage/test_postgres_storage.py::test_child_insert_waiting_on_import_lock_is_fenced_after_retention_deadline",
+        ),
+        "Deployed expiry/read/processing fence evidence under the approved one-year retention policy.",
+    ),
+    RequiredCriterion(
+        "deletion_read_job_provider_dispatch_fence",
+        "Deletion immediately blocks reads, new jobs, retries, and provider dispatch.",
+        (),
+        "Operational deletion lifecycle evidence covering read, job, retry, and provider dispatch fences.",
+    ),
+    RequiredCriterion(
+        "all_store_and_derived_data_purge",
+        "Deletion evidence covers canonical storage and all in-scope derived stores, indexes, and caches.",
+        (),
+        "Reviewed purge receipts for every in-scope primary and derived store, index, and cache.",
+    ),
+    RequiredCriterion(
+        "provider_copy_purge",
+        "Every configured provider copy has a verified purge receipt.",
+        (),
+        "Provider inventory and provider-issued purge receipts; no provider evidence is present in this repository.",
+    ),
+    RequiredCriterion(
+        "backup_purge_and_restore_non_resurrection",
+        "Backup purge and isolated restore evidence show deleted data cannot reappear.",
+        (),
+        "Backup purge receipt and isolated restore test evidence; no backup/restore evidence is present in this repository.",
+    ),
+    RequiredCriterion(
+        "content_free_logs_and_traces",
+        "Captured logs, traces, metrics, and dead-letter metadata contain no source content or secrets.",
+        ("tests/quality/test_harness.py::test_approved_golden_fixture_reports_contract_checks (synthetic harness only)",),
+        "Captured deployed logs, traces, metrics, and dead-letter samples reviewed for content/secrets.",
+    ),
+    RequiredCriterion(
+        "safe_error_content",
+        "User-visible and operational errors expose stable safe codes, not raw payloads or exception text.",
+        (
+            "Synthetic storage/status evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/storage/test_postgres_storage.py::test_atomic_import_acceptance_replay_conflict_and_status",
+            "Synthetic code/non-disclosure evidence only — PR #19 @ 488b2e52306068e7926e47c9db04aaaddd68f66e: "
+            "tests/unit/test_synthetic_import_coordinator.py::test_ordering_retry_mismatch_partial_summary_and_non_disclosure",
+        ),
+        "Deployed API and operational error samples reviewed for safe content.",
+    ),
+    RequiredCriterion(
+        "user_visible_processing_status_and_results",
+        "The user can see accepted/running/terminal state and retrieve validated results or partial outcomes.",
+        (),
+        "Deployed user flow evidence for processing status, terminal results, and partial outcomes.",
+    ),
 )
 
 
 @dataclass(frozen=True)
 class CriterionEvidence:
-    """Caller-reviewed criterion status and reference to its evidence artifact."""
+    """Caller-reviewed status and provenance for one evidence artifact."""
 
     status: GateStatus
     evidence_reference: str | None
+    reviewer_role: str | None = None
+    reviewed_on: str | None = None
+    external_evidence_reference: str | None = None
 
 
 @dataclass(frozen=True)
@@ -36,8 +223,14 @@ class CriterionResult:
     """Evaluated status for one required M3 criterion."""
 
     name: str
+    evidence_expectation: str
     status: GateStatus
     evidence_reference: str | None
+    reviewer_role: str | None
+    reviewed_on: str | None
+    repository_evidence: tuple[str, ...]
+    external_evidence_expectation: str | None
+    external_evidence_reference: str | None
 
 
 @dataclass(frozen=True)
@@ -53,32 +246,87 @@ class M3ExitGateReport:
 def evaluate_m3_exit_gate(
     evidence: Mapping[str, CriterionEvidence],
 ) -> M3ExitGateReport:
-    """Mark M3 complete only when every required criterion passes with a reference.
+    """Mark M3 complete only when every required row has reviewed pass evidence.
 
     Missing or malformed evidence remains pending. A pass without a nonblank
-    reference also remains pending. Evidence references must point to artifacts
-    reviewed by the caller; this pure evaluator does not dereference or validate
-    external evidence. It never authorizes personal-data processing or a pilot.
-    SLO targets are not inputs and are not treated as measured outcomes here.
+    reference, reviewer role, or valid ISO date also remains pending. Evidence
+    references must point to artifacts appropriate to the row and reviewed by
+    the caller. Rows with an external evidence expectation additionally require
+    a nonblank external evidence reference. Repository locators identify code
+    or synthetic test evidence only; they do not satisfy deployed proof
+    expectations. Synthetic fixtures cannot satisfy the actual export
+    verification row. This pure evaluator does not dereference or validate
+    external evidence. It never authorizes
+    personal-data processing or a pilot. SLO targets are not inputs and are not
+    treated as measured outcomes here.
     """
     if not isinstance(evidence, Mapping):
         raise TypeError("M3_EVIDENCE_MAPPING_REQUIRED")
 
     results: list[CriterionResult] = []
-    for name in REQUIRED_M3_CRITERIA:
+    for criterion in REQUIRED_M3_CRITERIA:
+        name = criterion.key
         item = evidence.get(name)
         if not isinstance(item, CriterionEvidence):
-            results.append(CriterionResult(name, GateStatus.PENDING, None))
+            results.append(
+                CriterionResult(
+                    name,
+                    criterion.evidence_expectation,
+                    GateStatus.PENDING,
+                    None,
+                    None,
+                    None,
+                    criterion.repository_evidence,
+                    criterion.external_evidence_expectation,
+                    None,
+                )
+            )
             continue
 
         reference = item.evidence_reference
         has_reference = isinstance(reference, str) and bool(reference.strip())
-        if item.status == GateStatus.PASS and not has_reference:
-            results.append(CriterionResult(name, GateStatus.PENDING, None))
-        else:
-            results.append(
-                CriterionResult(name, item.status, reference if has_reference else None)
+        external_reference = item.external_evidence_reference
+        has_external_reference = (
+            isinstance(external_reference, str) and bool(external_reference.strip())
+        )
+        reviewer_role = item.reviewer_role.strip() if isinstance(item.reviewer_role, str) else ""
+        reviewed_on = item.reviewed_on
+        has_review_date = isinstance(reviewed_on, str) and _is_iso_date(reviewed_on)
+
+        if item.status == GateStatus.PASS:
+            status = (
+                GateStatus.PASS
+                if has_reference
+                and reviewer_role
+                and has_review_date
+                and (criterion.external_evidence_expectation is None or has_external_reference)
+                else GateStatus.PENDING
             )
+        elif item.status in (GateStatus.FAIL, GateStatus.PENDING):
+            status = item.status
+        else:
+            status = GateStatus.PENDING
+
+        results.append(
+            CriterionResult(
+                name,
+                criterion.evidence_expectation,
+                status,
+                reference.strip() if has_reference else None,
+                reviewer_role or None,
+                reviewed_on if has_review_date else None,
+                criterion.repository_evidence,
+                criterion.external_evidence_expectation,
+                external_reference.strip() if has_external_reference else None,
+            )
+        )
 
     complete = all(result.status == GateStatus.PASS for result in results)
     return M3ExitGateReport(tuple(results), complete)
+
+
+def _is_iso_date(value: str) -> bool:
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
