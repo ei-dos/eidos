@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 from typing import Any, Iterator
-from uuid import UUID, uuid4
+from uuid import RFC_4122, UUID, uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -81,6 +81,19 @@ def _record_id(record: Mapping[str, Any], key: str) -> str:
     except ValueError as error:
         raise StorageValidationError("INVALID_" + key.upper()) from error
     if str(parsed) != value or parsed.version != 7:
+        raise StorageValidationError("INVALID_" + key.upper())
+    return value
+
+
+def _internal_id(value: str, key: str) -> str:
+    """Validate opaque storage IDs that are not canonical contract entity IDs."""
+    if not isinstance(value, str):
+        raise StorageValidationError("INVALID_" + key.upper())
+    try:
+        parsed = UUID(value)
+    except ValueError as error:
+        raise StorageValidationError("INVALID_" + key.upper()) from error
+    if str(parsed) != value or parsed.variant != RFC_4122:
         raise StorageValidationError("INVALID_" + key.upper())
     return value
 
@@ -498,7 +511,7 @@ class CanonicalStorage:
         """Acknowledge delivery once; expired or superseded leases cannot ack."""
         _require_user(user_id)
         _record_id({"event_id": event_id}, "event_id")
-        _record_id({"lease_token": lease_token}, "lease_token")
+        _internal_id(lease_token, "lease_token")
         with self._transaction() as connection:
             _set_tenant(connection, user_id)
             changed = connection.execute(
@@ -517,7 +530,7 @@ class CanonicalStorage:
         """Extend a live lease only while its import remains active."""
         _require_user(user_id)
         _record_id({"job_id": job_id}, "job_id")
-        _record_id({"lease_token": lease_token}, "lease_token")
+        _internal_id(lease_token, "lease_token")
         if not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 3600:
             raise StorageValidationError("INVALID_LEASE_SECONDS")
         with self._transaction() as connection:
@@ -553,7 +566,7 @@ class CanonicalStorage:
         """Finish a leased attempt; transient failures get five retries after the initial run."""
         _require_user(user_id)
         _record_id({"job_id": job_id}, "job_id")
-        _record_id({"lease_token": lease_token}, "lease_token")
+        _internal_id(lease_token, "lease_token")
         if outcome not in {"succeeded", "transient_failure", "permanent_failure"}:
             raise StorageValidationError("INVALID_JOB_OUTCOME")
         if error_code is not None and (not isinstance(error_code, str) or

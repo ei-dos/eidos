@@ -1,7 +1,24 @@
 -- Durable PostgreSQL work queue and evidence-gated deletion coordination.
+CREATE FUNCTION eidos_uuid_v7() RETURNS uuid LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+    timestamp_hex text := lpad(to_hex((extract(epoch FROM clock_timestamp()) * 1000)::bigint), 12, '0');
+    random_hex text := replace(gen_random_uuid()::text, '-', '');
+    variant_hex text;
+    value_hex text;
+BEGIN
+    variant_hex := substr('89ab',
+        (strpos('0123456789abcdef', substr(random_hex, 17, 1)) - 1) % 4 + 1, 1);
+    value_hex := timestamp_hex || '7' || substr(random_hex, 14, 3)
+        || variant_hex || substr(random_hex, 18, 15);
+    RETURN (substr(value_hex, 1, 8) || '-' || substr(value_hex, 9, 4) || '-'
+        || substr(value_hex, 13, 4) || '-' || substr(value_hex, 17, 4) || '-'
+        || substr(value_hex, 21, 12))::uuid;
+END;
+$$;
+
 CREATE TABLE conversation_jobs (
     user_id text NOT NULL,
-    job_id uuid NOT NULL DEFAULT gen_random_uuid(),
+    job_id uuid NOT NULL DEFAULT eidos_uuid_v7(),
     source_import_id uuid NOT NULL,
     conversation_id uuid,
     job_type text NOT NULL CHECK (length(job_type) BETWEEN 1 AND 128),
@@ -20,6 +37,8 @@ CREATE TABLE conversation_jobs (
     updated_at timestamptz NOT NULL DEFAULT transaction_timestamp(),
     finished_at timestamptz,
     PRIMARY KEY (user_id, job_id),
+    CHECK (substring(job_id::text FROM 15 FOR 1) = '7'),
+    CHECK (substring(job_id::text FROM 20 FOR 1) IN ('8', '9', 'a', 'b')),
     UNIQUE (user_id, source_import_id, idempotency_key),
     FOREIGN KEY (user_id, source_import_id)
         REFERENCES source_imports (user_id, source_import_id) ON DELETE CASCADE,
@@ -30,7 +49,7 @@ CREATE INDEX conversation_jobs_claimable ON conversation_jobs (user_id, availabl
 
 CREATE TABLE job_outbox_events (
     user_id text NOT NULL,
-    event_id uuid NOT NULL DEFAULT gen_random_uuid(),
+    event_id uuid NOT NULL DEFAULT eidos_uuid_v7(),
     source_import_id uuid NOT NULL,
     job_id uuid,
     event_type text NOT NULL CHECK (event_type IN ('conversation_job_queued', 'deletion_requested')),
@@ -43,6 +62,8 @@ CREATE TABLE job_outbox_events (
     lease_expires_at timestamptz,
     delivered_at timestamptz,
     UNIQUE (user_id, event_id),
+    CHECK (substring(event_id::text FROM 15 FOR 1) = '7'),
+    CHECK (substring(event_id::text FROM 20 FOR 1) IN ('8', '9', 'a', 'b')),
     UNIQUE (user_id, idempotency_key),
     FOREIGN KEY (user_id, source_import_id)
         REFERENCES source_imports (user_id, source_import_id) ON DELETE CASCADE,
