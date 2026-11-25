@@ -33,13 +33,36 @@ class MetadataOnlyExportAuditTests(unittest.TestCase):
         )
 
         decoded_json_arguments: list[bytes | str] = []
+        read_sizes: list[int] = []
         real_loads = json.loads
+        real_open = ZipFile.open
+
+        class TrackingReader:
+            def __init__(self, wrapped):
+                self.wrapped = wrapped
+
+            def read(self, size=-1):
+                read_sizes.append(size)
+                return self.wrapped.read(size)
+
+            def __enter__(self):
+                self.wrapped.__enter__()
+                return self
+
+            def __exit__(self, *args):
+                return self.wrapped.__exit__(*args)
 
         def observe_loads(value, *args, **kwargs):
             decoded_json_arguments.append(value)
             return real_loads(value, *args, **kwargs)
 
-        with patch("eidos.ingestion.chatgpt_export_metadata.json.loads", side_effect=observe_loads):
+        def observe_open(archive_file, *args, **kwargs):
+            return TrackingReader(real_open(archive_file, *args, **kwargs))
+
+        with (
+            patch("eidos.ingestion.chatgpt_export_metadata.json.loads", side_effect=observe_loads),
+            patch.object(ZipFile, "open", autospec=True, side_effect=observe_open),
+        ):
             report = audit_chatgpt_export_metadata(
                 archive.getvalue(), manifest=manifest,
                 limits=MetadataAuditLimits(100_000, 4, 50_000, 100_000),
@@ -49,6 +72,8 @@ class MetadataOnlyExportAuditTests(unittest.TestCase):
         self.assertTrue(all(sentinel.encode() not in (
             value if isinstance(value, bytes) else value.encode()
         ) for value in decoded_json_arguments))
+        self.assertTrue(read_sizes)
+        self.assertEqual(max(read_sizes), 1)
         stats = report["members"][0]["fields"][0]
         self.assertEqual(report["members"][0]["root_type"], "object")
         self.assertEqual(report["members"][0]["structure_counts"]["array_count"], 2)

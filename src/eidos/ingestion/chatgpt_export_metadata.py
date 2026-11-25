@@ -51,62 +51,89 @@ _ISO_CANDIDATE = re.compile(
 
 
 class _Scanner:
-    """Small JSON scanner that decodes only object keys and selected strings."""
+    """Incremental scanner retaining keys and allowlisted values only."""
 
-    def __init__(self, data: bytes, manifest: MetadataAuditManifest) -> None:
-        self.data = data
-        self.i = 0
+    def __init__(self, stream: Any, manifest: MetadataAuditManifest, max_bytes: int) -> None:
+        self.stream = stream
+        self.max_bytes = max_bytes
+        self.bytes_read = 0
+        self.lookahead: int | None = None
+        self.eof = False
         self.fields = {field.path: field for field in manifest.fields}
         self.opaque = set(manifest.opaque_paths)
-        self.counts: dict[tuple[str, ...], dict[str, int]] = {
-            field.path: {"occurrences": 0, "json_string": 0, "json_other": 0,
-                         "format_valid": 0, "format_invalid": 0,
-                         "timezone_present": 0, "timezone_absent": 0,
-                         "fractional_precision_max": 0}
-            for field in manifest.fields
-        }
+        self.counts = {field.path: {
+            "occurrences": 0, "json_string": 0, "json_other": 0,
+            "format_valid": 0, "format_invalid": 0,
+            "timezone_present": 0, "timezone_absent": 0,
+            "fractional_precision_max": 0,
+        } for field in manifest.fields}
         self.structure = {"object_count": 0, "array_count": 0}
         self.root_type = "unknown"
 
-    def _ws(self) -> None:
-        while self.i < len(self.data) and self.data[self.i] in b" \t\r\n":
-            self.i += 1
+    def _peek(self) -> int | None:
+        if self.lookahead is None and not self.eof:
+            chunk = self.stream.read(1)
+            if chunk:
+                self.bytes_read += 1
+                if self.bytes_read > self.max_bytes:
+                    raise MetadataAuditError("ARCHIVE_EXPANSION_LIMIT")
+                self.lookahead = chunk[0]
+            else:
+                self.eof = True
+        return self.lookahead
 
-    def _string(self, decode: bool) -> str | None:
-        start = self.i
-        if self.i >= len(self.data) or self.data[self.i] != 34:
+    def _take(self) -> int | None:
+        byte = self._peek()
+        self.lookahead = None
+        return byte
+
+    def _expect(self, expected: int) -> None:
+        if self._take() != expected:
             raise MetadataAuditError("INVALID_JSON")
-        self.i += 1
+
+    def _ws(self) -> None:
+        while self._peek() in (9, 10, 13, 32):
+            self._take()
+
+    def _string(self, retain: bool) -> str | None:
+        self._expect(34)
+        raw = bytearray() if retain else None
         escaped = False
-        while self.i < len(self.data):
-            byte = self.data[self.i]
-            if byte < 0x20:
+        while True:
+            byte = self._take()
+            if byte is None or byte < 0x20:
                 raise MetadataAuditError("INVALID_JSON")
             if escaped:
                 if byte == 117:
-                    escape = self.data[self.i + 1:self.i + 5]
-                    if len(escape) != 4 or any(c not in b"0123456789abcdefABCDEF" for c in escape):
+                    digits = bytes(self._take() or 0 for _ in range(4))
+                    if any(char not in b"0123456789abcdefABCDEF" for char in digits):
                         raise MetadataAuditError("INVALID_JSON")
-                    self.i += 4
-                elif byte not in b'"\\/bfnrt':
+                    if raw is not None:
+                        raw.extend(b"\\u" + digits)
+                elif byte in b'"\\/bfnrt':
+                    if raw is not None:
+                        raw.extend((92, byte))
+                else:
                     raise MetadataAuditError("INVALID_JSON")
                 escaped = False
             elif byte == 92:
                 escaped = True
             elif byte == 34:
-                self.i += 1
-                if not decode:
+                if raw is None:
                     return None
+                if len(raw) > 4096:
+                    raise MetadataAuditError("JSON_TOKEN_LIMIT")
                 try:
-                    return json.loads(self.data[start:self.i])
+                    return json.loads(b'"' + raw + b'"')
                 except (ValueError, json.JSONDecodeError):
                     raise MetadataAuditError("INVALID_JSON") from None
-            self.i += 1
-        raise MetadataAuditError("INVALID_JSON")
+            elif raw is not None:
+                raw.append(byte)
+                if len(raw) > 4096:
+                    raise MetadataAuditError("JSON_TOKEN_LIMIT")
 
     def _record(self, path: tuple[str, ...], is_string: bool, value: str | None) -> None:
-        field = self.fields.get(path)
-        if field is None:
+        if path not in self.fields:
             return
         stats = self.counts[path]
         stats["occurrences"] += 1
@@ -129,114 +156,104 @@ class _Scanner:
                 stats["fractional_precision_max"], len(match.group(1) or "")
             )
 
+    def _scalar(self, path: tuple[str, ...]) -> None:
+        token = bytearray()
+        while self._peek() is not None and self._peek() not in b",]} \t\r\n":
+            token.append(self._take())
+            if len(token) > 128:
+                raise MetadataAuditError("INVALID_JSON")
+        value = token.decode("ascii", errors="ignore")
+        if value not in {"true", "false", "null"} and not re.fullmatch(
+            r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?", value
+        ):
+            raise MetadataAuditError("INVALID_JSON")
+        self._record(path, False, None)
+
     def _value(self, path: tuple[str, ...], depth: int = 0) -> None:
         if depth > 256:
             raise MetadataAuditError("JSON_DEPTH_LIMIT")
         self._ws()
         if path in self.opaque:
-            self._skip_value(depth)
+            self._skip(depth)
             return
-        if self.i >= len(self.data):
+        ch = self._peek()
+        if ch is None:
             raise MetadataAuditError("INVALID_JSON")
-        ch = self.data[self.i]
         if ch == 123:
             self.structure["object_count"] += 1
-            self.i += 1; self._ws()
-            if self.i < len(self.data) and self.data[self.i] == 125:
-                self.i += 1; return
+            self._take(); self._ws()
+            if self._peek() == 125:
+                self._take(); return
             keys: set[str] = set()
             while True:
                 self._ws(); key = self._string(True); self._ws()
                 if key in keys:
                     raise MetadataAuditError("DUPLICATE_JSON_KEY")
-                keys.add(key)
-                if self.i >= len(self.data) or self.data[self.i] != 58:
-                    raise MetadataAuditError("INVALID_JSON")
-                self.i += 1
-                self._value(path + (key,), depth + 1)
-                self._ws()
-                if self.i < len(self.data) and self.data[self.i] == 125:
-                    self.i += 1; return
-                if self.i >= len(self.data) or self.data[self.i] != 44:
-                    raise MetadataAuditError("INVALID_JSON")
-                self.i += 1
+                keys.add(key); self._expect(58)
+                self._value(path + (key,), depth + 1); self._ws()
+                if self._peek() == 125:
+                    self._take(); return
+                self._expect(44)
         elif ch == 91:
             self.structure["array_count"] += 1
-            self.i += 1; index = 0; self._ws()
-            if self.i < len(self.data) and self.data[self.i] == 93:
-                self.i += 1; return
+            self._take(); self._ws()
+            if self._peek() == 93:
+                self._take(); return
             while True:
-                self._value(path + ("*",), depth + 1); index += 1; self._ws()
-                if self.i < len(self.data) and self.data[self.i] == 93:
-                    self.i += 1; return
-                if self.i >= len(self.data) or self.data[self.i] != 44:
-                    raise MetadataAuditError("INVALID_JSON")
-                self.i += 1
+                self._value(path + ("*",), depth + 1); self._ws()
+                if self._peek() == 93:
+                    self._take(); return
+                self._expect(44)
         elif ch == 34:
             value = self._string(path in self.fields)
             self._record(path, True, value)
         else:
-            start = self.i
-            while self.i < len(self.data) and self.data[self.i] not in b",]} \t\r\n":
-                self.i += 1
-            token = self.data[start:self.i].decode("ascii", errors="ignore")
-            if token not in {"true", "false", "null"} and not re.fullmatch(
-                r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?", token
-            ):
-                raise MetadataAuditError("INVALID_JSON")
-            self._record(path, False, None)
+            self._scalar(path)
 
-    def _skip_value(self, depth: int) -> None:
-        """Validate JSON syntax while never decoding string values."""
+    def _skip(self, depth: int) -> None:
+        """Validate opaque JSON incrementally without assembling value strings."""
         if depth > 256:
             raise MetadataAuditError("JSON_DEPTH_LIMIT")
-        self._ws()
-        if self.i >= len(self.data):
+        self._ws(); ch = self._peek()
+        if ch is None:
             raise MetadataAuditError("INVALID_JSON")
-        if self.data[self.i] == 34:
-            self._string(False); return
-        if self.data[self.i] == 123:
+        if ch == 34:
+            self._string(False)
+        elif ch == 123:
             self.structure["object_count"] += 1
-            self.i += 1; self._ws()
-            if self.i < len(self.data) and self.data[self.i] == 125: self.i += 1; return
+            self._take(); self._ws()
+            if self._peek() == 125:
+                self._take(); return
             keys: set[str] = set()
             while True:
                 self._ws(); key = self._string(True); self._ws()
                 if key in keys:
                     raise MetadataAuditError("DUPLICATE_JSON_KEY")
-                keys.add(key)
-                if self.i >= len(self.data) or self.data[self.i] != 58: raise MetadataAuditError("INVALID_JSON")
-                self.i += 1; self._skip_value(depth + 1); self._ws()
-                if self.i < len(self.data) and self.data[self.i] == 125: self.i += 1; return
-                if self.i >= len(self.data) or self.data[self.i] != 44: raise MetadataAuditError("INVALID_JSON")
-                self.i += 1
-        elif self.data[self.i] == 91:
+                keys.add(key); self._expect(58); self._skip(depth + 1); self._ws()
+                if self._peek() == 125:
+                    self._take(); return
+                self._expect(44)
+        elif ch == 91:
             self.structure["array_count"] += 1
-            self.i += 1; self._ws()
-            if self.i < len(self.data) and self.data[self.i] == 93: self.i += 1; return
+            self._take(); self._ws()
+            if self._peek() == 93:
+                self._take(); return
             while True:
-                self._skip_value(depth + 1); self._ws()
-                if self.i < len(self.data) and self.data[self.i] == 93: self.i += 1; return
-                if self.i >= len(self.data) or self.data[self.i] != 44: raise MetadataAuditError("INVALID_JSON")
-                self.i += 1
+                self._skip(depth + 1); self._ws()
+                if self._peek() == 93:
+                    self._take(); return
+                self._expect(44)
         else:
-            start = self.i
-            while self.i < len(self.data) and self.data[self.i] not in b",]} \t\r\n": self.i += 1
-            token = self.data[start:self.i].decode("ascii", errors="ignore")
-            if token not in {"true", "false", "null"} and not re.fullmatch(
-                r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?", token
-            ):
-                raise MetadataAuditError("INVALID_JSON")
+            self._scalar(())
 
     def scan(self) -> dict[tuple[str, ...], dict[str, int]]:
         self._ws()
-        if self.i < len(self.data):
-            self.root_type = {123: "object", 91: "array", 34: "string"}.get(
-                self.data[self.i], "scalar"
-            )
+        first = self._peek()
+        if first is not None:
+            self.root_type = {123: "object", 91: "array", 34: "string"}.get(first, "scalar")
         self._value(())
         self._ws()
-        if self.i != len(self.data):
+        if self._peek() is not None:
             raise MetadataAuditError("INVALID_JSON")
         return self.counts
 
@@ -281,12 +298,11 @@ def audit_chatgpt_export_metadata(
                     raise MetadataAuditError("ARCHIVE_EXPANSION_LIMIT")
                 if info.filename not in allowed:
                     continue
-                with archive.open(info) as member:
-                    data = member.read(limits.max_member_bytes + 1)
-                if len(data) > limits.max_member_bytes:
+                if info.file_size > limits.max_member_bytes:
                     raise MetadataAuditError("ARCHIVE_EXPANSION_LIMIT")
-                scanner = _Scanner(data, manifest)
-                counts = scanner.scan()
+                with archive.open(info) as member:
+                    scanner = _Scanner(member, manifest, limits.max_member_bytes)
+                    counts = scanner.scan()
                 results.append({"member_name": info.filename, "root_type": scanner.root_type,
                     "structure_counts": scanner.structure, "fields": [
                     {"path": list(path), "json_type": "string_or_other", **stats}
