@@ -17,7 +17,7 @@ from eidos.ingestion.import_outcomes import (
     ImportOutcome,
     summarize_import_outcome,
 )
-from eidos.ingestion.chatgpt_export_metadata import audit_chatgpt_export_metadata
+from eidos.ingestion.synthetic_export_metadata import audit_synthetic_export_metadata
 from eidos.ingestion.upload_preflight import UploadPreflightLimits, preflight_zip_upload
 
 
@@ -44,6 +44,8 @@ class AdaptedBatch:
     rejected_count: int = 0
     unsupported_count: int = 0
     error_categories: tuple[str, ...] = ()
+    warning_categories: tuple[str, ...] = ()
+    quarantined_records: tuple[Mapping[str, Any], ...] = ()
 
 
 class PrincipalResolver(Protocol):
@@ -79,6 +81,7 @@ class LifecycleStart:
     disposition: str  # "new", "replay", or "conflict"
     handle: object | None = None
     prior_outcome: ImportOutcome | None = None
+    source_import_id: str | None = None
 
 
 class ImportLifecycle(Protocol):
@@ -86,7 +89,8 @@ class ImportLifecycle(Protocol):
 
     ``begin_import`` must create non-visible staging state. ``commit_import``
     must atomically persist all records and the terminal outcome. A failed
-    commit must leave no partially visible message records.
+    commit must leave no partially visible message records. Quarantined records
+    stay separate from accepted records and cannot become evidence automatically.
     """
 
     def begin_import(
@@ -107,6 +111,7 @@ class ImportLifecycle(Protocol):
         *,
         tenant_id: str,
         records: Sequence[Mapping[str, Any]],
+        quarantined_records: Sequence[Mapping[str, Any]],
         outcome: ImportOutcome,
     ) -> None: ...
 
@@ -133,10 +138,18 @@ def _valid_batch(batch: AdaptedBatch) -> bool:
         and isinstance(batch.unsupported_count, int)
         and not isinstance(batch.unsupported_count, bool)
         and batch.unsupported_count >= 0
+        and isinstance(batch.quarantined_records, tuple)
+        and len(batch.quarantined_records) == batch.unsupported_count
+        and all(isinstance(record, Mapping) for record in batch.quarantined_records)
         and isinstance(batch.error_categories, tuple)
         and all(
             isinstance(category, str) and category in SAFE_ERROR_CATEGORIES
             for category in batch.error_categories
+        )
+        and isinstance(batch.warning_categories, tuple)
+        and all(
+            isinstance(category, str) and category in SAFE_ERROR_CATEGORIES
+            for category in batch.warning_categories
         )
     )
 
@@ -148,6 +161,7 @@ def _safe_prior_outcome(outcome: ImportOutcome) -> ImportOutcome | None:
             rejected_count=outcome.rejected_count,
             unsupported_count=outcome.unsupported_count,
             error_categories=outcome.error_categories,
+            warning_categories=outcome.warning_categories,
         )
     except (AttributeError, TypeError, ValueError):
         return None
@@ -221,7 +235,7 @@ def coordinate_synthetic_import(
     if not preflight.accepted:
         return _rejected("archive_rejected")
     try:
-        audit_chatgpt_export_metadata(
+        audit_synthetic_export_metadata(
             archive_bytes,
             preflight_limits=preflight_limits,
             synthetic_fixture_only=True,
@@ -265,6 +279,13 @@ def coordinate_synthetic_import(
             }
             for record in mapped_records
         )
+        trusted_quarantined: tuple[dict[str, Any], ...] = tuple(
+            {
+                **{key: value for key, value in record.items() if key not in {"tenant_id", "user_id"}},
+                "tenant_id": principal.tenant_id,
+            }
+            for record in batch.quarantined_records
+        )
     except Exception:
         return _rejected("source_time_mapping_failed")
 
@@ -285,7 +306,12 @@ def coordinate_synthetic_import(
             return _safe_prior_outcome(start.prior_outcome) or _rejected("persistence_failed")
         if start.disposition == "conflict":
             return _rejected("idempotency_conflict")
-        if start.disposition != "new" or start.handle is None:
+        if (
+            start.disposition != "new"
+            or start.handle is None
+            or not isinstance(start.source_import_id, str)
+            or not start.source_import_id
+        ):
             return _rejected("persistence_failed")
 
         outcome = summarize_import_outcome(
@@ -293,11 +319,21 @@ def coordinate_synthetic_import(
             rejected_count=batch.rejected_count,
             unsupported_count=batch.unsupported_count,
             error_categories=batch.error_categories,
+            warning_categories=batch.warning_categories,
+        )
+        scoped_records = tuple(
+            {**record, "source_import_id": start.source_import_id}
+            for record in trusted_records
+        )
+        scoped_quarantined = tuple(
+            {**record, "source_import_id": start.source_import_id}
+            for record in trusted_quarantined
         )
         lifecycle.commit_import(
             start.handle,
             tenant_id=principal.tenant_id,
-            records=trusted_records,
+            records=scoped_records,
+            quarantined_records=scoped_quarantined,
             outcome=outcome,
         )
         return outcome

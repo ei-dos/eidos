@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from io import BytesIO
 import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from eidos.ingestion import synthetic_import_coordinator as coordinator_module
-from eidos.ingestion.chatgpt_export_metadata import audit_chatgpt_export_metadata
+from eidos.ingestion.synthetic_export_metadata import audit_synthetic_export_metadata
 from eidos.ingestion.import_outcomes import ImportOutcome
 from eidos.ingestion.synthetic_import_coordinator import (
     AdaptedBatch,
@@ -16,25 +17,28 @@ from eidos.ingestion.synthetic_import_coordinator import (
     TrustedPrincipal,
     coordinate_synthetic_import,
 )
+from eidos.ingestion.synthetic_export_adapter import (
+    SYNTHETIC_EXPORT_MEMBER,
+    SyntheticZipExportAdapter,
+)
 from eidos.ingestion.upload_preflight import UploadPreflightLimits
 
 
-SENTINEL = "SYNTHETIC_PRIVATE_TEXT_MUST_NOT_LEAK"
+SENTINEL = "SYNTHETIC_USER_SENTINEL_DO_NOT_LEAK"
+UNSUPPORTED_SENTINEL = "SYNTHETIC_UNSUPPORTED_PAYLOAD"
 LIMITS = UploadPreflightLimits(20_000, 8, 8_000, 12_000, 100)
+SOURCE_IMPORT_ID = "019b0000-0000-7000-8000-000000000001"
+FIXTURE_PATH = Path(__file__).resolve().parents[2] / "evals/fixtures/synthetic-export-adapter-v1.json"
 
 
 def synthetic_archive(extra_value: str = "stable") -> bytes:
-    payload = json.dumps(
-        {
-            "fixture_marker": "synthetic_only",
-            "create_time": "2026-01-02T03:04:05Z",
-            "content": {"parts": [SENTINEL]},
-            "irrelevant_synthetic_value": extra_value,
-        }
-    ).encode("utf-8")
+    payload_object = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+    if extra_value != "stable":
+        payload_object["conversations"][0]["messages"][1]["content_parts"][0]["text"] = extra_value
+    payload = json.dumps(payload_object).encode("utf-8")
     buffer = BytesIO()
     with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
-        archive.writestr("conversations.json", payload)
+        archive.writestr(SYNTHETIC_EXPORT_MEMBER, payload)
         archive.writestr("fixture-note.txt", "synthetic auxiliary member")
     return buffer.getvalue()
 
@@ -59,22 +63,19 @@ class FakeConsentVerifier:
         return ConsentGrant("synthetic-consent-id", "synthetic-v1", (required_scope,))
 
 
-class FakeSyntheticAdapter:
+class RecordingSyntheticAdapter:
     synthetic_fixture_only = True
-    version = "fixture-adapter-v1"
+    version = "eidos-synthetic-export-adapter-v1"
 
     def __init__(self, events: list[str]) -> None:
         self.events = events
         self.calls = 0
+        self.adapter = SyntheticZipExportAdapter(LIMITS)
 
     def adapt(self, archive_bytes: bytes) -> AdaptedBatch:
         self.events.append("adapter")
         self.calls += 1
-        return AdaptedBatch(
-            accepted_records=({"tenant_id": "client-controlled", "text": SENTINEL},),
-            rejected_count=1,
-            error_categories=("adapter_rejected",),
-        )
+        return self.adapter.adapt(archive_bytes)
 
 
 class FakeSourceTimeMapper:
@@ -83,14 +84,22 @@ class FakeSourceTimeMapper:
 
     def map_times(self, records, *, source_digest: str):
         self.events.append("time_map")
-        return tuple({**record, "source_time_provenance": "synthetic_fixture"} for record in records)
+        return tuple(
+            {
+                **record,
+                "source_time_provenance": "synthetic_fixture",
+                "tenant_id": "client-controlled",
+                "user_id": "client-controlled-user",
+            }
+            for record in records
+        )
 
 
 class FakeLifecycle:
     def __init__(self, events: list[str]) -> None:
         self.events = events
         self.entries: dict[tuple[str, str], tuple[str, object, ImportOutcome | None]] = {}
-        self.persisted: list[tuple[str, tuple[dict, ...]]] = []
+        self.persisted: list[tuple[str, tuple[dict, ...], tuple[dict, ...]]] = []
 
     def begin_import(self, *, tenant_id, idempotency_key, source_digest, **kwargs):
         self.events.append("begin")
@@ -99,17 +108,18 @@ class FakeLifecycle:
         if prior:
             if prior[0] != source_digest:
                 return LifecycleStart("conflict")
-            return LifecycleStart("replay", prior[1], prior[2])
+            return LifecycleStart("replay", prior[1], prior[2], SOURCE_IMPORT_ID)
         handle = object()
         self.entries[key] = (source_digest, handle, None)
-        return LifecycleStart("new", handle)
+        return LifecycleStart("new", handle, None, SOURCE_IMPORT_ID)
 
-    def commit_import(self, handle, *, tenant_id, records, outcome):
+    def commit_import(self, handle, *, tenant_id, records, quarantined_records, outcome):
         self.events.append("commit")
         for key, (digest, existing_handle, _) in self.entries.items():
             if existing_handle is handle:
                 committed_records = tuple(dict(record) for record in records)
-                self.persisted.append((tenant_id, committed_records))
+                committed_quarantine = tuple(dict(record) for record in quarantined_records)
+                self.persisted.append((tenant_id, committed_records, committed_quarantine))
                 self.entries[key] = (digest, handle, outcome)
                 return
         raise AssertionError("unknown lifecycle handle")
@@ -124,7 +134,7 @@ class SyntheticImportCoordinatorTests(unittest.TestCase):
         events: list[str] = []
         principal = FakePrincipalResolver(events)
         consent = FakeConsentVerifier(events)
-        adapter = FakeSyntheticAdapter(events)
+        adapter = RecordingSyntheticAdapter(events)
         mapper = FakeSourceTimeMapper(events)
         lifecycle = FakeLifecycle(events)
         ports = {
@@ -152,25 +162,24 @@ class SyntheticImportCoordinatorTests(unittest.TestCase):
             events.append("preflight")
             return real_preflight(*args, **kwargs)
 
-        with (
-            patch("eidos.ingestion.chatgpt_export_metadata.json.loads", side_effect=observe_loads),
-            patch.object(coordinator_module, "preflight_zip_upload", side_effect=observe_preflight),
-        ):
-            audit = audit_chatgpt_export_metadata(
+        with patch("eidos.ingestion.synthetic_export_metadata.json.loads", side_effect=observe_loads):
+            audit = audit_synthetic_export_metadata(
                 archive,
                 preflight_limits=LIMITS,
                 synthetic_fixture_only=True,
             )
+        with patch.object(coordinator_module, "preflight_zip_upload", side_effect=observe_preflight):
             outcome = coordinate_synthetic_import(archive, **ports)
 
         self.assertNotIn(SENTINEL, repr(audit))
         self.assertNotIn(SENTINEL, repr(outcome))
         self.assertTrue(all(SENTINEL not in value for value in decoded_strings))
-        self.assertNotIn("conversations.json", repr(audit))
+        self.assertNotIn(SYNTHETIC_EXPORT_MEMBER, repr(audit))
         self.assertEqual(audit["conversation_member_count"], 1)
         self.assertEqual(outcome.status, "partial_success")
-        self.assertEqual((outcome.accepted_count, outcome.rejected_count, outcome.unsupported_count), (1, 1, 0))
-        self.assertEqual(outcome.error_categories, ("adapter_rejected",))
+        self.assertEqual((outcome.accepted_count, outcome.rejected_count, outcome.unsupported_count), (2, 0, 1))
+        self.assertEqual(outcome.error_categories, ())
+        self.assertEqual(outcome.warning_categories, ("source_time_unknown", "unsupported_content_part"))
         self.assertLess(events.index("consent"), events.index("adapter"))
         self.assertLess(events.index("principal"), events.index("consent"))
         self.assertLess(events.index("consent"), events.index("preflight"))
@@ -179,8 +188,41 @@ class SyntheticImportCoordinatorTests(unittest.TestCase):
         self.assertLess(events.index("time_map"), events.index("begin"))
         self.assertLess(events.index("begin"), events.index("commit"))
         self.assertEqual(lifecycle.persisted[0][0], "trusted-tenant")
-        self.assertEqual(lifecycle.persisted[0][1][0]["tenant_id"], "trusted-tenant")
-        self.assertNotIn("user_id", lifecycle.persisted[0][1][0])
+        stored = lifecycle.persisted[0][1]
+        quarantined = lifecycle.persisted[0][2]
+        self.assertEqual([record["role"] for record in stored], ["user", "developer"])
+        self.assertEqual([record["original_role"] for record in stored], ["user", "developer"])
+        self.assertEqual([record["sequence"] for record in stored], [0, 1])
+        self.assertEqual([record["source_record_locator"]["record_index"] for record in stored], [0, 1])
+        self.assertEqual(
+            [part["text"] for part in stored[0]["content_parts"]],
+            [SENTINEL, "Second ordered synthetic segment."],
+        )
+        self.assertEqual(stored[1]["content_parts"][1], {
+            "type": "image",
+            "reference": "synthetic-reference://asset-01",
+        })
+        self.assertEqual(
+            quarantined[0]["content_parts"][0],
+            {"type": "image", "payload": UNSUPPORTED_SENTINEL},
+        )
+        self.assertEqual(stored[0]["event_time"]["kind"], "date")
+        self.assertEqual(stored[1]["event_time"], {
+            "kind": "unknown", "start": None, "end": None,
+            "precision": "unknown", "source_expression": None,
+        })
+        self.assertEqual(stored[0]["tenant_id"], "trusted-tenant")
+        self.assertEqual(stored[0]["source_import_id"], SOURCE_IMPORT_ID)
+        self.assertEqual(stored[0]["source_record_locator"]["parser_version"], adapter.version)
+        self.assertNotIn("user_id", stored[0])
+        self.assertEqual(len(quarantined), 1)
+        self.assertEqual(quarantined[0]["original_role"], "assistant")
+        self.assertEqual(quarantined[0]["source_record_locator"]["record_index"], 2)
+        self.assertEqual(quarantined[0]["event_time"]["kind"], "unknown")
+        self.assertEqual(quarantined[0]["tenant_id"], "trusted-tenant")
+        self.assertEqual(quarantined[0]["source_import_id"], SOURCE_IMPORT_ID)
+        self.assertNotIn("untrusted-synthetic-time", repr(quarantined[0]["event_time"]))
+        self.assertIn(UNSUPPORTED_SENTINEL, repr(quarantined))
 
         retry = coordinate_synthetic_import(archive, **ports)
         self.assertEqual(retry, outcome)

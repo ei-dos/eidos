@@ -1,0 +1,41 @@
+{
+  "format": "eidos-synthetic-export-v1",
+  "conversations": [
+    {
+      "conversation_id": "synthetic-conversation-adapter-001",
+      "messages": [
+        {
+          "role": "user",
+          "source_message_id": "synthetic-source-user-001",
+          "content_parts": [
+            {"type": "text", "text": "SYNTHETIC_USER_SENTINEL_DO_NOT_LEAK"},
+            {"type": "text", "text": "Second ordered synthetic segment."}
+          ],
+          "event_time": {
+            "kind": "date",
+            "start": "2026-01-02",
+            "end": null,
+            "precision": "day",
+            "source_expression": "synthetic-date-expression"
+          }
+        },
+        {
+          "role": "developer",
+          "source_message_id": null,
+          "content_parts": [
+            {"type": "text", "text": "Synthetic developer-role fixture message."},
+            {"type": "image", "reference": "synthetic-reference://asset-01"}
+          ]
+        },
+        {
+          "role": "assistant",
+          "source_message_id": "synthetic-source-assistant-003",
+          "content_parts": [
+            {"type": "image", "payload": "SYNTHETIC_UNSUPPORTED_PAYLOAD"}
+          ],
+          "event_time": "untrusted-synthetic-time"
+        }
+      ]
+    }
+  ]
+}

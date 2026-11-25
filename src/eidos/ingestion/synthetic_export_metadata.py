@@ -2,7 +2,7 @@
 
 This module never decodes or returns non-allowlisted JSON string values. It
 skips each ``content`` subtree as opaque JSON syntax and summarizes only the
-candidate timestamp fields listed in ``CHATGPT_EXPORT_METADATA_FIELD_MANIFEST``.
+candidate timestamp fields listed in ``SYNTHETIC_EXPORT_METADATA_MANIFEST``.
 The field names are hypotheses from community-inferred examples, not a verified
 OpenAI export contract.
 """
@@ -22,38 +22,26 @@ from eidos.ingestion.synthetic import ImportFormatError
 from eidos.ingestion.upload_preflight import UploadPreflightLimits, preflight_zip_upload
 
 
-CHATGPT_EXPORT_METADATA_FIELD_MANIFEST: dict[str, Any] = {
+SYNTHETIC_EXPORT_METADATA_MANIFEST: dict[str, Any] = {
     "manifest_version": "1",
-    "contract_status": "candidate_fields_unverified",
+    "contract_status": "synthetic_fixture_only",
     "allowed_timestamp_paths": [
-        "$.create_time",
-        "$.update_time",
-        "$.mapping[*].message.create_time",
-        "$.mapping[*].message.update_time",
-        "$[*].create_time",
-        "$[*].update_time",
-        "$[*].mapping[*].message.create_time",
-        "$[*].mapping[*].message.update_time",
+        "$.conversations[*].messages[*].event_time.start",
+        "$.conversations[*].messages[*].event_time.end",
     ],
     "allowed_value_metadata": ["json_type", "string_format", "timezone_presence", "fractional_precision"],
     "max_timestamp_literal_bytes_for_classification": 128,
-    "forbidden_value_paths": ["**.content", "**.content.parts", "**.message.text"],
+    "forbidden_value_paths": ["**.content_parts", "**.content_parts[*].text"],
     "identifier_values_returned": False,
     "timestamp_values_returned": False,
 }
 
 
 _ALLOWED_TIMESTAMP_PATHS = {
-    ("create_time",),
-    ("update_time",),
-    ("mapping", "*", "message", "create_time"),
-    ("mapping", "*", "message", "update_time"),
-    ("*", "create_time"),
-    ("*", "update_time"),
-    ("*", "mapping", "*", "message", "create_time"),
-    ("*", "mapping", "*", "message", "update_time"),
+    ("conversations", "*", "messages", "*", "event_time", "start"),
+    ("conversations", "*", "messages", "*", "event_time", "end"),
 }
-_CONVERSATION_MEMBER = re.compile(r"conversations(?:-\d+)?\.json\Z")
+_CONVERSATION_MEMBER = re.compile(r"eidos-synthetic-export-v1\.json\Z")
 _DATE_BYTES = re.compile(rb"\d{4}-\d{2}-\d{2}\Z")
 _DATETIME_BYTES = re.compile(rb"\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?\Z", re.IGNORECASE)
 _JSON_NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?\Z")
@@ -94,18 +82,14 @@ class _MetadataScanner:
 
     def scan(self) -> tuple[str, int, dict[str, _FieldSummary]]:
         self._ws()
-        if self._peek() == "[":
-            root = "array"
-            self._array(("*",), count_conversations=True)
-        elif self._peek() == "{":
+        if self._peek() == "{":
             root = "object"
             self._object(())
-            self.conversation_count = 1
         else:
-            raise ImportFormatError("UNSUPPORTED_CHATGPT_EXPORT_SHAPE")
+            raise ImportFormatError("UNSUPPORTED_SYNTHETIC_EXPORT_SHAPE")
         self._ws()
         if self.pos != len(self.raw):
-            raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+            raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
         return root, self.conversation_count, self.fields
 
     def _peek(self) -> str:
@@ -120,13 +104,13 @@ class _MetadataScanner:
     def _expect(self, char: str) -> None:
         self._ws()
         if self._peek() != char:
-            raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+            raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
         self.pos += 1
 
     def _string(self, *, decode: bool, return_literal: bool = False) -> str | bytes | None:
         self._ws()
         if self._peek() != '"':
-            raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+            raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
         start = self.pos
         self.pos += 1
         escaped = False
@@ -137,10 +121,10 @@ class _MetadataScanner:
                 if byte == ord("u"):
                     digits = self.raw[self.pos : self.pos + 4]
                     if len(digits) != 4 or not re.fullmatch(rb"[0-9a-fA-F]{4}", digits):
-                        raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                        raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
                     self.pos += 4
                 elif byte not in b'"\\/bfnrt':
-                    raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                    raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
                 escaped = False
             elif byte == 0x5C:
                 escaped = True
@@ -148,14 +132,14 @@ class _MetadataScanner:
                 if not decode:
                     return self.raw[start + 1 : self.pos - 1] if return_literal else None
                 if self.pos - start > _MAX_DECODED_KEY_BYTES:
-                    raise ImportFormatError("CHATGPT_METADATA_KEY_TOO_LARGE")
+                    raise ImportFormatError("SYNTHETIC_METADATA_KEY_TOO_LARGE")
                 try:
                     return json.loads(self.raw[start : self.pos].decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError):
-                    raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON") from None
+                    raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON") from None
             elif byte < 0x20:
-                raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
-        raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
+        raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
 
     def _object(self, path: tuple[str, ...]) -> None:
         self._expect("{")
@@ -169,17 +153,17 @@ class _MetadataScanner:
             key_start = self.pos
             decoded_key = self._string(decode=not mapping_keys)
             if not mapping_keys and not isinstance(decoded_key, str):
-                raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
             key = "*" if mapping_keys else decoded_key
             key_identity: str | bytes = self.raw[key_start : self.pos] if mapping_keys else key
             if not mapping_keys and key_identity in seen_keys:
-                raise ImportFormatError("DUPLICATE_CHATGPT_JSON_FIELD")
+                raise ImportFormatError("DUPLICATE_SYNTHETIC_JSON_FIELD")
             if not mapping_keys:
                 seen_keys.add(key_identity)
             self._expect(":")
             child_path = path + (("*",) if mapping_keys else (key,))
             self._ws()
-            if key == "content":
+            if key in {"content", "content_parts"}:
                 self._skip_value()
             else:
                 self._value(child_path)
@@ -216,7 +200,7 @@ class _MetadataScanner:
             self._object(path)
         elif char == "[":
             self._record(path, "array", None)
-            self._array(path + ("*",))
+            self._array(path + ("*",), count_conversations=path == ("conversations",))
         elif char == '"':
             allowed = path in _ALLOWED_TIMESTAMP_PATHS
             value = self._string(decode=False, return_literal=allowed)
@@ -227,7 +211,7 @@ class _MetadataScanner:
             while self.pos < len(self.raw) and self.raw[self.pos] not in b" \t\r\n,]}:":
                 self.pos += 1
             if self.pos == start:
-                raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
             token = self.raw[start : self.pos]
             if token == b"null":
                 self._record(path, "null", None)
@@ -235,13 +219,13 @@ class _MetadataScanner:
                 self._record(path, "boolean", None)
             else:
                 if not _JSON_NUMBER.fullmatch(token.decode("ascii", errors="ignore")):
-                    raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                    raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
                 self._record(path, "number", None)
 
     def _skip_string(self) -> None:
         self._ws()
         if self._peek() != '"':
-            raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+            raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
         self.pos += 1
         escaped = False
         while self.pos < len(self.raw):
@@ -251,18 +235,18 @@ class _MetadataScanner:
                 if byte == ord("u"):
                     digits = self.raw[self.pos : self.pos + 4]
                     if len(digits) != 4 or not re.fullmatch(rb"[0-9a-fA-F]{4}", digits):
-                        raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                        raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
                     self.pos += 4
                 elif byte not in b'"\\/bfnrt':
-                    raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                    raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
                 escaped = False
             elif byte == 0x5C:
                 escaped = True
             elif byte == 0x22:
                 return
             elif byte < 0x20:
-                raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
-        raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
+        raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
 
     def _skip_value(self) -> None:
         self._ws()
@@ -302,10 +286,10 @@ class _MetadataScanner:
             while self.pos < len(self.raw) and self.raw[self.pos] not in b" \t\r\n,]}:":
                 self.pos += 1
             if self.pos == start:
-                raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
             token = self.raw[start : self.pos].decode("ascii", errors="ignore")
             if token not in {"true", "false", "null"} and not _JSON_NUMBER.fullmatch(token):
-                raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON")
+                raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON")
 
     def _record(self, path: tuple[str, ...], json_type: str, value: str | bytes | None) -> None:
         if path not in _ALLOWED_TIMESTAMP_PATHS:
@@ -350,18 +334,18 @@ def _scan_json(raw: bytes) -> dict[str, Any]:
     except ImportFormatError:
         raise
     except (ValueError, OverflowError):
-        raise ImportFormatError("INVALID_CHATGPT_EXPORT_JSON") from None
-    if root == "array" and conversations == 0:
-        raise ImportFormatError("EMPTY_CHATGPT_EXPORT")
+        raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_JSON") from None
+    if conversations == 0:
+        raise ImportFormatError("EMPTY_SYNTHETIC_EXPORT")
     return {
         "json_root_type": root,
-        "root_item_count": scanner.root_item_count if root == "array" else 1,
+        "root_item_count": scanner.root_item_count,
         "conversation_object_count": conversations,
         "timestamp_fields": {name: summary.as_dict() for name, summary in sorted(fields.items())},
     }
 
 
-def audit_chatgpt_export_metadata(
+def audit_synthetic_export_metadata(
     source_bytes: bytes,
     *,
     preflight_limits: UploadPreflightLimits,
@@ -370,15 +354,15 @@ def audit_chatgpt_export_metadata(
     """Summarize synthetic ZIP metadata without returning names or field values.
 
     This function is gated to synthetic fixtures and does not establish that
-    candidate timestamp paths match any actual provider export schema.
+    timestamp paths are read from the EIDOS synthetic fixture contract only.
     """
     if not isinstance(source_bytes, bytes) or synthetic_fixture_only is not True:
-        raise ImportFormatError("INVALID_CHATGPT_EXPORT_FILE")
+        raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_FILE")
     if not isinstance(preflight_limits, UploadPreflightLimits):
-        raise ImportFormatError("INVALID_CHATGPT_EXPORT_LIMITS")
+        raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_LIMITS")
     preflight = preflight_zip_upload(source_bytes, preflight_limits)
     if not preflight.accepted:
-        raise ImportFormatError("CHATGPT_ARCHIVE_PREFLIGHT_REJECTED")
+        raise ImportFormatError("SYNTHETIC_EXPORT_PREFLIGHT_REJECTED")
 
     try:
         with ZipFile(BytesIO(source_bytes)) as archive:
@@ -388,7 +372,7 @@ def audit_chatgpt_export_metadata(
                 key=lambda member: member.filename,
             )
             if not selected:
-                raise ImportFormatError("CHATGPT_CONVERSATION_JSON_NOT_FOUND")
+                raise ImportFormatError("SYNTHETIC_EXPORT_MEMBER_NOT_FOUND")
 
             aggregate: dict[str, _FieldSummary] = {}
             root_types: Counter[str] = Counter()
@@ -399,14 +383,16 @@ def audit_chatgpt_export_metadata(
                 with archive.open(member) as stream:
                     raw = stream.read(preflight_limits.max_member_uncompressed_bytes + 1)
                 if len(raw) != member.file_size or len(raw) > preflight_limits.max_member_uncompressed_bytes:
-                    raise ImportFormatError("CHATGPT_ARCHIVE_MEMBER_SIZE_MISMATCH")
+                    raise ImportFormatError("SYNTHETIC_EXPORT_MEMBER_SIZE_MISMATCH")
                 summary = _scan_json(raw)
+                if summary["json_root_type"] != "object":
+                    raise ImportFormatError("UNSUPPORTED_SYNTHETIC_EXPORT_SHAPE")
                 root_types[summary["json_root_type"]] += 1
                 conversation_count += summary["conversation_object_count"]
                 root_item_count += summary["root_item_count"]
                 total_uncompressed_bytes += len(raw)
                 if total_uncompressed_bytes > preflight_limits.max_total_uncompressed_bytes:
-                    raise ImportFormatError("CHATGPT_CONVERSATION_DATA_TOO_LARGE")
+                    raise ImportFormatError("SYNTHETIC_EXPORT_DATA_TOO_LARGE")
                 for path, field_summary in summary["timestamp_fields"].items():
                     bucket = aggregate.setdefault(path, _FieldSummary.empty())
                     for key, amount in field_summary["json_types"].items():
@@ -420,11 +406,11 @@ def audit_chatgpt_export_metadata(
     except ImportFormatError:
         raise
     except (BadZipFile, EOFError, NotImplementedError, OSError, RuntimeError, ValueError, ZlibError):
-        raise ImportFormatError("INVALID_CHATGPT_EXPORT_ARCHIVE") from None
+        raise ImportFormatError("INVALID_SYNTHETIC_EXPORT_ARCHIVE") from None
 
     return {
-        "contract_status": "synthetic_fixture_only_candidate_fields_unverified",
-        "manifest_version": CHATGPT_EXPORT_METADATA_FIELD_MANIFEST["manifest_version"],
+        "contract_status": "synthetic_fixture_only",
+        "manifest_version": SYNTHETIC_EXPORT_METADATA_MANIFEST["manifest_version"],
         "archive_member_count": len(members),
         "conversation_member_count": len(selected),
         "conversation_object_count": conversation_count,
