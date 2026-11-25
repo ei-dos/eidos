@@ -48,6 +48,8 @@ class Storage:
         self.requests = {}
         self.imports = {}
         self.last_route = None
+        self.receipt_reads = 0
+        self.lifecycle_reads = 0
 
     def accept_import_and_enqueue_jobs(self, user_id, record, *, route, request_idempotency_key, jobs):
         self.last_route = route
@@ -74,9 +76,11 @@ class Storage:
         return result
 
     def get_import_lifecycle(self, user_id, source_import_id):
+        self.lifecycle_reads += 1
         return self.imports.get(source_import_id)
 
     def get_source_import(self, user_id, source_import_id):
+        self.receipt_reads += 1
         stored = self.imports.get(source_import_id)
         if stored is None:
             return None
@@ -94,7 +98,7 @@ class Storage:
             return None
         return {
             "source_import_id": source_import_id,
-            "status": "processing",
+            "status": self.imports[source_import_id]["status"],
             "counts": {"accepted": 0, "rejected": 0, "unsupported": 0, "quarantined": 0},
             "job_state_counts": {"queued": 1, "running": 0, "retryable_failed": 0,
                                  "terminal_failed": 0, "succeeded": 0, "cancelled": 0},
@@ -133,6 +137,17 @@ class ImportApplicationTests(unittest.TestCase):
         self.assertEqual(replay.body["accepted_at"], first.body["accepted_at"])
         self.assertEqual(replay.body["consent_version"], first.body["consent_version"])
         self.assertEqual(replay.body["schema_version"], first.body["schema_version"])
+
+        self.storage.imports[first.body["source_import_id"]]["status"] = "deletion_pending"
+        receipt_reads_before = self.storage.receipt_reads
+        lifecycle_reads_before = self.storage.lifecycle_reads
+        fenced = self.app.post_import(body, principal=PRINCIPAL, idempotency_key="same-key")
+        self.assertEqual(fenced.status_code, 200)
+        self.assertEqual(fenced.body["status"], "deletion_pending")
+        self.assertNotIn("accepted_at", fenced.body)
+        self.assertNotIn("consent_version", fenced.body)
+        self.assertEqual(self.storage.receipt_reads, receipt_reads_before)
+        self.assertEqual(self.storage.lifecycle_reads, lifecycle_reads_before)
 
         mismatch = self.app.post_import(archive("changed"), principal=PRINCIPAL, idempotency_key="same-key")
         self.assertEqual(mismatch.status_code, 409)

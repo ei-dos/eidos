@@ -152,6 +152,14 @@ class ImportApplication:
             or status not in SAFE_IMPORT_STATUSES
         ):
             raise ValueError("INVALID_IMPORT_ACCEPTANCE_RESULT")
+        if disposition == "replay":
+            current_status = self.storage.get_import_status(principal.tenant_id, import_id)
+            if current_status is None:
+                return ApplicationResponse(404, {"error": "not_found"})
+            if current_status.get("status") in {"deletion_pending", "deleted"}:
+                # Do not read receipt metadata through a lifecycle fence. Return
+                # only the already-safe status view; this is not an acceptance.
+                return ApplicationResponse(200, _status_body(current_status))
         source_import = self.storage.get_source_import(principal.tenant_id, import_id)
         if not isinstance(source_import, Mapping):
             raise ValueError("IMPORT_RECEIPT_METADATA_UNAVAILABLE")
