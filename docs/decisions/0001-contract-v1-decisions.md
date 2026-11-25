@@ -39,7 +39,9 @@ Source formats may not provide a message ID, so the contract uses an import-scop
 - Preserve source-provided IDs separately and scope their uniqueness to their source import.
 - For a source without message IDs, use a source locator composed from source import, conversation, and source record position. Mark the locator as parser-versioned; do not fabricate a source ID.
 - Make reprocessing idempotent on the import, ordered input message IDs, operation, and parser/extractor/schema versions. A changed version creates a new run; it does not overwrite old output.
-- Keep import deduplication separate from run idempotency. Whether identical uploads should collapse into one import is a product decision and remains open.
+- Keep import deduplication separate from run idempotency.
+
+**Subsequent project-owner decision:** For identical source bytes within the same tenant, return the existing import. The same bytes under a different tenant create a separate import. This does not update the existing import's consent metadata or authorize processing; production consent validation remains a separate gate.
 
 UUIDv7 is specified in [RFC 9562, Section 5.7](https://www.rfc-editor.org/rfc/rfc9562#section-5.7) and includes a timestamp-derived ordered field. Keep IDs behind authorized backend boundaries; do not expose them in public URLs or logs where their creation-time ordering is unnecessary.
 
@@ -85,6 +87,14 @@ Event times preserve their source precision and expression, with typed bounds an
 
 The complete error-code registry should be versioned with the API contract.
 
-## Remaining policy decisions
+## 8. M1 input and duplicate-upload scope
 
-Approval of the contract structure does not define organization-specific policy values. Before production import, the project owner and appropriate privacy/legal reviewers must define allowed purposes and scope IDs, source eligibility, retention periods, revocation handling, and deletion completion criteria. Import deduplication for identical uploads also remains a product decision. The fixture uses only `synthetic_fixture_processing` and makes no production policy claim.
+**Historical project-scope decision:** The synthetic M1 demonstration targeted user-provided conversation exports. For actual OpenAI exports, this is superseded by [Decision 0003](0003-current-data-scope-and-acceptance-gates.md): metadata-only structure/timestamp validation is allowed; conversation text processing is not.
+
+**Implementation note (superseded for user exports):** The legacy parser is synthetic-fixture-only. Per [Decision 0003](0003-current-data-scope-and-acceptance-gates.md), user-provided OpenAI exports may receive metadata-only structure and timestamp-field validation. Do not inspect, analyze, upload, or persist conversation text. The metadata-only audit path and actual field evidence remain incomplete.
+
+Identical-upload handling is documented in Section 2. These decisions define product scope for the synthetic implementation; they do not establish production consent purposes, source eligibility beyond this MVP boundary, or retention policy.
+
+## Current policy source
+
+The current owner-approved defaults and acceptance gates are recorded in [Decision 0003](0003-current-data-scope-and-acceptance-gates.md) and the current Notion ADRs. They supersede conflicting earlier defaults in this historical record. Implementation and operational evidence remain required before personal-data processing. The fixture uses only `synthetic_fixture_processing` and makes no production policy claim.

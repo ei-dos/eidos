@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f6f5f0" />
+    <title>EIDOS — 나의 기록 탐색</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="prototype-banner" role="note">
+      <span class="prototype-dot" aria-hidden="true"></span>
+      합성 데이터로 보는 프로토타입 · 입력한 내용은 전송되거나 저장되지 않습니다
+    </div>
+
+    <header class="topbar">
+      <a class="brand" href="#top" aria-label="EIDOS 홈">
+        <span class="brand-mark" aria-hidden="true">e</span>
+        <span>EIDOS</span>
+      </a>
+      <nav aria-label="주요 메뉴">
+        <a class="nav-link active" href="#explore">탐색</a>
+        <a class="nav-link" href="#dimensions">차원</a>
+      </nav>
+      <button class="avatar" type="button" aria-label="데모 사용자">나</button>
+    </header>
+
+    <main id="top" class="layout">
+      <aside class="sidebar" aria-label="탐색 필터">
+        <div class="side-heading">내 기록</div>
+        <button class="side-item selected" type="button" data-view="all">
+          <span aria-hidden="true">◷</span> 전체 흐름 <span class="side-count">2</span>
+        </button>
+        <button class="side-item" type="button" data-view="review">
+          <span aria-hidden="true">◇</span> 검토할 내용 <span class="side-count" id="review-count">2</span>
+        </button>
+        <div class="side-divider"></div>
+        <div class="side-heading">기록 기간</div>
+        <label class="select-label" for="period">기간</label>
+        <select id="period">
+          <option value="all">전체</option>
+          <option value="known">시점이 있는 기록</option>
+          <option value="unknown">시점을 모르는 기록</option>
+        </select>
+        <div class="side-divider"></div>
+        <div class="privacy-card">
+          <span class="privacy-icon" aria-hidden="true">✳</span>
+          <strong>내가 정하는 해석</strong>
+          <p>제안은 확정된 사실이 아닙니다. 언제든 검토하고 바꿀 수 있어요.</p>
+        </div>
+        <button class="delete-link" id="delete-request" type="button">내 기록 삭제 요청</button>
+      </aside>
+
+      <section class="content" id="explore" aria-labelledby="page-title">
+        <div class="eyebrow">PERSONAL EXPLORATION</div>
+        <div class="page-heading">
+          <div>
+            <h1 id="page-title">나의 기록 탐색</h1>
+            <p class="subtitle">기록에서 발견한 작은 단서들을 살펴보세요.</p>
+          </div>
+          <button class="quiet-button" id="all-dimensions" type="button">차원 전체 보기 <span aria-hidden="true">↗</span></button>
+        </div>
+
+        <section class="dimension-section" id="dimensions" aria-labelledby="dimension-title">
+          <div class="section-heading">
+            <div>
+              <h2 id="dimension-title">12가지 관점</h2>
+              <p>기록을 여러 각도에서 살펴봅니다. 빈 관점도 그대로 남겨둡니다.</p>
+            </div>
+            <span class="section-meta">2개에 기록 있음</span>
+          </div>
+          <div class="dimension-grid" id="dimension-grid" aria-label="관점별 필터"></div>
+        </section>
+
+        <section class="timeline-section" aria-labelledby="timeline-title">
+          <div class="section-heading timeline-heading">
+            <div>
+              <h2 id="timeline-title">기록 흐름</h2>
+              <p><span id="visible-count">2</span>개의 관측 후보 · 새 기록이 생기면 이곳에 나타납니다</p>
+            </div>
+            <label class="search-box">
+              <span class="sr-only">기록 검색</span>
+              <span aria-hidden="true">⌕</span>
+              <input id="search" type="search" placeholder="기록에서 찾기" autocomplete="off" />
+              <kbd>/</kbd>
+            </label>
+          </div>
+          <div class="active-filter" id="active-filter" hidden>
+            <span id="filter-label"></span>
+            <button id="clear-filter" type="button" aria-label="필터 지우기">×</button>
+          </div>
+          <div class="timeline" id="timeline" aria-live="polite"></div>
+          <div class="empty-state" id="empty-state" hidden>
+            <span aria-hidden="true">⌕</span>
+            <strong>이 조건에 맞는 기록이 없어요</strong>
+            <p>다른 검색어나 관점을 선택해 보세요.</p>
+          </div>
+        </section>
+
+        <footer class="content-footer">
+          <span>시간과 출처는 원본 기록의 범위 안에서 표시됩니다.</span>
+          <button class="text-button" id="privacy-details" type="button">데이터 사용 안내</button>
+        </footer>
+      </section>
+    </main>
+
+    <dialog id="notice-dialog" aria-labelledby="dialog-title">
+      <div class="dialog-mark" aria-hidden="true">✳</div>
+      <h2 id="dialog-title">프로토타입 안내</h2>
+      <p id="dialog-copy"></p>
+      <button class="primary-button" id="dialog-close" type="button">알겠어요</button>
+    </dialog>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="app.js"></script>
+  </body>
+</html>

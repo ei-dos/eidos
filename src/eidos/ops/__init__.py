@@ -7,6 +7,12 @@ from eidos.ops.readiness import (
     ReadinessResult,
     evaluate_pilot_readiness,
 )
+from eidos.ops.expansion import (
+    ExpansionDecision,
+    ExpansionKind,
+    ExpansionProposal,
+    evaluate_expansion_proposal,
+)
 
 __all__ = [
     "MANDATORY_PILOT_GATES",
@@ -14,4 +20,8 @@ __all__ = [
     "GateStatus",
     "ReadinessResult",
     "evaluate_pilot_readiness",
+    "ExpansionDecision",
+    "ExpansionKind",
+    "ExpansionProposal",
+    "evaluate_expansion_proposal",
 ]

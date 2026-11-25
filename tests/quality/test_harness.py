@@ -71,10 +71,11 @@ class QualityHarnessTests(unittest.TestCase):
         self.assertEqual(message["event_time"]["kind"], "unknown")
         self.assertEqual(message["event_time"]["source_expression"], "sometime after the walk")
 
-    def test_identical_upload_deduplication_remains_explicitly_open(self) -> None:
+    def test_import_request_idempotency_is_outside_in_memory_harness(self) -> None:
         report = evaluate_fixture(FIXTURE_PATH)
-        result = next(item for item in report.checks if item.name == "import_deduplication")
+        result = next(item for item in report.checks if item.name == "import_request_idempotency")
         self.assertEqual(result.status, NOT_COVERED)
+        self.assertIn("approved same-key and new-upload-intent behavior", result.detail)
 
 
 if __name__ == "__main__":

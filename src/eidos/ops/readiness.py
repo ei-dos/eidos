@@ -22,6 +22,9 @@ MANDATORY_PILOT_GATES = (
     "incident_response",
     "security_review",
     "explicit_pilot_consent",
+    "operational_metrics",
+    "access_audit",
+    "support_and_feedback",
 )
 
 
