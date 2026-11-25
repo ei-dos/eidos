@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from eidos.observations.evidence import validate_evidence_span
 
@@ -39,6 +39,48 @@ class DeterministicFixtureGenerator:
 
     name = EXTRACTOR_NAME
     version = EXTRACTOR_VERSION
+
+    def generate_for_messages(
+        self,
+        source_import: Mapping[str, Any],
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        id_factory: Callable[[], str],
+        started_at: str,
+        finished_at: str,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, str]]]:
+        """Generate one synthetic observation run for canonical messages.
+
+        Attribution labels are intentionally absent from this adapter path: raw
+        export input does not provide trusted authorship metadata. The existing
+        validator therefore marks candidate evidence uncertain and non-displayable.
+        """
+        matching_patterns = sum(
+            1
+            for message in messages
+            if message.get("role") == "user"
+            for part in message.get("content_parts", ())
+            if isinstance(part, Mapping)
+            and part.get("type") == "text"
+            and isinstance(part.get("text"), str)
+            and PATTERN.fullmatch(part["text"]) is not None
+        )
+        fixture = {
+            "synthetic_id_plan": {
+                "extraction_run_id": id_factory(),
+                "observation_candidate_ids": [id_factory() for _ in range(2 * matching_patterns)],
+                "evidence_span_ids": [id_factory() for _ in range(3 * matching_patterns)],
+            },
+            "parser": {"version": source_import.get("parser_version")},
+            "run_context": {
+                "extractor_name": self.name,
+                "extractor_version": self.version,
+                "started_at": started_at,
+                "finished_at": finished_at,
+            },
+            "attribution_spans": [],
+        }
+        return self.generate(source_import, messages, fixture)
 
     def generate(
         self,
@@ -206,4 +248,13 @@ def extract_fixture_records(
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """Return canonical v1 records; hold reasons remain available via generator."""
     run, candidates, spans, _holds = _DEFAULT_GENERATOR.generate(source_import, messages, fixture)
+    candidate_by_id = {item["observation_candidate_id"]: item for item in candidates}
+    for candidate in candidates:
+        candidate.pop("displayable", None)
+    for span in spans:
+        span.pop("attribution", None)
+        validated = validate_evidence_span(
+            span, candidate_by_id[span["observation_candidate_id"]], messages, source_import
+        )
+        span.update(validated)
     return run, candidates, spans

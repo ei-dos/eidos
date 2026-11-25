@@ -46,6 +46,17 @@ def synthetic_archive(extra_value: str = "stable") -> bytes:
     return buffer.getvalue()
 
 
+def synthetic_observation_archive() -> bytes:
+    payload_object = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+    payload_object["conversations"][0]["messages"][0]["content_parts"][0]["text"] = (
+        "After my morning walk, I felt energized and want to do it again tomorrow."
+    )
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+        archive.writestr(SYNTHETIC_EXPORT_MEMBER, json.dumps(payload_object).encode("utf-8"))
+    return buffer.getvalue()
+
+
 class FakePrincipalResolver:
     def __init__(self, events: list[str]) -> None:
         self.events = events
@@ -149,6 +160,27 @@ class FakeStorage:
                 return call[2]["source_content_hash"]
         raise AssertionError("source import not accepted")
 
+    def get_source_import(self, user_id, source_import_id):
+        for call in self.calls:
+            if call[0] == "accept" and call[2]["source_import_id"] == source_import_id:
+                record = dict(call[2])
+                record.setdefault("user_id", user_id)
+                record.setdefault("source_locator", "synthetic-fixture://archive")
+                record.setdefault("parser_name", "synthetic-export-adapter")
+                record.setdefault("parser_version", "eidos-synthetic-export-adapter-v1")
+                record.setdefault("status", "processing")
+                record.setdefault("consent_status", "verified")
+                return record
+        return {
+            "user_id": user_id,
+            "source_import_id": source_import_id,
+            "status": "processing",
+            "consent_status": "verified",
+            "source_locator": "synthetic-fixture://archive",
+            "parser_name": "synthetic-export-adapter",
+            "parser_version": "eidos-synthetic-export-adapter-v1",
+        }
+
     def fanout_import_job(self, user_id, job_id, token, jobs):
         self.calls.append(("fanout", user_id, job_id, token, jobs))
         return ["child-job"]
@@ -181,10 +213,52 @@ class SyntheticImportCoordinatorTests(unittest.TestCase):
         worker.process_conversation_job("trusted-tenant", convo_job, archive)
         commit = [call for call in storage.calls if call[0] == "commit"][0][4]
         self.assertEqual(commit["counts"], {"accepted": 2, "rejected": 0, "unsupported": 1, "quarantined": 1})
+        self.assertEqual(commit["extraction_run"]["input_message_ids"], [message["message_id"] for message in commit["messages"]])
+        self.assertEqual(commit["observation_candidates"], [])
+        self.assertEqual(commit["evidence_spans"], [])
         self.assertNotIn(UNSUPPORTED_SENTINEL, repr(commit["quarantines"]))
         self.assertNotIn("content_parts", commit["quarantines"][0])
         self.assertEqual(commit["source_time_sidecars"][0]["status"], "unknown")
         self.assertIsNone(commit["source_time_sidecars"][0]["raw_timestamp"])
+
+    def test_observation_candidates_persist_as_quarantined_without_trusted_labels(self):
+        archive = synthetic_observation_archive()
+        events: list[str] = []
+        adapter = RecordingSyntheticAdapter(events)
+        storage = FakeStorage()
+        accepted = accept_synthetic_upload(
+            archive,
+            trusted_host_context=object(),
+            idempotency_key="observation-atomic-v1",
+            principal_resolver=FakePrincipalResolver(events),
+            consent_verifier=FakeConsentVerifier(events),
+            adapter=adapter,
+            storage=storage,
+            preflight_limits=LIMITS,
+        )
+        worker = SyntheticImportWorker(storage, adapter)
+        ingest_job = {
+            "job_id": "019b0000-0000-7000-8000-000000000021",
+            "lease_token": "019b0000-0000-7000-8000-000000000022",
+        }
+        worker.process_ingest_job("trusted-tenant", ingest_job, archive)
+        conversation_job = {
+            "job_id": "019b0000-0000-7000-8000-000000000023",
+            "lease_token": "019b0000-0000-7000-8000-000000000024",
+            "source_import_id": accepted["source_import_id"],
+            "conversation_id": "synthetic-conversation-adapter-001",
+        }
+        worker.process_conversation_job("trusted-tenant", conversation_job, archive)
+        commit = next(call[4] for call in storage.calls if call[0] == "commit")
+
+        self.assertEqual(len(commit["observation_candidates"]), 2)
+        self.assertTrue(all(item["candidate_status"] == "quarantined" for item in commit["observation_candidates"]))
+        self.assertTrue(all(item["displayable"] is False for item in commit["observation_candidates"]))
+        self.assertEqual(len(commit["evidence_spans"]), 3)
+        self.assertTrue(all(item["validation_status"] == "invalid" for item in commit["evidence_spans"]))
+        self.assertTrue(all(item["attribution_status"] == "uncertain" for item in commit["evidence_spans"]))
+        self.assertTrue(all(item["attribution_reason"] == "MISSING_OR_INVALID_ATTRIBUTION" for item in commit["evidence_spans"]))
+        self.assertTrue(all(item["label_verification"] == "unverified" for item in commit["evidence_spans"]))
 
     def test_quarantine_normalizes_attacker_controlled_role_and_type(self):
         payload = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))

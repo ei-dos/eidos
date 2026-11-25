@@ -52,7 +52,12 @@ class ObservationResultSummaryTests(unittest.TestCase):
             {"observation_candidate_id": "b", "candidate_status": "quarantined", "displayable": False},
         ]
         spans = [
-            {"observation_candidate_id": "a", "validation_status": "valid"},
+            {
+                "observation_candidate_id": "a",
+                "validation_status": "valid",
+                "attribution_status": "direct_evidence",
+                "label_verification": "verified",
+            },
             {"observation_candidate_id": "b", "validation_status": "valid"},
             {"observation_candidate_id": "b", "validation_status": "invalid"},
         ]
@@ -63,6 +68,10 @@ class ObservationResultSummaryTests(unittest.TestCase):
         self.assertEqual(summary.status, "partial")
         self.assertEqual((summary.reviewable_count, summary.held_count), (1, 1))
         self.assertEqual(summary.hold_reason_counts, (("INSUFFICIENT_VALID_EVIDENCE", 1),))
+
+        spans[0]["label_verification"] = "unverified"
+        summary = summarize_observation_result(candidates[:1], spans[:1])
+        self.assertEqual(summary.status, "held")
 
     def test_empty_result_is_explicit(self):
         self.assertEqual(summarize_observation_result([], []).status, "empty")

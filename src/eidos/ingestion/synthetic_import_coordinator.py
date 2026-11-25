@@ -31,6 +31,7 @@ from eidos.ingestion.import_outcomes import (
 )
 from eidos.ingestion.synthetic_export_metadata import audit_synthetic_export_metadata
 from eidos.ingestion.upload_preflight import UploadPreflightLimits, preflight_zip_upload
+from eidos.observations.fixture_extractor import DeterministicFixtureGenerator
 
 
 @dataclass(frozen=True)
@@ -235,6 +236,26 @@ class SyntheticImportWorker:
                                        observed_at=now, recorded_at=now) for record in accepted]
         sidecars = [_source_time_sidecar(record, message, tenant_id=user_id)
                     for record, message in zip(accepted, messages, strict=True)]
+        extraction_run = None
+        candidates: list[dict[str, Any]] = []
+        evidence_spans: list[dict[str, Any]] = []
+        if messages:
+            source_import = self.storage.get_source_import(user_id, source_import_id)
+            if (
+                not isinstance(source_import, Mapping)
+                or source_import.get("user_id") != user_id
+                or source_import.get("source_import_id") != source_import_id
+                or source_import.get("status") != "processing"
+                or source_import.get("consent_status") != "verified"
+            ):
+                raise ValueError("SOURCE_IMPORT_NOT_ACTIVE")
+            extraction_run, candidates, evidence_spans, _holds = DeterministicFixtureGenerator().generate_for_messages(
+                source_import,
+                messages,
+                id_factory=_uuid7,
+                started_at=now,
+                finished_at=now,
+            )
         rejected_count = batch.rejected_counts_by_conversation.get(conversation_id, 0)
         counts = {"accepted": len(messages), "rejected": rejected_count,
                   "unsupported": len(quarantined), "quarantined": len(quarantined)}
@@ -242,6 +263,9 @@ class SyntheticImportWorker:
             user_id, job_id, token, messages=messages, source_time_sidecars=sidecars,
             quarantines=quarantined, counts=counts,
             safe_error_categories=("unsupported_content",) if quarantined else (),
+            extraction_run=extraction_run,
+            observation_candidates=candidates,
+            evidence_spans=evidence_spans,
         )
 
 

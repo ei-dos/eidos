@@ -604,10 +604,86 @@
             "invalid"
           ]
         },
+        "attribution_status": {
+          "enum": [
+            "direct_evidence",
+            "context_only",
+            "uncertain"
+          ]
+        },
+        "attribution_reason": {
+          "enum": [
+            "PREEXISTING_UNCLASSIFIED",
+            "MISSING_OR_INVALID_ATTRIBUTION",
+            "THIRD_PARTY_QUOTE",
+            "AMBIGUOUS_QUOTE_ADOPTION",
+            "AMBIGUOUS_ADOPTION",
+            "INVALID_ADOPTION",
+            "INVALID_ADOPTION_SCOPE",
+            "INVALID_ATTRIBUTION_OFFSETS",
+            "UNVERIFIED_ATTRIBUTION_LABELS",
+            "NON_USER_ROLE",
+            "USER_AUTHORED_SPAN"
+          ]
+        },
+        "label_verification": {
+          "enum": [
+            "unverified",
+            "verified"
+          ]
+        },
         "schema_version": {
           "$ref": "#/$defs/SchemaVersion"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "attribution_status": {"const": "direct_evidence"}
+            },
+            "required": ["attribution_status"]
+          },
+          "then": {
+            "properties": {
+              "attribution_reason": {"const": "USER_AUTHORED_SPAN"},
+              "label_verification": {"const": "verified"},
+              "validation_status": {"const": "valid"}
+            },
+            "required": ["attribution_reason", "label_verification", "validation_status"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "attribution_status": {"const": "context_only"}
+            },
+            "required": ["attribution_status"]
+          },
+          "then": {
+            "properties": {
+              "attribution_reason": {"enum": ["THIRD_PARTY_QUOTE", "NON_USER_ROLE"]}
+            },
+            "required": ["attribution_reason"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "attribution_status": {"const": "uncertain"}
+            },
+            "required": ["attribution_status"]
+          },
+          "then": {
+            "properties": {
+              "attribution_reason": {
+                "not": {"enum": ["USER_AUTHORED_SPAN", "THIRD_PARTY_QUOTE", "NON_USER_ROLE"]}
+              }
+            },
+            "required": ["attribution_reason"]
+          }
+        }
+      ]
     },
     "UserAnnotation": {
       "type": "object",
