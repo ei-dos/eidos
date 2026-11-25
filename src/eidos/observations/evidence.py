@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import hashlib
+import hmac
 from typing import Any
 
 
@@ -48,7 +50,18 @@ def validate_evidence_span(
         )
         valid = valid and integer_offsets
         if integer_offsets:
-            valid = valid and 0 <= start < end <= len(part["text"])
+            offsets_in_bounds = 0 <= start < end <= len(part["text"])
+            valid = valid and offsets_in_bounds
+            quote_digest = span.get("quote_digest")
+            if quote_digest is not None:
+                if not offsets_in_bounds or not isinstance(quote_digest, str):
+                    valid = False
+                else:
+                    selected_text = part["text"][start:end]
+                    expected_digest = "sha256:utf8-span-v1:" + hashlib.sha256(
+                        selected_text.encode("utf-8")
+                    ).hexdigest()
+                    valid = valid and hmac.compare_digest(quote_digest, expected_digest)
 
     result["validation_status"] = "valid" if valid else "invalid"
     return result
