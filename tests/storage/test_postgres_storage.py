@@ -19,7 +19,9 @@ from eidos.ingestion.synthetic import _message_digest
 from eidos.ingestion.synthetic_import_coordinator import _uuid7
 from eidos.observations.fixture_extractor import DeterministicFixtureGenerator
 from eidos.observations.result_summary import summarize_observation_result
-from eidos.storage import CanonicalStorage, OwnershipError, RecordConflict, StorageValidationError
+from eidos.storage import (
+    CanonicalStorage, OwnershipError, RecordConflict, RecordNotFound, StorageValidationError,
+)
 from eidos.storage.migrations import apply_migrations
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -842,7 +844,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                        WHERE user_id = %s AND source_import_id = %s""",
                     (self.user_id, accepted["source_import_id"]),
                 )
-        with ThreadPoolExecutor(max_workers=1) as executor:
+        with ThreadPoolExecutor(max_workers=2) as executor:
             with psycopg.connect(DATABASE_URL) as lock_connection:
                 with lock_connection.transaction():
                     lock_connection.execute(
@@ -1041,6 +1043,62 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         new_message["source_record_locator"]["record_index"] = 96
         with self.assertRaisesRegex(CheckViolation, "IMPORT_NOT_ACTIVE"):
             self.storage.create_message(self.user_id, new_message)
+
+    def test_child_insert_waiting_on_import_lock_is_fenced_after_retention_deadline(self):
+        source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        source_import_id = source_import["source_import_id"]
+        with psycopg.connect(DATABASE_URL) as setup_connection:
+            with setup_connection.transaction():
+                setup_connection.execute(
+                    "ALTER TABLE source_imports DISABLE TRIGGER source_import_lifecycle_guard"
+                )
+                setup_connection.execute(
+                    """UPDATE source_imports
+                       SET accepted_at = clock_timestamp() - interval '1 year' + interval '4 seconds'
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, source_import_id),
+                )
+                setup_connection.execute(
+                    "ALTER TABLE source_imports ENABLE TRIGGER source_import_lifecycle_guard"
+                )
+                due_at = setup_connection.execute(
+                    "SELECT retention_due_at FROM source_imports WHERE user_id = %s AND source_import_id = %s",
+                    (self.user_id, source_import_id),
+                ).fetchone()[0]
+
+        message = copy.deepcopy(self.records["messages"][0])
+        message["message_id"] = "0196f456-789a-7123-8123-456789abc095"
+        message["sequence"] = 95
+        message["source_record_locator"]["record_index"] = 95
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            with psycopg.connect(DATABASE_URL) as lock_connection:
+                with lock_connection.transaction():
+                    lock_connection.execute(
+                        """SELECT 1 FROM source_imports
+                           WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
+                        (self.user_id, source_import_id),
+                    )
+                    insert_future = executor.submit(self.storage.create_message, self.user_id, message)
+                    self._wait_for_blocked_statement("INSERT INTO messages")
+                    job_future = executor.submit(
+                        self.storage.enqueue_conversation_job,
+                        self.user_id, source_import_id,
+                        conversation_id="synthetic-retention-race",
+                        job_type="ingest_conversation", job_version="synthetic-v1",
+                        idempotency_key="retention-race-job",
+                    )
+                    self._wait_for_blocked_statement("SELECT status FROM source_imports")
+                    while True:
+                        expired = lock_connection.execute(
+                            "SELECT clock_timestamp() >= %s", (due_at,)
+                        ).fetchone()[0]
+                        if expired:
+                            break
+                        sleep(0.01)
+            with self.assertRaisesRegex(CheckViolation, "IMPORT_NOT_ACTIVE"):
+                insert_future.result(timeout=5)
+            with self.assertRaisesRegex(RecordNotFound, "ACTIVE_SOURCE_IMPORT_NOT_FOUND"):
+                job_future.result(timeout=5)
 
     def test_expired_import_descendant_reads_are_fenced_before_retention_worker_runs(self):
         records = self.records
