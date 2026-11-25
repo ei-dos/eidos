@@ -16,6 +16,9 @@ from jsonschema import Draft202012Validator, FormatChecker
 from psycopg.errors import CheckViolation, ForeignKeyViolation
 
 from eidos.ingestion.synthetic import _message_digest
+from eidos.ingestion.synthetic_import_coordinator import _uuid7
+from eidos.observations.fixture_extractor import DeterministicFixtureGenerator
+from eidos.observations.result_summary import summarize_observation_result
 from eidos.storage import CanonicalStorage, OwnershipError, RecordConflict, StorageValidationError
 from eidos.storage.migrations import apply_migrations
 
@@ -174,7 +177,11 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             self.storage.create_evidence_span(self.user_id, record)
             for record in records["evidence_spans"]
         ]
-        self.assertEqual(stored_evidence, records["evidence_spans"])
+        expected_evidence = [
+            {key: value for key, value in record.items() if key != "attribution"}
+            for record in records["evidence_spans"]
+        ]
+        self.assertEqual(stored_evidence, expected_evidence)
 
         stored_annotations = [
             self.storage.append_user_annotation(self.user_id, record)
@@ -185,6 +192,43 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         entity_records = [source_import, *stored_messages, stored_run, *stored_candidates, *stored_evidence, *stored_annotations]
         for record in entity_records:
             self.validator.validate(record)
+
+    def test_standalone_evidence_write_recomputes_forged_direct_labels(self):
+        records = self.records
+        self.storage.create_source_import(self.user_id, records["source_import"])
+        messages = [self.storage.create_message(self.user_id, item) for item in records["messages"]]
+        self.storage.create_or_get_extraction_run(self.user_id, records["extraction_run"])
+        candidate = copy.deepcopy(records["observation_candidates"][0])
+        candidate["candidate_status"] = "evidence_validated"
+        candidate["displayable"] = True
+        self.storage.create_observation_candidate(self.user_id, candidate)
+        span = copy.deepcopy(records["evidence_spans"][0])
+        source_text = messages[0]["content_parts"][0]["text"]
+        span["attribution"] = {
+            "start_offset": 0,
+            "end_offset": len(source_text),
+            "role": "user",
+            "kind": "user_authored",
+            "adoption": "explicit",
+            "adoption_scope": "surrounding_user_span",
+        }
+        span.update({
+            "validation_status": "valid",
+            "attribution_status": "direct_evidence",
+            "attribution_reason": "USER_AUTHORED_SPAN",
+            "label_verification": "verified",
+        })
+
+        stored = self.storage.create_evidence_span(self.user_id, span)
+        read_candidate = self.storage.get_observation_candidate(
+            self.user_id, candidate["observation_candidate_id"]
+        )
+
+        self.assertEqual(stored["attribution_status"], "uncertain")
+        self.assertEqual(stored["attribution_reason"], "UNVERIFIED_ATTRIBUTION_LABELS")
+        self.assertEqual(stored["label_verification"], "unverified")
+        self.assertEqual(stored["validation_status"], "invalid")
+        self.assertEqual(read_candidate["candidate_status"], "quarantined")
 
     def test_optional_source_import_failure_code_presence_round_trips(self):
         source_import = copy.deepcopy(self.records["source_import"])
@@ -299,6 +343,179 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             request_idempotency_key=request_key,
             jobs=[self._ingest_job_spec(job_key)],
         )
+
+    def _prepare_observation_commit(self, *, import_id: str, lease_seconds: int = 60):
+        accepted = self._accept_import(
+            import_id=import_id,
+            request_key=f"observation-{import_id}",
+            job_key=f"observation-{import_id}",
+        )
+        ingest = self.storage.claim_next_job(self.user_id, "observation-test-worker")
+        conversation_id = "synthetic-observation-conversation"
+        child_ids = self.storage.fanout_import_job(
+            self.user_id,
+            ingest["job_id"],
+            ingest["lease_token"],
+            [{
+                "conversation_id": conversation_id,
+                "job_type": "ingest_conversation",
+                "job_version": "synthetic-v1",
+                "idempotency_key": f"conversation:{conversation_id}",
+            }],
+        )
+        job = self.storage.claim_next_job(
+            self.user_id, "observation-test-worker", lease_seconds=lease_seconds
+        )
+        self.assertEqual(job["job_id"], child_ids[0])
+
+        message = copy.deepcopy(self.records["messages"][0])
+        message["user_id"] = self.user_id
+        message["source_import_id"] = accepted["source_import_id"]
+        message["conversation_id"] = conversation_id
+        message["source_record_locator"]["conversation_id"] = conversation_id
+        message["content_parts"][0]["text"] = (
+            "After my morning walk, I felt energized and want to do it again tomorrow."
+        )
+        message["content_digest"] = _message_digest(
+            message["original_role"], message["sequence"], message["content_parts"]
+        )
+        source_import = self.storage.get_source_import(self.user_id, accepted["source_import_id"])
+        run, candidates, spans, _holds = DeterministicFixtureGenerator().generate_for_messages(
+            source_import,
+            [message],
+            id_factory=_uuid7,
+            started_at="2026-01-10T10:01:00Z",
+            finished_at="2026-01-10T10:01:00Z",
+        )
+        # Simulate a compromised caller: storage must ignore these claimed results.
+        for candidate in candidates:
+            candidate["candidate_status"] = "evidence_validated"
+            candidate["displayable"] = True
+        for span in spans:
+            span["attribution"] = {
+                "start_offset": 0,
+                "end_offset": len(message["content_parts"][0]["text"]),
+                "role": "user",
+                "kind": "user_authored",
+                "adoption": "explicit",
+                "adoption_scope": "surrounding_user_span",
+            }
+            span["validation_status"] = "valid"
+            span["attribution_status"] = "direct_evidence"
+            span["attribution_reason"] = "USER_AUTHORED_SPAN"
+            span["label_verification"] = "verified"
+        sidecar = {
+            "contract_version": "1",
+            "user_id": self.user_id,
+            "source_import_id": accepted["source_import_id"],
+            "message_id": message["message_id"],
+            "adapter_version": message["parser_version"],
+            "source_field_path": ["unknown"],
+            "raw_timestamp": None,
+            "status": "unknown",
+            "timezone_present": None,
+            "fractional_precision": None,
+            "parsed_instant": None,
+            "semantics_evidence_ref": None,
+        }
+        return accepted, job, message, sidecar, run, candidates, spans
+
+    def _commit_observation_inputs(self, prepared):
+        accepted, job, message, sidecar, run, candidates, spans = prepared
+        return self.storage.commit_conversation_job(
+            self.user_id,
+            job["job_id"],
+            job["lease_token"],
+            messages=[message],
+            source_time_sidecars=[sidecar],
+            quarantines=[],
+            counts={"accepted": 1, "rejected": 0, "unsupported": 0, "quarantined": 0},
+            extraction_run=run,
+            observation_candidates=candidates,
+            evidence_spans=spans,
+        )
+
+    def _observation_row_counts(self, source_import_id: str) -> tuple[int, int, int, int]:
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            return connection.execute(
+                """SELECT
+                    (SELECT count(*) FROM messages WHERE user_id = %s AND source_import_id = %s),
+                    (SELECT count(*) FROM extraction_runs WHERE user_id = %s AND source_import_id = %s),
+                    (SELECT count(*) FROM observation_candidates WHERE user_id = %s AND source_import_id = %s),
+                    (SELECT count(*) FROM evidence_spans WHERE user_id = %s AND source_import_id = %s)""",
+                (self.user_id, source_import_id) * 4,
+            ).fetchone()
+
+    def test_atomic_observation_commit_preserves_lineage_and_holds_unverified_candidates(self):
+        prepared = self._prepare_observation_commit(import_id="0196f456-789a-7123-8123-456789abc071")
+        accepted, _job, message, _sidecar, run, candidates, spans = prepared
+        result = self._commit_observation_inputs(prepared)
+
+        self.assertEqual(result["job_state"], "succeeded")
+        self.assertEqual(self._observation_row_counts(accepted["source_import_id"]), (1, 1, len(candidates), len(spans)))
+        stored_run = self.storage.get_extraction_run(self.user_id, run["extraction_run_id"])
+        self.assertEqual(stored_run["source_import_id"], accepted["source_import_id"])
+        stored_candidates = [
+            self.storage.get_observation_candidate(self.user_id, item["observation_candidate_id"])
+            for item in candidates
+        ]
+        self.assertTrue(all(item["candidate_status"] == "quarantined" for item in stored_candidates))
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            stored_spans = connection.execute(
+                """SELECT evidence_span_id, validation_status, attribution_status, attribution_reason,
+                          label_verification, message_id, start_offset, end_offset
+                   FROM evidence_spans WHERE user_id = %s AND source_import_id = %s ORDER BY evidence_span_id""",
+                (self.user_id, accepted["source_import_id"]),
+            ).fetchall()
+        self.assertTrue(all(row[1:5] == ("invalid", "uncertain", "UNVERIFIED_ATTRIBUTION_LABELS", "unverified")
+                            for row in stored_spans))
+        expected_spans = {item["evidence_span_id"]: item for item in spans}
+        source = message["content_parts"][0]["text"]
+        for row in stored_spans:
+            expected = expected_spans[str(row[0])]
+            self.assertEqual(row[5], message["message_id"])
+            self.assertEqual((row[6], row[7]), (expected["start_offset"], expected["end_offset"]))
+            self.assertTrue(0 <= row[6] < row[7] <= len(source))
+        summary = summarize_observation_result(stored_candidates, [
+            {"observation_candidate_id": expected_spans[str(row[0])]["observation_candidate_id"],
+             "validation_status": row[1], "attribution_status": row[2],
+             "attribution_reason": row[3], "label_verification": row[4]}
+            for row in stored_spans
+        ])
+        self.assertEqual(summary.status, "held")
+        self.assertEqual(summary.reviewable_count, 0)
+
+    def test_atomic_observation_insert_error_rolls_back_every_row(self):
+        prepared = self._prepare_observation_commit(import_id="0196f456-789a-7123-8123-456789abc072")
+        accepted, _job, _message, _sidecar, _run, candidates, _spans = prepared
+        candidates[0]["dimension_id"] = "not-a-valid-dimension"
+        with self.assertRaises((CheckViolation, StorageValidationError)):
+            self._commit_observation_inputs(prepared)
+
+        self.assertEqual(self._observation_row_counts(accepted["source_import_id"]), (0, 0, 0, 0))
+        status = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(status["status"], "processing")
+        self.assertEqual(status["counts"], {"accepted": 0, "rejected": 0, "unsupported": 0, "quarantined": 0})
+
+    def test_atomic_observation_commit_rejects_deletion_fence_without_partial_rows(self):
+        prepared = self._prepare_observation_commit(import_id="0196f456-789a-7123-8123-456789abc073")
+        accepted, _job, _message, _sidecar, _run, _candidates, _spans = prepared
+        self.storage.request_import_deletion(self.user_id, accepted["source_import_id"])
+        with self.assertRaisesRegex(RecordConflict, "IMPORT_FENCE_ACTIVE"):
+            self._commit_observation_inputs(prepared)
+        self.assertEqual(self._observation_row_counts(accepted["source_import_id"]), (0, 0, 0, 0))
+
+    def test_atomic_observation_commit_rejects_stale_lease_without_partial_rows(self):
+        prepared = self._prepare_observation_commit(
+            import_id="0196f456-789a-7123-8123-456789abc074", lease_seconds=1
+        )
+        accepted = prepared[0]
+        sleep(1.1)
+        with self.assertRaisesRegex(RecordConflict, "JOB_LEASE_FENCED"):
+            self._commit_observation_inputs(prepared)
+        self.assertEqual(self._observation_row_counts(accepted["source_import_id"]), (0, 0, 0, 0))
 
     def test_atomic_import_acceptance_replay_conflict_and_status(self):
         first = self._accept_import()

@@ -124,7 +124,7 @@ class ObservationValidationTests(unittest.TestCase):
         span["attribution"].update({"kind": "third_party_quote", "adoption": "explicit"})
         quote_result = validate_evidence_span(span, candidate, [message], source_import)
         self.assertEqual(quote_result["attribution_status"], "context_only")
-        self.assertEqual(quote_result["attribution_label_verification"], "unverified")
+        self.assertEqual(quote_result["label_verification"], "unverified")
         self.assertEqual(quote_result["validation_status"], "invalid")
 
         span["attribution"].update({"kind": "user_authored", "adoption": "ambiguous"})

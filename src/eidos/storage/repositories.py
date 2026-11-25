@@ -14,6 +14,8 @@ from uuid import RFC_4122, UUID, uuid4
 import psycopg
 from psycopg.types.json import Jsonb
 
+from eidos.observations.evidence import validate_evidence_span
+
 ConnectionFactory = Callable[[], psycopg.Connection[Any]]
 
 
@@ -881,14 +883,50 @@ class CanonicalStorage:
         source_time_sidecars: Sequence[Mapping[str, Any]],
         quarantines: Sequence[Mapping[str, Any]],
         counts: Mapping[str, int], safe_error_categories: Sequence[str] = (),
+        extraction_run: Mapping[str, Any] | None = None,
+        observation_candidates: Sequence[Mapping[str, Any]] = (),
+        evidence_spans: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
-        """Atomically persist one conversation result, outcome totals and terminal state."""
+        """Atomically persist one conversation, optional observations and terminal state."""
         _require_user(user_id)
         _record_id({"job_id": job_id}, "job_id")
         _internal_id(lease_token, "lease_token")
         if not isinstance(messages, Sequence) or isinstance(messages, (str, bytes)):
             raise StorageValidationError("INVALID_MESSAGES")
         values = [_message_record(user_id, item) for item in messages]
+        if not isinstance(observation_candidates, Sequence) or isinstance(observation_candidates, (str, bytes)):
+            raise StorageValidationError("INVALID_OBSERVATION_CANDIDATES")
+        if not isinstance(evidence_spans, Sequence) or isinstance(evidence_spans, (str, bytes)):
+            raise StorageValidationError("INVALID_EVIDENCE_SPANS")
+        candidate_values = [_owner_record(user_id, item) for item in observation_candidates]
+        evidence_values = [_owner_record(user_id, item) for item in evidence_spans]
+        run_value = _owner_record(user_id, extraction_run) if extraction_run is not None else None
+        if (candidate_values or evidence_values) and run_value is None:
+            raise StorageValidationError("OBSERVATION_EXTRACTION_RUN_REQUIRED")
+        if run_value is not None:
+            _record_id(run_value, "extraction_run_id")
+            validate_replay_tuple(run_value)
+            input_ids = run_value.get("input_message_ids")
+            if input_ids != [item["message_id"] for item in values]:
+                raise StorageValidationError("EXTRACTION_INPUT_MESSAGE_SCOPE_MISMATCH")
+        candidate_by_id: dict[str, dict[str, Any]] = {}
+        for candidate in candidate_values:
+            candidate_id = _record_id(candidate, "observation_candidate_id")
+            if candidate_id in candidate_by_id:
+                raise StorageValidationError("DUPLICATE_OBSERVATION_CANDIDATE_ID")
+            if run_value is None or candidate.get("extraction_run_id") != run_value.get("extraction_run_id"):
+                raise StorageValidationError("OBSERVATION_CANDIDATE_RUN_MISMATCH")
+            candidate_by_id[candidate_id] = candidate
+        message_by_id = {item["message_id"]: item for item in values}
+        for span in evidence_values:
+            span_id = _record_id(span, "evidence_span_id")
+            _record_id(span, "observation_candidate_id")
+            _record_id(span, "message_id")
+            candidate_id = span["observation_candidate_id"]
+            if candidate_id not in candidate_by_id or span.get("message_id") not in message_by_id:
+                raise StorageValidationError("EVIDENCE_OBSERVATION_SCOPE_MISMATCH")
+            if span.get("source_import_id") != candidate_by_id[candidate_id].get("source_import_id"):
+                raise StorageValidationError("EVIDENCE_IMPORT_SCOPE_MISMATCH")
         if not isinstance(source_time_sidecars, Sequence) or isinstance(source_time_sidecars, (str, bytes)):
             raise StorageValidationError("INVALID_SOURCE_TIME_SIDECARS")
         sidecars = [_source_time_sidecar_record(user_id, item) for item in source_time_sidecars]
@@ -952,7 +990,8 @@ class CanonicalStorage:
             _set_tenant(connection, user_id)
             job = connection.execute(
                 """SELECT j.source_import_id, j.conversation_id, j.state, j.lease_token,
-                          i.status, i.consent_status, j.job_type
+                          i.status, i.consent_status, j.job_type,
+                          i.source_locator, i.parser_name, i.parser_version
                    FROM conversation_jobs j JOIN source_imports i
                      ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
                    WHERE j.user_id = %s AND j.job_id = %s FOR UPDATE OF i, j""", (user_id, job_id),
@@ -964,6 +1003,13 @@ class CanonicalStorage:
             if job[6] != "ingest_conversation":
                 raise RecordConflict("CONVERSATION_JOB_REQUIRED")
             source_import_id, conversation_id = str(job[0]), job[1]
+            canonical_source_import = {
+                "source_import_id": source_import_id,
+                "user_id": user_id,
+                "source_locator": job[7],
+                "parser_name": job[8],
+                "parser_version": job[9],
+            }
             live = connection.execute(
                 """SELECT j.lease_expires_at > clock_timestamp(),
                           i.retention_due_at > clock_timestamp()
@@ -979,6 +1025,22 @@ class CanonicalStorage:
                 raise RecordConflict("CONVERSATION_JOB_REQUIRED")
             if any(m["source_import_id"] != source_import_id or m["conversation_id"] != conversation_id for m in values):
                 raise StorageValidationError("MESSAGE_JOB_SCOPE_MISMATCH")
+            if run_value is not None:
+                _record_id(run_value, "source_import_id")
+                if run_value["source_import_id"] != source_import_id:
+                    raise StorageValidationError("EXTRACTION_IMPORT_SCOPE_MISMATCH")
+            for candidate in candidate_values:
+                _record_id(candidate, "source_import_id")
+                if candidate["source_import_id"] != source_import_id:
+                    raise StorageValidationError("OBSERVATION_CANDIDATE_IMPORT_SCOPE_MISMATCH")
+            for span in evidence_values:
+                _record_id(span, "source_import_id")
+                _record_id(span, "content_part_id")
+                if span["source_import_id"] != source_import_id:
+                    raise StorageValidationError("EVIDENCE_IMPORT_SCOPE_MISMATCH")
+                message = message_by_id[span["message_id"]]
+                if span["content_part_id"] not in {part["content_part_id"] for part in message["content_parts"]}:
+                    raise StorageValidationError("EVIDENCE_CONTENT_PART_SCOPE_MISMATCH")
             for value in values:
                 # Use the same insert shape as create_message, within this transaction.
                 locator = value["source_record_locator"]
@@ -1060,6 +1122,109 @@ class CanonicalStorage:
                 ))
                 if stored_quarantine is None or tuple(stored_quarantine) != expected_quarantine:
                     raise RecordConflict("QUARANTINE_METADATA_CONFLICT")
+            if run_value is not None:
+                run_id = _record_id(run_value, "extraction_run_id")
+                replay_tuple = validate_replay_tuple(run_value)
+                inserted_run = connection.execute(
+                    """INSERT INTO extraction_runs (
+                        user_id, extraction_run_id, source_import_id, idempotency_key,
+                        extractor_name, extractor_version, prompt_version, provider, model,
+                        schema_version, started_at, finished_at, status, attempt,
+                        failure_code, metrics
+                    ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT (user_id, idempotency_key) DO NOTHING
+                    RETURNING extraction_run_id""",
+                    (
+                        user_id, run_id, source_import_id, Jsonb(replay_tuple),
+                        run_value["extractor_name"], run_value["extractor_version"],
+                        run_value.get("prompt_version"), run_value.get("provider"),
+                        run_value.get("model"), run_value["schema_version"],
+                        run_value.get("started_at"), run_value.get("finished_at"),
+                        run_value["status"], run_value["attempt"],
+                        run_value.get("failure_code"), Jsonb(run_value.get("metrics", {})),
+                    ),
+                ).fetchone()
+                if inserted_run is None:
+                    raise RecordConflict("EXTRACTION_RUN_ALREADY_EXISTS")
+                for ordinal, input_message_id in enumerate(run_value["input_message_ids"]):
+                    connection.execute(
+                        """INSERT INTO extraction_run_inputs (
+                            user_id, extraction_run_id, source_import_id, message_id, ordinal
+                        ) VALUES (%s,%s,%s,%s,%s)""",
+                        (user_id, run_id, source_import_id, input_message_id, ordinal),
+                    )
+                canonical_messages = [
+                    self._get_message(connection, user_id, message_id)
+                    for message_id in run_value["input_message_ids"]
+                ]
+                if any(message is None for message in canonical_messages):
+                    raise RecordNotFound("EXTRACTION_INPUT_MESSAGE_NOT_FOUND")
+                validated_evidence_values: list[dict[str, Any]] = []
+                for span in evidence_values:
+                    validated = validate_evidence_span(
+                        span,
+                        candidate_by_id[span["observation_candidate_id"]],
+                        canonical_messages,
+                        canonical_source_import,
+                    )
+                    validated.pop("attribution", None)
+                    validated_evidence_values.append(validated)
+                validated_by_candidate: dict[str, list[dict[str, Any]]] = {
+                    candidate_id: [] for candidate_id in candidate_by_id
+                }
+                for span in validated_evidence_values:
+                    validated_by_candidate[span["observation_candidate_id"]].append(span)
+                for candidate_id, candidate in candidate_by_id.items():
+                    linked = validated_by_candidate[candidate_id]
+                    candidate["candidate_status"] = (
+                        "evidence_validated"
+                        if linked and all(
+                            span["validation_status"] == "valid"
+                            and span["attribution_status"] == "direct_evidence"
+                            and span["attribution_reason"] == "USER_AUTHORED_SPAN"
+                            and span["label_verification"] == "verified"
+                            for span in linked
+                        )
+                        else "quarantined"
+                    )
+                for candidate in candidate_values:
+                    candidate_id = _record_id(candidate, "observation_candidate_id")
+                    if candidate.get("source_import_id") != source_import_id:
+                        raise StorageValidationError("OBSERVATION_CANDIDATE_IMPORT_SCOPE_MISMATCH")
+                    connection.execute(
+                        """INSERT INTO observation_candidates (
+                            user_id, observation_candidate_id, source_import_id, extraction_run_id,
+                            dimension_id, dimension_registry_version, claim, epistemic_type,
+                            confidence, event_time, candidate_status, created_at, schema_version
+                        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (
+                            user_id, candidate_id, source_import_id, run_id,
+                            candidate.get("dimension_id"), candidate.get("dimension_registry_version"),
+                            candidate["claim"], candidate["epistemic_type"], candidate.get("confidence"),
+                            _json_value(candidate.get("event_time")), candidate["candidate_status"],
+                            candidate["created_at"], candidate["schema_version"],
+                        ),
+                    )
+                for span in validated_evidence_values:
+                    span_id = _record_id(span, "evidence_span_id")
+                    if span.get("source_import_id") != source_import_id:
+                        raise StorageValidationError("EVIDENCE_IMPORT_SCOPE_MISMATCH")
+                    connection.execute(
+                        """INSERT INTO evidence_spans (
+                            user_id, evidence_span_id, source_import_id, observation_candidate_id,
+                            message_id, content_part_id, start_offset, end_offset, offset_unit,
+                            quote_digest, validation_status, attribution_status, attribution_reason,
+                            label_verification, schema_version
+                        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (
+                            user_id, span_id, source_import_id, span["observation_candidate_id"],
+                            span["message_id"], span["content_part_id"], span["start_offset"],
+                            span["end_offset"], span["offset_unit"], span.get("quote_digest"),
+                            span["validation_status"], span["attribution_status"],
+                            span["attribution_reason"], span["label_verification"],
+                            span["schema_version"],
+                        ),
+                    )
             updated = connection.execute(
                 """UPDATE import_job_outcomes SET accepted_count = %s, rejected_count = %s,
                    unsupported_count = %s, quarantined_count = %s, safe_error_categories = %s,
@@ -1943,7 +2108,26 @@ class CanonicalStorage:
             """
             SELECT c.observation_candidate_id, c.user_id, c.source_import_id, c.extraction_run_id,
                    c.dimension_id, c.dimension_registry_version, c.claim, c.epistemic_type,
-                   c.confidence, c.event_time, c.candidate_status, c.created_at, c.schema_version
+                   c.confidence, c.event_time,
+                   CASE WHEN c.candidate_status <> 'evidence_validated'
+                        THEN c.candidate_status
+                        WHEN EXISTS (
+                            SELECT 1 FROM evidence_spans e
+                            WHERE e.user_id = c.user_id
+                              AND e.source_import_id = c.source_import_id
+                              AND e.observation_candidate_id = c.observation_candidate_id
+                        )
+                        AND NOT EXISTS (
+                            SELECT 1 FROM evidence_spans e
+                            WHERE e.user_id = c.user_id
+                              AND e.source_import_id = c.source_import_id
+                              AND e.observation_candidate_id = c.observation_candidate_id
+                              AND (e.validation_status <> 'valid'
+                                   OR e.attribution_status <> 'direct_evidence'
+                                   OR e.label_verification <> 'verified')
+                        )
+                        THEN 'evidence_validated' ELSE 'quarantined' END AS candidate_status,
+                   c.created_at, c.schema_version
             FROM observation_candidates c JOIN source_imports i
               ON i.user_id = c.user_id AND i.source_import_id = c.source_import_id
             WHERE c.user_id = %s AND c.observation_candidate_id = %s
@@ -1976,13 +2160,22 @@ class CanonicalStorage:
         for field in ("source_import_id", "observation_candidate_id", "message_id", "content_part_id"):
             _record_id(value, field)
         with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            candidate = self._get_observation_candidate(connection, user_id, value["observation_candidate_id"])
+            message = self._get_message(connection, user_id, value["message_id"])
+            source_import = self._get_source_import(connection, user_id, value["source_import_id"])
+            if candidate is None or message is None or source_import is None:
+                raise RecordNotFound("EVIDENCE_PARENT_NOT_FOUND")
+            validated = validate_evidence_span(value, candidate, [message], source_import)
+            validated.pop("attribution", None)
             connection.execute(
                 """
                 INSERT INTO evidence_spans (
                     user_id, evidence_span_id, source_import_id, observation_candidate_id,
                     message_id, content_part_id, start_offset, end_offset, offset_unit,
-                    quote_digest, validation_status, schema_version
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    quote_digest, validation_status, attribution_status, attribution_reason,
+                    label_verification, schema_version
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     user_id,
@@ -1991,11 +2184,14 @@ class CanonicalStorage:
                     value["observation_candidate_id"],
                     value["message_id"],
                     value["content_part_id"],
-                    value["start_offset"],
-                    value["end_offset"],
-                    value["offset_unit"],
-                    value["quote_digest"],
-                    value["validation_status"],
+                    validated["start_offset"],
+                    validated["end_offset"],
+                    validated["offset_unit"],
+                    validated.get("quote_digest"),
+                    validated["validation_status"],
+                    validated["attribution_status"],
+                    validated["attribution_reason"],
+                    validated["label_verification"],
                     value["schema_version"],
                 ),
             )
@@ -2017,7 +2213,8 @@ class CanonicalStorage:
             """
             SELECT e.evidence_span_id, e.user_id, e.source_import_id, e.observation_candidate_id,
                    e.message_id, e.content_part_id, e.start_offset, e.end_offset, e.offset_unit,
-                   e.quote_digest, e.validation_status, e.schema_version
+                   e.quote_digest, e.validation_status, e.attribution_status,
+                   e.attribution_reason, e.label_verification, e.schema_version
             FROM evidence_spans e JOIN source_imports i
               ON i.user_id = e.user_id AND i.source_import_id = e.source_import_id
             WHERE e.user_id = %s AND e.evidence_span_id = %s
@@ -2040,7 +2237,10 @@ class CanonicalStorage:
             "offset_unit": row[8],
             "quote_digest": row[9],
             "validation_status": row[10],
-            "schema_version": row[11],
+            "attribution_status": row[11],
+            "attribution_reason": row[12],
+            "label_verification": row[13],
+            "schema_version": row[14],
         }
 
     def append_user_annotation(

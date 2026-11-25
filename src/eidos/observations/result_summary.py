@@ -53,7 +53,12 @@ def summarize_observation_result(
             candidate.get("candidate_status") == "evidence_validated"
             and candidate.get("displayable") is True
             and linked
-            and all(span.get("validation_status") == "valid" for span in linked)
+            and all(
+                span.get("validation_status") == "valid"
+                and span.get("attribution_status") == "direct_evidence"
+                and span.get("label_verification") == "verified"
+                for span in linked
+            )
         ):
             reviewable_count += 1
 

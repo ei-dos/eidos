@@ -52,10 +52,22 @@ def validate_evidence_span(
         if isinstance(record_locator, Mapping) and source_import is not None:
             valid = valid and record_locator.get("parser_version") == source_import.get("parser_version")
             valid = valid and record_locator.get("conversation_id") == message.get("conversation_id")
+            valid = valid and message.get("parser_version") == source_import.get("parser_version")
         if isinstance(record_locator, Mapping) and isinstance(provenance, Mapping):
-            valid = valid and record_locator.get("record_index") == provenance.get("record_index")
+            provenance_source_import_id = provenance.get("source_import_id")
+            if provenance_source_import_id is not None:
+                valid = valid and provenance_source_import_id == message.get("source_import_id")
+            provenance_locator = provenance.get("source_locator")
+            if provenance_locator is not None and source_import is not None:
+                valid = valid and provenance_locator == source_import.get("source_locator")
+            provenance_record_index = provenance.get("record_index")
+            if provenance_record_index is not None:
+                valid = valid and provenance_record_index == record_locator.get("record_index")
+            adapter_version = provenance.get("adapter_version")
+            if adapter_version is not None:
+                valid = valid and adapter_version == message.get("parser_version")
         if isinstance(provenance, Mapping) and source_import is not None:
-            valid = valid and provenance.get("source_locator") == source_import.get("source_locator")
+            valid = valid and isinstance(source_import.get("source_locator"), str)
     valid = valid and span.get("observation_candidate_id") == candidate.get("observation_candidate_id")
     valid = valid and span.get("offset_unit") == "unicode_code_point"
 
