@@ -667,12 +667,16 @@ class CanonicalStorage:
         with self._transaction() as connection:
             _set_tenant(connection, user_id)
             parent = connection.execute(
-                """SELECT 1 FROM source_imports WHERE user_id = %s AND source_import_id = %s
-                   AND status NOT IN ('deletion_pending', 'deleted')
-                   AND retention_due_at > statement_timestamp() FOR UPDATE""",
+                """SELECT status FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
                 (user_id, source_import_id),
             ).fetchone()
-            if parent is None:
+            active_after_lock = None if parent is None else connection.execute(
+                """SELECT retention_due_at > clock_timestamp()
+                   FROM source_imports WHERE user_id = %s AND source_import_id = %s""",
+                (user_id, source_import_id),
+            ).fetchone()[0]
+            if parent is None or parent[0] in {"deletion_pending", "deleted"} or not active_after_lock:
                 raise RecordNotFound("ACTIVE_SOURCE_IMPORT_NOT_FOUND")
             row = connection.execute(
                 """INSERT INTO conversation_jobs
@@ -1311,7 +1315,7 @@ class CanonicalStorage:
                         OR (j.state = 'running' AND j.lease_expires_at <= statement_timestamp())
                     ) AND j.attempts < j.max_attempts
                       AND i.status NOT IN ('deletion_pending', 'deleted')
-                      AND i.retention_due_at > statement_timestamp()
+                      AND i.retention_due_at > clock_timestamp()
                     ORDER BY j.available_at, j.created_at
                     FOR UPDATE OF i, j SKIP LOCKED LIMIT 1
                 ) UPDATE conversation_jobs j SET state = 'running', attempts = attempts + 1,
@@ -1350,7 +1354,7 @@ class CanonicalStorage:
                       AND e.available_at <= statement_timestamp()
                       AND (e.lease_expires_at IS NULL OR e.lease_expires_at <= statement_timestamp())
                       AND (i.status = 'deletion_pending' OR
-                           (i.status <> 'deleted' AND i.retention_due_at > statement_timestamp()))
+                           (i.status <> 'deleted' AND i.retention_due_at > clock_timestamp()))
                     ORDER BY e.available_at, e.created_at FOR UPDATE OF i, e SKIP LOCKED LIMIT 1
                 ) UPDATE job_outbox_events e SET lease_owner = %s, lease_token = %s,
                     lease_expires_at = statement_timestamp() + (%s * interval '1 second'),
@@ -1396,13 +1400,19 @@ class CanonicalStorage:
         with self._transaction() as connection:
             _set_tenant(connection, user_id)
             parent = connection.execute(
-                """SELECT status, retention_due_at > statement_timestamp()
+                """SELECT status
                    FROM source_imports WHERE user_id = %s AND source_import_id = (
                        SELECT source_import_id FROM conversation_jobs
                        WHERE user_id = %s AND job_id = %s)
                    FOR UPDATE""", (user_id, user_id, job_id),
             ).fetchone()
-            if parent is None or parent[0] in {"deletion_pending", "deleted"} or not parent[1]:
+            active_after_lock = None if parent is None else connection.execute(
+                """SELECT i.retention_due_at > clock_timestamp()
+                   FROM source_imports i JOIN conversation_jobs j USING (user_id, source_import_id)
+                   WHERE i.user_id = %s AND j.user_id = %s AND j.job_id = %s""",
+                (user_id, user_id, job_id),
+            ).fetchone()[0]
+            if parent is None or parent[0] in {"deletion_pending", "deleted"} or not active_after_lock:
                 raise RecordConflict("JOB_LEASE_FENCED")
             changed = connection.execute(
                 """UPDATE conversation_jobs j SET
@@ -1413,7 +1423,7 @@ class CanonicalStorage:
                      AND j.lease_token = %s AND j.lease_expires_at > statement_timestamp()
                      AND i.user_id = j.user_id AND i.source_import_id = j.source_import_id
                      AND i.status NOT IN ('deletion_pending', 'deleted')
-                     AND i.retention_due_at > statement_timestamp()""",
+                     AND i.retention_due_at > clock_timestamp()""",
                 (lease_seconds, user_id, job_id, lease_token),
             ).rowcount
             if not changed:
@@ -1593,7 +1603,7 @@ class CanonicalStorage:
             _set_tenant(connection, user_id)
             rows = connection.execute(
                 """UPDATE source_imports SET status = 'deletion_pending'
-                   WHERE user_id = %s AND retention_due_at <= transaction_timestamp()
+                   WHERE user_id = %s AND retention_due_at <= clock_timestamp()
                      AND status NOT IN ('deletion_pending', 'deleted')
                    RETURNING source_import_id""",
                 (user_id,),
@@ -1642,7 +1652,7 @@ class CanonicalStorage:
             FROM source_imports
             WHERE user_id = %s AND source_import_id = %s
               AND status NOT IN ('deletion_pending', 'deleted')
-              AND retention_due_at > transaction_timestamp()
+              AND retention_due_at > clock_timestamp()
             """,
             (user_id, source_import_id),
         ).fetchone()
@@ -1771,7 +1781,7 @@ class CanonicalStorage:
                    ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
                    WHERE m.user_id = %s AND m.source_import_id = %s
                      AND i.status NOT IN ('deletion_pending', 'deleted')
-                     AND i.retention_due_at > transaction_timestamp()
+                     AND i.retention_due_at > clock_timestamp()
                    ORDER BY m.sequence, m.message_id""",
                 (user_id, source_import_id),
             ).fetchall()
@@ -1887,6 +1897,18 @@ class CanonicalStorage:
         }
 
     @staticmethod
+    def _import_is_active_now(
+        connection: psycopg.Connection[Any], user_id: str, source_import_id: str
+    ) -> bool:
+        return connection.execute(
+            """SELECT status NOT IN ('deletion_pending', 'deleted')
+                      AND retention_due_at > clock_timestamp()
+               FROM source_imports
+               WHERE user_id = %s AND source_import_id = %s""",
+            (user_id, source_import_id),
+        ).fetchone() == (True,)
+
+    @staticmethod
     def _get_message(
         connection: psycopg.Connection[Any], user_id: str, message_id: str
     ) -> dict[str, Any] | None:
@@ -1900,19 +1922,30 @@ class CanonicalStorage:
               ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
             WHERE m.user_id = %s AND m.message_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
-              AND i.retention_due_at > transaction_timestamp()
+              AND i.retention_due_at > clock_timestamp()
+            FOR SHARE OF i
             """,
             (user_id, message_id),
         ).fetchone()
         if row is None:
             return None
+        source_import_id = _string_id(row[2])
+        if not CanonicalStorage._import_is_active_now(connection, user_id, source_import_id):
+            return None
         part_rows = connection.execute(
             """
-            SELECT payload FROM message_content_parts
-            WHERE user_id = %s AND message_id = %s ORDER BY ordinal
+            SELECT p.payload FROM message_content_parts p
+            JOIN messages m ON m.user_id = p.user_id AND m.message_id = p.message_id
+            JOIN source_imports i ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
+            WHERE p.user_id = %s AND p.message_id = %s
+              AND i.status NOT IN ('deletion_pending', 'deleted')
+              AND i.retention_due_at > clock_timestamp()
+            ORDER BY p.ordinal
             """,
             (user_id, message_id),
         ).fetchall()
+        if not CanonicalStorage._import_is_active_now(connection, user_id, source_import_id):
+            return None
         return {
             "message_id": _string_id(row[0]),
             "user_id": row[1],
@@ -2025,19 +2058,31 @@ class CanonicalStorage:
               ON i.user_id = r.user_id AND i.source_import_id = r.source_import_id
             WHERE r.user_id = %s AND r.extraction_run_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
-              AND i.retention_due_at > transaction_timestamp()
+              AND i.retention_due_at > clock_timestamp()
+            FOR SHARE OF i
             """,
             (user_id, extraction_run_id),
         ).fetchone()
         if row is None:
             return None
+        source_import_id = _string_id(row[2])
+        if not CanonicalStorage._import_is_active_now(connection, user_id, source_import_id):
+            return None
         inputs = connection.execute(
             """
-            SELECT message_id FROM extraction_run_inputs
-            WHERE user_id = %s AND extraction_run_id = %s ORDER BY ordinal
+            SELECT input.message_id FROM extraction_run_inputs input
+            JOIN extraction_runs run ON run.user_id = input.user_id
+                                    AND run.extraction_run_id = input.extraction_run_id
+            JOIN source_imports i ON i.user_id = run.user_id AND i.source_import_id = run.source_import_id
+            WHERE input.user_id = %s AND input.extraction_run_id = %s
+              AND i.status NOT IN ('deletion_pending', 'deleted')
+              AND i.retention_due_at > clock_timestamp()
+            ORDER BY input.ordinal
             """,
             (user_id, extraction_run_id),
         ).fetchall()
+        if not CanonicalStorage._import_is_active_now(connection, user_id, source_import_id):
+            return None
         return {
             "extraction_run_id": _string_id(row[0]),
             "user_id": row[1],
@@ -2134,7 +2179,7 @@ class CanonicalStorage:
               ON i.user_id = c.user_id AND i.source_import_id = c.source_import_id
             WHERE c.user_id = %s AND c.observation_candidate_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
-              AND i.retention_due_at > transaction_timestamp()
+              AND i.retention_due_at > clock_timestamp()
             """,
             (user_id, candidate_id),
         ).fetchone()
@@ -2221,7 +2266,7 @@ class CanonicalStorage:
               ON i.user_id = e.user_id AND i.source_import_id = e.source_import_id
             WHERE e.user_id = %s AND e.evidence_span_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
-              AND i.retention_due_at > transaction_timestamp()
+              AND i.retention_due_at > clock_timestamp()
             """,
             (user_id, evidence_id),
         ).fetchone()
@@ -2353,19 +2398,42 @@ class CanonicalStorage:
             JOIN source_imports i ON i.user_id = c.user_id AND i.source_import_id = c.source_import_id
             WHERE a.user_id = %s AND a.user_annotation_id = %s
               AND i.status NOT IN ('deletion_pending', 'deleted')
-              AND i.retention_due_at > transaction_timestamp()
+              AND i.retention_due_at > clock_timestamp()
+            FOR SHARE OF i
             """,
             (user_id, annotation_id),
         ).fetchone()
         if row is None:
             return None
+        candidate = connection.execute(
+            """SELECT source_import_id FROM observation_candidates
+               WHERE user_id = %s AND observation_candidate_id = %s""",
+            (user_id, row[2]),
+        ).fetchone()
+        if candidate is None or not CanonicalStorage._import_is_active_now(
+            connection, user_id, _string_id(candidate[0])
+        ):
+            return None
         evidence = connection.execute(
             """
-            SELECT evidence_span_id FROM user_annotation_evidence_spans
-            WHERE user_id = %s AND user_annotation_id = %s ORDER BY ordinal
+            SELECT link.evidence_span_id FROM user_annotation_evidence_spans link
+            JOIN user_annotations annotation
+              ON annotation.user_id = link.user_id
+             AND annotation.user_annotation_id = link.user_annotation_id
+            JOIN observation_candidates candidate
+              ON candidate.user_id = annotation.user_id
+             AND candidate.observation_candidate_id = annotation.observation_candidate_id
+            JOIN source_imports i
+              ON i.user_id = candidate.user_id AND i.source_import_id = candidate.source_import_id
+            WHERE link.user_id = %s AND link.user_annotation_id = %s
+              AND i.status NOT IN ('deletion_pending', 'deleted')
+              AND i.retention_due_at > clock_timestamp()
+            ORDER BY link.ordinal
             """,
             (user_id, annotation_id),
         ).fetchall()
+        if not CanonicalStorage._import_is_active_now(connection, user_id, _string_id(candidate[0])):
+            return None
         return {
             "user_annotation_id": _string_id(row[0]),
             "user_id": row[1],
