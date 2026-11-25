@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from eidos.api.imports import API_IMPORT_ROUTE, ImportApplication
@@ -14,7 +15,8 @@ from eidos.ingestion.synthetic_import_coordinator import (
     accept_synthetic_upload,
 )
 from eidos.ingestion.synthetic_export_adapter import SYNTHETIC_EXPORT_MEMBER
-from eidos.ingestion.upload_preflight import UploadPreflightLimits
+from eidos.ingestion.synthetic import ImportFormatError
+from eidos.ingestion.upload_preflight import UploadPreflightLimits, UploadPreflightRejected
 from eidos.storage.repositories import RecordConflict
 
 
@@ -45,6 +47,7 @@ class Adapter:
 
 class Storage:
     def __init__(self):
+        self.accept_calls = 0
         self.requests = {}
         self.imports = {}
         self.last_route = None
@@ -55,6 +58,7 @@ class Storage:
         self.hide_receipt = False
 
     def accept_import_and_enqueue_jobs(self, user_id, record, *, route, request_idempotency_key, jobs):
+        self.accept_calls += 1
         self.last_route = route
         key = (user_id, route, request_idempotency_key)
         digest = record["source_content_hash"]
@@ -217,6 +221,138 @@ class ImportApplicationTests(unittest.TestCase):
                 principal_resolver=object(), consent_verifier=object(), adapter=object(),
                 storage=self.storage, preflight_limits=LIMITS, route="/client-selected-route",
             )
+
+    def test_request_validation_maps_size_to_413_without_storage_or_internal_details(self):
+        limited_app = ImportApplication(
+            consent_verifier=Consent(), adapter=Adapter(), storage=self.storage,
+            preflight_limits=UploadPreflightLimits(100, 8, 8_000, 12_000, 100),
+        )
+        payload = archive()
+        self.assertGreater(len(payload), 100)
+        response = limited_app.post_import(payload, principal=PRINCIPAL, idempotency_key="oversized")
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.body, {
+            "error": "payload_too_large",
+            "retryable": False,
+            "user_action": "reduce_upload_size",
+        })
+        self.assertEqual(self.storage.accept_calls, 0)
+        self.assertNotIn("ARCHIVE_SIZE_LIMIT_EXCEEDED", repr(response.body))
+        self.assertNotIn(payload.decode("latin1"), repr(response.body))
+
+    def test_malformed_and_unsupported_archives_map_to_fixed_422_without_storage(self):
+        malformed = b"SYNTHETIC_RAW_BODY_DO_NOT_RETURN"
+        malformed_response = self.app.post_import(
+            malformed, principal=PRINCIPAL, idempotency_key="malformed"
+        )
+        other = BytesIO()
+        with ZipFile(other, "w") as zipped:
+            zipped.writestr("unsupported.json", b"{}")
+        unsupported_response = self.app.post_import(
+            other.getvalue(), principal=PRINCIPAL, idempotency_key="unsupported"
+        )
+        expected = {
+            "error": "invalid_or_unsupported_input",
+            "retryable": False,
+            "user_action": "check_archive_format_and_integrity",
+        }
+        self.assertEqual((malformed_response.status_code, malformed_response.body), (422, expected))
+        self.assertEqual((unsupported_response.status_code, unsupported_response.body), (422, expected))
+        self.assertEqual(self.storage.accept_calls, 0)
+        for internal in ("INVALID_ZIP_ARCHIVE", "SYNTHETIC_EXPORT_MEMBER_NOT_FOUND", malformed.decode()):
+            self.assertNotIn(internal, repr(malformed_response.body) + repr(unsupported_response.body))
+
+    def test_non_size_preflight_limit_maps_to_422(self):
+        two_members = BytesIO()
+        with ZipFile(two_members, "w") as zipped:
+            zipped.writestr(SYNTHETIC_EXPORT_MEMBER, b"{}")
+            zipped.writestr("note.txt", b"synthetic")
+        limited_app = ImportApplication(
+            consent_verifier=Consent(), adapter=Adapter(), storage=self.storage,
+            preflight_limits=UploadPreflightLimits(20_000, 1, 8_000, 12_000, 100),
+        )
+        response = limited_app.post_import(
+            two_members.getvalue(), principal=PRINCIPAL, idempotency_key="member-count-limit"
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.body, {
+            "error": "invalid_or_unsupported_input",
+            "retryable": False,
+            "user_action": "check_archive_format_and_integrity",
+        })
+
+    def test_preflight_and_metadata_size_error_allowlists_map_to_413(self):
+        size_codes = (
+            "ARCHIVE_SIZE_LIMIT_EXCEEDED",
+            "ARCHIVE_MEMBER_SIZE_LIMIT_EXCEEDED",
+            "ARCHIVE_TOTAL_SIZE_LIMIT_EXCEEDED",
+            "SYNTHETIC_METADATA_KEY_TOO_LARGE",
+            "SYNTHETIC_EXPORT_DATA_TOO_LARGE",
+        )
+        size_response = {
+            "error": "payload_too_large",
+            "retryable": False,
+            "user_action": "reduce_upload_size",
+        }
+        for code in size_codes[:3]:
+            with self.subTest(preflight_code=code), patch(
+                "eidos.api.imports.accept_synthetic_upload",
+                side_effect=UploadPreflightRejected((code,)),
+            ):
+                response = self.app.post_import(
+                    b"synthetic", principal=PRINCIPAL, idempotency_key=f"preflight-{code}"
+                )
+                self.assertEqual((response.status_code, response.body), (413, size_response))
+
+        for code in size_codes[3:]:
+            with self.subTest(metadata_code=code), patch(
+                "eidos.api.imports.accept_synthetic_upload",
+                side_effect=ImportFormatError(code),
+            ):
+                response = self.app.post_import(
+                    b"synthetic", principal=PRINCIPAL, idempotency_key=f"metadata-{code}"
+                )
+                self.assertEqual((response.status_code, response.body), (413, size_response))
+
+        self.assertEqual(self.storage.accept_calls, 0)
+
+    def test_compression_ratio_preflight_code_remains_422(self):
+        with patch(
+            "eidos.api.imports.accept_synthetic_upload",
+            side_effect=UploadPreflightRejected(("SUSPICIOUS_COMPRESSION_RATIO",)),
+        ):
+            response = self.app.post_import(
+                b"synthetic", principal=PRINCIPAL, idempotency_key="compression-ratio"
+            )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.body, {
+            "error": "invalid_or_unsupported_input",
+            "retryable": False,
+            "user_action": "check_archive_format_and_integrity",
+        })
+        self.assertEqual(self.storage.accept_calls, 0)
+        self.assertEqual(self.storage.accept_calls, 0)
+
+    def test_unrelated_value_errors_are_not_collapsed_to_validation_response(self):
+        class BrokenConsent:
+            def verify(self, principal, required_scope):
+                raise ValueError("internal consent integration failure")
+
+        app = ImportApplication(
+            consent_verifier=BrokenConsent(), adapter=Adapter(), storage=self.storage,
+            preflight_limits=LIMITS,
+        )
+        with self.assertRaisesRegex(ValueError, "internal consent integration failure"):
+            app.post_import(archive(), principal=PRINCIPAL, idempotency_key="unexpected-error")
+        self.assertEqual(self.storage.accept_calls, 0)
+
+    def test_unauthenticated_principal_still_maps_to_401(self):
+        response = self.app.post_import(
+            archive(), principal=TrustedPrincipal(USER, False), idempotency_key="unauthenticated"
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.body, {"error": "principal_required"})
+        self.assertEqual(self.storage.accept_calls, 0)
 
 
 def lambda_context(principal):

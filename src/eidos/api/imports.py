@@ -17,7 +17,8 @@ from eidos.ingestion.synthetic_import_coordinator import (
     TrustedPrincipal,
     accept_synthetic_upload,
 )
-from eidos.ingestion.upload_preflight import UploadPreflightLimits
+from eidos.ingestion.synthetic import ImportFormatError
+from eidos.ingestion.upload_preflight import UploadPreflightLimits, UploadPreflightRejected
 from eidos.storage.repositories import RecordConflict
 
 
@@ -39,6 +40,13 @@ SAFE_ERROR_CATEGORIES = frozenset({
     "storage", "transient_infrastructure", "permanent_processing",
 })
 SAFE_COUNT_KEYS = ("accepted", "rejected", "unsupported", "quarantined")
+SIZE_LIMIT_ERROR_CODES = frozenset({
+    "ARCHIVE_SIZE_LIMIT_EXCEEDED",
+    "ARCHIVE_MEMBER_SIZE_LIMIT_EXCEEDED",
+    "ARCHIVE_TOTAL_SIZE_LIMIT_EXCEEDED",
+    "SYNTHETIC_METADATA_KEY_TOO_LARGE",
+    "SYNTHETIC_EXPORT_DATA_TOO_LARGE",
+})
 
 
 @dataclass(frozen=True)
@@ -151,6 +159,30 @@ class ImportApplication:
             if str(error) == "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST":
                 return ApplicationResponse(409, {"error": "idempotency_conflict"})
             raise
+        except UploadPreflightRejected as error:
+            if any(code in SIZE_LIMIT_ERROR_CODES for code in error.error_codes):
+                return ApplicationResponse(413, {
+                    "error": "payload_too_large",
+                    "retryable": False,
+                    "user_action": "reduce_upload_size",
+                })
+            return ApplicationResponse(422, {
+                "error": "invalid_or_unsupported_input",
+                "retryable": False,
+                "user_action": "check_archive_format_and_integrity",
+            })
+        except ImportFormatError as error:
+            if error.code in SIZE_LIMIT_ERROR_CODES:
+                return ApplicationResponse(413, {
+                    "error": "payload_too_large",
+                    "retryable": False,
+                    "user_action": "reduce_upload_size",
+                })
+            return ApplicationResponse(422, {
+                "error": "invalid_or_unsupported_input",
+                "retryable": False,
+                "user_action": "check_archive_format_and_integrity",
+            })
         import_id = accepted.get("source_import_id")
         if accepted.get("disposition") not in {"new", "replay"} or not isinstance(import_id, str):
             raise ValueError("INVALID_IMPORT_ACCEPTANCE_RESULT")

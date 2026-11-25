@@ -30,7 +30,11 @@ from eidos.ingestion.import_outcomes import (
     summarize_import_outcome,
 )
 from eidos.ingestion.synthetic_export_metadata import audit_synthetic_export_metadata
-from eidos.ingestion.upload_preflight import UploadPreflightLimits, preflight_zip_upload
+from eidos.ingestion.upload_preflight import (
+    UploadPreflightLimits,
+    UploadPreflightRejected,
+    preflight_zip_upload,
+)
 from eidos.observations.fixture_extractor import DeterministicFixtureGenerator
 
 
@@ -302,7 +306,7 @@ def accept_synthetic_upload(
         raise ValueError("SYNTHETIC_FIXTURE_ADAPTER_REQUIRED")
     preflight = preflight_zip_upload(archive_bytes, preflight_limits)
     if not preflight.accepted:
-        raise ValueError("ARCHIVE_REJECTED")
+        raise UploadPreflightRejected(preflight.error_codes)
     audit_synthetic_export_metadata(archive_bytes, preflight_limits=preflight_limits, synthetic_fixture_only=True)
     adapter_version = getattr(adapter, "version", None)
     if not isinstance(adapter_version, str) or not adapter_version:
