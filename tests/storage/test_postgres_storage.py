@@ -8,7 +8,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import monotonic, sleep
-from uuid import uuid4
+from uuid import RFC_4122, UUID, uuid4
 
 import psycopg
 from jsonschema import Draft202012Validator, FormatChecker
@@ -48,6 +48,16 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.other_user_id = f"storage-other-{uuid4()}"
         self.records = load_records(self.user_id)
         self.storage = CanonicalStorage(DATABASE_URL)
+
+    def test_database_uuid_v7_generator_uses_rfc_variant(self):
+        with psycopg.connect(DATABASE_URL) as connection:
+            ids = connection.execute(
+                "SELECT eidos_uuid_v7() FROM generate_series(1, 32)"
+            ).fetchall()
+        for (generated_id,) in ids:
+            parsed = UUID(str(generated_id))
+            self.assertEqual(parsed.version, 7)
+            self.assertEqual(parsed.variant, RFC_4122)
 
     def _wait_for_blocked_statement(self, query_prefix: str, timeout: float = 5.0) -> None:
         deadline = monotonic() + timeout
@@ -515,12 +525,16 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
     def test_deletion_pending_can_be_marked_deleted_and_deleted_is_terminal(self):
         source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
         self.storage.request_import_deletion(self.user_id, source_import["source_import_id"])
-        with psycopg.connect(DATABASE_URL) as connection:
-            connection.execute(
-                """UPDATE source_imports SET status = 'deleted'
-                   WHERE user_id = %s AND source_import_id = %s""",
-                (self.user_id, source_import["source_import_id"]),
+        with self.assertRaisesRegex(RecordConflict, "DELETION_EVIDENCE_INCOMPLETE"):
+            self.storage.finalize_import_deletion(self.user_id, source_import["source_import_id"])
+        self.assertEqual(len(self.storage.get_deletion_manifest(self.user_id, source_import["source_import_id"])), 5)
+        for step in self.storage.get_deletion_manifest(self.user_id, source_import["source_import_id"]):
+            self.storage.record_deletion_step(
+                self.user_id, source_import["source_import_id"], step["step_name"],
+                state="verified", evidence_ref="synthetic-evidence://" + step["step_name"],
+                result_code="PURGE_CONFIRMED",
             )
+        self.storage.finalize_import_deletion(self.user_id, source_import["source_import_id"])
         with psycopg.connect(DATABASE_URL) as connection:
             with self.assertRaisesRegex(CheckViolation, "IMPORT_LIFECYCLE_TERMINAL"):
                 connection.execute(
@@ -532,6 +546,75 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             self.storage.get_import_lifecycle(self.user_id, source_import["source_import_id"])["status"],
             "deleted",
         )
+
+    def test_jobs_outbox_retry_fencing_and_atomic_idempotency(self):
+        source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        import_id = source_import["source_import_id"]
+        kwargs = dict(conversation_id=None, job_type="extract", job_version="v1", idempotency_key="extract-v1")
+        first = self.storage.enqueue_conversation_job(self.user_id, import_id, **kwargs)
+        second = self.storage.enqueue_conversation_job(self.user_id, import_id, **kwargs)
+        self.assertEqual(first["job_id"], second["job_id"])
+        self.assertEqual(UUID(first["job_id"]).version, 7)
+        self.assertEqual(UUID(first["job_id"]).variant, RFC_4122)
+        event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-worker")
+        self.assertEqual(event["event_type"], "conversation_job_queued")
+        self.assertEqual(UUID(event["event_id"]).version, 7)
+        self.assertEqual(UUID(event["event_id"]).variant, RFC_4122)
+        self.assertEqual(UUID(event["lease_token"]).version, 4)
+        self.storage.mark_outbox_delivered(self.user_id, event["event_id"], event["lease_token"])
+        claim = self.storage.claim_next_job(self.user_id, "synthetic-worker")
+        self.assertEqual(claim["job_id"], first["job_id"])
+        self.storage.renew_job_lease(self.user_id, claim["job_id"], claim["lease_token"])
+        self.assertEqual(
+            self.storage.finish_job(self.user_id, claim["job_id"], claim["lease_token"],
+                                    outcome="transient_failure", error_code="SYNTHETIC_TIMEOUT"),
+            "retryable_failed",
+        )
+
+    def test_deletion_outbox_cancels_queued_job(self):
+        source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        import_id = source_import["source_import_id"]
+        self.storage.enqueue_conversation_job(
+            self.user_id, import_id, conversation_id=None, job_type="extract",
+            job_version="v1", idempotency_key="extract-v1",
+        )
+        self.storage.request_import_deletion(self.user_id, import_id)
+        self.assertEqual(len(self.storage.get_deletion_manifest(self.user_id, import_id)), 5)
+        event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-worker")
+        self.assertEqual(event["event_type"], "deletion_requested")
+        self.assertEqual(UUID(event["event_id"]).version, 7)
+        self.assertEqual(UUID(event["event_id"]).variant, RFC_4122)
+        self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-worker"))
+
+    def test_job_allows_five_retries_after_initial_attempt(self):
+        source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        import_id = source_import["source_import_id"]
+        self.storage.enqueue_conversation_job(
+            self.user_id, import_id, conversation_id=None, job_type="extract",
+            job_version="v1", idempotency_key="five-retries-v1",
+        )
+        for attempt in range(1, 7):
+            claim = self.storage.claim_next_job(self.user_id, "synthetic-worker")
+            self.assertEqual(claim["attempts"], attempt)
+            state = self.storage.finish_job(
+                self.user_id, claim["job_id"], claim["lease_token"],
+                outcome="transient_failure", error_code="SYNTHETIC_TIMEOUT",
+            )
+            self.assertEqual(state, "terminal_failed" if attempt == 6 else "retryable_failed")
+            if attempt < 6:
+                with psycopg.connect(DATABASE_URL) as connection:
+                    with connection.transaction():
+                        connection.execute(
+                            "SELECT set_config('eidos.tenant_id', %s, true)",
+                            (self.user_id,),
+                        )
+                        changed = connection.execute(
+                            """UPDATE conversation_jobs SET available_at = statement_timestamp()
+                               WHERE user_id = %s AND job_id = %s""",
+                            (self.user_id, claim["job_id"]),
+                        ).rowcount
+                        self.assertEqual(changed, 1)
+        self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-worker"))
 
     def test_replay_tuple_is_idempotent_and_versioned(self):
         records = self.records

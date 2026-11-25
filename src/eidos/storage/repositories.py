@@ -7,8 +7,9 @@ from contextlib import contextmanager
 from copy import deepcopy
 import hashlib
 import json
+import re
 from typing import Any, Iterator
-from uuid import UUID
+from uuid import RFC_4122, UUID, uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -84,6 +85,19 @@ def _record_id(record: Mapping[str, Any], key: str) -> str:
     return value
 
 
+def _internal_id(value: str, key: str) -> str:
+    """Validate opaque storage IDs that are not canonical contract entity IDs."""
+    if not isinstance(value, str):
+        raise StorageValidationError("INVALID_" + key.upper())
+    try:
+        parsed = UUID(value)
+    except ValueError as error:
+        raise StorageValidationError("INVALID_" + key.upper()) from error
+    if str(parsed) != value or parsed.variant != RFC_4122:
+        raise StorageValidationError("INVALID_" + key.upper())
+    return value
+
+
 def _owner_record(user_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
     _require_user(user_id)
     if not isinstance(record, Mapping):
@@ -96,6 +110,11 @@ def _owner_record(user_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
 def _require_user(user_id: str) -> None:
     if not isinstance(user_id, str) or not user_id:
         raise StorageValidationError("AUTHENTICATED_USER_REQUIRED")
+
+
+def _set_tenant(connection: psycopg.Connection[Any], user_id: str) -> None:
+    """Bind PostgreSQL row policies to the authenticated repository tenant."""
+    connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (user_id,))
 
 
 def _json_value(value: Any) -> Jsonb[Any] | None:
@@ -330,6 +349,7 @@ class CanonicalStorage:
         if reason not in {"user_requested", "consent_revoked", "retention_expired"}:
             raise StorageValidationError("INVALID_DELETION_REASON")
         with self._transaction() as connection:
+            _set_tenant(connection, user_id)
             updated = connection.execute(
                 """UPDATE source_imports SET status = 'deletion_pending'
                    WHERE user_id = %s AND source_import_id = %s
@@ -349,6 +369,309 @@ class CanonicalStorage:
                    ON CONFLICT (user_id, source_import_id) DO NOTHING""",
                 (user_id, source_import_id, reason),
             )
+
+    def enqueue_conversation_job(
+        self, user_id: str, source_import_id: str, *, conversation_id: str | None,
+        job_type: str, job_version: str, idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Create a durable tenant job and content-free outbox event atomically."""
+        _require_user(user_id)
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
+        if conversation_id is not None:
+            _record_id({"conversation_id": conversation_id}, "conversation_id")
+        for field, value in (("job_type", job_type), ("job_version", job_version),
+                             ("idempotency_key", idempotency_key)):
+            if not isinstance(value, str) or not value or len(value) > 256:
+                raise StorageValidationError("INVALID_" + field.upper())
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            parent = connection.execute(
+                """SELECT 1 FROM source_imports WHERE user_id = %s AND source_import_id = %s
+                   AND status NOT IN ('deletion_pending', 'deleted')
+                   AND retention_due_at > statement_timestamp() FOR UPDATE""",
+                (user_id, source_import_id),
+            ).fetchone()
+            if parent is None:
+                raise RecordNotFound("ACTIVE_SOURCE_IMPORT_NOT_FOUND")
+            row = connection.execute(
+                """INSERT INTO conversation_jobs
+                   (user_id, source_import_id, conversation_id, job_type, job_version, idempotency_key)
+                   VALUES (%s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (user_id, source_import_id, idempotency_key) DO NOTHING
+                   RETURNING job_id, state, attempts, available_at""",
+                (user_id, source_import_id, conversation_id, job_type, job_version, idempotency_key),
+            ).fetchone()
+            if row is None:
+                row = connection.execute(
+                    """SELECT job_id, state, attempts, available_at FROM conversation_jobs
+                       WHERE user_id = %s AND source_import_id = %s AND idempotency_key = %s""",
+                    (user_id, source_import_id, idempotency_key),
+                ).fetchone()
+                existing = connection.execute(
+                    """SELECT conversation_id, job_type, job_version FROM conversation_jobs
+                       WHERE user_id = %s AND job_id = %s""", (user_id, row[0]),
+                ).fetchone()
+                if existing != (conversation_id, job_type, job_version):
+                    raise RecordConflict("JOB_IDEMPOTENCY_KEY_REUSED")
+            job_id = row[0]
+            connection.execute(
+                """INSERT INTO job_outbox_events
+                   (user_id, source_import_id, job_id, event_type, idempotency_key)
+                   VALUES (%s, %s, %s, 'conversation_job_queued', %s)
+                   ON CONFLICT (user_id, idempotency_key) DO NOTHING""",
+                (user_id, source_import_id, job_id, "job:" + str(job_id)),
+            )
+            return {"job_id": str(job_id), "state": row[1], "attempts": row[2], "available_at": row[3]}
+
+    def claim_next_job(self, user_id: str, worker_id: str, *, lease_seconds: int = 60) -> dict[str, Any] | None:
+        """Claim one due job; returned lease token fences stale workers."""
+        _require_user(user_id)
+        if not isinstance(worker_id, str) or not worker_id or len(worker_id) > 128:
+            raise StorageValidationError("INVALID_WORKER_ID")
+        if not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 3600:
+            raise StorageValidationError("INVALID_LEASE_SECONDS")
+        token = uuid4()
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            connection.execute(
+                """UPDATE conversation_jobs SET state = 'terminal_failed',
+                   lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
+                   last_error_code = 'LEASE_EXPIRED_MAX_ATTEMPTS',
+                   finished_at = statement_timestamp(), updated_at = statement_timestamp()
+                   WHERE user_id = %s AND state = 'running' AND attempts >= max_attempts
+                     AND lease_expires_at <= statement_timestamp()""",
+                (user_id,),
+            )
+            row = connection.execute(
+                """WITH candidate AS (
+                    SELECT j.user_id, j.job_id FROM conversation_jobs j
+                    JOIN source_imports i USING (user_id, source_import_id)
+                    WHERE j.user_id = %s AND (
+                        (j.state IN ('queued', 'retryable_failed') AND j.available_at <= statement_timestamp())
+                        OR (j.state = 'running' AND j.lease_expires_at <= statement_timestamp())
+                    ) AND j.attempts < j.max_attempts
+                      AND i.status NOT IN ('deletion_pending', 'deleted')
+                      AND i.retention_due_at > statement_timestamp()
+                    ORDER BY j.available_at, j.created_at
+                    FOR UPDATE OF i, j SKIP LOCKED LIMIT 1
+                ) UPDATE conversation_jobs j SET state = 'running', attempts = attempts + 1,
+                    lease_owner = %s, lease_token = %s,
+                    lease_expires_at = statement_timestamp() + (%s * interval '1 second'),
+                    updated_at = statement_timestamp()
+                FROM candidate c WHERE j.user_id = c.user_id AND j.job_id = c.job_id
+                RETURNING j.job_id, j.source_import_id, j.conversation_id, j.job_type,
+                    j.job_version, j.attempts, j.lease_token, j.lease_expires_at""",
+                (user_id, worker_id, token, lease_seconds),
+            ).fetchone()
+            if row is None:
+                return None
+            return {"job_id": str(row[0]), "source_import_id": str(row[1]),
+                    "conversation_id": str(row[2]) if row[2] else None,
+                    "job_type": row[3], "job_version": row[4], "attempts": row[5],
+                    "lease_token": str(row[6]), "lease_expires_at": row[7]}
+
+    def claim_next_outbox_event(
+        self, user_id: str, worker_id: str, *, lease_seconds: int = 60
+    ) -> dict[str, Any] | None:
+        """Lease a content-free outbox event for at-least-once delivery."""
+        _require_user(user_id)
+        if not isinstance(worker_id, str) or not worker_id or len(worker_id) > 128:
+            raise StorageValidationError("INVALID_WORKER_ID")
+        if not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 3600:
+            raise StorageValidationError("INVALID_LEASE_SECONDS")
+        token = uuid4()
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            row = connection.execute(
+                """WITH candidate AS (
+                    SELECT e.user_id, e.event_id FROM job_outbox_events e
+                    JOIN source_imports i USING (user_id, source_import_id)
+                    WHERE e.user_id = %s AND e.delivered_at IS NULL
+                      AND e.available_at <= statement_timestamp()
+                      AND (e.lease_expires_at IS NULL OR e.lease_expires_at <= statement_timestamp())
+                      AND (i.status = 'deletion_pending' OR
+                           (i.status <> 'deleted' AND i.retention_due_at > statement_timestamp()))
+                    ORDER BY e.available_at, e.created_at FOR UPDATE OF i, e SKIP LOCKED LIMIT 1
+                ) UPDATE job_outbox_events e SET lease_owner = %s, lease_token = %s,
+                    lease_expires_at = statement_timestamp() + (%s * interval '1 second'),
+                    delivery_attempts = delivery_attempts + 1
+                FROM candidate c WHERE e.user_id = c.user_id AND e.event_id = c.event_id
+                RETURNING e.event_id, e.source_import_id, e.job_id, e.event_type,
+                    e.idempotency_key, e.lease_token, e.lease_expires_at""",
+                (user_id, worker_id, token, lease_seconds),
+            ).fetchone()
+            if row is None:
+                return None
+            return {"event_id": str(row[0]), "source_import_id": str(row[1]),
+                    "job_id": str(row[2]) if row[2] else None, "event_type": row[3],
+                    "idempotency_key": row[4], "lease_token": str(row[5]),
+                    "lease_expires_at": row[6]}
+
+    def mark_outbox_delivered(self, user_id: str, event_id: str, lease_token: str) -> None:
+        """Acknowledge delivery once; expired or superseded leases cannot ack."""
+        _require_user(user_id)
+        _record_id({"event_id": event_id}, "event_id")
+        _internal_id(lease_token, "lease_token")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            changed = connection.execute(
+                """UPDATE job_outbox_events SET delivered_at = statement_timestamp(),
+                   lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                   WHERE user_id = %s AND event_id = %s AND lease_token = %s
+                     AND lease_expires_at > statement_timestamp() AND delivered_at IS NULL""",
+                (user_id, event_id, lease_token),
+            ).rowcount
+            if not changed:
+                raise RecordConflict("OUTBOX_LEASE_FENCED")
+
+    def renew_job_lease(
+        self, user_id: str, job_id: str, lease_token: str, *, lease_seconds: int = 60
+    ) -> None:
+        """Extend a live lease only while its import remains active."""
+        _require_user(user_id)
+        _record_id({"job_id": job_id}, "job_id")
+        _internal_id(lease_token, "lease_token")
+        if not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 3600:
+            raise StorageValidationError("INVALID_LEASE_SECONDS")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            parent = connection.execute(
+                """SELECT status, retention_due_at > statement_timestamp()
+                   FROM source_imports WHERE user_id = %s AND source_import_id = (
+                       SELECT source_import_id FROM conversation_jobs
+                       WHERE user_id = %s AND job_id = %s)
+                   FOR UPDATE""", (user_id, user_id, job_id),
+            ).fetchone()
+            if parent is None or parent[0] in {"deletion_pending", "deleted"} or not parent[1]:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            changed = connection.execute(
+                """UPDATE conversation_jobs j SET
+                   lease_expires_at = statement_timestamp() + (%s * interval '1 second'),
+                   updated_at = statement_timestamp()
+                   FROM source_imports i
+                   WHERE j.user_id = %s AND j.job_id = %s AND j.state = 'running'
+                     AND j.lease_token = %s AND j.lease_expires_at > statement_timestamp()
+                     AND i.user_id = j.user_id AND i.source_import_id = j.source_import_id
+                     AND i.status NOT IN ('deletion_pending', 'deleted')
+                     AND i.retention_due_at > statement_timestamp()""",
+                (lease_seconds, user_id, job_id, lease_token),
+            ).rowcount
+            if not changed:
+                raise RecordConflict("JOB_LEASE_FENCED")
+
+    def finish_job(
+        self, user_id: str, job_id: str, lease_token: str, *,
+        outcome: str, error_code: str | None = None,
+    ) -> str:
+        """Finish a leased attempt; transient failures get five retries after the initial run."""
+        _require_user(user_id)
+        _record_id({"job_id": job_id}, "job_id")
+        _internal_id(lease_token, "lease_token")
+        if outcome not in {"succeeded", "transient_failure", "permanent_failure"}:
+            raise StorageValidationError("INVALID_JOB_OUTCOME")
+        if error_code is not None and (not isinstance(error_code, str) or
+                                       not re.fullmatch(r"[A-Z0-9_]{1,96}", error_code)):
+            raise StorageValidationError("INVALID_JOB_ERROR_CODE")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            row = connection.execute(
+                """SELECT attempts, max_attempts FROM conversation_jobs WHERE user_id = %s AND job_id = %s
+                   AND state = 'running' AND lease_token = %s
+                   AND lease_expires_at > statement_timestamp() FOR UPDATE""",
+                (user_id, job_id, lease_token),
+            ).fetchone()
+            if row is None:
+                raise RecordConflict("JOB_LEASE_FENCED")
+            attempts, max_attempts = row
+            if outcome == "succeeded":
+                state, delay = "succeeded", 0
+            elif outcome == "permanent_failure" or attempts >= max_attempts:
+                state, delay = "terminal_failed", 0
+            else:
+                state = "retryable_failed"
+                base = min(3600, 2 ** attempts * 30)
+                jitter = int(hashlib.sha256(f"{job_id}:{attempts}".encode()).hexdigest()[:4], 16) % max(1, base // 4)
+                delay = base + jitter
+            connection.execute(
+                """UPDATE conversation_jobs SET state = %s,
+                   available_at = statement_timestamp() + (%s * interval '1 second'),
+                   lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
+                   last_error_code = %s,
+                   finished_at = CASE WHEN %s IN ('succeeded', 'terminal_failed')
+                                      THEN statement_timestamp() ELSE NULL END,
+                   updated_at = statement_timestamp()
+                   WHERE user_id = %s AND job_id = %s""",
+                (state, delay, error_code, state, user_id, job_id),
+            )
+            return state
+
+    def get_deletion_manifest(self, user_id: str, source_import_id: str) -> list[dict[str, Any]]:
+        """Read a tenant's deletion step status and evidence references."""
+        _require_user(user_id)
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            rows = connection.execute(
+                """SELECT step_name, state, attempts, last_error_code, evidence_ref, result_code
+                   FROM import_deletion_steps WHERE user_id = %s AND source_import_id = %s
+                   ORDER BY step_name""", (user_id, source_import_id),
+            ).fetchall()
+            return [dict(step_name=r[0], state=r[1], attempts=r[2], last_error_code=r[3],
+                         evidence_ref=r[4], result_code=r[5]) for r in rows]
+
+    def record_deletion_step(
+        self, user_id: str, source_import_id: str, step_name: str, *,
+        state: str, evidence_ref: str | None = None, result_code: str | None = None,
+        error_code: str | None = None,
+    ) -> None:
+        """Record idempotent cleanup progress; verified status requires evidence."""
+        _require_user(user_id)
+        if step_name not in {"postgres_rows", "live_index_cache", "object_versions", "provider_copies", "backups"}:
+            raise StorageValidationError("INVALID_DELETION_STEP")
+        if state not in {"in_progress", "retryable_failed", "verified"}:
+            raise StorageValidationError("INVALID_DELETION_STEP_STATE")
+        if state == "verified" and (not evidence_ref or not result_code):
+            raise StorageValidationError("DELETION_EVIDENCE_REQUIRED")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            parent = connection.execute(
+                """SELECT status FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
+                (user_id, source_import_id),
+            ).fetchone()
+            if parent is None or parent[0] != "deletion_pending":
+                raise RecordNotFound("DELETION_STEP_NOT_FOUND")
+            updated = connection.execute(
+                """UPDATE import_deletion_steps SET state = %s, attempts = attempts + 1,
+                   evidence_ref = %s, result_code = %s, last_error_code = %s,
+                   updated_at = transaction_timestamp()
+                   WHERE user_id = %s AND source_import_id = %s AND step_name = %s
+                   AND EXISTS (SELECT 1 FROM source_imports i WHERE i.user_id = %s
+                     AND i.source_import_id = %s AND i.status = 'deletion_pending')""",
+                (state, evidence_ref if state == "verified" else None,
+                 result_code if state == "verified" else None,
+                 error_code if state == "retryable_failed" else None,
+                 user_id, source_import_id, step_name, user_id, source_import_id),
+            ).rowcount
+            if not updated:
+                raise RecordNotFound("DELETION_STEP_NOT_FOUND")
+
+    def finalize_import_deletion(self, user_id: str, source_import_id: str) -> None:
+        """Set deleted only after every required step has evidence-backed verification."""
+        _require_user(user_id)
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            updated = connection.execute(
+                """UPDATE source_imports SET status = 'deleted'
+                   WHERE user_id = %s AND source_import_id = %s AND status = 'deletion_pending'
+                   AND (SELECT count(*) FROM import_deletion_steps s
+                        WHERE s.user_id = %s AND s.source_import_id = %s) = 5
+                   AND NOT EXISTS (SELECT 1 FROM import_deletion_steps s
+                        WHERE s.user_id = %s AND s.source_import_id = %s
+                          AND (s.state <> 'verified' OR s.evidence_ref IS NULL OR s.result_code IS NULL))""",
+                (user_id, source_import_id, user_id, source_import_id, user_id, source_import_id),
+            ).rowcount
+            if not updated:
+                raise RecordConflict("DELETION_EVIDENCE_INCOMPLETE")
 
     def get_import_lifecycle(self, user_id: str, source_import_id: str) -> dict[str, Any] | None:
         """Return only lifecycle metadata, including for a fenced import."""
@@ -372,6 +695,7 @@ class CanonicalStorage:
         """Fence only this tenant's imports whose UTC retention deadline has passed."""
         _require_user(user_id)
         with self._transaction() as connection:
+            _set_tenant(connection, user_id)
             rows = connection.execute(
                 """UPDATE source_imports SET status = 'deletion_pending'
                    WHERE user_id = %s AND retention_due_at <= transaction_timestamp()
@@ -393,6 +717,7 @@ class CanonicalStorage:
         _require_user(user_id)
         _record_id({"consent_record_id": consent_record_id}, "consent_record_id")
         with self._transaction() as connection:
+            _set_tenant(connection, user_id)
             rows = connection.execute(
                 """UPDATE source_imports SET consent_status = 'revoked', status = 'deletion_pending'
                    WHERE user_id = %s AND consent_record_id = %s
