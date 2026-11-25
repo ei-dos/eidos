@@ -231,6 +231,30 @@ class SyntheticImportCoordinatorTests(unittest.TestCase):
         self.assertEqual(adapter.calls, 0)
         self.assertFalse(any(call[0] == "fanout" for call in storage.calls))
 
+    def test_ingest_worker_rejects_rejection_map_with_unknown_conversation(self):
+        class MalformedAdapter:
+            synthetic_fixture_only = True
+            version = "synthetic-test-v1"
+
+            def adapt(self, archive_bytes):
+                return AdaptedBatch(
+                    accepted_records=(), rejected_count=1,
+                    rejected_counts_by_conversation={"unknown-conversation": 1},
+                    conversation_ids=("actual-conversation",),
+                )
+
+        archive = synthetic_archive()
+        storage = FakeStorage()
+        storage.calls.append(("accept", "trusted-tenant", {
+            "source_import_id": SOURCE_IMPORT_ID,
+            "source_content_hash": "sha256:raw-v1:" + hashlib.sha256(archive).hexdigest(),
+        }, {}))
+        worker = SyntheticImportWorker(storage, MalformedAdapter())
+        job = {"job_id": "019b0000-0000-7000-8000-000000000021", "lease_token": "019b0000-0000-7000-8000-000000000022"}
+        with self.assertRaisesRegex(ValueError, "INVALID_ADAPTER_BATCH"):
+            worker.process_ingest_job("trusted-tenant", job, archive)
+        self.assertFalse(any(call[0] == "fanout" for call in storage.calls))
+
     def test_rejected_records_are_attributed_to_their_conversation(self):
         payload = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
         first = payload["conversations"][0]

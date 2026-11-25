@@ -309,8 +309,12 @@ def _valid_batch(batch: AdaptedBatch) -> bool:
         and not isinstance(batch.rejected_count, bool)
         and batch.rejected_count >= 0
         and isinstance(batch.rejected_counts_by_conversation, Mapping)
+        and isinstance(batch.conversation_ids, tuple)
+        and all(isinstance(value, str) and value for value in batch.conversation_ids)
+        and len(set(batch.conversation_ids)) == len(batch.conversation_ids)
         and all(isinstance(cid, str) and cid and isinstance(count, int) and not isinstance(count, bool) and count >= 0
                 for cid, count in batch.rejected_counts_by_conversation.items())
+        and set(batch.rejected_counts_by_conversation) == set(batch.conversation_ids)
         and sum(batch.rejected_counts_by_conversation.values()) == batch.rejected_count
         and isinstance(batch.unsupported_count, int)
         and not isinstance(batch.unsupported_count, bool)
@@ -318,8 +322,6 @@ def _valid_batch(batch: AdaptedBatch) -> bool:
         and isinstance(batch.quarantined_records, tuple)
         and len(batch.quarantined_records) == batch.unsupported_count
         and all(isinstance(record, Mapping) for record in batch.quarantined_records)
-        and isinstance(batch.conversation_ids, tuple)
-        and all(isinstance(value, str) and value for value in batch.conversation_ids)
         and isinstance(batch.error_categories, tuple)
         and all(
             isinstance(category, str) and category in SAFE_ERROR_CATEGORIES
