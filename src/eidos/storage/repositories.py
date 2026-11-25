@@ -648,7 +648,10 @@ class CanonicalStorage:
             if len(rows) != 1:
                 return None
             row = rows[0]
-            if row[2] in {"deletion_pending", "deleted"} or not row[6]:
+            if row[2] not in {
+                "created", "validating", "processing", "completed",
+                "completed_with_errors", "failed", "cancelled",
+            } or not row[6]:
                 return None
             return {
                 "source_import_id": _string_id(row[0]),

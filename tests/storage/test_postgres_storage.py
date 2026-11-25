@@ -707,6 +707,11 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             receipt["accepted_at"],
             self.storage.get_import_lifecycle(self.user_id, active["source_import_id"])["accepted_at"],
         )
+        self.assertIsNone(
+            self.storage.get_import_acceptance_receipt(
+                self.other_user_id, active["source_import_id"]
+            )
+        )
 
         self.storage.request_import_deletion(self.user_id, active["source_import_id"])
         self.assertIsNone(
