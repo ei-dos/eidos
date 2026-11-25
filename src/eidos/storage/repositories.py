@@ -375,7 +375,7 @@ class CanonicalStorage:
             parent = connection.execute(
                 """SELECT 1 FROM source_imports WHERE user_id = %s AND source_import_id = %s
                    AND status NOT IN ('deletion_pending', 'deleted')
-                   AND retention_due_at > transaction_timestamp() FOR UPDATE""",
+                   AND retention_due_at > statement_timestamp() FOR UPDATE""",
                 (user_id, source_import_id),
             ).fetchone()
             if parent is None:
@@ -424,9 +424,9 @@ class CanonicalStorage:
                 """UPDATE conversation_jobs SET state = 'terminal_failed',
                    lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
                    last_error_code = 'LEASE_EXPIRED_MAX_ATTEMPTS',
-                   finished_at = transaction_timestamp(), updated_at = transaction_timestamp()
+                   finished_at = statement_timestamp(), updated_at = statement_timestamp()
                    WHERE user_id = %s AND state = 'running' AND attempts >= max_attempts
-                     AND lease_expires_at <= transaction_timestamp()""",
+                     AND lease_expires_at <= statement_timestamp()""",
                 (user_id,),
             )
             row = connection.execute(
@@ -434,17 +434,17 @@ class CanonicalStorage:
                     SELECT j.user_id, j.job_id FROM conversation_jobs j
                     JOIN source_imports i USING (user_id, source_import_id)
                     WHERE j.user_id = %s AND (
-                        (j.state IN ('queued', 'retryable_failed') AND j.available_at <= transaction_timestamp())
-                        OR (j.state = 'running' AND j.lease_expires_at <= transaction_timestamp())
+                        (j.state IN ('queued', 'retryable_failed') AND j.available_at <= statement_timestamp())
+                        OR (j.state = 'running' AND j.lease_expires_at <= statement_timestamp())
                     ) AND j.attempts < j.max_attempts
                       AND i.status NOT IN ('deletion_pending', 'deleted')
-                      AND i.retention_due_at > transaction_timestamp()
+                      AND i.retention_due_at > statement_timestamp()
                     ORDER BY j.available_at, j.created_at
                     FOR UPDATE OF i, j SKIP LOCKED LIMIT 1
                 ) UPDATE conversation_jobs j SET state = 'running', attempts = attempts + 1,
                     lease_owner = %s, lease_token = %s,
-                    lease_expires_at = transaction_timestamp() + (%s * interval '1 second'),
-                    updated_at = transaction_timestamp()
+                    lease_expires_at = statement_timestamp() + (%s * interval '1 second'),
+                    updated_at = statement_timestamp()
                 FROM candidate c WHERE j.user_id = c.user_id AND j.job_id = c.job_id
                 RETURNING j.job_id, j.source_import_id, j.conversation_id, j.job_type,
                     j.job_version, j.attempts, j.lease_token, j.lease_expires_at""",
@@ -474,13 +474,13 @@ class CanonicalStorage:
                     SELECT e.user_id, e.event_id FROM job_outbox_events e
                     JOIN source_imports i USING (user_id, source_import_id)
                     WHERE e.user_id = %s AND e.delivered_at IS NULL
-                      AND e.available_at <= transaction_timestamp()
-                      AND (e.lease_expires_at IS NULL OR e.lease_expires_at <= transaction_timestamp())
+                      AND e.available_at <= statement_timestamp()
+                      AND (e.lease_expires_at IS NULL OR e.lease_expires_at <= statement_timestamp())
                       AND (i.status = 'deletion_pending' OR
-                           (i.status <> 'deleted' AND i.retention_due_at > transaction_timestamp()))
+                           (i.status <> 'deleted' AND i.retention_due_at > statement_timestamp()))
                     ORDER BY e.available_at, e.created_at FOR UPDATE OF i, e SKIP LOCKED LIMIT 1
                 ) UPDATE job_outbox_events e SET lease_owner = %s, lease_token = %s,
-                    lease_expires_at = transaction_timestamp() + (%s * interval '1 second'),
+                    lease_expires_at = statement_timestamp() + (%s * interval '1 second'),
                     delivery_attempts = delivery_attempts + 1
                 FROM candidate c WHERE e.user_id = c.user_id AND e.event_id = c.event_id
                 RETURNING e.event_id, e.source_import_id, e.job_id, e.event_type,
@@ -502,10 +502,10 @@ class CanonicalStorage:
         with self._transaction() as connection:
             _set_tenant(connection, user_id)
             changed = connection.execute(
-                """UPDATE job_outbox_events SET delivered_at = transaction_timestamp(),
+                """UPDATE job_outbox_events SET delivered_at = statement_timestamp(),
                    lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
                    WHERE user_id = %s AND event_id = %s AND lease_token = %s
-                     AND lease_expires_at > transaction_timestamp() AND delivered_at IS NULL""",
+                     AND lease_expires_at > statement_timestamp() AND delivered_at IS NULL""",
                 (user_id, event_id, lease_token),
             ).rowcount
             if not changed:
@@ -523,7 +523,7 @@ class CanonicalStorage:
         with self._transaction() as connection:
             _set_tenant(connection, user_id)
             parent = connection.execute(
-                """SELECT status, retention_due_at > transaction_timestamp()
+                """SELECT status, retention_due_at > statement_timestamp()
                    FROM source_imports WHERE user_id = %s AND source_import_id = (
                        SELECT source_import_id FROM conversation_jobs
                        WHERE user_id = %s AND job_id = %s)
@@ -533,14 +533,14 @@ class CanonicalStorage:
                 raise RecordConflict("JOB_LEASE_FENCED")
             changed = connection.execute(
                 """UPDATE conversation_jobs j SET
-                   lease_expires_at = transaction_timestamp() + (%s * interval '1 second'),
-                   updated_at = transaction_timestamp()
+                   lease_expires_at = statement_timestamp() + (%s * interval '1 second'),
+                   updated_at = statement_timestamp()
                    FROM source_imports i
                    WHERE j.user_id = %s AND j.job_id = %s AND j.state = 'running'
-                     AND j.lease_token = %s AND j.lease_expires_at > transaction_timestamp()
+                     AND j.lease_token = %s AND j.lease_expires_at > statement_timestamp()
                      AND i.user_id = j.user_id AND i.source_import_id = j.source_import_id
                      AND i.status NOT IN ('deletion_pending', 'deleted')
-                     AND i.retention_due_at > transaction_timestamp()""",
+                     AND i.retention_due_at > statement_timestamp()""",
                 (lease_seconds, user_id, job_id, lease_token),
             ).rowcount
             if not changed:
@@ -550,7 +550,7 @@ class CanonicalStorage:
         self, user_id: str, job_id: str, lease_token: str, *,
         outcome: str, error_code: str | None = None,
     ) -> str:
-        """Finish a leased job; transient failures retry at most five attempts."""
+        """Finish a leased attempt; transient failures get five retries after the initial run."""
         _require_user(user_id)
         _record_id({"job_id": job_id}, "job_id")
         _record_id({"lease_token": lease_token}, "lease_token")
@@ -562,17 +562,17 @@ class CanonicalStorage:
         with self._transaction() as connection:
             _set_tenant(connection, user_id)
             row = connection.execute(
-                """SELECT attempts FROM conversation_jobs WHERE user_id = %s AND job_id = %s
+                """SELECT attempts, max_attempts FROM conversation_jobs WHERE user_id = %s AND job_id = %s
                    AND state = 'running' AND lease_token = %s
-                   AND lease_expires_at > transaction_timestamp() FOR UPDATE""",
+                   AND lease_expires_at > statement_timestamp() FOR UPDATE""",
                 (user_id, job_id, lease_token),
             ).fetchone()
             if row is None:
                 raise RecordConflict("JOB_LEASE_FENCED")
-            attempts = row[0]
+            attempts, max_attempts = row
             if outcome == "succeeded":
                 state, delay = "succeeded", 0
-            elif outcome == "permanent_failure" or attempts >= 5:
+            elif outcome == "permanent_failure" or attempts >= max_attempts:
                 state, delay = "terminal_failed", 0
             else:
                 state = "retryable_failed"
@@ -581,12 +581,12 @@ class CanonicalStorage:
                 delay = base + jitter
             connection.execute(
                 """UPDATE conversation_jobs SET state = %s,
-                   available_at = transaction_timestamp() + (%s * interval '1 second'),
+                   available_at = statement_timestamp() + (%s * interval '1 second'),
                    lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
                    last_error_code = %s,
                    finished_at = CASE WHEN %s IN ('succeeded', 'terminal_failed')
-                                      THEN transaction_timestamp() ELSE NULL END,
-                   updated_at = transaction_timestamp()
+                                      THEN statement_timestamp() ELSE NULL END,
+                   updated_at = statement_timestamp()
                    WHERE user_id = %s AND job_id = %s""",
                 (state, delay, error_code, state, user_id, job_id),
             )

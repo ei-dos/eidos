@@ -9,8 +9,8 @@ CREATE TABLE conversation_jobs (
     idempotency_key text NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 256),
     state text NOT NULL DEFAULT 'queued' CHECK (state IN
         ('queued', 'running', 'retryable_failed', 'terminal_failed', 'succeeded', 'cancelled')),
-    attempts integer NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
-    max_attempts integer NOT NULL DEFAULT 5 CHECK (max_attempts = 5),
+    attempts integer NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 6),
+    max_attempts integer NOT NULL DEFAULT 6 CHECK (max_attempts = 6),
     available_at timestamptz NOT NULL DEFAULT transaction_timestamp(),
     lease_owner text,
     lease_token uuid,

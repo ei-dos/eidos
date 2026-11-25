@@ -575,6 +575,30 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.assertEqual(event["event_type"], "deletion_requested")
         self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-worker"))
 
+    def test_job_allows_five_retries_after_initial_attempt(self):
+        source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        import_id = source_import["source_import_id"]
+        self.storage.enqueue_conversation_job(
+            self.user_id, import_id, conversation_id=None, job_type="extract",
+            job_version="v1", idempotency_key="five-retries-v1",
+        )
+        for attempt in range(1, 7):
+            claim = self.storage.claim_next_job(self.user_id, "synthetic-worker")
+            self.assertEqual(claim["attempts"], attempt)
+            state = self.storage.finish_job(
+                self.user_id, claim["job_id"], claim["lease_token"],
+                outcome="transient_failure", error_code="SYNTHETIC_TIMEOUT",
+            )
+            self.assertEqual(state, "terminal_failed" if attempt == 6 else "retryable_failed")
+            if attempt < 6:
+                with psycopg.connect(DATABASE_URL) as connection:
+                    connection.execute(
+                        """UPDATE conversation_jobs SET available_at = statement_timestamp()
+                           WHERE user_id = %s AND job_id = %s""",
+                        (self.user_id, claim["job_id"]),
+                    )
+        self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-worker"))
+
     def test_replay_tuple_is_idempotent_and_versioned(self):
         records = self.records
         self.storage.create_source_import(self.user_id, records["source_import"])
