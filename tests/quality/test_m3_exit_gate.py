@@ -51,20 +51,22 @@ class M3ExitGateTests(unittest.TestCase):
 
         synthetic_evidence = {
             "synthetic_timestamp_provenance_and_unknowns": CriterionEvidence(
-                GateStatus.PASS,
-                "synthetic-evidence://timestamp-fixture",
-                reviewer_role="synthetic_fixture_reviewer",
-                reviewed_on="2026-11-25",
+                repository_status=GateStatus.PASS,
+                repository_evidence_reference="synthetic-evidence://timestamp-fixture",
+                repository_reviewer_role="synthetic_fixture_reviewer",
+                repository_reviewed_on="2026-11-25",
             ),
             "synthetic_adapter_role_locator_and_order": CriterionEvidence(
-                GateStatus.PASS,
-                "synthetic-evidence://adapter-fixture",
-                reviewer_role=" ",
-                reviewed_on="not-a-date",
+                repository_status=GateStatus.PASS,
+                repository_evidence_reference="synthetic-evidence://adapter-fixture",
+                repository_reviewer_role=" ",
+                repository_reviewed_on="not-a-date",
             ),
             "upload_bounds_and_preflight_safety": CriterionEvidence(
-                GateStatus.FAIL,
-                "synthetic-evidence://unsafe-archive-case",
+                repository_status=GateStatus.FAIL,
+                repository_evidence_reference="synthetic-evidence://unsafe-archive-case",
+                repository_reviewer_role="fixture_reviewer",
+                repository_reviewed_on="2026-11-25",
             ),
         }
         incomplete_report = evaluate_m3_exit_gate(synthetic_evidence)
@@ -101,51 +103,154 @@ class M3ExitGateTests(unittest.TestCase):
             for row in incomplete_report.criteria
             if row.name == "synthetic_timestamp_provenance_and_unknowns"
         )
-        self.assertEqual(timestamp_row.reviewer_role, "synthetic_fixture_reviewer")
-        self.assertEqual(timestamp_row.reviewed_on, "2026-11-25")
+        self.assertEqual(timestamp_row.repository_reviewer_role, "synthetic_fixture_reviewer")
+        self.assertEqual(timestamp_row.repository_reviewed_on, "2026-11-25")
         adapter_row = next(
             row
             for row in incomplete_report.criteria
             if row.name == "synthetic_adapter_role_locator_and_order"
         )
-        self.assertIsNone(adapter_row.reviewer_role)
-        self.assertIsNone(adapter_row.reviewed_on)
+        self.assertEqual(adapter_row.repository_status, GateStatus.PENDING)
+        self.assertIsNone(adapter_row.repository_reviewer_role)
+        self.assertIsNone(adapter_row.repository_reviewed_on)
         self.assertFalse(incomplete_report.personal_data_processing_authorized)
         self.assertFalse(incomplete_report.pilot_authorized)
 
-    def test_external_rows_need_a_separately_reviewed_external_reference(self) -> None:
-        criterion = next(
-            item for item in REQUIRED_M3_CRITERIA if item.key == "provider_copy_purge"
-        )
-        evidence = {
-            criterion.key: CriterionEvidence(
-                GateStatus.PASS,
-                "tests/quality/test_harness.py",
-                reviewer_role="reviewer",
-                reviewed_on="2026-11-25",
+    def test_repository_pass_with_external_pending_keeps_row_pending(self) -> None:
+        key = "import_request_idempotency"
+        report = evaluate_m3_exit_gate({
+            key: CriterionEvidence(
+                repository_status=GateStatus.PASS,
+                repository_evidence_reference="tests/storage/test_postgres_storage.py",
+                repository_reviewer_role="storage_reviewer",
+                repository_reviewed_on="2026-11-25",
             )
-        }
-        report = evaluate_m3_exit_gate(evidence)
-        row = next(item for item in report.criteria if item.name == criterion.key)
+        })
+        row = next(item for item in report.criteria if item.name == key)
+        self.assertEqual(row.repository_status, GateStatus.PASS)
+        self.assertEqual(row.external_status, GateStatus.PENDING)
         self.assertEqual(row.status, GateStatus.PENDING)
-        self.assertEqual(row.repository_evidence, ())
-        self.assertIsNone(row.external_evidence_reference)
+        self.assertFalse(report.m3_exit_complete)
+        self.assertFalse(report.personal_data_processing_authorized)
+        self.assertFalse(report.pilot_authorized)
 
-        evidence[criterion.key] = CriterionEvidence(
-            GateStatus.PASS,
-            "provider-purge-review.md",
-            reviewer_role="privacy_reviewer",
-            reviewed_on="2026-11-25",
-            external_evidence_reference="evidence://provider/purge-receipt-001",
-        )
-        # The evaluator records a caller-reviewed reference; it does not dereference it.
+    def test_repository_pass_requires_its_own_reference(self) -> None:
+        key = "import_request_idempotency"
         row = next(
             item
-            for item in evaluate_m3_exit_gate(evidence).criteria
-            if item.name == criterion.key
+            for item in evaluate_m3_exit_gate({
+                key: CriterionEvidence(
+                    repository_status=GateStatus.PASS,
+                    repository_reviewer_role="storage_reviewer",
+                    repository_reviewed_on="2026-11-25",
+                    external_status=GateStatus.PASS,
+                    external_evidence_reference="evidence://service/replay-test",
+                    external_reviewer_role="operations_reviewer",
+                    external_reviewed_on="2026-11-25",
+                )
+            }).criteria
+            if item.name == key
         )
-        self.assertEqual(row.status, GateStatus.PASS)
-        self.assertEqual(row.external_evidence_reference, "evidence://provider/purge-receipt-001")
+        self.assertEqual(row.repository_status, GateStatus.PENDING)
+        self.assertEqual(row.external_status, GateStatus.PASS)
+        self.assertEqual(row.status, GateStatus.PENDING)
+        self.assertIsNone(row.repository_evidence_reference)
+
+    def test_external_pass_requires_its_own_reference(self) -> None:
+        key = "import_request_idempotency"
+        row = next(
+            item
+            for item in evaluate_m3_exit_gate({
+                key: CriterionEvidence(
+                    repository_status=GateStatus.PASS,
+                    repository_evidence_reference="tests/storage/test_postgres_storage.py",
+                    repository_reviewer_role="storage_reviewer",
+                    repository_reviewed_on="2026-11-25",
+                    external_status=GateStatus.PASS,
+                    external_reviewer_role="operations_reviewer",
+                    external_reviewed_on="2026-11-25",
+                )
+            }).criteria
+            if item.name == key
+        )
+        self.assertEqual(row.repository_status, GateStatus.PASS)
+        self.assertEqual(row.external_status, GateStatus.PENDING)
+        self.assertEqual(row.status, GateStatus.PENDING)
+
+    def test_both_assessments_must_pass_only_when_external_evidence_applies(self) -> None:
+        complete_repository = dict(
+            repository_status=GateStatus.PASS,
+            repository_evidence_reference="tests/storage/test_postgres_storage.py",
+            repository_reviewer_role="reviewer",
+            repository_reviewed_on="2026-11-25",
+        )
+        complete_external = dict(
+            external_status=GateStatus.PASS,
+            external_evidence_reference="evidence://service/replay-test",
+            external_reviewer_role="operations_reviewer",
+            external_reviewed_on="2026-11-25",
+        )
+        report = evaluate_m3_exit_gate({
+            "import_request_idempotency": CriterionEvidence(
+                **complete_repository, **complete_external
+            ),
+            "synthetic_timestamp_provenance_and_unknowns": CriterionEvidence(
+                **complete_repository,
+                **complete_external,
+            ),
+            "actual_export_format_and_timestamp_verification": CriterionEvidence(
+                **complete_external,
+            ),
+            "provider_copy_purge": CriterionEvidence(
+                **complete_repository,
+                external_status=GateStatus.PENDING,
+            ),
+        })
+        rows = {item.name: item for item in report.criteria}
+        self.assertEqual(rows["import_request_idempotency"].status, GateStatus.PASS)
+        self.assertEqual(rows["synthetic_timestamp_provenance_and_unknowns"].status, GateStatus.PASS)
+        self.assertEqual(
+            rows["synthetic_timestamp_provenance_and_unknowns"].external_status,
+            GateStatus.PENDING,
+        )
+        self.assertEqual(
+            rows["actual_export_format_and_timestamp_verification"].repository_status,
+            GateStatus.PENDING,
+        )
+        self.assertEqual(
+            rows["actual_export_format_and_timestamp_verification"].external_status,
+            GateStatus.PASS,
+        )
+        self.assertEqual(
+            rows["actual_export_format_and_timestamp_verification"].status,
+            GateStatus.PASS,
+        )
+        self.assertEqual(rows["provider_copy_purge"].repository_status, GateStatus.PENDING)
+        self.assertEqual(rows["provider_copy_purge"].external_status, GateStatus.PENDING)
+        self.assertEqual(rows["provider_copy_purge"].status, GateStatus.PENDING)
+        self.assertFalse(report.m3_exit_complete)
+
+    def test_non_pending_assessments_require_review_metadata(self) -> None:
+        key = "import_request_idempotency"
+        row = next(
+            item
+            for item in evaluate_m3_exit_gate({
+                key: CriterionEvidence(
+                    repository_status=GateStatus.FAIL,
+                    repository_evidence_reference="tests/storage/test_postgres_storage.py",
+                    repository_reviewer_role="storage_reviewer",
+                    repository_reviewed_on="not-a-date",
+                    external_status=GateStatus.FAIL,
+                    external_evidence_reference="evidence://service/replay-test",
+                    external_reviewer_role="operations_reviewer",
+                    external_reviewed_on="not-a-date",
+                )
+            }).criteria
+            if item.name == key
+        )
+        self.assertEqual(row.repository_status, GateStatus.PENDING)
+        self.assertEqual(row.external_status, GateStatus.PENDING)
+        self.assertEqual(row.status, GateStatus.PENDING)
 
 
 if __name__ == "__main__":
