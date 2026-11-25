@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 import hashlib
 import json
 from typing import Any
+
+from eidos.memory.source_time import inspect_source_time
 
 SCHEMA_VERSION = "1"
 KNOWN_ROLES = {"user", "assistant", "tool", "system", "developer"}
@@ -199,3 +201,42 @@ def parse_synthetic_input(
             "schema_version": SCHEMA_VERSION,
         })
     return source_import, messages
+
+
+def parse_synthetic_input_with_source_time(
+    source: Mapping[str, Any],
+    import_context: Mapping[str, Any],
+    source_bytes: bytes,
+    parser: Mapping[str, Any],
+    id_plan: Mapping[str, Any],
+    source_time_field_path: Sequence[str],
+    source_time_adapter_version: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Return canonical synthetic records plus a non-persisted source-time sidecar.
+
+    The caller-selected path is relative to each raw message. Sidecar entries
+    are keyed by canonical message ID and are deliberately kept outside
+    ``event_time`` and canonical ``provenance`` until a persistence contract is
+    approved. No provider field semantics or fallback clock is assumed.
+    """
+    if not isinstance(source_time_adapter_version, str) or not source_time_adapter_version:
+        raise ImportFormatError("INVALID_SOURCE_TIME_ADAPTER_VERSION")
+    source_import, messages = parse_synthetic_input(
+        source, import_context, source_bytes, parser, id_plan
+    )
+    source_times: dict[str, dict[str, Any]] = {}
+    for raw_message, message in zip(source["messages"], messages, strict=True):
+        try:
+            source_time = inspect_source_time(raw_message, source_time_field_path)
+        except ValueError as error:
+            raise ImportFormatError(str(error)) from error
+        source_times[message["message_id"]] = {
+            "adapter_version": source_time_adapter_version,
+            "source_field_path": list(source_time.source_field_path),
+            "status": source_time.status,
+            "source_value": source_time.source_value,
+            "timezone_present": source_time.timezone_present,
+            "fractional_precision": source_time.fractional_precision,
+            "parsed_instant": None,
+        }
+    return source_import, messages, source_times
