@@ -3,14 +3,16 @@ from __future__ import annotations
 import copy
 import json
 import os
+import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from time import monotonic, sleep
 from uuid import uuid4
 
 import psycopg
 from jsonschema import Draft202012Validator, FormatChecker
-from psycopg.errors import ForeignKeyViolation
+from psycopg.errors import CheckViolation, ForeignKeyViolation
 
 from eidos.ingestion.synthetic import _message_digest
 from eidos.storage import CanonicalStorage, OwnershipError, RecordConflict, StorageValidationError
@@ -47,21 +49,94 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.records = load_records(self.user_id)
         self.storage = CanonicalStorage(DATABASE_URL)
 
+    def _wait_for_blocked_statement(self, query_prefix: str, timeout: float = 5.0) -> None:
+        deadline = monotonic() + timeout
+        while monotonic() < deadline:
+            with psycopg.connect(DATABASE_URL) as connection:
+                blocked = connection.execute(
+                    """SELECT 1 FROM pg_stat_activity
+                       WHERE datname = current_database() AND pid <> pg_backend_pid()
+                         AND wait_event_type = 'Lock' AND query LIKE %s
+                       LIMIT 1""",
+                    (f"%{query_prefix}%",),
+                ).fetchone()
+            if blocked is not None:
+                return
+            sleep(0.01)
+        self.fail(f"statement did not block on a database lock: {query_prefix}")
+
+    def _insert_expired_import(self, record: dict, user_id: str) -> dict:
+        # Synthetic-only fixture with a past database acceptance timestamp.
+        expired_record = copy.deepcopy(record)
+        expired_record["user_id"] = user_id
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute(
+                """INSERT INTO source_imports (
+                    user_id, source_import_id, source_type, source_content_hash,
+                    consent_record_id, consent_version, consent_scope_ids, consent_status,
+                    status, observed_at, recorded_at, source_locator, parser_name,
+                    parser_version, failure_code, failure_code_present, schema_version, accepted_at
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s::jsonb, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    transaction_timestamp() - interval '2 years'
+                )""",
+                (
+                    user_id,
+                    expired_record["source_import_id"],
+                    expired_record["source_type"],
+                    expired_record["source_content_hash"],
+                    expired_record["consent_record_id"],
+                    expired_record["consent_version"],
+                    json.dumps(expired_record["consent_scope_ids"]),
+                    expired_record["consent_status"],
+                    expired_record["status"],
+                    expired_record["observed_at"],
+                    expired_record["recorded_at"],
+                    expired_record["source_locator"],
+                    expired_record["parser_name"],
+                    expired_record["parser_version"],
+                    expired_record.get("failure_code"),
+                    "failure_code" in expired_record,
+                    expired_record["schema_version"],
+                ),
+            )
+        return expired_record
+
+    def _age_import_for_read_fence_test(self, user_id: str, source_import_id: str) -> None:
+        # Create descendants while active, then age only this synthetic fixture.
+        # Any failure rolls back both the timestamp change and trigger state.
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute(
+                    "ALTER TABLE source_imports DISABLE TRIGGER source_import_lifecycle_guard"
+                )
+                connection.execute(
+                    """UPDATE source_imports
+                       SET accepted_at = transaction_timestamp() - interval '2 years'
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (user_id, source_import_id),
+                )
+                connection.execute(
+                    "ALTER TABLE source_imports ENABLE TRIGGER source_import_lifecycle_guard"
+                )
+
     def tearDown(self):
         with psycopg.connect(DATABASE_URL) as connection:
             with connection.transaction():
-                for table in (
-                    "user_annotation_evidence_spans",
-                    "user_annotations",
-                    "evidence_spans",
-                    "observation_candidates",
-                    "extraction_run_inputs",
-                    "extraction_runs",
-                    "message_content_parts",
-                    "messages",
-                    "source_imports",
-                ):
-                    connection.execute(f"DELETE FROM {table} WHERE user_id = %s", (self.user_id,))
+                for tenant_id in (self.user_id, self.other_user_id):
+                    for table in (
+                        "user_annotation_evidence_spans",
+                        "user_annotations",
+                        "evidence_spans",
+                        "observation_candidates",
+                        "extraction_run_inputs",
+                        "extraction_runs",
+                        "message_content_parts",
+                        "messages",
+                        "source_imports",
+                    ):
+                        connection.execute(f"DELETE FROM {table} WHERE user_id = %s", (tenant_id,))
 
     def test_all_contract_entities_round_trip_and_validate(self):
         records = self.records
@@ -109,34 +184,79 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             source_import,
         )
 
-    def test_identical_upload_reuses_import_within_tenant_only(self):
+    def test_same_hash_new_intent_creates_import_and_idempotency_replays(self):
         original = self.records["source_import"]
-        stored = self.storage.create_source_import(self.user_id, original)
+        stored = self.storage.create_source_import(
+            self.user_id, original, route="/v1/imports", idempotency_key="synthetic-request-1"
+        )
+        original_lifecycle = self.storage.get_import_lifecycle(self.user_id, stored["source_import_id"])
+        self.assertIsNotNone(original_lifecycle)
+        self.assertGreater(original_lifecycle["retention_due_at"], original_lifecycle["accepted_at"])
+        with psycopg.connect(DATABASE_URL) as connection:
+            exact_deadline = connection.execute(
+                """SELECT retention_due_at =
+                          (((accepted_at AT TIME ZONE 'UTC') + interval '1 year') AT TIME ZONE 'UTC')
+                   FROM source_imports WHERE user_id = %s AND source_import_id = %s""",
+                (self.user_id, stored["source_import_id"]),
+            ).fetchone()[0]
+        self.assertTrue(exact_deadline)
 
         duplicate = copy.deepcopy(original)
         duplicate["source_import_id"] = "0196f456-789a-7123-8123-456789abc009"
         duplicate["recorded_at"] = "2026-02-01T10:00:00Z"
         duplicate["source_locator"] = "synthetic://reuploaded-file"
-        self.assertEqual(self.storage.create_source_import(self.user_id, duplicate), stored)
+        second = self.storage.create_source_import(
+            self.user_id, duplicate, route="/v1/imports", idempotency_key="synthetic-request-2"
+        )
+        self.assertEqual(second["source_content_hash"], stored["source_content_hash"])
+        self.assertNotEqual(second["source_import_id"], stored["source_import_id"])
+        second_lifecycle = self.storage.get_import_lifecycle(self.user_id, second["source_import_id"])
+        self.assertGreaterEqual(second_lifecycle["accepted_at"], original_lifecycle["accepted_at"])
+        self.assertEqual(
+            self.storage.get_import_lifecycle(self.user_id, stored["source_import_id"]),
+            original_lifecycle,
+            "a new intent must not extend the earlier import's retention clock",
+        )
 
-        concurrent_duplicates = [copy.deepcopy(duplicate), copy.deepcopy(duplicate)]
-        concurrent_duplicates[1]["source_import_id"] = "0196f456-789a-7123-8123-456789abc011"
+        self.assertEqual(
+            self.storage.create_source_import(
+                self.user_id, duplicate, route="/v1/imports", idempotency_key="synthetic-request-2"
+            ),
+            second,
+        )
+        with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            self.storage.create_source_import(
+                self.user_id,
+                duplicate | {"source_locator": "synthetic://different-request-payload"},
+                route="/v1/imports",
+                idempotency_key="synthetic-request-2",
+            )
+
         with ThreadPoolExecutor(max_workers=2) as executor:
             duplicate_results = list(
                 executor.map(
-                    lambda record: self.storage.create_source_import(self.user_id, record),
-                    concurrent_duplicates,
+                    lambda _: self.storage.create_source_import(
+                        self.user_id,
+                        duplicate,
+                        route="/v1/imports",
+                        idempotency_key="synthetic-concurrent-replay",
+                    ),
+                    range(2),
                 )
             )
-        self.assertEqual(duplicate_results, [stored, stored])
+        self.assertEqual(duplicate_results, [second, second])
 
         other_tenant_record = copy.deepcopy(original)
         other_tenant_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc010"
         other_tenant_record["user_id"] = self.other_user_id
-        self.assertEqual(
-            self.storage.create_source_import(self.other_user_id, other_tenant_record),
+        other_tenant_import = self.storage.create_source_import(
+            self.other_user_id,
             other_tenant_record,
+            route="/v1/imports",
+            idempotency_key="synthetic-request-1",
         )
+        self.assertEqual(other_tenant_import["source_content_hash"], stored["source_content_hash"])
+        self.assertNotEqual(other_tenant_import["source_import_id"], stored["source_import_id"])
 
         with self.assertRaises(RecordConflict):
             self.storage.create_source_import(
@@ -171,30 +291,247 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             self.storage.get_user_annotation(self.other_user_id, records["user_annotations"][0]["user_annotation_id"])
         )
 
-    def test_cross_tenant_row_links_are_rejected_by_composite_foreign_key(self):
+    def test_cross_tenant_row_links_hit_fence_or_composite_foreign_key(self):
         records = self.records
         self.storage.create_source_import(self.user_id, records["source_import"])
+        wrong_tenant_message = copy.deepcopy(records["messages"][0])
+        wrong_tenant_message["user_id"] = self.other_user_id
+        wrong_tenant_message["message_id"] = "0196f456-789a-7123-8123-456789abc001"
+        with self.assertRaisesRegex(CheckViolation, "IMPORT_NOT_ACTIVE"):
+            self.storage.create_message(self.other_user_id, wrong_tenant_message)
+
+        for message in records["messages"]:
+            self.storage.create_message(self.user_id, message)
+        run, _ = self.storage.create_or_get_extraction_run(self.user_id, records["extraction_run"])
+        other_source_import = copy.deepcopy(records["source_import"])
+        other_source_import["user_id"] = self.other_user_id
+        other_source_import["source_import_id"] = "0196f456-789a-7123-8123-456789abc010"
+        self.storage.create_source_import(self.other_user_id, other_source_import)
+        other_message = copy.deepcopy(records["messages"][0])
+        other_message["user_id"] = self.other_user_id
+        other_message["source_import_id"] = other_source_import["source_import_id"]
+        other_message["message_id"] = "0196f456-789a-7123-8123-456789abc011"
+        self.storage.create_message(self.other_user_id, other_message)
+
+        # The active-import trigger passes for this tenant/import. The child tuple
+        # then fails specifically on the composite message ownership foreign key.
         with self.assertRaises(ForeignKeyViolation):
             with psycopg.connect(DATABASE_URL) as connection:
                 connection.execute(
                     """
-                    INSERT INTO messages (
-                        user_id, message_id, source_import_id, conversation_id,
-                        source_record_index, locator_parser_version, role, sequence,
-                        observed_at, recorded_at, parser_version, content_digest,
-                        provenance, schema_version
-                    ) VALUES (
-                        %s, %s, %s, 'cross-tenant', 99, '1', 'user', 99,
-                        '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '1',
-                        'sha256:jcs-rfc8785-message-v1:' || repeat('a', 64), '{}', '1'
-                    )
+                    INSERT INTO extraction_run_inputs (
+                        user_id, extraction_run_id, source_import_id, message_id, ordinal
+                    ) VALUES (%s, %s, %s, %s, 99)
                     """,
                     (
-                        self.other_user_id,
-                        "0196f456-789a-7123-8123-456789abc001",
+                        self.user_id,
+                        run["extraction_run_id"],
                         records["source_import"]["source_import_id"],
+                        other_message["message_id"],
                     ),
                 )
+
+    def test_deletion_pending_hides_import_and_fences_child_and_derived_writes(self):
+        records = self.records
+        source_import = self.storage.create_source_import(self.user_id, records["source_import"])
+        for message in records["messages"]:
+            self.storage.create_message(self.user_id, message)
+        run, _ = self.storage.create_or_get_extraction_run(self.user_id, records["extraction_run"])
+        for candidate in records["observation_candidates"]:
+            self.storage.create_observation_candidate(self.user_id, candidate)
+        for evidence in records["evidence_spans"]:
+            self.storage.create_evidence_span(self.user_id, evidence)
+        for annotation in records["user_annotations"]:
+            self.storage.append_user_annotation(self.user_id, annotation)
+
+        self.storage.request_import_deletion(self.user_id, source_import["source_import_id"])
+        self.assertEqual(
+            self.storage.get_import_lifecycle(self.user_id, source_import["source_import_id"])["status"],
+            "deletion_pending",
+        )
+        self.assertIsNone(self.storage.get_source_import(self.user_id, source_import["source_import_id"]))
+        self.assertEqual(self.storage.list_messages(self.user_id, source_import["source_import_id"]), [])
+        self.assertIsNone(self.storage.get_message(self.user_id, records["messages"][0]["message_id"]))
+        self.assertIsNone(self.storage.get_extraction_run(self.user_id, run["extraction_run_id"]))
+        self.assertIsNone(
+            self.storage.get_observation_candidate(
+                self.user_id, records["observation_candidates"][0]["observation_candidate_id"]
+            )
+        )
+        self.assertIsNone(
+            self.storage.get_evidence_span(self.user_id, records["evidence_spans"][0]["evidence_span_id"])
+        )
+        self.assertIsNone(
+            self.storage.get_user_annotation(
+                self.user_id, records["user_annotations"][0]["user_annotation_id"]
+            )
+        )
+
+        new_message = copy.deepcopy(records["messages"][0])
+        new_message["message_id"] = "0196f456-789a-7123-8123-456789abc099"
+        new_message["sequence"] = 99
+        new_message["source_record_locator"]["record_index"] = 99
+        with self.assertRaisesRegex(CheckViolation, "IMPORT_NOT_ACTIVE"):
+            self.storage.create_message(self.user_id, new_message)
+
+        worker_run = copy.deepcopy(records["extraction_run"])
+        worker_run["extraction_run_id"] = "0196f456-789a-7123-8123-456789abc098"
+        worker_run["extractor_version"] = "0.2.1"
+        worker_run["idempotency_key"]["extractor_version"] = "0.2.1"
+        with self.assertRaisesRegex(CheckViolation, "IMPORT_NOT_ACTIVE"):
+            self.storage.create_or_get_extraction_run(self.user_id, worker_run)
+
+    def test_concurrent_worker_waiting_on_import_lock_is_fenced_after_deletion(self):
+        import_being_deleted = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        worker_message = copy.deepcopy(self.records["messages"][0])
+        worker_message["message_id"] = "0196f456-789a-7123-8123-456789abc097"
+        worker_message["sequence"] = 97
+        worker_message["source_record_locator"]["record_index"] = 97
+        deletion_done = threading.Event()
+
+        def delete_import():
+            self.storage.request_import_deletion(self.user_id, import_being_deleted["source_import_id"])
+            deletion_done.set()
+
+        def create_worker_message():
+            return self.storage.create_message(self.user_id, worker_message)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            with psycopg.connect(DATABASE_URL) as lock_connection:
+                with lock_connection.transaction():
+                    lock_connection.execute(
+                        """SELECT 1 FROM source_imports
+                           WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
+                        (self.user_id, import_being_deleted["source_import_id"]),
+                    )
+                    deletion_future = executor.submit(delete_import)
+                    self._wait_for_blocked_statement("UPDATE source_imports SET status = 'deletion_pending'")
+                    worker_future = executor.submit(create_worker_message)
+                    sleep(0.05)
+            deletion_future.result(timeout=5)
+            with self.assertRaisesRegex(CheckViolation, "IMPORT_NOT_ACTIVE"):
+                worker_future.result(timeout=5)
+        self.assertTrue(deletion_done.is_set())
+
+    def test_expired_import_is_fenced_before_retention_worker_runs(self):
+        records = self.records
+        source_import = self._insert_expired_import(records["source_import"], self.user_id)
+        lifecycle = self.storage.get_import_lifecycle(self.user_id, source_import["source_import_id"])
+        self.assertEqual(lifecycle["status"], "completed")
+        with psycopg.connect(DATABASE_URL) as connection:
+            due = connection.execute(
+                """SELECT retention_due_at <= transaction_timestamp()
+                   FROM source_imports WHERE user_id = %s AND source_import_id = %s""",
+                (self.user_id, source_import["source_import_id"]),
+            ).fetchone()[0]
+        self.assertTrue(due)
+        self.assertIsNone(self.storage.get_source_import(self.user_id, source_import["source_import_id"]))
+        self.assertEqual(self.storage.list_messages(self.user_id, source_import["source_import_id"]), [])
+
+        new_message = copy.deepcopy(records["messages"][0])
+        new_message["message_id"] = "0196f456-789a-7123-8123-456789abc096"
+        new_message["sequence"] = 96
+        new_message["source_record_locator"]["record_index"] = 96
+        with self.assertRaisesRegex(CheckViolation, "IMPORT_NOT_ACTIVE"):
+            self.storage.create_message(self.user_id, new_message)
+
+    def test_expired_import_descendant_reads_are_fenced_before_retention_worker_runs(self):
+        records = self.records
+        source_import = self.storage.create_source_import(self.user_id, records["source_import"])
+        for message in records["messages"]:
+            self.storage.create_message(self.user_id, message)
+        run, _ = self.storage.create_or_get_extraction_run(self.user_id, records["extraction_run"])
+        for candidate in records["observation_candidates"]:
+            self.storage.create_observation_candidate(self.user_id, candidate)
+        for evidence in records["evidence_spans"]:
+            self.storage.create_evidence_span(self.user_id, evidence)
+        for annotation in records["user_annotations"]:
+            self.storage.append_user_annotation(self.user_id, annotation)
+
+        self._age_import_for_read_fence_test(self.user_id, source_import["source_import_id"])
+        self.assertIsNone(self.storage.get_source_import(self.user_id, source_import["source_import_id"]))
+        self.assertEqual(self.storage.list_messages(self.user_id, source_import["source_import_id"]), [])
+        self.assertIsNone(self.storage.get_message(self.user_id, records["messages"][0]["message_id"]))
+        self.assertIsNone(self.storage.get_extraction_run(self.user_id, run["extraction_run_id"]))
+        self.assertIsNone(
+            self.storage.get_observation_candidate(
+                self.user_id, records["observation_candidates"][0]["observation_candidate_id"]
+            )
+        )
+        self.assertIsNone(
+            self.storage.get_evidence_span(self.user_id, records["evidence_spans"][0]["evidence_span_id"])
+        )
+        self.assertIsNone(
+            self.storage.get_user_annotation(
+                self.user_id, records["user_annotations"][0]["user_annotation_id"]
+            )
+        )
+
+    def test_retention_worker_marks_only_due_imports_for_the_requested_tenant(self):
+        expired = self._insert_expired_import(self.records["source_import"], self.user_id)
+
+        active = copy.deepcopy(self.records["source_import"])
+        active["source_import_id"] = "0196f456-789a-7123-8123-456789abc095"
+        active_import = self.storage.create_source_import(self.user_id, active)
+
+        other_expired = copy.deepcopy(self.records["source_import"])
+        other_expired["user_id"] = self.other_user_id
+        other_expired["source_import_id"] = "0196f456-789a-7123-8123-456789abc094"
+        other_import = self._insert_expired_import(other_expired, self.other_user_id)
+
+        self.assertEqual(self.storage.mark_expired_imports_pending(self.user_id), 1)
+        self.assertEqual(
+            self.storage.get_import_lifecycle(self.user_id, expired["source_import_id"])["deletion_reason"],
+            "retention_expired",
+        )
+        self.assertEqual(
+            self.storage.get_import_lifecycle(self.user_id, active_import["source_import_id"])["status"],
+            active_import["status"],
+        )
+        self.assertEqual(
+            self.storage.get_import_lifecycle(self.other_user_id, other_import["source_import_id"])["status"],
+            other_import["status"],
+        )
+
+    def test_consent_revocation_fences_only_imports_referencing_that_consent(self):
+        first = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        second_record = copy.deepcopy(self.records["source_import"])
+        second_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc093"
+        second = self.storage.create_source_import(self.user_id, second_record)
+        unrelated_record = copy.deepcopy(self.records["source_import"])
+        unrelated_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc092"
+        unrelated_record["consent_record_id"] = "0196f456-789a-7123-8123-456789abc091"
+        unrelated = self.storage.create_source_import(self.user_id, unrelated_record)
+
+        revoked_count = self.storage.revoke_import_consent(self.user_id, first["consent_record_id"])
+        self.assertEqual(revoked_count, 2)
+        for import_record in (first, second):
+            lifecycle = self.storage.get_import_lifecycle(self.user_id, import_record["source_import_id"])
+            self.assertEqual(lifecycle["status"], "deletion_pending")
+            self.assertEqual(lifecycle["deletion_reason"], "consent_revoked")
+            self.assertIsNone(self.storage.get_source_import(self.user_id, import_record["source_import_id"]))
+        self.assertIsNotNone(self.storage.get_source_import(self.user_id, unrelated["source_import_id"]))
+
+    def test_deletion_pending_can_be_marked_deleted_and_deleted_is_terminal(self):
+        source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        self.storage.request_import_deletion(self.user_id, source_import["source_import_id"])
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute(
+                """UPDATE source_imports SET status = 'deleted'
+                   WHERE user_id = %s AND source_import_id = %s""",
+                (self.user_id, source_import["source_import_id"]),
+            )
+        with psycopg.connect(DATABASE_URL) as connection:
+            with self.assertRaisesRegex(CheckViolation, "IMPORT_LIFECYCLE_TERMINAL"):
+                connection.execute(
+                    """UPDATE source_imports SET status = 'created'
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, source_import["source_import_id"]),
+                )
+        self.assertEqual(
+            self.storage.get_import_lifecycle(self.user_id, source_import["source_import_id"])["status"],
+            "deleted",
+        )
 
     def test_replay_tuple_is_idempotent_and_versioned(self):
         records = self.records
