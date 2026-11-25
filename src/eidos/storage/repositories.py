@@ -620,6 +620,48 @@ class CanonicalStorage:
         with self._transaction() as connection:
             return self._get_source_import(connection, user_id, source_import_id)
 
+    def get_import_acceptance_receipt(
+        self, user_id: str, source_import_id: str
+    ) -> dict[str, Any] | None:
+        """Return a minimal acceptance receipt only while its import is active."""
+        _require_user(user_id)
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            locked = connection.execute(
+                """SELECT 1 FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
+                (user_id, source_import_id),
+            ).fetchone()
+            if locked is None:
+                return None
+            rows = connection.execute(
+                """SELECT i.source_import_id, j.job_id, i.status, i.consent_version,
+                          i.schema_version, i.accepted_at,
+                          i.retention_due_at > clock_timestamp()
+                   FROM source_imports i JOIN conversation_jobs j
+                     ON j.user_id = i.user_id AND j.source_import_id = i.source_import_id
+                   WHERE i.user_id = %s AND i.source_import_id = %s
+                     AND j.job_type = 'ingest_import' AND j.conversation_id IS NULL""",
+                (user_id, source_import_id),
+            ).fetchall()
+            if len(rows) != 1:
+                return None
+            row = rows[0]
+            if row[2] not in {
+                "created", "validating", "processing", "completed",
+                "completed_with_errors", "failed", "cancelled",
+            } or not row[6]:
+                return None
+            return {
+                "source_import_id": _string_id(row[0]),
+                "job_id": _string_id(row[1]),
+                "status": row[2],
+                "consent_version": row[3],
+                "schema_version": row[4],
+                "accepted_at": row[5],
+            }
+
     def request_import_deletion(
         self, user_id: str, source_import_id: str, *, reason: str = "user_requested"
     ) -> None:

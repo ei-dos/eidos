@@ -681,6 +681,53 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.assertTrue(all(count == 0 for count in status["job_state_counts"].values()))
         self.assertEqual(status["safe_error_categories"], [])
 
+    def test_import_acceptance_receipt_is_minimal_and_fenced(self):
+        self.assertIsNone(
+            self.storage.get_import_acceptance_receipt(
+                self.user_id, "0196f456-789a-7123-8123-456789abc090"
+            )
+        )
+        active = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc088",
+            request_key="acceptance-receipt-active",
+            job_key="acceptance-receipt-active",
+        )
+        receipt = self.storage.get_import_acceptance_receipt(
+            self.user_id, active["source_import_id"]
+        )
+        self.assertEqual(set(receipt), {
+            "source_import_id", "job_id", "status", "consent_version", "schema_version", "accepted_at",
+        })
+        self.assertEqual(receipt["source_import_id"], active["source_import_id"])
+        self.assertEqual(receipt["job_id"], active["job_ids"][0])
+        self.assertEqual(receipt["status"], "processing")
+        self.assertEqual(receipt["consent_version"], self.records["source_import"]["consent_version"])
+        self.assertEqual(receipt["schema_version"], "1")
+        self.assertEqual(
+            receipt["accepted_at"],
+            self.storage.get_import_lifecycle(self.user_id, active["source_import_id"])["accepted_at"],
+        )
+        self.assertIsNone(
+            self.storage.get_import_acceptance_receipt(
+                self.other_user_id, active["source_import_id"]
+            )
+        )
+
+        self.storage.request_import_deletion(self.user_id, active["source_import_id"])
+        self.assertIsNone(
+            self.storage.get_import_acceptance_receipt(self.user_id, active["source_import_id"])
+        )
+
+        expired = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc089",
+            request_key="acceptance-receipt-expired",
+            job_key="acceptance-receipt-expired",
+        )
+        self._age_import_for_read_fence_test(self.user_id, expired["source_import_id"])
+        self.assertIsNone(
+            self.storage.get_import_acceptance_receipt(self.user_id, expired["source_import_id"])
+        )
+
     def test_atomic_fanout_and_conversation_commit_redacts_quarantine_and_finishes_import(self):
         accepted = self._accept_import(
             import_id="0196f456-789a-7123-8123-456789abc081",
