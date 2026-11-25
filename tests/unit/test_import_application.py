@@ -50,6 +50,7 @@ class Storage:
         self.last_route = None
         self.receipt_reads = 0
         self.receipt_status_override = None
+        self.force_receipt_status = None
         self.expire_receipt = False
         self.hide_receipt = False
 
@@ -89,7 +90,7 @@ class Storage:
         return {
             "source_import_id": source_import_id,
             "job_id": "synthetic-job-id",
-            "status": self.receipt_status_override or stored["status"],
+            "status": self.force_receipt_status or self.receipt_status_override or stored["status"],
             "consent_version": stored["consent_version"],
             "schema_version": stored["schema_version"],
             "accepted_at": stored["accepted_at"],
@@ -187,6 +188,14 @@ class ImportApplicationTests(unittest.TestCase):
         expired = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="fence-key")
         self.assertEqual(expired.status_code, 404)
         self.assertEqual(expired.body, {"error": "not_found"})
+
+        self.storage.expire_receipt = False
+        self.storage.force_receipt_status = "deletion_pending"
+        malformed_fenced_receipt = self.app.post_import(
+            archive(), principal=PRINCIPAL, idempotency_key="malformed-receipt"
+        )
+        self.assertEqual(malformed_fenced_receipt.status_code, 404)
+        self.assertEqual(malformed_fenced_receipt.body, {"error": "not_found"})
 
     def test_get_projects_only_tenant_scoped_safe_fields(self):
         accepted = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="status-key")

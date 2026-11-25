@@ -28,6 +28,9 @@ SAFE_IMPORT_STATUSES = frozenset({
     "created", "validating", "processing", "completed", "completed_with_errors", "failed", "cancelled",
     "deletion_pending", "deleted",
 })
+SAFE_RECEIPT_STATUSES = frozenset({
+    "created", "validating", "processing", "completed", "completed_with_errors", "failed", "cancelled",
+})
 SAFE_JOB_STATES = frozenset({
     "queued", "running", "retryable_failed", "terminal_failed", "succeeded", "cancelled",
 })
@@ -158,9 +161,8 @@ class ImportApplication:
         if (
             receipt_import_id != import_id
             or not isinstance(job_id, str)
-            or status not in SAFE_IMPORT_STATUSES
-            or
-            not isinstance(consent_version, str) or not consent_version
+            or status not in SAFE_RECEIPT_STATUSES
+            or not isinstance(consent_version, str) or not consent_version
             or not isinstance(schema_version, str) or not schema_version
             or not isinstance(accepted_at, datetime)
             or accepted_at.tzinfo is None
