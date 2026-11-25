@@ -515,6 +515,16 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
     def test_deletion_pending_can_be_marked_deleted_and_deleted_is_terminal(self):
         source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
         self.storage.request_import_deletion(self.user_id, source_import["source_import_id"])
+        with self.assertRaisesRegex(RecordConflict, "DELETION_EVIDENCE_INCOMPLETE"):
+            self.storage.finalize_import_deletion(self.user_id, source_import["source_import_id"])
+        self.assertEqual(len(self.storage.get_deletion_manifest(self.user_id, source_import["source_import_id"])), 5)
+        for step in self.storage.get_deletion_manifest(self.user_id, source_import["source_import_id"]):
+            self.storage.record_deletion_step(
+                self.user_id, source_import["source_import_id"], step["step_name"],
+                state="verified", evidence_ref="synthetic-evidence://" + step["step_name"],
+                result_code="PURGE_CONFIRMED",
+            )
+        self.storage.finalize_import_deletion(self.user_id, source_import["source_import_id"])
         with psycopg.connect(DATABASE_URL) as connection:
             connection.execute(
                 """UPDATE source_imports SET status = 'deleted'
@@ -532,6 +542,38 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             self.storage.get_import_lifecycle(self.user_id, source_import["source_import_id"])["status"],
             "deleted",
         )
+
+    def test_jobs_outbox_retry_fencing_and_atomic_idempotency(self):
+        source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        import_id = source_import["source_import_id"]
+        kwargs = dict(conversation_id=None, job_type="extract", job_version="v1", idempotency_key="extract-v1")
+        first = self.storage.enqueue_conversation_job(self.user_id, import_id, **kwargs)
+        second = self.storage.enqueue_conversation_job(self.user_id, import_id, **kwargs)
+        self.assertEqual(first["job_id"], second["job_id"])
+        event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-worker")
+        self.assertEqual(event["event_type"], "conversation_job_queued")
+        self.storage.mark_outbox_delivered(self.user_id, event["event_id"], event["lease_token"])
+        claim = self.storage.claim_next_job(self.user_id, "synthetic-worker")
+        self.assertEqual(claim["job_id"], first["job_id"])
+        self.storage.renew_job_lease(self.user_id, claim["job_id"], claim["lease_token"])
+        self.assertEqual(
+            self.storage.finish_job(self.user_id, claim["job_id"], claim["lease_token"],
+                                    outcome="transient_failure", error_code="SYNTHETIC_TIMEOUT"),
+            "retryable_failed",
+        )
+
+    def test_deletion_outbox_cancels_queued_job(self):
+        source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        import_id = source_import["source_import_id"]
+        self.storage.enqueue_conversation_job(
+            self.user_id, import_id, conversation_id=None, job_type="extract",
+            job_version="v1", idempotency_key="extract-v1",
+        )
+        self.storage.request_import_deletion(self.user_id, import_id)
+        self.assertEqual(len(self.storage.get_deletion_manifest(self.user_id, import_id)), 5)
+        event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-worker")
+        self.assertEqual(event["event_type"], "deletion_requested")
+        self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-worker"))
 
     def test_replay_tuple_is_idempotent_and_versioned(self):
         records = self.records
