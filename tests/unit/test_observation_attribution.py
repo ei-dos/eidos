@@ -18,10 +18,11 @@ class ObservationAttributionTests(unittest.TestCase):
 
         self.assertEqual(
             [item["attribution_status"] for item in attributed],
-            ["direct_evidence", "context_only", "uncertain", "uncertain"],
+            ["uncertain", "context_only", "uncertain", "uncertain"],
         )
         self.assertEqual(attributed[1]["attribution_reason"], "THIRD_PARTY_QUOTE")
         self.assertEqual(attributed[2]["attribution_reason"], "AMBIGUOUS_ADOPTION")
+        self.assertEqual(attributed[0]["attribution_reason"], "UNVERIFIED_ATTRIBUTION_LABELS")
         self.assertEqual(attributed[0]["text"], spans[0]["text"])
 
 

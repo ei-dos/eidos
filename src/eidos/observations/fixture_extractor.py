@@ -87,6 +87,12 @@ class DeterministicFixtureGenerator:
                         None,
                     ),
                 ]
+                declared_attributions = [
+                    item for item in fixture.get("attribution_spans", [])
+                    if isinstance(item, Mapping)
+                    and item.get("message_id") == message.get("message_id")
+                    and item.get("content_part_id") == part.get("content_part_id")
+                ]
                 for dimension, claim, offsets, event_time in definitions:
                     candidate_index = len(candidates)
                     if candidate_index >= len(ids["observation_candidate_ids"]):
@@ -111,6 +117,20 @@ class DeterministicFixtureGenerator:
                         span_index = len(spans)
                         if span_index >= len(ids["evidence_span_ids"]):
                             raise ValueError("SYNTHETIC_ID_PLAN_EXHAUSTED")
+                        overlapping_attributions = [
+                            item for item in declared_attributions
+                            if isinstance(item.get("start_offset"), int)
+                            and isinstance(item.get("end_offset"), int)
+                            and item["start_offset"] < end and start < item["end_offset"]
+                        ]
+                        blocking_attributions = [
+                            item for item in overlapping_attributions
+                            if item.get("kind") == "third_party_quote"
+                            or item.get("adoption") == "ambiguous"
+                            or not (item["start_offset"] <= start < end <= item["end_offset"])
+                        ]
+                        attribution_choices = blocking_attributions or overlapping_attributions
+                        attribution = dict(attribution_choices[0]) if len(attribution_choices) == 1 else None
                         span = {
                             "evidence_span_id": ids["evidence_span_ids"][span_index],
                             "user_id": source_import["user_id"],
@@ -122,10 +142,11 @@ class DeterministicFixtureGenerator:
                             "end_offset": end,
                             "offset_unit": "unicode_code_point",
                             "quote_digest": None,
+                            "attribution": attribution,
                             "validation_status": "pending",
                             "schema_version": SCHEMA_VERSION,
                         }
-                        span = validate_evidence_span(span, candidate, messages)
+                        span = validate_evidence_span(span, candidate, messages, source_import)
                         spans.append(span)
                         candidate_spans.append(span)
                     candidate["candidate_status"] = (
@@ -133,6 +154,12 @@ class DeterministicFixtureGenerator:
                         if candidate_spans and all(span["validation_status"] == "valid" for span in candidate_spans)
                         else "quarantined"
                     )
+                    candidate["displayable"] = candidate["candidate_status"] == "evidence_validated"
+                    if not candidate["displayable"]:
+                        holds.append({
+                            "message_id": str(message.get("message_id", "")),
+                            "reason": "EVIDENCE_ATTRIBUTION_UNVERIFIED_OR_INSUFFICIENT",
+                        })
                     candidates.append(candidate)
 
         message_ids = [message["message_id"] for message in messages]
