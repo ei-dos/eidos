@@ -30,7 +30,11 @@ from eidos.ingestion.import_outcomes import (
     summarize_import_outcome,
 )
 from eidos.ingestion.synthetic_export_metadata import audit_synthetic_export_metadata
-from eidos.ingestion.upload_preflight import UploadPreflightLimits, preflight_zip_upload
+from eidos.ingestion.upload_preflight import (
+    UploadPreflightLimits,
+    UploadPreflightRejected,
+    preflight_zip_upload,
+)
 from eidos.observations.fixture_extractor import DeterministicFixtureGenerator
 
 
@@ -282,9 +286,12 @@ def accept_synthetic_upload(
     archive_bytes: bytes, *, trusted_host_context: object, idempotency_key: str,
     principal_resolver: PrincipalResolver | None, consent_verifier: ConsentVerifier | None,
     adapter: SyntheticAdapter | None, storage, preflight_limits: UploadPreflightLimits,
+    route: str = "/synthetic-fixture-imports",
     required_consent_scope: str = "synthetic_fixture_processing",
 ) -> dict[str, Any]:
     """Accept a synthetic archive and enqueue exactly one ingest job before parsing it."""
+    if route not in {"/v1/imports", "/synthetic-fixture-imports"}:
+        raise ValueError("INVALID_IMPORT_ROUTE")
     if not isinstance(archive_bytes, bytes) or not idempotency_key:
         raise ValueError("INVALID_UPLOAD")
     if principal_resolver is None or consent_verifier is None or adapter is None:
@@ -299,7 +306,7 @@ def accept_synthetic_upload(
         raise ValueError("SYNTHETIC_FIXTURE_ADAPTER_REQUIRED")
     preflight = preflight_zip_upload(archive_bytes, preflight_limits)
     if not preflight.accepted:
-        raise ValueError("ARCHIVE_REJECTED")
+        raise UploadPreflightRejected(preflight.error_codes)
     audit_synthetic_export_metadata(archive_bytes, preflight_limits=preflight_limits, synthetic_fixture_only=True)
     adapter_version = getattr(adapter, "version", None)
     if not isinstance(adapter_version, str) or not adapter_version:
@@ -317,7 +324,7 @@ def accept_synthetic_upload(
         "failure_code": None, "schema_version": "1",
     }
     return storage.accept_import_and_enqueue_jobs(
-        principal.tenant_id, source_import, route="/synthetic-fixture-imports",
+        principal.tenant_id, source_import, route=route,
         request_idempotency_key=idempotency_key,
         jobs=[{"conversation_id": None, "job_type": "ingest_import", "job_version": "synthetic-ingest-v1",
                "idempotency_key": "ingest:" + idempotency_key}],

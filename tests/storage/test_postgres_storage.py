@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -86,8 +87,13 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         expired_record = copy.deepcopy(record)
         expired_record["user_id"] = user_id
         with psycopg.connect(DATABASE_URL) as connection:
-            connection.execute(
-                """INSERT INTO source_imports (
+            with connection.transaction():
+                connection.execute(
+                    """INSERT INTO tenant_lifecycle_controls (user_id) VALUES (%s)
+                       ON CONFLICT DO NOTHING""", (user_id,),
+                )
+                connection.execute(
+                    """INSERT INTO source_imports (
                     user_id, source_import_id, source_type, source_content_hash,
                     consent_record_id, consent_version, consent_scope_ids, consent_status,
                     status, observed_at, recorded_at, source_locator, parser_name,
@@ -116,7 +122,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                     "failure_code" in expired_record,
                     expired_record["schema_version"],
                 ),
-            )
+                )
         return expired_record
 
     def _age_import_for_read_fence_test(self, user_id: str, source_import_id: str) -> None:
@@ -574,6 +580,93 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                         (self.user_id, first["job_ids"][0]),
                     )
 
+    def test_import_status_updated_at_tracks_progress_lifecycle_and_fences(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc090",
+            request_key="status-updated-at-active",
+        )
+        initial = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(initial["status"], "processing")
+        self.assertIsInstance(initial["updated_at"], datetime)
+
+        sleep(0.01)
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE import_job_outcomes SET accepted_count = 4, updated_at = clock_timestamp()
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                )
+                outcome_updated_at = connection.execute(
+                    """SELECT max(updated_at) FROM import_job_outcomes
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                ).fetchone()[0]
+        sleep(0.01)
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE conversation_jobs SET updated_at = clock_timestamp()
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                )
+                job_updated_at = connection.execute(
+                    """SELECT max(updated_at) FROM conversation_jobs
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                ).fetchone()[0]
+        progress = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(progress["counts"]["accepted"], 4)
+        self.assertGreater(job_updated_at, outcome_updated_at)
+        self.assertEqual(progress["updated_at"], job_updated_at)
+        self.assertGreater(progress["updated_at"], initial["updated_at"])
+
+        self.storage.request_import_deletion(self.user_id, accepted["source_import_id"])
+        deleted_status = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(deleted_status["status"], "deletion_pending")
+        self.assertEqual(deleted_status["counts"], {
+            "accepted": 0, "rejected": 0, "unsupported": 0, "quarantined": 0,
+        })
+        self.assertTrue(all(value == 0 for value in deleted_status["job_state_counts"].values()))
+        self.assertEqual(deleted_status["safe_error_categories"], [])
+        with psycopg.connect(DATABASE_URL) as connection:
+            parent_updated_at = connection.execute(
+                """SELECT updated_at FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s""",
+                (self.user_id, accepted["source_import_id"]),
+            ).fetchone()[0]
+        self.assertEqual(deleted_status["updated_at"], parent_updated_at)
+
+        expired = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc091",
+            request_key="status-updated-at-expired",
+        )
+        self._age_import_for_read_fence_test(self.user_id, expired["source_import_id"])
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("ALTER TABLE source_imports DISABLE TRIGGER source_import_updated_at")
+                connection.execute(
+                    """UPDATE source_imports SET updated_at = retention_due_at - interval '1 second'
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, expired["source_import_id"]),
+                )
+                connection.execute("ALTER TABLE source_imports ENABLE TRIGGER source_import_updated_at")
+                retention_due_at = connection.execute(
+                    """SELECT retention_due_at FROM source_imports
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, expired["source_import_id"]),
+                ).fetchone()[0]
+        expired_status = self.storage.get_import_status(self.user_id, expired["source_import_id"])
+        self.assertEqual(expired_status["status"], "deletion_pending")
+        self.assertEqual(expired_status["counts"], {
+            "accepted": 0, "rejected": 0, "unsupported": 0, "quarantined": 0,
+        })
+        self.assertTrue(all(value == 0 for value in expired_status["job_state_counts"].values()))
+        self.assertEqual(expired_status["safe_error_categories"], [])
+        self.assertGreaterEqual(expired_status["updated_at"], retention_due_at)
+
     def test_leased_source_hash_is_tenant_and_lease_fenced(self):
         accepted = self._accept_import(
             import_id="0196f456-789a-7123-8123-456789abc085",
@@ -681,6 +774,53 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.assertTrue(all(count == 0 for count in status["job_state_counts"].values()))
         self.assertEqual(status["safe_error_categories"], [])
 
+    def test_import_acceptance_receipt_is_minimal_and_fenced(self):
+        self.assertIsNone(
+            self.storage.get_import_acceptance_receipt(
+                self.user_id, "0196f456-789a-7123-8123-456789abc090"
+            )
+        )
+        active = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc088",
+            request_key="acceptance-receipt-active",
+            job_key="acceptance-receipt-active",
+        )
+        receipt = self.storage.get_import_acceptance_receipt(
+            self.user_id, active["source_import_id"]
+        )
+        self.assertEqual(set(receipt), {
+            "source_import_id", "job_id", "status", "consent_version", "schema_version", "accepted_at",
+        })
+        self.assertEqual(receipt["source_import_id"], active["source_import_id"])
+        self.assertEqual(receipt["job_id"], active["job_ids"][0])
+        self.assertEqual(receipt["status"], "processing")
+        self.assertEqual(receipt["consent_version"], self.records["source_import"]["consent_version"])
+        self.assertEqual(receipt["schema_version"], "1")
+        self.assertEqual(
+            receipt["accepted_at"],
+            self.storage.get_import_lifecycle(self.user_id, active["source_import_id"])["accepted_at"],
+        )
+        self.assertIsNone(
+            self.storage.get_import_acceptance_receipt(
+                self.other_user_id, active["source_import_id"]
+            )
+        )
+
+        self.storage.request_import_deletion(self.user_id, active["source_import_id"])
+        self.assertIsNone(
+            self.storage.get_import_acceptance_receipt(self.user_id, active["source_import_id"])
+        )
+
+        expired = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc089",
+            request_key="acceptance-receipt-expired",
+            job_key="acceptance-receipt-expired",
+        )
+        self._age_import_for_read_fence_test(self.user_id, expired["source_import_id"])
+        self.assertIsNone(
+            self.storage.get_import_acceptance_receipt(self.user_id, expired["source_import_id"])
+        )
+
     def test_atomic_fanout_and_conversation_commit_redacts_quarantine_and_finishes_import(self):
         accepted = self._accept_import(
             import_id="0196f456-789a-7123-8123-456789abc081",
@@ -757,6 +897,208 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.assertEqual(row, ("synthetic-conversation-001", 99, "synthetic-test-v1", "assistant",
                                "unsupported_content_part", "image", 1))
 
+    def test_conversation_resume_after_interrupted_commit_has_no_duplicate_outputs(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc084",
+            request_key="resume-after-interrupted-commit",
+            job_key="resume-after-interrupted-commit",
+        )
+        ingest = self.storage.claim_next_job(self.user_id, "resume-test-worker")
+        conversation_ids = ["synthetic-resume-a", "synthetic-resume-b"]
+        child_ids = self.storage.fanout_import_job(
+            self.user_id,
+            ingest["job_id"],
+            ingest["lease_token"],
+            [
+                {
+                    "conversation_id": conversation_id,
+                    "job_type": "ingest_conversation",
+                    "job_version": "synthetic-v1",
+                    "idempotency_key": f"conversation:{conversation_id}",
+                }
+                for conversation_id in conversation_ids
+            ],
+        )
+        source_import = self.storage.get_source_import(self.user_id, accepted["source_import_id"])
+
+        def make_commit_payload(job, sequence):
+            message = copy.deepcopy(self.records["messages"][0])
+            message["message_id"] = f"0196f456-789a-7123-8123-456789abc0{85 + sequence}"
+            message["user_id"] = self.user_id
+            message["source_import_id"] = accepted["source_import_id"]
+            message["conversation_id"] = job["conversation_id"]
+            message["sequence"] = sequence
+            message["source_record_locator"]["conversation_id"] = job["conversation_id"]
+            message["source_record_locator"]["record_index"] = sequence
+            message["source_message_id"] = None
+            message["content_parts"][0]["text"] = (
+                "After my morning walk, I felt energized and want to do it again tomorrow."
+            )
+            message["content_digest"] = _message_digest(
+                message["original_role"], message["sequence"], message["content_parts"]
+            )
+            run, candidates, spans, _holds = DeterministicFixtureGenerator().generate_for_messages(
+                source_import,
+                [message],
+                id_factory=_uuid7,
+                started_at="2026-01-10T10:01:00Z",
+                finished_at="2026-01-10T10:01:00Z",
+            )
+            self.assertTrue(candidates)
+            for candidate in candidates:
+                candidate["candidate_status"] = "evidence_validated"
+                candidate["displayable"] = True
+            for span in spans:
+                span["attribution"] = {
+                    "start_offset": 0,
+                    "end_offset": len(message["content_parts"][0]["text"]),
+                    "role": "user",
+                    "kind": "user_authored",
+                    "adoption": "explicit",
+                    "adoption_scope": "surrounding_user_span",
+                }
+                span["validation_status"] = "valid"
+                span["attribution_status"] = "direct_evidence"
+                span["attribution_reason"] = "USER_AUTHORED_SPAN"
+                span["label_verification"] = "verified"
+            sidecar = {
+                "contract_version": "1",
+                "user_id": self.user_id,
+                "source_import_id": accepted["source_import_id"],
+                "message_id": message["message_id"],
+                "adapter_version": message["parser_version"],
+                "source_field_path": ["unknown"],
+                "raw_timestamp": None,
+                "status": "unknown",
+                "timezone_present": None,
+                "fractional_precision": None,
+                "parsed_instant": None,
+                "semantics_evidence_ref": None,
+            }
+            return message, sidecar, run, candidates, spans
+
+        def commit_payload(job, payload):
+            message, sidecar, run, candidates, spans = payload
+            return self.storage.commit_conversation_job(
+                self.user_id,
+                job["job_id"],
+                job["lease_token"],
+                messages=[message],
+                source_time_sidecars=[sidecar],
+                quarantines=[],
+                counts={"accepted": 1, "rejected": 0, "unsupported": 0, "quarantined": 0},
+                extraction_run=run,
+                observation_candidates=candidates,
+                evidence_spans=spans,
+            )
+
+        first_job = self.storage.claim_next_job(self.user_id, "resume-test-worker")
+        first_payload = make_commit_payload(first_job, 0)
+        first_result = commit_payload(first_job, first_payload)
+        self.assertEqual(first_result["job_state"], "succeeded")
+
+        interrupted_job = self.storage.claim_next_job(self.user_id, "resume-test-worker", lease_seconds=60)
+        self.assertIn(interrupted_job["job_id"], child_ids)
+        self.assertNotEqual(interrupted_job["job_id"], first_job["job_id"])
+        interrupted_payload = make_commit_payload(interrupted_job, 1)
+
+        function_name = "eidos_test_interrupt_observation_commit"
+        trigger_name = "eidos_test_interrupt_observation_commit_trigger"
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute(
+                f"""CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        RAISE EXCEPTION 'SYNTHETIC_WORKER_INTERRUPTED_BEFORE_COMMIT'
+                            USING ERRCODE = 'check_violation';
+                    END; $$"""
+            )
+            connection.execute(
+                f"""CREATE TRIGGER {trigger_name} BEFORE INSERT ON observation_candidates
+                    FOR EACH ROW EXECUTE FUNCTION {function_name}()"""
+            )
+        try:
+            with self.assertRaisesRegex(CheckViolation, "SYNTHETIC_WORKER_INTERRUPTED_BEFORE_COMMIT"):
+                commit_payload(interrupted_job, interrupted_payload)
+        finally:
+            with psycopg.connect(DATABASE_URL) as connection:
+                connection.execute(f"DROP TRIGGER IF EXISTS {trigger_name} ON observation_candidates")
+                connection.execute(f"DROP FUNCTION IF EXISTS {function_name}()")
+
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                interrupted_counts = connection.execute(
+                    """SELECT
+                         (SELECT count(*) FROM messages WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM message_source_time_sidecars WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM extraction_runs WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM observation_candidates WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM evidence_spans WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT sum(accepted_count) FROM import_job_outcomes
+                            WHERE user_id = %s AND source_import_id = %s)""",
+                    (self.user_id, accepted["source_import_id"]) * 6,
+                ).fetchone()
+        first_candidates = len(first_payload[3])
+        first_spans = len(first_payload[4])
+        self.assertEqual(interrupted_counts, (1, 1, 1, first_candidates, first_spans, 1))
+
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE conversation_jobs SET lease_expires_at = clock_timestamp() - interval '1 second'
+                       WHERE user_id = %s AND job_id = %s""",
+                    (self.user_id, interrupted_job["job_id"]),
+                )
+        reclaimed_job = self.storage.claim_next_job(self.user_id, "resume-test-worker")
+        self.assertEqual(reclaimed_job["job_id"], interrupted_job["job_id"])
+        self.assertEqual(reclaimed_job["attempts"], 2)
+        self.assertNotEqual(reclaimed_job["lease_token"], interrupted_job["lease_token"])
+        resumed_payload = tuple(interrupted_payload)
+        commit_payload(reclaimed_job, resumed_payload)
+
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                final_counts = connection.execute(
+                    """SELECT
+                         (SELECT count(*) FROM messages WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM messages WHERE user_id = %s AND source_import_id = %s AND conversation_id = %s),
+                         (SELECT count(*) FROM messages WHERE user_id = %s AND source_import_id = %s AND conversation_id = %s),
+                         (SELECT count(*) FROM message_source_time_sidecars WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM extraction_runs WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM observation_candidates WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM evidence_spans WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT sum(accepted_count) FROM import_job_outcomes
+                            WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM conversation_jobs WHERE user_id = %s AND source_import_id = %s
+                            AND job_type = 'ingest_conversation' AND state = 'succeeded')""",
+                    (
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"], first_job["conversation_id"],
+                        self.user_id, accepted["source_import_id"], interrupted_job["conversation_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                    ),
+                ).fetchone()
+        self.assertEqual(
+            final_counts,
+            (
+                2, 1, 1, 2, 2,
+                len(first_payload[3]) + len(interrupted_payload[3]),
+                len(first_payload[4]) + len(interrupted_payload[4]),
+                2, 2,
+            ),
+        )
+        status = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(status["counts"]["accepted"], 2)
+        self.assertEqual(status["job_state_counts"]["succeeded"], 3)
+        self.assertEqual(status["job_state_counts"]["running"], 0)
+
     def test_fanout_and_commit_reject_stale_leases(self):
         accepted = self._accept_import(
             import_id="0196f456-789a-7123-8123-456789abc082",
@@ -811,19 +1153,17 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             with psycopg.connect(DATABASE_URL) as lock_connection:
                 with lock_connection.transaction():
                     lock_connection.execute(
-                        """SELECT 1 FROM source_imports
-                           WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
-                        (self.user_id, accepted["source_import_id"]),
+                        "SELECT 1 FROM tenant_lifecycle_controls WHERE user_id=%s FOR UPDATE", (self.user_id,)
                     )
                     deletion_future = executor.submit(
                         self.storage.request_import_deletion,
                         self.user_id, accepted["source_import_id"],
                     )
-                    self._wait_for_blocked_statement("UPDATE source_imports SET status = 'deletion_pending'")
+                    self._wait_for_blocked_statement("SELECT lifecycle_epoch")
                     status_future = executor.submit(
                         self.storage.get_import_status, self.user_id, accepted["source_import_id"]
                     )
-                    self._wait_for_blocked_statement("SELECT status")
+                    self._wait_for_blocked_statement("SELECT lifecycle_epoch")
             deletion_future.result(timeout=5)
             status = status_future.result(timeout=5)
         self.assertEqual(status["status"], "deletion_pending")
@@ -848,6 +1188,9 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             with psycopg.connect(DATABASE_URL) as lock_connection:
                 with lock_connection.transaction():
                     lock_connection.execute(
+                        "SELECT 1 FROM tenant_lifecycle_controls WHERE user_id=%s FOR UPDATE", (self.user_id,)
+                    )
+                    lock_connection.execute(
                         """SELECT 1 FROM source_imports
                            WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
                         (self.user_id, accepted["source_import_id"]),
@@ -867,7 +1210,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                     status_future = executor.submit(
                         self.storage.get_import_status, self.user_id, accepted["source_import_id"]
                     )
-                    self._wait_for_blocked_statement("SELECT status")
+                    self._wait_for_blocked_statement("SELECT lifecycle_epoch")
             status = status_future.result(timeout=5)
         self.assertEqual(status["status"], "deletion_pending")
         self.assertEqual(status["counts"]["accepted"], 0)
@@ -1074,12 +1417,11 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             with psycopg.connect(DATABASE_URL) as lock_connection:
                 with lock_connection.transaction():
                     lock_connection.execute(
-                        """SELECT 1 FROM source_imports
-                           WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
-                        (self.user_id, source_import_id),
+                        "SELECT 1 FROM tenant_lifecycle_controls WHERE user_id=%s FOR UPDATE",
+                        (self.user_id,),
                     )
                     insert_future = executor.submit(self.storage.create_message, self.user_id, message)
-                    self._wait_for_blocked_statement("INSERT INTO messages")
+                    self._wait_for_blocked_statement("SELECT lifecycle_epoch")
                     job_future = executor.submit(
                         self.storage.enqueue_conversation_job,
                         self.user_id, source_import_id,
@@ -1087,7 +1429,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                         job_type="ingest_conversation", job_version="synthetic-v1",
                         idempotency_key="retention-race-job",
                     )
-                    self._wait_for_blocked_statement("SELECT status FROM source_imports")
+                    self._wait_for_blocked_statement("SELECT lifecycle_epoch")
                     while True:
                         expired = lock_connection.execute(
                             "SELECT clock_timestamp() >= %s", (due_at,)
@@ -1158,6 +1500,268 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             other_import["status"],
         )
 
+    def test_tenant_deletion_fence_is_idempotent_fail_closed_and_purges_only_after_proofs(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc097",
+            request_key="tenant-delete-source-key",
+        )
+        queued_event = self.storage.claim_next_outbox_event(self.user_id, "active-worker")
+        self.assertEqual(queued_event["event_type"], "conversation_job_queued")
+        source_import = self.storage.get_source_import(self.user_id, accepted["source_import_id"])
+        self.assertIsNotNone(source_import)
+        terminal = self._insert_expired_import(
+            self.records["source_import"] | {
+                "source_import_id": "0196f456-789a-7123-8123-456789abc105"
+            }, self.user_id,
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            connection.execute(
+                """INSERT INTO import_deletion_steps (user_id, source_import_id, step_name)
+                   SELECT %s, %s, step_name FROM unnest(ARRAY[
+                       'postgres_rows','live_index_cache','object_versions','provider_copies','backups'
+                   ]::text[]) AS step_name
+                   ON CONFLICT DO NOTHING""",
+                (self.user_id, terminal["source_import_id"]),
+            )
+            connection.execute(
+                """UPDATE import_deletion_steps SET state='verified',
+                          evidence_ref='synthetic-evidence-' || step_name,
+                          result_code='PURGE_CONFIRMED'
+                   WHERE user_id=%s AND source_import_id=%s""",
+                (self.user_id, terminal["source_import_id"]),
+            )
+            connection.execute(
+                "UPDATE source_imports SET status='deletion_pending' WHERE user_id=%s AND source_import_id=%s",
+                (self.user_id, terminal["source_import_id"]),
+            )
+            connection.execute(
+                "UPDATE source_imports SET status='deleted' WHERE user_id=%s AND source_import_id=%s",
+                (self.user_id, terminal["source_import_id"]),
+            )
+        digest = hashlib.sha256(b"synthetic-delete-request").hexdigest()
+        operation = self.storage.begin_tenant_deletion(
+            self.user_id, idempotency_key="delete-key-a", request_digest=digest
+        )
+        replay = self.storage.begin_tenant_deletion(
+            self.user_id, idempotency_key="delete-key-a", request_digest=digest
+        )
+        self.assertEqual(operation, replay)
+        # Supplying a PostgreSQL proof first cannot bypass outstanding external
+        # store proofs or purge tenant rows prematurely.
+        self.assertFalse(self.storage.complete_tenant_deletion_store(
+            self.user_id, "postgres_rows", evidence_ref="evidence:postgres_rows:early-proof",
+            result_code="PURGED",
+        ))
+        self.assertIsNotNone(self.storage.get_tenant_deletion(self.user_id))
+        self.assertIsNone(self.storage.get_source_import(self.user_id, accepted["source_import_id"]))
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM source_imports WHERE user_id=%s", (self.user_id,)
+            ).fetchone()[0], 2)
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            self.assertEqual(connection.execute(
+                "SELECT status FROM source_imports WHERE user_id=%s AND source_import_id=%s",
+                (self.user_id, terminal["source_import_id"]),
+            ).fetchone()[0], "deleted")
+        self.assertEqual(operation, self.storage.begin_tenant_deletion(
+            self.user_id, idempotency_key="delete-key-b", request_digest=hashlib.sha256(b"other").hexdigest()
+        ))
+        with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            self.storage.begin_tenant_deletion(
+                self.user_id, idempotency_key="delete-key-a", request_digest=hashlib.sha256(b"changed").hexdigest()
+            )
+        self.assertIsNone(self.storage.get_import_status(self.user_id, accepted["source_import_id"]))
+        self.assertIsNone(self.storage.get_source_import(self.user_id, accepted["source_import_id"]))
+        self.assertIsNone(self.storage.get_import_acceptance_receipt(self.user_id, accepted["source_import_id"]))
+        self.assertIsNone(self.storage.get_message(self.user_id, self.records["messages"][0]["message_id"]))
+        self.assertEqual(self.storage.list_messages(self.user_id, accepted["source_import_id"]), [])
+        self.assertIsNone(self.storage.get_extraction_run(self.user_id, self.records["extraction_run"]["extraction_run_id"]))
+        self.assertIsNone(self.storage.get_observation_candidate(self.user_id, self.records["observation_candidates"][0]["observation_candidate_id"]))
+        self.assertIsNone(self.storage.get_evidence_span(self.user_id, self.records["evidence_spans"][0]["evidence_span_id"]))
+        self.assertIsNone(self.storage.get_user_annotation(self.user_id, self.records["user_annotations"][0]["user_annotation_id"]))
+        with self.assertRaisesRegex(RecordConflict, "TENANT_DATA_DISABLED"):
+            self.storage.claim_next_job(self.user_id, "disabled-tenant-worker")
+        deletion_event = self.storage.claim_next_outbox_event(self.user_id, "disabled-tenant-worker")
+        self.assertEqual(deletion_event["event_type"], "deletion_requested")
+        self.storage.mark_outbox_delivered(
+            self.user_id, deletion_event["event_id"], deletion_event["lease_token"]
+        )
+        with self.assertRaisesRegex(RecordConflict, "TENANT_DATA_DISABLED"):
+            self.storage.mark_outbox_delivered(
+                self.user_id, queued_event["event_id"], queued_event["lease_token"]
+            )
+        message = copy.deepcopy(self.records["messages"][0])
+        with self.assertRaisesRegex(RecordConflict, "TENANT_DATA_DISABLED"):
+            self.storage.create_message(self.user_id, message)
+        with self.assertRaisesRegex(RecordConflict, "TENANT_DATA_DISABLED"):
+            self._accept_import(
+                import_id="0196f456-789a-7123-8123-456789abc099",
+                request_key="tenant-delete-blocked-acceptance",
+            )
+
+        with self.assertRaisesRegex(StorageValidationError, "INVALID_TENANT_DELETE_PROOF"):
+            self.storage.complete_tenant_deletion_store(
+                self.user_id, "live_index_cache", evidence_ref="https://example.invalid/private-file",
+                result_code="PURGED",
+            )
+        with self.assertRaisesRegex(StorageValidationError, "INVALID_TENANT_DELETE_PROOF"):
+            self.storage.complete_tenant_deletion_store(
+                self.user_id, "live_index_cache", evidence_ref="evidence:live_index_cache:ok",
+                result_code="provider error: raw text",
+            )
+        for store in ("live_index_cache", "object_versions", "provider_copies"):
+            self.assertFalse(self.storage.complete_tenant_deletion_store(
+                self.user_id, store, evidence_ref=f"evidence:{store}:synthetic-proof", result_code="PURGED"
+            ))
+        self.assertTrue(self.storage.complete_tenant_deletion_store(
+            self.user_id, "backups", evidence_ref="evidence:backups:synthetic-proof", result_code="PURGED"
+        ))
+        self.assertIsNone(self.storage.get_tenant_deletion(self.user_id))
+        consent_args = {
+            "consent_record_id": "0196f456-789a-7123-8123-456789abc100",
+            "consent_version": "synthetic-consent-v2",
+            "consent_scope_ids": ["synthetic_fixture_processing"],
+            "idempotency_key": "reactivate-key-a",
+            "request_digest": hashlib.sha256(b"synthetic-reactivation").hexdigest(),
+            "authenticated": True,
+        }
+        activated = self.storage.reactivate_tenant(self.user_id, **consent_args)
+        self.assertEqual(activated, {"state": "active", "lifecycle_epoch": 2, "replayed": False})
+
+        with self.assertRaisesRegex(RecordNotFound, "TENANT_DELETE_NOT_PENDING"):
+            self.storage.complete_tenant_deletion_store(
+                self.user_id, "backups", evidence_ref="evidence:backups:late-retry", result_code="PURGED"
+            )
+        self.assertIsNone(self.storage.get_tenant_deletion(self.user_id))
+        self.assertIsNone(self.storage.get_import_status(self.user_id, accepted["source_import_id"]))
+        with psycopg.connect(DATABASE_URL) as connection:
+            state = connection.execute(
+                """SELECT lifecycle_epoch, data_disabled, deletion_operation_id,
+                          deletion_key_digest, deletion_request_digest, reactivation_key_digest,
+                          reactivation_consent_id FROM tenant_lifecycle_controls
+                   WHERE user_id=%s""", (self.user_id,),
+            ).fetchone()
+            self.assertEqual((state[0], state[1], state[2], state[3], state[4], state[6]),
+                         (2, False, None, None, None, UUID(consent_args["consent_record_id"])))
+            self.assertIsNotNone(state[5])
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM source_imports WHERE user_id=%s", (self.user_id,)
+            ).fetchone()[0], 0)
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM tenant_deletion_store_proofs WHERE user_id=%s", (self.user_id,)
+            ).fetchone()[0], 0)
+        with self.assertRaisesRegex(RecordNotFound, "TENANT_DELETE_NOT_PENDING"):
+            self.storage.complete_tenant_deletion_store(
+                self.user_id, "backups", evidence_ref="evidence:backups:late-retry", result_code="PURGED"
+            )
+        with psycopg.connect(DATABASE_URL) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM tenant_deletion_store_proofs WHERE user_id=%s", (self.user_id,)
+            ).fetchone()[0], 0)
+        activated = self.storage.reactivate_tenant(self.user_id, **consent_args)
+        self.assertEqual(activated, {"state": "active", "lifecycle_epoch": 2, "replayed": True})
+        self.assertEqual(self.storage.reactivate_tenant(self.user_id, **consent_args),
+                         {"state": "active", "lifecycle_epoch": 2, "replayed": True})
+        with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            self.storage.reactivate_tenant(self.user_id, **(consent_args | {
+                "request_digest": hashlib.sha256(b"changed-reactivation").hexdigest()
+            }))
+        self.assertEqual(self.storage.reactivate_tenant(self.user_id, **(consent_args | {
+            "idempotency_key": "reactivate-key-b",
+            "consent_record_id": "0196f456-789a-7123-8123-456789abc101",
+        })), {"state": "active", "lifecycle_epoch": 2, "replayed": False})
+        next_epoch_record = copy.deepcopy(self.records["source_import"])
+        next_epoch_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc096"
+        self.assertEqual(
+            self.storage.create_source_import(self.user_id, next_epoch_record)["source_import_id"],
+            next_epoch_record["source_import_id"],
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            consent_state = connection.execute(
+                """SELECT reactivation_key_digest, reactivation_consent_id,
+                          reactivation_consent_version, reactivation_consent_scopes
+                   FROM tenant_lifecycle_controls WHERE user_id=%s""", (self.user_id,),
+            ).fetchone()
+        self.assertEqual(consent_state[1:], (
+            UUID(consent_args["consent_record_id"]), consent_args["consent_version"], consent_args["consent_scope_ids"]
+        ))
+        self.assertIsNotNone(consent_state[0])
+        # A new deletion fence clears the minimal prior reactivation proof.
+        self.storage.begin_tenant_deletion(
+            self.user_id, idempotency_key="delete-next-epoch",
+            request_digest=hashlib.sha256(b"delete-next-epoch").hexdigest(),
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT reactivation_key_digest, reactivation_consent_id FROM tenant_lifecycle_controls WHERE user_id=%s",
+                (self.user_id,),
+            ).fetchone(), (None, None))
+
+    def test_tenant_fence_serializes_acceptance_without_lock_inversion(self):
+        records = self.records
+        import_record = copy.deepcopy(records["source_import"])
+        import_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc098"
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc098",
+            request_key="race-accept",
+        )
+        messages = []
+        for original in records["messages"]:
+            message = copy.deepcopy(original)
+            message["source_import_id"] = import_record["source_import_id"]
+            messages.append(message)
+            self.storage.create_message(self.user_id, message)
+        run = copy.deepcopy(records["extraction_run"])
+        run["source_import_id"] = accepted["source_import_id"]
+        run["idempotency_key"]["source_import_id"] = accepted["source_import_id"]
+        self.storage.create_or_get_extraction_run(self.user_id, run)
+        candidate = copy.deepcopy(records["observation_candidates"][0])
+        candidate["source_import_id"] = accepted["source_import_id"]
+        candidate["extraction_run_id"] = run["extraction_run_id"]
+        self.storage.create_observation_candidate(self.user_id, candidate)
+        evidence = copy.deepcopy(records["evidence_spans"][0])
+        evidence["source_import_id"] = accepted["source_import_id"]
+        self.storage.create_evidence_span(self.user_id, evidence)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            with psycopg.connect(DATABASE_URL) as lock_connection:
+                with lock_connection.transaction():
+                    lock_connection.execute(
+                        "SELECT 1 FROM tenant_lifecycle_controls WHERE user_id=%s FOR UPDATE", (self.user_id,)
+                    )
+                    deletion_future = executor.submit(
+                        self.storage.begin_tenant_deletion,
+                        self.user_id,
+                        idempotency_key="race-delete",
+                        request_digest=hashlib.sha256(b"race").hexdigest(),
+                    )
+                    self._wait_for_blocked_statement("SELECT lifecycle_epoch")
+                    read_future = executor.submit(
+                        self.storage.get_evidence_span,
+                        self.user_id,
+                        evidence["evidence_span_id"],
+                    )
+                    self._wait_for_blocked_statement("SELECT lifecycle_epoch")
+            control = deletion_future.result(timeout=5)
+            read_result = read_future.result(timeout=5)
+        self.assertEqual(control["state"], "pending")
+        self.assertIsNone(read_result)
+        self.assertIsNone(self.storage.get_import_status(self.user_id, accepted["source_import_id"]))
+        self.assertIsNone(self.storage.get_message(self.user_id, records["messages"][0]["message_id"]))
+        self.assertIsNone(self.storage.get_observation_candidate(self.user_id, candidate["observation_candidate_id"]))
+        self.assertIsNone(self.storage.get_user_annotation(self.user_id, records["user_annotations"][0]["user_annotation_id"]))
+        self.assertEqual(control, self.storage.begin_tenant_deletion(
+            self.user_id, idempotency_key="join-delete", request_digest=hashlib.sha256(b"join").hexdigest()
+        ))
+        with self.assertRaisesRegex(RecordConflict, "TENANT_DATA_DISABLED"):
+            self._accept_import(
+                import_id="0196f456-789a-7123-8123-456789abc099",
+                request_key="race-accept-after-fence",
+            )
+
     def test_consent_revocation_fences_only_imports_referencing_that_consent(self):
         first = self.storage.create_source_import(self.user_id, self.records["source_import"])
         second_record = copy.deepcopy(self.records["source_import"])
@@ -1201,6 +1805,143 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             self.storage.get_import_lifecycle(self.user_id, source_import["source_import_id"])["status"],
             "deleted",
         )
+
+    def test_tenant_pending_per_import_worker_can_finish_only_with_all_proofs(self):
+        source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        self.storage.request_import_deletion(self.user_id, source_import["source_import_id"])
+        steps = self.storage.get_deletion_manifest(self.user_id, source_import["source_import_id"])
+        self.storage.begin_tenant_deletion(
+            self.user_id,
+            idempotency_key="tenant-with-import-worker",
+            request_digest=hashlib.sha256(b"tenant-with-import-worker").hexdigest(),
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute(
+                "SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,)
+            )
+            connection.execute(
+                """INSERT INTO import_deletion_steps (user_id, source_import_id, step_name)
+                   VALUES (%s,%s,'postgres_rows') ON CONFLICT DO NOTHING""",
+                (self.user_id, source_import["source_import_id"]),
+            )
+        with self.assertRaisesRegex(CheckViolation, "DELETION_EVIDENCE_INCOMPLETE"):
+            with psycopg.connect(DATABASE_URL) as connection:
+                connection.execute(
+                    "UPDATE source_imports SET status='deleted' WHERE user_id=%s AND source_import_id=%s",
+                    (self.user_id, source_import["source_import_id"]),
+                )
+        self.assertEqual(self.storage.get_deletion_manifest(self.user_id, source_import["source_import_id"]), [])
+        for step in steps:
+            self.storage.record_deletion_step(
+                self.user_id, source_import["source_import_id"], step["step_name"], state="verified",
+                evidence_ref="synthetic-evidence-" + step["step_name"], result_code="PURGE_CONFIRMED",
+            )
+        self.storage.finalize_import_deletion(self.user_id, source_import["source_import_id"])
+        with psycopg.connect(DATABASE_URL) as connection:
+            state = connection.execute(
+                "SELECT status FROM source_imports WHERE user_id=%s AND source_import_id=%s",
+                (self.user_id, source_import["source_import_id"]),
+            ).fetchone()[0]
+        self.assertEqual(state, "deleted")
+
+    def test_tenant_delete_preserves_terminal_import_and_seeds_all_pending_steps(self):
+        active = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        terminal_record = copy.deepcopy(self.records["source_import"])
+        terminal_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc106"
+        terminal = self.storage.create_source_import(self.user_id, terminal_record)
+        self.storage.request_import_deletion(self.user_id, terminal["source_import_id"])
+        for step in self.storage.get_deletion_manifest(self.user_id, terminal["source_import_id"]):
+            self.storage.record_deletion_step(
+                self.user_id, terminal["source_import_id"], step["step_name"], state="verified",
+                evidence_ref="synthetic-evidence-" + step["step_name"], result_code="PURGE_CONFIRMED",
+            )
+        self.storage.finalize_import_deletion(self.user_id, terminal["source_import_id"])
+        self.storage.begin_tenant_deletion(
+            self.user_id, idempotency_key="mixed-tenant-delete",
+            request_digest=hashlib.sha256(b"mixed-tenant-delete").hexdigest(),
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            statuses = dict(connection.execute(
+                "SELECT source_import_id::text,status FROM source_imports WHERE user_id=%s", (self.user_id,)
+            ).fetchall())
+            self.assertEqual(statuses[active["source_import_id"]], "deletion_pending")
+            self.assertEqual(statuses[terminal["source_import_id"]], "deleted")
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM import_deletion_steps WHERE user_id=%s AND source_import_id=%s",
+                (self.user_id, active["source_import_id"]),
+            ).fetchone()[0], 5)
+        for store in ("live_index_cache", "object_versions", "provider_copies"):
+            self.assertFalse(self.storage.complete_tenant_deletion_store(
+                self.user_id, store, evidence_ref=f"evidence:{store}:mixed-proof", result_code="PURGED"
+            ))
+        self.assertTrue(self.storage.complete_tenant_deletion_store(
+            self.user_id, "backups", evidence_ref="evidence:backups:mixed-proof", result_code="PURGED"
+        ))
+        with psycopg.connect(DATABASE_URL) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM source_imports WHERE user_id=%s", (self.user_id,)
+            ).fetchone()[0], 0)
+
+    def test_tenant_delete_migration_backfill_fences_mixed_existing_rows(self):
+        active = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        terminal_record = copy.deepcopy(self.records["source_import"])
+        terminal_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc107"
+        terminal = self.storage.create_source_import(self.user_id, terminal_record)
+        self.storage.request_import_deletion(self.user_id, terminal["source_import_id"])
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            connection.execute("SELECT set_config('eidos.tenant_delete_transition','on',true)")
+            connection.execute("UPDATE import_deletion_steps SET state='verified',evidence_ref='synthetic-evidence',"
+                               "result_code='PURGE_CONFIRMED' WHERE user_id=%s AND source_import_id=%s",
+                               (self.user_id, terminal["source_import_id"]))
+            connection.execute("DROP TRIGGER source_imports_tenant_fence ON source_imports")
+            connection.execute("DROP TRIGGER source_import_lifecycle_guard ON source_imports")
+            connection.execute("DROP TRIGGER source_import_deletion_manifest ON source_imports")
+            connection.execute("DROP TRIGGER source_import_terminal_status_guard ON source_imports")
+            connection.execute("UPDATE source_imports SET status='deleted' WHERE user_id=%s AND source_import_id=%s",
+                               (self.user_id, terminal["source_import_id"]))
+            connection.execute("DROP TRIGGER tenant_delete_fence_guard ON tenant_lifecycle_controls")
+            connection.execute("DELETE FROM tenant_deletion_store_proofs WHERE user_id=%s", (self.user_id,))
+            connection.execute("DELETE FROM tenant_lifecycle_controls WHERE user_id=%s", (self.user_id,))
+            connection.execute("INSERT INTO tenant_lifecycle_controls(user_id) VALUES (%s)", (self.user_id,))
+            connection.execute("UPDATE tenant_lifecycle_controls SET data_disabled=true,deletion_state='pending',"
+                               "deletion_operation_id=eidos_uuid_v7(),deletion_key_digest=repeat('0',64),"
+                               "deletion_request_digest=repeat('0',64) WHERE user_id=%s", (self.user_id,))
+            connection.execute("UPDATE source_imports SET status='failed' WHERE user_id=%s AND source_import_id=%s",
+                               (self.user_id, active["source_import_id"]))
+            connection.execute("SELECT set_config('eidos.tenant_delete_transition','on',true)")
+            connection.execute("""UPDATE source_imports i SET status='deletion_pending'
+                FROM tenant_lifecycle_controls c WHERE c.user_id=i.user_id AND c.deletion_state='pending'
+                  AND i.status NOT IN ('deletion_pending','deleted')""")
+            connection.execute("INSERT INTO tenant_deletion_store_proofs(user_id,store_name) "
+                               "SELECT %s,name FROM unnest(ARRAY['postgres_rows','live_index_cache',"
+                               "'object_versions','provider_copies','backups']) name", (self.user_id,))
+            connection.execute("INSERT INTO import_deletion_steps(user_id,source_import_id,step_name) "
+                               "SELECT i.user_id,i.source_import_id,s.name FROM source_imports i "
+                               "JOIN tenant_lifecycle_controls c USING(user_id) CROSS JOIN "
+                               "unnest(ARRAY['postgres_rows','live_index_cache','object_versions',"
+                               "'provider_copies','backups']) s(name) WHERE c.deletion_state='pending' "
+                               "AND i.status='deletion_pending' ON CONFLICT DO NOTHING")
+            connection.execute("CREATE TRIGGER source_imports_tenant_fence BEFORE INSERT OR UPDATE ON source_imports "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_require_tenant_active_write()")
+            connection.execute("CREATE TRIGGER source_import_lifecycle_guard BEFORE UPDATE ON source_imports "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_guard_import_lifecycle()")
+            connection.execute("CREATE TRIGGER source_import_terminal_status_guard BEFORE UPDATE ON source_imports "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_guard_import_terminal_status()")
+            connection.execute("CREATE TRIGGER source_import_deletion_manifest AFTER UPDATE OF status ON source_imports "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_seed_deletion_steps()")
+            connection.execute("CREATE TRIGGER tenant_delete_fence_guard BEFORE UPDATE ON tenant_lifecycle_controls "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_guard_tenant_delete_fence()")
+            self.assertEqual(connection.execute("SELECT status FROM source_imports WHERE user_id=%s "
+                                                "AND source_import_id=%s", (self.user_id, active["source_import_id"])
+                                                ).fetchone()[0], "deletion_pending")
+            self.assertEqual(connection.execute("SELECT count(*) FROM import_deletion_steps WHERE user_id=%s "
+                                                "AND source_import_id=%s", (self.user_id, active["source_import_id"])
+                                                ).fetchone()[0], 5)
+            self.assertEqual(connection.execute("SELECT status FROM source_imports WHERE user_id=%s "
+                                                "AND source_import_id=%s", (self.user_id, terminal["source_import_id"])
+                                                ).fetchone()[0], "deleted")
 
     def test_jobs_outbox_retry_fencing_and_atomic_idempotency(self):
         source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
@@ -1246,6 +1987,52 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.assertEqual(UUID(event["event_id"]).version, 7)
         self.assertEqual(UUID(event["event_id"]).variant, RFC_4122)
         self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-worker"))
+
+    def test_deletion_fences_claimed_conversation_job_and_outbox_lease(self):
+        """Verify DB/worker guards; this cannot recall a payload already held by a relay."""
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc087",
+            request_key="deletion-after-outbox-claim",
+            job_key="deletion-after-outbox-claim",
+        )
+        ingest_job = self.storage.claim_next_job(self.user_id, "synthetic-delete-worker")
+        ingest_event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-delete-worker")
+        self.assertEqual(ingest_event["job_id"], ingest_job["job_id"])
+        self.storage.mark_outbox_delivered(
+            self.user_id, ingest_event["event_id"], ingest_event["lease_token"]
+        )
+
+        conversation_id = "synthetic-delete-race"
+        conversation_job_id = self.storage.fanout_import_job(
+            self.user_id,
+            ingest_job["job_id"],
+            ingest_job["lease_token"],
+            [{
+                "conversation_id": conversation_id,
+                "job_type": "ingest_conversation",
+                "job_version": "synthetic-v1",
+                "idempotency_key": "conversation:synthetic-delete-race",
+            }],
+        )[0]
+        conversation_job = self.storage.claim_next_job(self.user_id, "synthetic-delete-worker")
+        self.assertEqual(conversation_job["job_id"], conversation_job_id)
+        queued_event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-delete-worker")
+        self.assertEqual(queued_event["event_type"], "conversation_job_queued")
+        self.assertEqual(queued_event["job_id"], conversation_job_id)
+
+        self.storage.request_import_deletion(self.user_id, accepted["source_import_id"])
+
+        with self.assertRaisesRegex(RecordConflict, "JOB_DISPATCH_FENCED"):
+            self.storage.validate_job_dispatch(
+                self.user_id, conversation_job_id, conversation_job["lease_token"]
+            )
+        with self.assertRaisesRegex(RecordConflict, "OUTBOX_LEASE_FENCED"):
+            self.storage.mark_outbox_delivered(
+                self.user_id, queued_event["event_id"], queued_event["lease_token"]
+            )
+        self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-delete-worker"))
+        deletion_event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-delete-worker")
+        self.assertEqual(deletion_event["event_type"], "deletion_requested")
 
     def test_job_allows_five_retries_after_initial_attempt(self):
         source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
