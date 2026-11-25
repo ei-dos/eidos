@@ -1,4 +1,8 @@
-"""Application adapter for the synthetic ``/v1/imports`` resource."""
+"""Application adapter for the synthetic ``/v1/imports`` resource.
+
+The storage status contract exposes safe error categories but has no warning or
+retryability fields; this adapter intentionally does not invent or return them.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +25,7 @@ API_IMPORT_ROUTE = "/v1/imports"
 LEGACY_SYNTHETIC_ROUTE = "/synthetic-fixture-imports"
 ALLOWED_IMPORT_ROUTES = frozenset({API_IMPORT_ROUTE, LEGACY_SYNTHETIC_ROUTE})
 SAFE_IMPORT_STATUSES = frozenset({
-    "processing", "completed", "completed_with_errors", "failed", "cancelled",
+    "created", "validating", "processing", "completed", "completed_with_errors", "failed", "cancelled",
     "deletion_pending", "deleted",
 })
 SAFE_JOB_STATES = frozenset({
@@ -50,9 +54,9 @@ class ImportStorage(Protocol):
 
     def get_import_status(self, user_id: str, source_import_id: str) -> dict[str, Any] | None: ...
 
-    def get_import_lifecycle(self, user_id: str, source_import_id: str) -> dict[str, Any] | None: ...
-
-    def get_source_import(self, user_id: str, source_import_id: str) -> dict[str, Any] | None: ...
+    def get_import_acceptance_receipt(
+        self, user_id: str, source_import_id: str
+    ) -> dict[str, Any] | None: ...
 
 
 class _TrustedPrincipalResolver:
@@ -139,48 +143,33 @@ class ImportApplication:
             if str(error) == "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST":
                 return ApplicationResponse(409, {"error": "idempotency_conflict"})
             raise
-        disposition = accepted.get("disposition")
         import_id = accepted.get("source_import_id")
-        job_ids = accepted.get("job_ids")
-        status = accepted.get("import_status")
-        if (
-            disposition not in {"new", "replay"}
-            or not isinstance(import_id, str)
-            or not isinstance(job_ids, list)
-            or len(job_ids) != 1
-            or not isinstance(job_ids[0], str)
-            or status not in SAFE_IMPORT_STATUSES
-        ):
+        if accepted.get("disposition") not in {"new", "replay"} or not isinstance(import_id, str):
             raise ValueError("INVALID_IMPORT_ACCEPTANCE_RESULT")
-        if disposition == "replay":
-            current_status = self.storage.get_import_status(principal.tenant_id, import_id)
-            if current_status is None:
-                return ApplicationResponse(404, {"error": "not_found"})
-            if current_status.get("status") in {"deletion_pending", "deleted"}:
-                return ApplicationResponse(404, {"error": "not_found"})
-        lifecycle = self.storage.get_import_lifecycle(principal.tenant_id, import_id)
-        if not isinstance(lifecycle, Mapping) or lifecycle.get("status") in {"deletion_pending", "deleted"}:
+        receipt = self.storage.get_import_acceptance_receipt(principal.tenant_id, import_id)
+        if not isinstance(receipt, Mapping):
             return ApplicationResponse(404, {"error": "not_found"})
-        source_import = self.storage.get_source_import(principal.tenant_id, import_id)
-        if not isinstance(source_import, Mapping):
-            return ApplicationResponse(404, {"error": "not_found"})
-        consent_version = source_import.get("consent_version")
-        schema_version = source_import.get("schema_version")
+        receipt_import_id = receipt.get("source_import_id")
+        job_id = receipt.get("job_id")
+        status = receipt.get("status")
+        consent_version = receipt.get("consent_version")
+        schema_version = receipt.get("schema_version")
+        accepted_at = receipt.get("accepted_at")
         if (
+            receipt_import_id != import_id
+            or not isinstance(job_id, str)
+            or status not in SAFE_IMPORT_STATUSES
+            or
             not isinstance(consent_version, str) or not consent_version
             or not isinstance(schema_version, str) or not schema_version
+            or not isinstance(accepted_at, datetime)
+            or accepted_at.tzinfo is None
         ):
-            raise ValueError("IMPORT_RECEIPT_METADATA_UNAVAILABLE")
-        if not isinstance(lifecycle.get("accepted_at"), datetime):
-            raise ValueError("IMPORT_ACCEPTED_AT_UNAVAILABLE")
-        accepted_at = lifecycle["accepted_at"]
-        if accepted_at.tzinfo is None:
-            raise ValueError("IMPORT_ACCEPTED_AT_UNAVAILABLE")
+            return ApplicationResponse(404, {"error": "not_found"})
         accepted_at_value = accepted_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
         return ApplicationResponse(202, {
-            "source_import_id": import_id,
-            "job_id": job_ids[0],
-            "disposition": disposition,
+            "source_import_id": receipt_import_id,
+            "job_id": job_id,
             "status": status,
             "consent_version": consent_version,
             "accepted_at": accepted_at_value,

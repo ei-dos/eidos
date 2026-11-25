@@ -49,8 +49,8 @@ class Storage:
         self.imports = {}
         self.last_route = None
         self.receipt_reads = 0
-        self.lifecycle_reads = 0
-        self.lifecycle_status_override = None
+        self.receipt_status_override = None
+        self.expire_receipt = False
         self.hide_receipt = False
 
     def accept_import_and_enqueue_jobs(self, user_id, record, *, route, request_idempotency_key, jobs):
@@ -77,23 +77,22 @@ class Storage:
         }
         return result
 
-    def get_import_lifecycle(self, user_id, source_import_id):
-        self.lifecycle_reads += 1
-        stored = self.imports.get(source_import_id)
-        if stored is not None and self.lifecycle_status_override:
-            return stored | {"status": self.lifecycle_status_override}
-        return stored
-
-    def get_source_import(self, user_id, source_import_id):
+    def get_import_acceptance_receipt(self, user_id, source_import_id):
         self.receipt_reads += 1
         stored = self.imports.get(source_import_id)
-        if stored is None or self.hide_receipt:
+        if (
+            stored is None or self.hide_receipt or self.expire_receipt
+            or stored["status"] in {"deletion_pending", "deleted"}
+            or self.receipt_status_override in {"deletion_pending", "deleted"}
+        ):
             return None
         return {
             "source_import_id": source_import_id,
-            "user_id": user_id,
+            "job_id": "synthetic-job-id",
+            "status": self.receipt_status_override or stored["status"],
             "consent_version": stored["consent_version"],
             "schema_version": stored["schema_version"],
+            "accepted_at": stored["accepted_at"],
             "source_content_hash": "must-not-escape",
             "source_locator": "must-not-escape",
         }
@@ -125,23 +124,26 @@ class ImportApplicationTests(unittest.TestCase):
         body = archive()
         first = self.app.post_import(body, principal=PRINCIPAL, idempotency_key="same-key")
         self.assertEqual(first.status_code, 202)
-        self.assertEqual(first.body["disposition"], "new")
         self.assertEqual(first.body["accepted_at"], "2026-11-25T01:02:03Z")
         self.assertEqual(first.body["job_id"], "synthetic-job-id")
         self.assertEqual(first.body["consent_version"], "synthetic-v1")
         self.assertEqual(first.body["schema_version"], "1")
         self.assertNotIn("job_ids", first.body)
+        self.assertEqual(set(first.body), {
+            "source_import_id", "job_id", "status", "consent_version", "accepted_at", "schema_version",
+        })
+        self.assertEqual(self.storage.receipt_reads, 1)
         self.assertEqual(self.storage.last_route, API_IMPORT_ROUTE)
         self.assertNotIn("user_id", first.body)
         self.assertNotIn("source_content_hash", first.body)
 
         replay = self.app.post_import(body, principal=PRINCIPAL, idempotency_key="same-key")
         self.assertEqual(replay.status_code, 202)
-        self.assertEqual(replay.body["disposition"], "replay")
         self.assertEqual(replay.body["source_import_id"], first.body["source_import_id"])
         self.assertEqual(replay.body["accepted_at"], first.body["accepted_at"])
         self.assertEqual(replay.body["consent_version"], first.body["consent_version"])
         self.assertEqual(replay.body["schema_version"], first.body["schema_version"])
+        self.assertEqual(self.storage.receipt_reads, 2)
 
         mismatch = self.app.post_import(archive("changed"), principal=PRINCIPAL, idempotency_key="same-key")
         self.assertEqual(mismatch.status_code, 409)
@@ -149,12 +151,10 @@ class ImportApplicationTests(unittest.TestCase):
 
         self.storage.imports[first.body["source_import_id"]]["status"] = "deletion_pending"
         receipt_reads_before = self.storage.receipt_reads
-        lifecycle_reads_before = self.storage.lifecycle_reads
         fenced = self.app.post_import(body, principal=PRINCIPAL, idempotency_key="same-key")
         self.assertEqual(fenced.status_code, 404)
         self.assertEqual(fenced.body, {"error": "not_found"})
-        self.assertEqual(self.storage.receipt_reads, receipt_reads_before)
-        self.assertEqual(self.storage.lifecycle_reads, lifecycle_reads_before)
+        self.assertEqual(self.storage.receipt_reads, receipt_reads_before + 1)
 
         legacy = accept_synthetic_upload(
             body, trusted_host_context=PRINCIPAL, idempotency_key="same-key",
@@ -167,20 +167,26 @@ class ImportApplicationTests(unittest.TestCase):
     def test_lifecycle_fence_and_missing_safe_projection_return_generic_not_found(self):
         first = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="fence-key")
         import_id = first.body["source_import_id"]
-        self.storage.lifecycle_status_override = "deleted"
+        self.storage.receipt_status_override = "deleted"
         receipt_reads = self.storage.receipt_reads
         result = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="fence-key")
         self.assertEqual(result.status_code, 404)
         self.assertEqual(result.body, {"error": "not_found"})
-        self.assertEqual(self.storage.receipt_reads, receipt_reads)
+        self.assertEqual(self.storage.receipt_reads, receipt_reads + 1)
 
-        self.storage.lifecycle_status_override = None
+        self.storage.receipt_status_override = None
         self.storage.hide_receipt = True
         missing_projection = self.app.post_import(
             archive("same request"), principal=PRINCIPAL, idempotency_key="different-key"
         )
         self.assertEqual(missing_projection.status_code, 404)
         self.assertEqual(missing_projection.body, {"error": "not_found"})
+
+        self.storage.hide_receipt = False
+        self.storage.expire_receipt = True
+        expired = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="fence-key")
+        self.assertEqual(expired.status_code, 404)
+        self.assertEqual(expired.body, {"error": "not_found"})
 
     def test_get_projects_only_tenant_scoped_safe_fields(self):
         accepted = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="status-key")
