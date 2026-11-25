@@ -8,7 +8,7 @@ be injected by a separately reviewed integration.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
 from secrets import randbits
@@ -54,6 +54,7 @@ class AdaptedBatch:
 
     accepted_records: tuple[Mapping[str, Any], ...]
     rejected_count: int = 0
+    rejected_counts_by_conversation: Mapping[str, int] = field(default_factory=dict)
     unsupported_count: int = 0
     error_categories: tuple[str, ...] = ()
     warning_categories: tuple[str, ...] = ()
@@ -198,6 +199,10 @@ class SyntheticImportWorker:
     def process_ingest_job(self, user_id: str, job: Mapping[str, Any], archive_bytes: bytes) -> list[str]:
         job_id, token = job.get("job_id"), job.get("lease_token")
         self.storage.validate_job_dispatch(user_id, job_id, token)
+        expected_hash = self.storage.get_leased_job_source_hash(user_id, job_id, token)
+        actual_hash = "sha256:raw-v1:" + hashlib.sha256(archive_bytes).hexdigest()
+        if actual_hash != expected_hash:
+            raise ValueError("SOURCE_CONTENT_HASH_MISMATCH")
         batch = self.adapter.adapt(archive_bytes)
         if not _valid_batch(batch):
             raise ValueError("INVALID_ADAPTER_BATCH")
@@ -210,6 +215,10 @@ class SyntheticImportWorker:
     def process_conversation_job(self, user_id: str, job: Mapping[str, Any], archive_bytes: bytes) -> dict[str, Any]:
         job_id, token = job.get("job_id"), job.get("lease_token")
         self.storage.validate_job_dispatch(user_id, job_id, token)
+        expected_hash = self.storage.get_leased_job_source_hash(user_id, job_id, token)
+        actual_hash = "sha256:raw-v1:" + hashlib.sha256(archive_bytes).hexdigest()
+        if actual_hash != expected_hash:
+            raise ValueError("SOURCE_CONTENT_HASH_MISMATCH")
         batch = self.adapter.adapt(archive_bytes)
         conversation_id = job.get("conversation_id")
         accepted = [record for record in batch.accepted_records if record.get("conversation_id") == conversation_id]
@@ -221,9 +230,7 @@ class SyntheticImportWorker:
                                        observed_at=now, recorded_at=now) for record in accepted]
         sidecars = [_source_time_sidecar(record, message, tenant_id=user_id)
                     for record, message in zip(accepted, messages, strict=True)]
-        conversation_ids = sorted(set(batch.conversation_ids) | {str(record["conversation_id"]) for record in batch.accepted_records}
-                                  | {str(record["conversation_id"]) for record in batch.quarantined_records})
-        rejected_count = batch.rejected_count if conversation_ids and conversation_id == conversation_ids[0] else 0
+        rejected_count = batch.rejected_counts_by_conversation.get(conversation_id, 0)
         counts = {"accepted": len(messages), "rejected": rejected_count,
                   "unsupported": len(quarantined), "quarantined": len(quarantined)}
         return self.storage.commit_conversation_job(
@@ -296,6 +303,10 @@ def _valid_batch(batch: AdaptedBatch) -> bool:
         and isinstance(batch.rejected_count, int)
         and not isinstance(batch.rejected_count, bool)
         and batch.rejected_count >= 0
+        and isinstance(batch.rejected_counts_by_conversation, Mapping)
+        and all(isinstance(cid, str) and cid and isinstance(count, int) and not isinstance(count, bool) and count >= 0
+                for cid, count in batch.rejected_counts_by_conversation.items())
+        and sum(batch.rejected_counts_by_conversation.values()) == batch.rejected_count
         and isinstance(batch.unsupported_count, int)
         and not isinstance(batch.unsupported_count, bool)
         and batch.unsupported_count >= 0

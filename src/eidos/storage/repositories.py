@@ -849,6 +849,32 @@ class CanonicalStorage:
             if live is None or not all(live):
                 raise RecordConflict("JOB_DISPATCH_FENCED")
 
+    def get_leased_job_source_hash(self, user_id: str, job_id: str, lease_token: str) -> str:
+        """Return the accepted archive hash only while this tenant's job lease is live."""
+        _require_user(user_id)
+        _record_id({"job_id": job_id}, "job_id")
+        _internal_id(lease_token, "lease_token")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            row = connection.execute(
+                """SELECT i.source_content_hash, j.state, j.lease_token, i.status, i.consent_status
+                   FROM conversation_jobs j JOIN source_imports i
+                     ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
+                   WHERE j.user_id = %s AND j.job_id = %s AND j.lease_token = %s
+                   FOR UPDATE OF i, j""", (user_id, job_id, lease_token),
+            ).fetchone()
+            if row is None or row[1] != "running" or str(row[2]) != lease_token or row[3:] != ("processing", "verified"):
+                raise RecordConflict("JOB_DISPATCH_FENCED")
+            live = connection.execute(
+                """SELECT j.lease_expires_at > clock_timestamp(), i.retention_due_at > clock_timestamp()
+                   FROM conversation_jobs j JOIN source_imports i
+                     ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
+                   WHERE j.user_id = %s AND j.job_id = %s""", (user_id, job_id),
+            ).fetchone()
+            if live is None or not all(live):
+                raise RecordConflict("JOB_DISPATCH_FENCED")
+            return str(row[0])
+
     def commit_conversation_job(
         self, user_id: str, job_id: str, lease_token: str, *,
         messages: Sequence[Mapping[str, Any]],
@@ -866,6 +892,10 @@ class CanonicalStorage:
         if not isinstance(source_time_sidecars, Sequence) or isinstance(source_time_sidecars, (str, bytes)):
             raise StorageValidationError("INVALID_SOURCE_TIME_SIDECARS")
         sidecars = [_source_time_sidecar_record(user_id, item) for item in source_time_sidecars]
+        sidecar_ids = [item["message_id"] for item in sidecars]
+        message_ids_for_sidecars = [item["message_id"] for item in values]
+        if len(sidecar_ids) != len(set(sidecar_ids)) or set(sidecar_ids) != set(message_ids_for_sidecars):
+            raise StorageValidationError("SOURCE_TIME_SIDECARS_REQUIRED_FOR_MESSAGES")
         if not isinstance(quarantines, Sequence) or isinstance(quarantines, (str, bytes)):
             raise StorageValidationError("INVALID_QUARANTINES")
         allowed_reasons = {"unsupported_content_part"}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from io import BytesIO
 import json
+import hashlib
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -141,6 +142,13 @@ class FakeStorage:
     def validate_job_dispatch(self, user_id, job_id, token):
         self.calls.append(("dispatch_check", user_id, job_id, token))
 
+    def get_leased_job_source_hash(self, user_id, job_id, token):
+        self.calls.append(("source_hash", user_id, job_id, token))
+        for call in self.calls:
+            if call[0] == "accept":
+                return call[2]["source_content_hash"]
+        raise AssertionError("source import not accepted")
+
     def fanout_import_job(self, user_id, job_id, token, jobs):
         self.calls.append(("fanout", user_id, job_id, token, jobs))
         return ["child-job"]
@@ -177,6 +185,58 @@ class SyntheticImportCoordinatorTests(unittest.TestCase):
         self.assertNotIn("content_parts", commit["quarantines"][0])
         self.assertEqual(commit["source_time_sidecars"][0]["status"], "unknown")
         self.assertIsNone(commit["source_time_sidecars"][0]["raw_timestamp"])
+
+    def test_worker_rejects_archive_hash_mismatch_before_parsing(self):
+        events = []
+        adapter = RecordingSyntheticAdapter(events)
+        storage = FakeStorage()
+        archive = synthetic_archive()
+        accepted = accept_synthetic_upload(
+            archive, trusted_host_context=object(), idempotency_key="hash-check",
+            principal_resolver=FakePrincipalResolver(events), consent_verifier=FakeConsentVerifier(events),
+            adapter=adapter, storage=storage, preflight_limits=LIMITS,
+        )
+        worker = SyntheticImportWorker(storage, adapter)
+        job = {"job_id": "019b0000-0000-7000-8000-000000000001", "lease_token": "019b0000-0000-7000-8000-000000000002"}
+        with self.assertRaisesRegex(ValueError, "SOURCE_CONTENT_HASH_MISMATCH"):
+            worker.process_ingest_job("trusted-tenant", job, archive + b"tampered")
+        self.assertEqual(adapter.calls, 0)
+        self.assertFalse(any(call[0] == "fanout" for call in storage.calls))
+
+    def test_rejected_records_are_attributed_to_their_conversation(self):
+        payload = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+        first = payload["conversations"][0]
+        first["messages"].append({"role": "user", "unexpected_field": "private"})
+        second = {"conversation_id": "synthetic-conversation-adapter-002", "messages": [
+            {"role": "assistant", "unexpected_field": "also-private"},
+            {"role": "user", "content_parts": [{"type": "text", "text": "second convo"}]},
+        ]}
+        payload["conversations"].append(second)
+        data = json.dumps(payload).encode("utf-8")
+        buffer = BytesIO()
+        with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+            archive.writestr(SYNTHETIC_EXPORT_MEMBER, data)
+        adapter = SyntheticZipExportAdapter(LIMITS)
+        batch = adapter.adapt(buffer.getvalue())
+        self.assertEqual(batch.rejected_count, 2)
+        self.assertEqual(batch.rejected_counts_by_conversation, {
+            "synthetic-conversation-adapter-001": 1,
+            "synthetic-conversation-adapter-002": 1,
+        })
+        storage = FakeStorage()
+        storage.calls.append(("accept", "trusted-tenant", {
+            "source_import_id": SOURCE_IMPORT_ID,
+            "source_content_hash": "sha256:raw-v1:" + hashlib.sha256(buffer.getvalue()).hexdigest(),
+        }, {}))
+        worker = SyntheticImportWorker(storage, adapter)
+        for index, conversation_id in enumerate(batch.conversation_ids):
+            job = {"job_id": f"019b0000-0000-7000-8000-00000000000{index+1}",
+                   "lease_token": f"019b0000-0000-7000-8000-00000000001{index+1}",
+                   "source_import_id": SOURCE_IMPORT_ID, "conversation_id": conversation_id}
+            worker.process_conversation_job("trusted-tenant", job, buffer.getvalue())
+        counts = [call[4]["counts"]["rejected"] for call in storage.calls if call[0] == "commit"]
+        self.assertEqual(counts, [1, 1])
+        self.assertEqual(sum(counts), batch.rejected_count)
 
     def test_ordering_retry_mismatch_partial_summary_and_non_disclosure(self):
         archive = synthetic_archive()

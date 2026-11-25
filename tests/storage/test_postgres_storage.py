@@ -347,6 +347,34 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                         (self.user_id, first["job_ids"][0]),
                     )
 
+    def test_leased_source_hash_is_tenant_and_lease_fenced(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc085",
+            request_key="source-hash-v1", job_key="ingest-source-hash-v1",
+        )
+        job = self.storage.claim_next_job(self.user_id, "synthetic-worker")
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            expected = connection.execute(
+                "SELECT source_content_hash FROM source_imports WHERE user_id = %s AND source_import_id = %s",
+                (self.user_id, accepted["source_import_id"]),
+            ).fetchone()[0]
+        self.assertEqual(self.storage.get_leased_job_source_hash(self.user_id, job["job_id"], job["lease_token"]), expected)
+        with self.assertRaises(RecordConflict):
+            self.storage.get_leased_job_source_hash(self.other_user_id, job["job_id"], job["lease_token"])
+        with self.assertRaises(RecordConflict):
+            self.storage.get_leased_job_source_hash(self.user_id, job["job_id"], "0196f456-789a-7123-8123-456789abc001")
+        self.storage.renew_job_lease(self.user_id, job["job_id"], job["lease_token"], lease_seconds=1)
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    "UPDATE conversation_jobs SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE user_id = %s AND job_id = %s",
+                    (self.user_id, job["job_id"]),
+                )
+        with self.assertRaisesRegex(RecordConflict, "JOB_DISPATCH_FENCED"):
+            self.storage.get_leased_job_source_hash(self.user_id, job["job_id"], job["lease_token"])
+
     def test_atomic_import_acceptance_new_key_same_hash_creates_new_import(self):
         first = self._accept_import()
         second = self._accept_import(
@@ -457,6 +485,20 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             "locator_parser_version": "synthetic-test-v1", "original_role": "assistant",
             "reason": "unsupported_content_part", "unsupported_type": "image", "unsupported_count": 1,
         }
+        with self.assertRaisesRegex(StorageValidationError, "SOURCE_TIME_SIDECARS_REQUIRED_FOR_MESSAGES"):
+            self.storage.commit_conversation_job(
+                self.user_id, job["job_id"], job["lease_token"], messages=[message],
+                source_time_sidecars=[], quarantines=[quarantine],
+                counts={"accepted": 1, "rejected": 0, "unsupported": 1, "quarantined": 1},
+                safe_error_categories=["unsupported_content"],
+            )
+        with self.assertRaisesRegex(StorageValidationError, "SOURCE_TIME_SIDECARS_REQUIRED_FOR_MESSAGES"):
+            self.storage.commit_conversation_job(
+                self.user_id, job["job_id"], job["lease_token"], messages=[message],
+                source_time_sidecars=[sidecar, sidecar], quarantines=[quarantine],
+                counts={"accepted": 1, "rejected": 0, "unsupported": 1, "quarantined": 1},
+                safe_error_categories=["unsupported_content"],
+            )
         result = self.storage.commit_conversation_job(
             self.user_id, job["job_id"], job["lease_token"], messages=[message],
             source_time_sidecars=[sidecar], quarantines=[quarantine],

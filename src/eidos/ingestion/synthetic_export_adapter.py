@@ -168,6 +168,7 @@ def _parse_payload(raw: bytes) -> AdaptedBatch:
     accepted: list[Mapping[str, Any]] = []
     quarantined: list[Mapping[str, Any]] = []
     rejected_count = 0
+    rejected_counts_by_conversation: dict[str, int] = {}
     errors: set[str] = set()
     warnings: set[str] = set()
     seen_conversation_ids: set[str] = set()
@@ -188,6 +189,7 @@ def _parse_payload(raw: bytes) -> AdaptedBatch:
         conversation_id = conversation["conversation_id"]
         seen_conversation_ids.add(conversation_id)
         conversation_order.append(conversation_id)
+        rejected_counts_by_conversation[conversation_id] = 0
         seen_source_message_ids: set[str] = set()
 
         for record_index, message in enumerate(conversation["messages"]):
@@ -197,6 +199,7 @@ def _parse_payload(raw: bytes) -> AdaptedBatch:
                 "role", "source_message_id", "content_parts", "event_time"
             }:
                 rejected_count += 1
+                rejected_counts_by_conversation[conversation_id] += 1
                 errors.add("adapter_rejected")
                 continue
             original_role = message.get("role")
@@ -208,6 +211,7 @@ def _parse_payload(raw: bytes) -> AdaptedBatch:
                 or (source_message_id is not None and source_message_id in seen_source_message_ids)
             ):
                 rejected_count += 1
+                rejected_counts_by_conversation[conversation_id] += 1
                 errors.add("adapter_rejected")
                 continue
             if source_message_id is not None:
@@ -256,6 +260,7 @@ def _parse_payload(raw: bytes) -> AdaptedBatch:
     return AdaptedBatch(
         accepted_records=tuple(accepted),
         rejected_count=rejected_count,
+        rejected_counts_by_conversation=rejected_counts_by_conversation,
         unsupported_count=len(quarantined),
         error_categories=tuple(sorted(errors)),
         warning_categories=tuple(sorted(warnings)),
