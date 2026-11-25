@@ -11,7 +11,7 @@ from eidos.quality.m3_exit_gate import (
 
 
 class M3ExitGateTests(unittest.TestCase):
-    def test_completion_requires_evidence_for_every_mandatory_criterion(self) -> None:
+    def test_completion_requires_reviewed_evidence_for_every_mandatory_row(self) -> None:
         empty_report = evaluate_m3_exit_gate({})
         self.assertFalse(empty_report.m3_exit_complete)
         self.assertEqual(
@@ -20,11 +20,19 @@ class M3ExitGateTests(unittest.TestCase):
         )
 
         synthetic_evidence = {
-            name: CriterionEvidence(GateStatus.PASS, f"synthetic-evidence://{name}")
+            name: CriterionEvidence(
+                GateStatus.PASS,
+                f"synthetic-evidence://{name}",
+                reviewer_role="synthetic_reviewer",
+                reviewed_on="2026-11-25",
+            )
             for name in REQUIRED_M3_CRITERIA
         }
-        synthetic_evidence["actual_export_timestamp_verification"] = CriterionEvidence(
-            GateStatus.PASS, None
+        synthetic_evidence["actual_export_adapter_timestamp_provenance"] = CriterionEvidence(
+            GateStatus.PASS,
+            "synthetic-evidence://missing-review-metadata",
+            reviewer_role=" ",
+            reviewed_on="not-a-date",
         )
         synthetic_evidence["content_free_logging"] = CriterionEvidence(
             GateStatus.FAIL, "synthetic-evidence://logging-failure"
@@ -34,16 +42,27 @@ class M3ExitGateTests(unittest.TestCase):
         self.assertEqual(
             tuple(item.status for item in incomplete_report.criteria),
             (
+                GateStatus.PASS,
+                GateStatus.PASS,
                 GateStatus.PENDING,
                 GateStatus.PASS,
                 GateStatus.PASS,
+                GateStatus.PASS,
                 GateStatus.FAIL,
+                GateStatus.PASS,
             ),
         )
+        self.assertIsNone(incomplete_report.criteria[2].reviewer_role)
+        self.assertIsNone(incomplete_report.criteria[2].reviewed_on)
 
         all_pass_report = evaluate_m3_exit_gate(
             {
-                name: CriterionEvidence(GateStatus.PASS, f"synthetic-evidence://{name}")
+                name: CriterionEvidence(
+                    GateStatus.PASS,
+                    f"synthetic-evidence://{name}",
+                    reviewer_role="synthetic_reviewer",
+                    reviewed_on="2026-11-25",
+                )
                 for name in REQUIRED_M3_CRITERIA
             }
         )
