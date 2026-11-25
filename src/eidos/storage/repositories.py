@@ -996,10 +996,12 @@ class CanonicalStorage:
                      ON i.user_id = j.user_id AND i.source_import_id = j.source_import_id
                    WHERE j.user_id = %s AND j.job_id = %s FOR UPDATE OF i, j""", (user_id, job_id),
             ).fetchone()
-            if job is None or job[2] != "running" or str(job[3]) != lease_token:
+            if job is None:
                 raise RecordConflict("JOB_LEASE_FENCED")
             if job[4] != "processing" or job[5] != "verified":
                 raise RecordConflict("IMPORT_FENCE_ACTIVE")
+            if job[2] != "running" or str(job[3]) != lease_token:
+                raise RecordConflict("JOB_LEASE_FENCED")
             if job[6] != "ingest_conversation":
                 raise RecordConflict("CONVERSATION_JOB_REQUIRED")
             source_import_id, conversation_id = str(job[0]), job[1]

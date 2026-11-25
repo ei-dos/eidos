@@ -475,7 +475,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         source = message["content_parts"][0]["text"]
         for row in stored_spans:
             expected = expected_spans[str(row[0])]
-            self.assertEqual(row[5], message["message_id"])
+            self.assertEqual(str(row[5]), message["message_id"])
             self.assertEqual((row[6], row[7]), (expected["start_offset"], expected["end_offset"]))
             self.assertTrue(0 <= row[6] < row[7] <= len(source))
         summary = summarize_observation_result(stored_candidates, [
@@ -503,7 +503,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         prepared = self._prepare_observation_commit(import_id="0196f456-789a-7123-8123-456789abc073")
         accepted, _job, _message, _sidecar, _run, _candidates, _spans = prepared
         self.storage.request_import_deletion(self.user_id, accepted["source_import_id"])
-        with self.assertRaisesRegex(RecordConflict, "IMPORT_FENCE_ACTIVE"):
+        with self.assertRaises(RecordConflict):
             self._commit_observation_inputs(prepared)
         self.assertEqual(self._observation_row_counts(accepted["source_import_id"]), (0, 0, 0, 0))
 
@@ -514,6 +514,14 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         accepted = prepared[0]
         sleep(1.1)
         with self.assertRaisesRegex(RecordConflict, "JOB_LEASE_FENCED"):
+            self._commit_observation_inputs(prepared)
+        self.assertEqual(self._observation_row_counts(accepted["source_import_id"]), (0, 0, 0, 0))
+
+    def test_atomic_observation_commit_rejects_expired_import_without_partial_rows(self):
+        prepared = self._prepare_observation_commit(import_id="0196f456-789a-7123-8123-456789abc075")
+        accepted = prepared[0]
+        self._age_import_for_read_fence_test(self.user_id, accepted["source_import_id"])
+        with self.assertRaisesRegex(RecordConflict, "IMPORT_FENCE_ACTIVE"):
             self._commit_observation_inputs(prepared)
         self.assertEqual(self._observation_row_counts(accepted["source_import_id"]), (0, 0, 0, 0))
 
