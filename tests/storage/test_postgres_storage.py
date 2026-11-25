@@ -1247,6 +1247,52 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.assertEqual(UUID(event["event_id"]).variant, RFC_4122)
         self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-worker"))
 
+    def test_deletion_fences_claimed_conversation_job_and_outbox_lease(self):
+        """Verify DB/worker guards; this cannot recall a payload already held by a relay."""
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc087",
+            request_key="deletion-after-outbox-claim",
+            job_key="deletion-after-outbox-claim",
+        )
+        ingest_job = self.storage.claim_next_job(self.user_id, "synthetic-delete-worker")
+        ingest_event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-delete-worker")
+        self.assertEqual(ingest_event["job_id"], ingest_job["job_id"])
+        self.storage.mark_outbox_delivered(
+            self.user_id, ingest_event["event_id"], ingest_event["lease_token"]
+        )
+
+        conversation_id = "synthetic-delete-race"
+        conversation_job_id = self.storage.fanout_import_job(
+            self.user_id,
+            ingest_job["job_id"],
+            ingest_job["lease_token"],
+            [{
+                "conversation_id": conversation_id,
+                "job_type": "ingest_conversation",
+                "job_version": "synthetic-v1",
+                "idempotency_key": "conversation:synthetic-delete-race",
+            }],
+        )[0]
+        conversation_job = self.storage.claim_next_job(self.user_id, "synthetic-delete-worker")
+        self.assertEqual(conversation_job["job_id"], conversation_job_id)
+        queued_event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-delete-worker")
+        self.assertEqual(queued_event["event_type"], "conversation_job_queued")
+        self.assertEqual(queued_event["job_id"], conversation_job_id)
+
+        self.storage.request_import_deletion(self.user_id, accepted["source_import_id"])
+
+        with self.assertRaisesRegex(RecordConflict, "JOB_DISPATCH_FENCED"):
+            self.storage.validate_job_dispatch(
+                self.user_id, conversation_job_id, conversation_job["lease_token"]
+            )
+        with self.assertRaisesRegex(RecordConflict, "OUTBOX_LEASE_FENCED"):
+            self.storage.mark_outbox_delivered(
+                self.user_id, queued_event["event_id"], queued_event["lease_token"]
+            )
+        self.assertIsNone(self.storage.claim_next_job(self.user_id, "synthetic-delete-worker"))
+        deletion_event = self.storage.claim_next_outbox_event(self.user_id, "synthetic-delete-worker")
+        self.assertEqual(deletion_event["event_type"], "deletion_requested")
+
     def test_job_allows_five_retries_after_initial_attempt(self):
         source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
         import_id = source_import["source_import_id"]
