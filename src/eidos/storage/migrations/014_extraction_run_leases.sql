@@ -7,7 +7,7 @@ CREATE TABLE extraction_run_leases (
     lease_expires_at timestamptz,
     PRIMARY KEY (user_id, extraction_run_id),
     FOREIGN KEY (user_id, extraction_run_id)
-        REFERENCES extraction_runs (user_id, extraction_run_id),
+        REFERENCES extraction_runs (user_id, extraction_run_id) ON DELETE CASCADE,
     CHECK (
         (lease_owner IS NULL AND lease_token IS NULL AND lease_expires_at IS NULL)
         OR
