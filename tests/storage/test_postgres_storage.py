@@ -347,6 +347,34 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                         (self.user_id, first["job_ids"][0]),
                     )
 
+    def test_leased_source_hash_is_tenant_and_lease_fenced(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc085",
+            request_key="source-hash-v1", job_key="ingest-source-hash-v1",
+        )
+        job = self.storage.claim_next_job(self.user_id, "synthetic-worker")
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            expected = connection.execute(
+                "SELECT source_content_hash FROM source_imports WHERE user_id = %s AND source_import_id = %s",
+                (self.user_id, accepted["source_import_id"]),
+            ).fetchone()[0]
+        self.assertEqual(self.storage.get_leased_job_source_hash(self.user_id, job["job_id"], job["lease_token"]), expected)
+        with self.assertRaises(RecordConflict):
+            self.storage.get_leased_job_source_hash(self.other_user_id, job["job_id"], job["lease_token"])
+        with self.assertRaises(RecordConflict):
+            self.storage.get_leased_job_source_hash(self.user_id, job["job_id"], "0196f456-789a-7123-8123-456789abc001")
+        self.storage.renew_job_lease(self.user_id, job["job_id"], job["lease_token"], lease_seconds=1)
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    "UPDATE conversation_jobs SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE user_id = %s AND job_id = %s",
+                    (self.user_id, job["job_id"]),
+                )
+        with self.assertRaisesRegex(RecordConflict, "JOB_DISPATCH_FENCED"):
+            self.storage.get_leased_job_source_hash(self.user_id, job["job_id"], job["lease_token"])
+
     def test_atomic_import_acceptance_new_key_same_hash_creates_new_import(self):
         first = self._accept_import()
         second = self._accept_import(
@@ -425,6 +453,118 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         })
         self.assertTrue(all(count == 0 for count in status["job_state_counts"].values()))
         self.assertEqual(status["safe_error_categories"], [])
+
+    def test_atomic_fanout_and_conversation_commit_redacts_quarantine_and_finishes_import(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc081",
+            request_key="atomic-result-v1", job_key="ingest-atomic-result-v1",
+        )
+        ingest = self.storage.claim_next_job(self.user_id, "synthetic-worker")
+        self.assertEqual(ingest["job_type"], "ingest_import")
+        children = self.storage.fanout_import_job(self.user_id, ingest["job_id"], ingest["lease_token"], [
+            {"conversation_id": "synthetic-conversation-001", "job_type": "ingest_conversation",
+             "job_version": "synthetic-v1", "idempotency_key": "conversation:synthetic-conversation-001"}
+        ])
+        self.assertEqual(len(children), 1)
+        job = self.storage.claim_next_job(self.user_id, "synthetic-worker")
+        self.assertEqual(job["job_id"], children[0])
+
+        message = copy.deepcopy(self.records["messages"][0])
+        message["source_import_id"] = accepted["source_import_id"]
+        message["conversation_id"] = "synthetic-conversation-001"
+        message["source_record_locator"]["conversation_id"] = message["conversation_id"]
+        sidecar = {
+            "contract_version": "1", "user_id": self.user_id,
+            "source_import_id": accepted["source_import_id"], "message_id": message["message_id"],
+            "adapter_version": "synthetic-test-v1", "source_field_path": ["unknown"],
+            "raw_timestamp": None, "status": "unknown", "timezone_present": None,
+            "fractional_precision": None, "parsed_instant": None, "semantics_evidence_ref": None,
+        }
+        quarantine = {
+            "conversation_id": message["conversation_id"], "source_record_index": 99,
+            "locator_parser_version": "synthetic-test-v1", "original_role": "assistant",
+            "reason": "unsupported_content_part", "unsupported_type": "image", "unsupported_count": 1,
+        }
+        for key, sentinel in (("original_role", "ROLE_SENTINEL_USER_CONTENT"),
+                              ("unsupported_type", "TYPE_SENTINEL_USER_CONTENT")):
+            unsafe_quarantine = {**quarantine, key: sentinel}
+            with self.assertRaisesRegex(StorageValidationError, "INVALID_QUARANTINE_METADATA"):
+                self.storage.commit_conversation_job(
+                    self.user_id, job["job_id"], job["lease_token"], messages=[message],
+                    source_time_sidecars=[sidecar], quarantines=[unsafe_quarantine],
+                    counts={"accepted": 1, "rejected": 0, "unsupported": 1, "quarantined": 1},
+                    safe_error_categories=["unsupported_content"],
+                )
+        with self.assertRaisesRegex(StorageValidationError, "SOURCE_TIME_SIDECARS_REQUIRED_FOR_MESSAGES"):
+            self.storage.commit_conversation_job(
+                self.user_id, job["job_id"], job["lease_token"], messages=[message],
+                source_time_sidecars=[], quarantines=[quarantine],
+                counts={"accepted": 1, "rejected": 0, "unsupported": 1, "quarantined": 1},
+                safe_error_categories=["unsupported_content"],
+            )
+        with self.assertRaisesRegex(StorageValidationError, "SOURCE_TIME_SIDECARS_REQUIRED_FOR_MESSAGES"):
+            self.storage.commit_conversation_job(
+                self.user_id, job["job_id"], job["lease_token"], messages=[message],
+                source_time_sidecars=[sidecar, sidecar], quarantines=[quarantine],
+                counts={"accepted": 1, "rejected": 0, "unsupported": 1, "quarantined": 1},
+                safe_error_categories=["unsupported_content"],
+            )
+        result = self.storage.commit_conversation_job(
+            self.user_id, job["job_id"], job["lease_token"], messages=[message],
+            source_time_sidecars=[sidecar], quarantines=[quarantine],
+            counts={"accepted": 1, "rejected": 0, "unsupported": 1, "quarantined": 1},
+            safe_error_categories=["unsupported_content"],
+        )
+        self.assertEqual(result["job_state"], "succeeded")
+        status = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(status["status"], "completed_with_errors")
+        self.assertEqual(status["counts"], {"accepted": 1, "rejected": 0, "unsupported": 1, "quarantined": 1})
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            row = connection.execute(
+                """SELECT conversation_id, source_record_index, locator_parser_version, original_role,
+                          reason, unsupported_type, unsupported_count
+                   FROM import_quarantine_records WHERE user_id = %s AND source_import_id = %s""",
+                (self.user_id, accepted["source_import_id"]),
+            ).fetchone()
+        self.assertEqual(row, ("synthetic-conversation-001", 99, "synthetic-test-v1", "assistant",
+                               "unsupported_content_part", "image", 1))
+
+    def test_fanout_and_commit_reject_stale_leases(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc082",
+            request_key="stale-result-v1", job_key="ingest-stale-result-v1",
+        )
+        ingest = self.storage.claim_next_job(self.user_id, "synthetic-worker")
+        with self.assertRaises(RecordConflict):
+            self.storage.fanout_import_job(
+                self.user_id, ingest["job_id"], "0196f456-789a-7123-8123-456789abc001",
+                [{"conversation_id": "synthetic-stale", "job_type": "ingest_conversation",
+                  "job_version": "synthetic-v1", "idempotency_key": "conversation:stale"}],
+            )
+
+    def test_fanout_rechecks_lease_after_waiting_for_import_lock(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc083",
+            request_key="lock-wait-fanout-v1", job_key="ingest-lock-wait-v1",
+        )
+        ingest = self.storage.claim_next_job(self.user_id, "synthetic-worker", lease_seconds=1)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with psycopg.connect(DATABASE_URL) as lock_connection:
+                with lock_connection.transaction():
+                    lock_connection.execute(
+                        """SELECT 1 FROM source_imports WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
+                        (self.user_id, accepted["source_import_id"]),
+                    )
+                    future = executor.submit(
+                        self.storage.fanout_import_job, self.user_id, ingest["job_id"], ingest["lease_token"],
+                        [{"conversation_id": "synthetic-lock-wait", "job_type": "ingest_conversation",
+                          "job_version": "synthetic-v1", "idempotency_key": "conversation:lock-wait"}],
+                    )
+                    self._wait_for_blocked_statement("SELECT i.source_import_id")
+                    sleep(1.2)
+            with self.assertRaises(RecordConflict):
+                future.result(timeout=5)
 
     def test_import_status_waiting_on_row_lock_observes_deletion_fence(self):
         accepted = self._accept_import(
