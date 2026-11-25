@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 import hashlib
@@ -336,6 +336,192 @@ class CanonicalStorage:
                 )
             return stored
 
+    def accept_import_and_enqueue_jobs(
+        self,
+        user_id: str,
+        record: Mapping[str, Any],
+        *,
+        route: str,
+        request_idempotency_key: str,
+        canonical_request_digest: str,
+        jobs: Sequence[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Atomically accept a processing import and enqueue its single ingest job."""
+        value = _owner_record(user_id, record)
+        source_import_id = _record_id(value, "source_import_id")
+        _record_id(value, "consent_record_id")
+        if value.get("consent_status") != "verified":
+            raise StorageValidationError("CONSENT_RECEIPT_NOT_VERIFIED")
+        if value.get("status") != "processing":
+            raise StorageValidationError("IMPORT_MUST_START_PROCESSING")
+        if not isinstance(route, str) or not route or len(route) > 256:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_ROUTE")
+        if not isinstance(request_idempotency_key, str) or not request_idempotency_key or len(request_idempotency_key) > 256:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_KEY")
+        if not isinstance(canonical_request_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", canonical_request_digest):
+            raise StorageValidationError("INVALID_CANONICAL_REQUEST_DIGEST")
+        if not isinstance(jobs, Sequence) or isinstance(jobs, (str, bytes)) or len(jobs) != 1:
+            raise StorageValidationError("EXACTLY_ONE_INGEST_JOB_REQUIRED")
+        job = jobs[0]
+        if not isinstance(job, Mapping) or set(job) != {
+            "conversation_id", "job_type", "job_version", "idempotency_key"
+        }:
+            raise StorageValidationError("INVALID_INGEST_JOB_SPEC")
+        if job.get("conversation_id") is not None or job.get("job_type") != "ingest_import":
+            raise StorageValidationError("INVALID_INGEST_JOB_SPEC")
+        job_version = job.get("job_version")
+        job_key = job.get("idempotency_key")
+        if not isinstance(job_version, str) or not job_version or len(job_version) > 128:
+            raise StorageValidationError("INVALID_JOB_VERSION")
+        if not isinstance(job_key, str) or not job_key or len(job_key) > 256:
+            raise StorageValidationError("INVALID_JOB_IDEMPOTENCY_KEY")
+
+        key_digest = hashlib.sha256(request_idempotency_key.encode("utf-8")).hexdigest()
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"{user_id}:{route}:{key_digest}",),
+            )
+            prior = connection.execute(
+                """SELECT payload_digest, source_import_id FROM source_import_intents
+                   WHERE user_id = %s AND route = %s AND idempotency_key_digest = %s""",
+                (user_id, route, key_digest),
+            ).fetchone()
+            if prior is not None:
+                if prior[0] != canonical_request_digest:
+                    raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                existing_id = _string_id(prior[1])
+                status_row = connection.execute(
+                    """SELECT status FROM source_imports
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (user_id, existing_id),
+                ).fetchone()
+                if status_row is None:
+                    raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+                job_rows = connection.execute(
+                    """SELECT job_id FROM conversation_jobs
+                       WHERE user_id = %s AND source_import_id = %s AND idempotency_key = %s
+                         AND job_type = 'ingest_import' AND conversation_id IS NULL""",
+                    (user_id, existing_id, job_key),
+                ).fetchall()
+                if len(job_rows) != 1:
+                    raise RecordNotFound("INGEST_JOB_NOT_FOUND")
+                return {
+                    "source_import_id": existing_id,
+                    "job_ids": [str(job_rows[0][0])],
+                    "disposition": "replay",
+                    "import_status": status_row[0],
+                }
+
+            inserted = connection.execute(
+                """INSERT INTO source_imports (
+                    user_id, source_import_id, source_type, source_content_hash,
+                    consent_record_id, consent_version, consent_scope_ids, consent_status,
+                    status, observed_at, recorded_at, source_locator, parser_name,
+                    parser_version, failure_code, failure_code_present, schema_version
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, 'processing', %s, %s, %s, %s, %s,
+                    %s, %s, %s
+                ) ON CONFLICT DO NOTHING RETURNING source_import_id""",
+                (
+                    user_id, source_import_id, value["source_type"], value["source_content_hash"],
+                    value["consent_record_id"], value["consent_version"],
+                    Jsonb(value["consent_scope_ids"]), value["consent_status"],
+                    value["observed_at"], value["recorded_at"], value["source_locator"],
+                    value["parser_name"], value["parser_version"], value.get("failure_code"),
+                    "failure_code" in value, value["schema_version"],
+                ),
+            ).fetchone()
+            if inserted is None:
+                raise RecordConflict("SOURCE_IMPORT_ID_ALREADY_EXISTS")
+            connection.execute(
+                """INSERT INTO source_import_intents
+                   (user_id, route, idempotency_key_digest, payload_digest, source_import_id)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (user_id, route, key_digest, canonical_request_digest, source_import_id),
+            )
+            job_row = connection.execute(
+                """INSERT INTO conversation_jobs
+                   (user_id, source_import_id, conversation_id, job_type, job_version, idempotency_key)
+                   VALUES (%s, %s, NULL, 'ingest_import', %s, %s)
+                   RETURNING job_id""",
+                (user_id, source_import_id, job_version, job_key),
+            ).fetchone()
+            job_id = str(job_row[0])
+            connection.execute(
+                """INSERT INTO job_outbox_events
+                   (user_id, source_import_id, job_id, event_type, idempotency_key)
+                   VALUES (%s, %s, %s, 'conversation_job_queued', %s)""",
+                (user_id, source_import_id, job_id, "job:" + job_id),
+            )
+            connection.execute(
+                """INSERT INTO import_job_outcomes (user_id, source_import_id, job_id)
+                   VALUES (%s, %s, %s)""", (user_id, source_import_id, job_id),
+            )
+            return {
+                "source_import_id": source_import_id,
+                "job_ids": [job_id],
+                "disposition": "new",
+                "import_status": "processing",
+            }
+
+    def get_import_status(self, user_id: str, source_import_id: str) -> dict[str, Any] | None:
+        """Return tenant-scoped, content-free import outcome and job-state counts."""
+        _require_user(user_id)
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            status_row = connection.execute(
+                """SELECT status,
+                          retention_due_at <= statement_timestamp()
+                              AND status NOT IN ('deletion_pending', 'deleted')
+                   FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s""",
+                (user_id, source_import_id),
+            ).fetchone()
+            if status_row is None:
+                return None
+            status = "deletion_pending" if status_row[1] else status_row[0]
+            fenced = status_row[1] or status in {"deletion_pending", "deleted"}
+            count_row = connection.execute(
+                """SELECT COALESCE(sum(o.accepted_count), 0),
+                          COALESCE(sum(o.rejected_count), 0),
+                          COALESCE(sum(o.unsupported_count), 0),
+                          COALESCE(sum(o.quarantined_count), 0)
+                   FROM import_job_outcomes o
+                   WHERE o.user_id = %s AND o.source_import_id = %s""",
+                (user_id, source_import_id),
+            ).fetchone()
+            state_rows = connection.execute(
+                """SELECT state, count(*) FROM conversation_jobs
+                   WHERE user_id = %s AND source_import_id = %s GROUP BY state""",
+                (user_id, source_import_id),
+            ).fetchall()
+            safe_error_rows = connection.execute(
+                """SELECT DISTINCT category FROM import_job_outcomes o,
+                          unnest(o.safe_error_categories) AS category
+                   WHERE o.user_id = %s AND o.source_import_id = %s ORDER BY category""",
+                (user_id, source_import_id),
+            ).fetchall()
+            job_state_counts = {
+                state: 0 for state in (
+                    "queued", "running", "retryable_failed", "terminal_failed", "succeeded", "cancelled"
+                )
+            }
+            job_state_counts.update({state: amount for state, amount in state_rows})
+            if fenced:
+                count_row = (0, 0, 0, 0)
+                job_state_counts = {state: 0 for state in job_state_counts}
+                safe_error_rows = []
+            return {
+                "source_import_id": source_import_id,
+                "status": status,
+                "counts": dict(zip(("accepted", "rejected", "unsupported", "quarantined"), count_row)),
+                "job_state_counts": job_state_counts,
+                "safe_error_categories": [row[0] for row in safe_error_rows],
+            }
+
     def get_source_import(self, user_id: str, source_import_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
         with self._transaction() as connection:
@@ -377,8 +563,10 @@ class CanonicalStorage:
         """Create a durable tenant job and content-free outbox event atomically."""
         _require_user(user_id)
         _record_id({"source_import_id": source_import_id}, "source_import_id")
-        if conversation_id is not None:
-            _record_id({"conversation_id": conversation_id}, "conversation_id")
+        if conversation_id is not None and (
+            not isinstance(conversation_id, str) or not conversation_id or len(conversation_id) > 256
+        ):
+            raise StorageValidationError("INVALID_CONVERSATION_ID")
         for field, value in (("job_type", job_type), ("job_version", job_version),
                              ("idempotency_key", idempotency_key)):
             if not isinstance(value, str) or not value or len(value) > 256:

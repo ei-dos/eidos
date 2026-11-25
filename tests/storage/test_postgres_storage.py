@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import threading
@@ -273,6 +274,155 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                 self.user_id,
                 original | {"source_content_hash": "sha256:raw-v1:" + "b" * 64},
             )
+
+    def _ingest_job_spec(self, job_key: str = "ingest-v1") -> dict:
+        return {
+            "conversation_id": None,
+            "job_type": "ingest_import",
+            "job_version": "ingest-v1",
+            "idempotency_key": job_key,
+        }
+
+    def _accept_import(
+        self, *, import_id: str = "0196f456-789a-7123-8123-456789abc091",
+        request_key: str = "accept-import-v1", digest_label: str = "payload-v1",
+        job_key: str = "ingest-v1",
+    ) -> dict:
+        record = copy.deepcopy(self.records["source_import"])
+        record["source_import_id"] = import_id
+        record["status"] = "processing"
+        digest = hashlib.sha256(digest_label.encode("utf-8")).hexdigest()
+        return self.storage.accept_import_and_enqueue_jobs(
+            self.user_id,
+            record,
+            route="/v1/imports",
+            request_idempotency_key=request_key,
+            canonical_request_digest=digest,
+            jobs=[self._ingest_job_spec(job_key)],
+        )
+
+    def test_atomic_import_acceptance_replay_conflict_and_status(self):
+        first = self._accept_import()
+        self.assertEqual(first["disposition"], "new")
+        self.assertEqual(first["import_status"], "processing")
+        replay = self._accept_import()
+        self.assertEqual(replay["disposition"], "replay")
+        self.assertEqual(replay["source_import_id"], first["source_import_id"])
+        self.assertEqual(replay["job_ids"], first["job_ids"])
+        with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            self._accept_import(digest_label="different-request")
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            concurrent = list(executor.map(lambda _: self._accept_import(), range(2)))
+        self.assertEqual([item["source_import_id"] for item in concurrent], [first["source_import_id"]] * 2)
+        self.assertEqual([item["job_ids"] for item in concurrent], [first["job_ids"]] * 2)
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE import_job_outcomes SET accepted_count = 3, rejected_count = 1,
+                       unsupported_count = 2, quarantined_count = 1,
+                       safe_error_categories = ARRAY['unsupported_content', 'schema_validation']
+                       WHERE user_id = %s AND job_id = %s""",
+                    (self.user_id, first["job_ids"][0]),
+                )
+        status = self.storage.get_import_status(self.user_id, first["source_import_id"])
+        self.assertEqual(status["status"], "processing")
+        self.assertEqual(status["counts"], {
+            "accepted": 3, "rejected": 1, "unsupported": 2, "quarantined": 1,
+        })
+        self.assertEqual(status["job_state_counts"]["queued"], 1)
+        self.assertEqual(status["safe_error_categories"], ["schema_validation", "unsupported_content"])
+        self.assertNotIn("source_locator", status)
+        self.assertIsNone(self.storage.get_import_status(self.other_user_id, first["source_import_id"]))
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                with self.assertRaises(CheckViolation):
+                    connection.execute(
+                        """UPDATE import_job_outcomes SET safe_error_categories = ARRAY['raw failure text']
+                           WHERE user_id = %s AND job_id = %s""",
+                        (self.user_id, first["job_ids"][0]),
+                    )
+
+    def test_atomic_import_acceptance_new_key_same_hash_creates_new_import(self):
+        first = self._accept_import()
+        second = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc092",
+            request_key="accept-import-v2", digest_label="payload-v2", job_key="ingest-v2",
+        )
+        self.assertNotEqual(first["source_import_id"], second["source_import_id"])
+        self.assertNotEqual(first["job_ids"], second["job_ids"])
+        with psycopg.connect(DATABASE_URL) as connection:
+            rows = connection.execute(
+                """SELECT count(DISTINCT source_import_id), count(DISTINCT source_content_hash)
+                   FROM source_imports WHERE user_id = %s""",
+                (self.user_id,),
+            ).fetchone()
+        self.assertEqual(rows, (2, 1))
+
+    def test_atomic_import_acceptance_rolls_back_when_outbox_insert_fails(self):
+        function_name = "eidos_test_reject_accept_outbox"
+        trigger_name = "eidos_test_reject_accept_outbox_trigger"
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute(
+                f"""CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        RAISE EXCEPTION 'TEST_OUTBOX_INSERT_FAILURE' USING ERRCODE = 'check_violation';
+                    END; $$"""
+            )
+            connection.execute(
+                f"""CREATE TRIGGER {trigger_name} BEFORE INSERT ON job_outbox_events
+                    FOR EACH ROW WHEN (NEW.event_type = 'conversation_job_queued')
+                    EXECUTE FUNCTION {function_name}()"""
+            )
+        try:
+            with self.assertRaisesRegex(CheckViolation, "TEST_OUTBOX_INSERT_FAILURE"):
+                self._accept_import(
+                    import_id="0196f456-789a-7123-8123-456789abc093",
+                    request_key="rollback-acceptance", digest_label="rollback-payload",
+                )
+            with psycopg.connect(DATABASE_URL) as connection:
+                with connection.transaction():
+                    connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                    counts = connection.execute(
+                        """SELECT
+                            (SELECT count(*) FROM source_imports WHERE user_id = %s AND source_import_id = %s),
+                            (SELECT count(*) FROM source_import_intents WHERE user_id = %s),
+                            (SELECT count(*) FROM conversation_jobs WHERE user_id = %s),
+                            (SELECT count(*) FROM job_outbox_events WHERE user_id = %s),
+                            (SELECT count(*) FROM import_job_outcomes WHERE user_id = %s)""",
+                        (self.user_id, "0196f456-789a-7123-8123-456789abc093",
+                         self.user_id, self.user_id, self.user_id, self.user_id),
+                    ).fetchone()
+            self.assertEqual(counts, (0, 0, 0, 0, 0))
+        finally:
+            with psycopg.connect(DATABASE_URL) as connection:
+                connection.execute(f"DROP TRIGGER IF EXISTS {trigger_name} ON job_outbox_events")
+                connection.execute(f"DROP FUNCTION IF EXISTS {function_name}()")
+
+    def test_import_status_expiry_fence_hides_outcome_counts(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc094",
+            request_key="expired-status", digest_label="expired-status-payload",
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE import_job_outcomes SET accepted_count = 7,
+                       safe_error_categories = ARRAY['input_validation']
+                       WHERE user_id = %s AND job_id = %s""",
+                    (self.user_id, accepted["job_ids"][0]),
+                )
+        self._age_import_for_read_fence_test(self.user_id, accepted["source_import_id"])
+        status = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(status["status"], "deletion_pending")
+        self.assertEqual(status["counts"], {
+            "accepted": 0, "rejected": 0, "unsupported": 0, "quarantined": 0,
+        })
+        self.assertTrue(all(count == 0 for count in status["job_state_counts"].values()))
+        self.assertEqual(status["safe_error_categories"], [])
 
     def test_every_read_is_scoped_to_authenticated_user(self):
         records = self.records
@@ -550,7 +700,12 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
     def test_jobs_outbox_retry_fencing_and_atomic_idempotency(self):
         source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])
         import_id = source_import["source_import_id"]
-        kwargs = dict(conversation_id=None, job_type="extract", job_version="v1", idempotency_key="extract-v1")
+        kwargs = dict(
+            conversation_id="chat_thread_alpha",
+            job_type="extract",
+            job_version="v1",
+            idempotency_key="extract-v1",
+        )
         first = self.storage.enqueue_conversation_job(self.user_id, import_id, **kwargs)
         second = self.storage.enqueue_conversation_job(self.user_id, import_id, **kwargs)
         self.assertEqual(first["job_id"], second["job_id"])
@@ -564,6 +719,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.storage.mark_outbox_delivered(self.user_id, event["event_id"], event["lease_token"])
         claim = self.storage.claim_next_job(self.user_id, "synthetic-worker")
         self.assertEqual(claim["job_id"], first["job_id"])
+        self.assertEqual(claim["conversation_id"], "chat_thread_alpha")
         self.storage.renew_job_lease(self.user_id, claim["job_id"], claim["lease_token"])
         self.assertEqual(
             self.storage.finish_job(self.user_id, claim["job_id"], claim["lease_token"],

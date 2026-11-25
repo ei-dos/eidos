@@ -207,22 +207,36 @@ class SourceTimeSidecarStorageTests(unittest.TestCase):
         )
         with psycopg.connect(DATABASE_URL) as connection:
             with connection.transaction():
+                bypasses_rls = connection.execute(
+                    """SELECT rolsuper OR rolbypassrls FROM pg_roles
+                       WHERE rolname = current_user"""
+                ).fetchone()[0]
                 connection.execute(
                     "SELECT set_config('eidos.tenant_id', %s, true)",
                     (self.user_id,),
                 )
-                updated = connection.execute(
-                    """UPDATE message_source_time_sidecars
-                       SET raw_timestamp = 'modified synthetic timestamp'
-                       WHERE user_id = %s AND source_import_id = %s AND message_id = %s""",
-                    (self.user_id, first["source_import_id"], first["message_id"]),
-                ).rowcount
+                if bypasses_rls:
+                    with self.assertRaises(CheckViolation):
+                        with connection.transaction():
+                            connection.execute(
+                                """UPDATE message_source_time_sidecars
+                                   SET raw_timestamp = 'modified synthetic timestamp'
+                                   WHERE user_id = %s AND source_import_id = %s AND message_id = %s""",
+                                (self.user_id, first["source_import_id"], first["message_id"]),
+                            )
+                else:
+                    updated = connection.execute(
+                        """UPDATE message_source_time_sidecars
+                           SET raw_timestamp = 'modified synthetic timestamp'
+                           WHERE user_id = %s AND source_import_id = %s AND message_id = %s""",
+                        (self.user_id, first["source_import_id"], first["message_id"]),
+                    ).rowcount
+                    self.assertEqual(updated, 0, "application role UPDATE should be filtered by RLS")
                 stored_raw_timestamp = connection.execute(
                     """SELECT raw_timestamp FROM active_message_source_time_sidecars
                        WHERE user_id = %s AND source_import_id = %s AND message_id = %s""",
                     (self.user_id, first["source_import_id"], first["message_id"]),
                 ).fetchone()[0]
-        self.assertEqual(updated, 0, "application role UPDATE should be filtered by RLS")
         self.assertEqual(stored_raw_timestamp, first_record["raw_timestamp"])
         database_url_parts = urlsplit(DATABASE_URL)
         owner_database_url = urlunsplit((
@@ -259,13 +273,14 @@ class SourceTimeSidecarStorageTests(unittest.TestCase):
             ),
             [],
         )
-        with self.assertRaises(InsufficientPrivilege):
-            self._insert_directly(
-                second,
-                tenant_id="another-synthetic-tenant",
-                adapter_version="wrong-tenant-adapter",
-                raw_timestamp="2030-06-01T12:34:56.1200+09:00",
-            )
+        if not bypasses_rls:
+            with self.assertRaises(InsufficientPrivilege):
+                self._insert_directly(
+                    second,
+                    tenant_id="another-synthetic-tenant",
+                    adapter_version="wrong-tenant-adapter",
+                    raw_timestamp="2030-06-01T12:34:56.1200+09:00",
+                )
         with self.assertRaises(CheckViolation):
             self._insert_directly(
                 second,
