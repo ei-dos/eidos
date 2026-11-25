@@ -72,7 +72,7 @@ def summarize_observation_result(
         reason_counts["INSUFFICIENT_VALID_EVIDENCE"] = held_count
 
     if candidate_count == 0:
-        status = "empty"
+        status = "abstained" if holds else "empty"
     elif reviewable_count == 0:
         status = "held"
     elif held_count:

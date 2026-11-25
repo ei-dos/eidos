@@ -66,6 +66,10 @@ class ObservationResultSummaryTests(unittest.TestCase):
 
     def test_empty_result_is_explicit(self):
         self.assertEqual(summarize_observation_result([], []).status, "empty")
+        abstained = summarize_observation_result(
+            [], [], [{"reason": "NO_DETERMINISTIC_RULE_MATCH"}]
+        )
+        self.assertEqual(abstained.status, "abstained")
 
 
 if __name__ == "__main__":
