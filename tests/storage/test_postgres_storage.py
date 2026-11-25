@@ -486,11 +486,11 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(
             self.storage.get_import_lifecycle(self.user_id, active_import["source_import_id"])["status"],
-            "created",
+            active_import["status"],
         )
         self.assertEqual(
             self.storage.get_import_lifecycle(self.other_user_id, other_import["source_import_id"])["status"],
-            "created",
+            other_import["status"],
         )
 
     def test_consent_revocation_fences_only_imports_referencing_that_consent(self):
