@@ -118,6 +118,14 @@ This work should start **after the storage MVP has landed and its repository int
 
 The initial memory slice is a read-only, deterministic projection over stored v1 records. It groups records for a user-selected dimension or topic and orders them by the available temporal evidence while keeping each candidate and user annotation distinct. It does not infer a single current state, merge claims, or modify review status. A later write-capable memory model depends on the decisions and contract review listed below.
 
+### M1 source-time and data-scope gate
+
+The [MoonPhase draft](https://app.notion.com/p/4223269b1acd8050ae8fdbc706188005) specifies source-message time as the default timeline clock and keeps it separate from text-derived event time and system processing time. Canonical contract v1 has `Message.event_time`, `observed_at`, and `recorded_at`, but no source-message timestamp. The M1 plan also records source-message-time preservation as an adapter gap. Therefore `project_timeline` sorting by candidate `event_time` is only an event-time ordering; it must not be described as the MoonPhase source-message timeline.
+
+Memory must not substitute candidate/message `event_time`, conversation time, `created_at`, `observed_at`, or `recorded_at` for a missing source-message timestamp. The read model cannot provide the specified source-time timeline until the ingestion/storage boundary supplies a separately named, precision-preserving source-message time through an approved contract or an explicitly reviewed non-persisted read-model input. Adding a timestamp field to canonical v1 is not authorized by this proposal.
+
+The [current data-scope decision](../decisions/0003-current-data-scope-and-acceptance-gates.md) permits only metadata and timestamp-field validation for actual user-provided OpenAI exports; it prohibits conversation-text inspection, analysis, upload, or persistence. The current memory projection searches candidate claims, annotation text, and source-message text, so it is limited to synthetic fixtures unless and until the required safety gates and data scope are approved. M1 acceptance must not treat this synthetic-only projection as processing-ready for real user exports.
+
 ### What canonical v1 can represent
 
 Without changing canonical v1, the first slice can:
@@ -166,4 +174,4 @@ Do not treat cases 3–4 as requiring conflict groups or case 5 as requiring mem
 
 ### Remaining decisions and handoff
 
-Before implementation, the integrator should confirm the storage prerequisite/interfaces and the read-only v1 scope, and choose the ordering behavior for partially overlapping/unknown times. The owner should separately decide whether to authorize a later contract proposal for valid time, duplicates, conflicts, and memory supersession. These questions remain open; this brief recommends no automatic duplicate threshold, conflict resolution policy, or canonical current-state interpretation.
+Before implementation, the integrator should confirm the storage prerequisite/interfaces and the read-only v1 scope, and choose the ordering behavior for partially overlapping/unknown event times. The M1 source-time timeline remains blocked on an approved source-message-time input at the ingestion/storage boundary; no existing v1 clock may stand in for it. Actual OpenAI export content remains outside memory processing under the current data-scope decision. The owner should separately decide whether to authorize a later contract proposal for valid time, duplicates, conflicts, and memory supersession. These questions remain open; this brief recommends no automatic duplicate threshold, conflict resolution policy, or canonical current-state interpretation.

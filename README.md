@@ -26,7 +26,7 @@ See [parallel-work guide](docs/parallel-work.md) before splitting implementation
 
 ## Current stage
 
-Canonical contract v1 and dimension registry v1 are approved. The runnable synthetic pipeline uses the canonical v1 contract. No production personal data, external model provider, persistent API, database, or job queue is enabled.
+Canonical contract v1 and dimension registry v1 are approved. The runnable synthetic pipeline uses the canonical v1 contract, and PostgreSQL storage has migrations and tenant-scoped repository operations. Import idempotency and retention metadata are governed by [Decision 0002](docs/decisions/0002-import-intent-retention.md); current data boundaries and acceptance gates are in [Decision 0003](docs/decisions/0003-current-data-scope-and-acceptance-gates.md). User-provided OpenAI exports are limited to a not-yet-implemented metadata-only audit; the legacy full-content adapter is for synthetic fixtures only. No production personal data, external model provider, authenticated API, deployed job queue, or purge worker is enabled.
 
 ## Run the v1 synthetic demonstration
 
@@ -38,7 +38,11 @@ python scripts/run_synthetic_fixture.py
 python -m unittest discover -s tests -v
 ```
 
-The demo reads exact source bytes and prints records that match the v1 golden fixture. It uses synthetic data only, with computed source/message digests, fixed UUIDv7 example IDs, separate dimension candidates, explicit fixture consent metadata, typed event time, and replay checks. Production consent scopes, retention, revocation/deletion handling, and identical-upload deduplication remain open policy decisions. Production consent scopes, retention, revocation/deletion handling, and identical-upload deduplication remain open policy decisions.
+The in-memory demo reads exact source bytes and prints records that match the v1 golden fixture. It uses synthetic data only, with computed source/message digests, fixed UUIDv7 example IDs, separate dimension candidates, illustrative fixture consent metadata, typed event time, and replay checks.
+
+For the M1 PostgreSQL vertical slice, configure `DATABASE_URL` for a disposable database after applying migrations with `python -m eidos.storage.migrations`, then run `python scripts/run_synthetic_postgres_slice.py --worker-id <local-worker> --lease-seconds <seconds> --retry-base-delay-seconds <seconds> --retry-max-delay-seconds <seconds>`. The command checks persisted output against the synthetic golden fixture and prints `SYNTHETIC_POSTGRES_SLICE_MATCHED_GOLDEN` on success. Run it twice to inspect replay behavior. Do not point it at personal or production data; the fixture consent is not production authorization.
+
+PostgreSQL repositories support request-key idempotency, per-import one-year retention metadata, and forced tenant RLS. Production authentication, actual OpenAI export metadata auditing, retention execution, deletion/purge propagation, deployed worker orchestration, and deletion evidence remain unimplemented.
 
 ## Notion references
 

@@ -198,7 +198,7 @@ def evaluate_fixture(fixture_path: Path) -> EvaluationReport:
             _check_failure_behavior(runtime_fixture, source_bytes),
             CheckResult("retry_state_behavior", NOT_COVERED, "The synthetic pipeline has no job state or retry interface"),
             CheckResult("ownership_isolation", NOT_COVERED, "No authenticated storage/API boundary exists in this synthetic pipeline"),
-            CheckResult("import_deduplication", NOT_COVERED, "Whether identical uploads collapse into one import remains an open product decision"),
+            CheckResult("import_request_idempotency", NOT_COVERED, "This in-memory harness does not exercise PostgreSQL import-request idempotency; the approved same-key and new-upload-intent behavior is covered by storage integration cases"),
             _check_log_safety(runtime_fixture, source_bytes),
         )
     return EvaluationReport("1", str(fixture.get("fixture_id", fixture_path.stem)), checks)

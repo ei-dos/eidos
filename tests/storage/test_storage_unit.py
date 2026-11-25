@@ -1,12 +1,30 @@
 from __future__ import annotations
 
 import unittest
+from datetime import timedelta
 
-from eidos.storage import CanonicalStorage, OwnershipError, StorageValidationError
+from eidos.storage import CanonicalStorage, OwnershipError, RetryPolicy, StorageValidationError
 from eidos.storage.repositories import validate_replay_tuple
 
 
 class StorageBoundaryUnitTests(unittest.TestCase):
+    def test_retry_policy_caps_total_attempts_and_applies_full_jitter(self):
+        policy = RetryPolicy(
+            max_attempts=6,
+            base_delay=timedelta(seconds=1),
+            max_delay=timedelta(seconds=4),
+        )
+        for attempt, ceiling in ((1, 1), (2, 2), (3, 4), (4, 4), (5, 4)):
+            delay = policy.jittered_delay_for_attempt(attempt)
+            self.assertGreaterEqual(delay, timedelta(0))
+            self.assertLessEqual(delay, timedelta(seconds=ceiling))
+        with self.assertRaisesRegex(StorageValidationError, "INVALID_MAX_ATTEMPTS"):
+            RetryPolicy(
+                max_attempts=7,
+                base_delay=timedelta(seconds=1),
+                max_delay=timedelta(seconds=4),
+            )
+
     def test_requires_authenticated_user_context_before_connecting(self):
         storage = CanonicalStorage(connect=lambda: self.fail("unexpected database connection"))
         with self.assertRaisesRegex(StorageValidationError, "AUTHENTICATED_USER_REQUIRED"):

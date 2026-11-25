@@ -1,0 +1,84 @@
+{
+  "fixture_version": "1",
+  "fixture_id": "synthetic-chatgpt-export-m4-001",
+  "source_file": "sources/chatgpt-export-m4-synthetic-v1.json",
+  "parser": {
+    "name": "experimental-chatgpt-export-adapter",
+    "version": "0.1.0"
+  },
+  "import_context": {
+    "source_import_id": "01a2e0e0-0000-7000-8000-000000000001",
+    "user_id": "user_synthetic_m4",
+    "source_type": "chatgpt_export_synthetic",
+    "consent_record_id": "01a2e0e0-0000-7000-8000-000000000002",
+    "consent_version": "synthetic-consent-v1",
+    "consent_scope_ids": ["synthetic_fixture_processing"],
+    "consent_status": "verified",
+    "status": "completed",
+    "observed_at": "2026-11-20T10:00:00Z",
+    "recorded_at": "2026-11-20T10:00:01Z",
+    "source_locator": "fixture://synthetic-chatgpt-export-m4-001"
+  },
+  "run_context": {
+    "started_at": "2026-11-20T10:01:00Z",
+    "finished_at": "2026-11-20T10:01:00Z",
+    "extractor_name": "deterministic_fixture_extractor",
+    "extractor_version": "0.2.0"
+  },
+  "synthetic_id_plan": {
+    "source_import_id": "01a2e0e0-0000-7000-8000-000000000001",
+    "consent_record_id": "01a2e0e0-0000-7000-8000-000000000002",
+    "message_ids": [
+      "01a2e0e0-0000-7000-8000-000000000003",
+      "01a2e0e0-0000-7000-8000-000000000004"
+    ],
+    "content_part_ids": [
+      "01a2e0e0-0000-7000-8000-000000000005",
+      "01a2e0e0-0000-7000-8000-000000000006"
+    ],
+    "extraction_run_id": "01a2e0e0-0000-7000-8000-000000000007",
+    "observation_candidate_ids": [
+      "01a2e0e0-0000-7000-8000-000000000008",
+      "01a2e0e0-0000-7000-8000-000000000009"
+    ],
+    "evidence_span_ids": [
+      "01a2e0e0-0000-7000-8000-000000000010",
+      "01a2e0e0-0000-7000-8000-000000000011",
+      "01a2e0e0-0000-7000-8000-000000000012"
+    ],
+    "user_annotation_ids": [
+      "01a2e0e0-0000-7000-8000-000000000013"
+    ]
+  },
+  "review_inputs": [
+    {
+      "candidate_index": 1,
+      "action": "hold",
+      "edited_claim": null,
+      "interpretation": "Synthetic intention needs review.",
+      "recorded_at": "2026-11-20T10:05:00Z"
+    }
+  ],
+  "expected_messages": [
+    {
+      "source_message_id": "synthetic-user-message-001",
+      "role": "user",
+      "text": "After my morning walk, I felt energized and want to do it again tomorrow."
+    },
+    {
+      "source_message_id": "synthetic-assistant-message-001",
+      "role": "assistant",
+      "text": "That sounds like a positive routine."
+    }
+  ],
+  "expected_evidence_slices": [
+    "After my morning walk, I felt energized",
+    "morning walk",
+    "want to do it again tomorrow"
+  ],
+  "query": {
+    "dimension_id": "goals_aspirations",
+    "text": "repeat",
+    "expected_candidate_id": "01a2e0e0-0000-7000-8000-000000000009"
+  }
+}
