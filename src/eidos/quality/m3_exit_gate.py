@@ -211,7 +211,7 @@ REQUIRED_M3_CRITERIA = (
 class CriterionEvidence:
     """Caller-reviewed repository and external evidence assessments."""
 
-    repository_status: GateStatus = GateStatus.PENDING
+    repository_status: GateStatus | None = GateStatus.PENDING
     repository_evidence_reference: str | None = None
     repository_reviewer_role: str | None = None
     repository_reviewed_on: str | None = None
@@ -228,7 +228,7 @@ class CriterionResult:
     name: str
     evidence_expectation: str
     status: GateStatus
-    repository_status: GateStatus
+    repository_status: GateStatus | None
     repository_evidence_reference: str | None
     repository_reviewer_role: str | None
     repository_reviewed_on: str | None
@@ -258,11 +258,13 @@ def evaluate_m3_exit_gate(
     Missing or malformed evidence remains pending. Each non-pending assessment
     requires its own nonblank evidence reference, reviewer role, and valid ISO
     review date. A repository PASS also requires a repository evidence locator
-    on the criterion. Aggregate PASS requires PASS from each applicable
-    assessment: both repository and external where both are expected, or only
-    external for external-only rows. Rows without a repository locator keep
-    repository status pending, and that non-applicable assessment does not
-    block an external-only row. Repository locators identify code or synthetic
+    on the criterion. Repository status is not applicable when the criterion
+    has no repository evidence locator. Aggregate PASS requires PASS from each
+    applicable assessment: both repository and external where both are
+    expected, or only external for external-only rows. Rows without a
+    repository locator report repository status as not applicable (`None`),
+    and that non-applicable assessment does not block an external-only row.
+    Repository locators identify code or synthetic
     test evidence only; they do not satisfy deployed proof expectations.
     Synthetic fixtures cannot satisfy actual export verification.
     This pure evaluator does not dereference or validate external evidence. It
@@ -277,21 +279,24 @@ def evaluate_m3_exit_gate(
         name = criterion.key
         item = evidence.get(name)
         if not isinstance(item, CriterionEvidence):
+            repository_status = (
+                GateStatus.PENDING if criterion.repository_evidence else None
+            )
             results.append(
                 CriterionResult(
-                    name,
-                    criterion.evidence_expectation,
-                    GateStatus.PENDING,
-                    GateStatus.PENDING,
-                    None,
-                    None,
-                    None,
-                    criterion.repository_evidence,
-                    criterion.external_evidence_expectation,
-                    GateStatus.PENDING,
-                    None,
-                    None,
-                    None,
+                    name=name,
+                    evidence_expectation=criterion.evidence_expectation,
+                    status=GateStatus.PENDING,
+                    repository_status=repository_status,
+                    repository_evidence_reference=None,
+                    repository_reviewer_role=None,
+                    repository_reviewed_on=None,
+                    repository_evidence=criterion.repository_evidence,
+                    external_evidence_expectation=criterion.external_evidence_expectation,
+                    external_status=GateStatus.PENDING,
+                    external_evidence_reference=None,
+                    external_reviewer_role=None,
+                    external_reviewed_on=None,
                 )
             )
             continue
@@ -305,7 +310,7 @@ def evaluate_m3_exit_gate(
             )
         )
         if not criterion.repository_evidence:
-            repository_status = GateStatus.PENDING
+            repository_status = None
             repository_reference = None
             repository_reviewer = None
             repository_date = None
@@ -361,12 +366,12 @@ def evaluate_m3_exit_gate(
 
 
 def _reviewed_status(
-    status: GateStatus,
+    status: GateStatus | None,
     reference: str | None,
     reviewer_role: str | None,
     reviewed_on: str | None,
 ) -> tuple[GateStatus, str | None, str | None, str | None]:
-    if status == GateStatus.PENDING:
+    if status in (None, GateStatus.PENDING):
         return GateStatus.PENDING, None, None, None
 
     clean_reference = reference.strip() if isinstance(reference, str) else ""

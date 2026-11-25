@@ -48,6 +48,13 @@ class M3ExitGateTests(unittest.TestCase):
             tuple(item.status for item in empty_report.criteria),
             (GateStatus.PENDING,) * len(REQUIRED_M3_CRITERIA),
         )
+        actual_export_row = next(
+            item
+            for item in empty_report.criteria
+            if item.name == "actual_export_format_and_timestamp_verification"
+        )
+        self.assertIsNone(actual_export_row.repository_status)
+        self.assertEqual(actual_export_row.external_status, GateStatus.PENDING)
 
         synthetic_evidence = {
             "synthetic_timestamp_provenance_and_unknowns": CriterionEvidence(
@@ -215,7 +222,7 @@ class M3ExitGateTests(unittest.TestCase):
         )
         self.assertEqual(
             rows["actual_export_format_and_timestamp_verification"].repository_status,
-            GateStatus.PENDING,
+            None,
         )
         self.assertEqual(
             rows["actual_export_format_and_timestamp_verification"].external_status,
@@ -225,10 +232,38 @@ class M3ExitGateTests(unittest.TestCase):
             rows["actual_export_format_and_timestamp_verification"].status,
             GateStatus.PASS,
         )
-        self.assertEqual(rows["provider_copy_purge"].repository_status, GateStatus.PENDING)
+        self.assertIsNone(rows["provider_copy_purge"].repository_status)
         self.assertEqual(rows["provider_copy_purge"].external_status, GateStatus.PENDING)
         self.assertEqual(rows["provider_copy_purge"].status, GateStatus.PENDING)
         self.assertFalse(report.m3_exit_complete)
+
+    def test_external_only_row_needs_valid_reviewed_external_receipt(self) -> None:
+        key = "actual_export_format_and_timestamp_verification"
+        invalid_external_evidence = (
+            {
+                "external_status": GateStatus.PASS,
+                "external_reviewer_role": "export_reviewer",
+                "external_reviewed_on": "2026-11-25",
+            },
+            {
+                "external_status": GateStatus.PASS,
+                "external_evidence_reference": "evidence://export/metadata-audit",
+                "external_reviewer_role": "export_reviewer",
+                "external_reviewed_on": "not-a-date",
+            },
+        )
+        for assessment in invalid_external_evidence:
+            with self.subTest(assessment=assessment):
+                report = evaluate_m3_exit_gate({
+                    key: CriterionEvidence(**assessment),
+                })
+                row = next(item for item in report.criteria if item.name == key)
+                self.assertIsNone(row.repository_status)
+                self.assertEqual(row.external_status, GateStatus.PENDING)
+                self.assertEqual(row.status, GateStatus.PENDING)
+                self.assertFalse(report.m3_exit_complete)
+                self.assertFalse(report.personal_data_processing_authorized)
+                self.assertFalse(report.pilot_authorized)
 
     def test_non_pending_assessments_require_review_metadata(self) -> None:
         key = "import_request_idempotency"
