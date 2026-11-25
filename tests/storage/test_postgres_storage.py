@@ -897,6 +897,208 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         self.assertEqual(row, ("synthetic-conversation-001", 99, "synthetic-test-v1", "assistant",
                                "unsupported_content_part", "image", 1))
 
+    def test_conversation_resume_after_interrupted_commit_has_no_duplicate_outputs(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc084",
+            request_key="resume-after-interrupted-commit",
+            job_key="resume-after-interrupted-commit",
+        )
+        ingest = self.storage.claim_next_job(self.user_id, "resume-test-worker")
+        conversation_ids = ["synthetic-resume-a", "synthetic-resume-b"]
+        child_ids = self.storage.fanout_import_job(
+            self.user_id,
+            ingest["job_id"],
+            ingest["lease_token"],
+            [
+                {
+                    "conversation_id": conversation_id,
+                    "job_type": "ingest_conversation",
+                    "job_version": "synthetic-v1",
+                    "idempotency_key": f"conversation:{conversation_id}",
+                }
+                for conversation_id in conversation_ids
+            ],
+        )
+        source_import = self.storage.get_source_import(self.user_id, accepted["source_import_id"])
+
+        def make_commit_payload(job, sequence):
+            message = copy.deepcopy(self.records["messages"][0])
+            message["message_id"] = f"0196f456-789a-7123-8123-456789abc0{85 + sequence}"
+            message["user_id"] = self.user_id
+            message["source_import_id"] = accepted["source_import_id"]
+            message["conversation_id"] = job["conversation_id"]
+            message["sequence"] = sequence
+            message["source_record_locator"]["conversation_id"] = job["conversation_id"]
+            message["source_record_locator"]["record_index"] = sequence
+            message["source_message_id"] = None
+            message["content_parts"][0]["text"] = (
+                "After my morning walk, I felt energized and want to do it again tomorrow."
+            )
+            message["content_digest"] = _message_digest(
+                message["original_role"], message["sequence"], message["content_parts"]
+            )
+            run, candidates, spans, _holds = DeterministicFixtureGenerator().generate_for_messages(
+                source_import,
+                [message],
+                id_factory=_uuid7,
+                started_at="2026-01-10T10:01:00Z",
+                finished_at="2026-01-10T10:01:00Z",
+            )
+            self.assertTrue(candidates)
+            for candidate in candidates:
+                candidate["candidate_status"] = "evidence_validated"
+                candidate["displayable"] = True
+            for span in spans:
+                span["attribution"] = {
+                    "start_offset": 0,
+                    "end_offset": len(message["content_parts"][0]["text"]),
+                    "role": "user",
+                    "kind": "user_authored",
+                    "adoption": "explicit",
+                    "adoption_scope": "surrounding_user_span",
+                }
+                span["validation_status"] = "valid"
+                span["attribution_status"] = "direct_evidence"
+                span["attribution_reason"] = "USER_AUTHORED_SPAN"
+                span["label_verification"] = "verified"
+            sidecar = {
+                "contract_version": "1",
+                "user_id": self.user_id,
+                "source_import_id": accepted["source_import_id"],
+                "message_id": message["message_id"],
+                "adapter_version": message["parser_version"],
+                "source_field_path": ["unknown"],
+                "raw_timestamp": None,
+                "status": "unknown",
+                "timezone_present": None,
+                "fractional_precision": None,
+                "parsed_instant": None,
+                "semantics_evidence_ref": None,
+            }
+            return message, sidecar, run, candidates, spans
+
+        def commit_payload(job, payload):
+            message, sidecar, run, candidates, spans = payload
+            return self.storage.commit_conversation_job(
+                self.user_id,
+                job["job_id"],
+                job["lease_token"],
+                messages=[message],
+                source_time_sidecars=[sidecar],
+                quarantines=[],
+                counts={"accepted": 1, "rejected": 0, "unsupported": 0, "quarantined": 0},
+                extraction_run=run,
+                observation_candidates=candidates,
+                evidence_spans=spans,
+            )
+
+        first_job = self.storage.claim_next_job(self.user_id, "resume-test-worker")
+        first_payload = make_commit_payload(first_job, 0)
+        first_result = commit_payload(first_job, first_payload)
+        self.assertEqual(first_result["job_state"], "succeeded")
+
+        interrupted_job = self.storage.claim_next_job(self.user_id, "resume-test-worker", lease_seconds=60)
+        self.assertIn(interrupted_job["job_id"], child_ids)
+        self.assertNotEqual(interrupted_job["job_id"], first_job["job_id"])
+        interrupted_payload = make_commit_payload(interrupted_job, 1)
+
+        function_name = "eidos_test_interrupt_observation_commit"
+        trigger_name = "eidos_test_interrupt_observation_commit_trigger"
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute(
+                f"""CREATE FUNCTION {function_name}() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        RAISE EXCEPTION 'SYNTHETIC_WORKER_INTERRUPTED_BEFORE_COMMIT'
+                            USING ERRCODE = 'check_violation';
+                    END; $$"""
+            )
+            connection.execute(
+                f"""CREATE TRIGGER {trigger_name} BEFORE INSERT ON observation_candidates
+                    FOR EACH ROW EXECUTE FUNCTION {function_name}()"""
+            )
+        try:
+            with self.assertRaisesRegex(CheckViolation, "SYNTHETIC_WORKER_INTERRUPTED_BEFORE_COMMIT"):
+                commit_payload(interrupted_job, interrupted_payload)
+        finally:
+            with psycopg.connect(DATABASE_URL) as connection:
+                connection.execute(f"DROP TRIGGER IF EXISTS {trigger_name} ON observation_candidates")
+                connection.execute(f"DROP FUNCTION IF EXISTS {function_name}()")
+
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                interrupted_counts = connection.execute(
+                    """SELECT
+                         (SELECT count(*) FROM messages WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM message_source_time_sidecars WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM extraction_runs WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM observation_candidates WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM evidence_spans WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT sum(accepted_count) FROM import_job_outcomes
+                            WHERE user_id = %s AND source_import_id = %s)""",
+                    (self.user_id, accepted["source_import_id"]) * 6,
+                ).fetchone()
+        first_candidates = len(first_payload[3])
+        first_spans = len(first_payload[4])
+        self.assertEqual(interrupted_counts, (1, 1, 1, first_candidates, first_spans, 1))
+
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE conversation_jobs SET lease_expires_at = clock_timestamp() - interval '1 second'
+                       WHERE user_id = %s AND job_id = %s""",
+                    (self.user_id, interrupted_job["job_id"]),
+                )
+        reclaimed_job = self.storage.claim_next_job(self.user_id, "resume-test-worker")
+        self.assertEqual(reclaimed_job["job_id"], interrupted_job["job_id"])
+        self.assertEqual(reclaimed_job["attempts"], 2)
+        self.assertNotEqual(reclaimed_job["lease_token"], interrupted_job["lease_token"])
+        resumed_payload = tuple(interrupted_payload)
+        commit_payload(reclaimed_job, resumed_payload)
+
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                final_counts = connection.execute(
+                    """SELECT
+                         (SELECT count(*) FROM messages WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM messages WHERE user_id = %s AND source_import_id = %s AND conversation_id = %s),
+                         (SELECT count(*) FROM messages WHERE user_id = %s AND source_import_id = %s AND conversation_id = %s),
+                         (SELECT count(*) FROM message_source_time_sidecars WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM extraction_runs WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM observation_candidates WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM evidence_spans WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT sum(accepted_count) FROM import_job_outcomes
+                            WHERE user_id = %s AND source_import_id = %s),
+                         (SELECT count(*) FROM conversation_jobs WHERE user_id = %s AND source_import_id = %s
+                            AND job_type = 'ingest_conversation' AND state = 'succeeded')""",
+                    (
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"], first_job["conversation_id"],
+                        self.user_id, accepted["source_import_id"], interrupted_job["conversation_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                        self.user_id, accepted["source_import_id"],
+                    ),
+                ).fetchone()
+        self.assertEqual(
+            final_counts,
+            (
+                2, 1, 1, 2, 2,
+                len(first_payload[3]) + len(interrupted_payload[3]),
+                len(first_payload[4]) + len(interrupted_payload[4]),
+                2, 2,
+            ),
+        )
+        status = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(status["counts"]["accepted"], 2)
+        self.assertEqual(status["job_state_counts"]["succeeded"], 3)
+        self.assertEqual(status["job_state_counts"]["running"], 0)
+
     def test_fanout_and_commit_reject_stale_leases(self):
         accepted = self._accept_import(
             import_id="0196f456-789a-7123-8123-456789abc082",
