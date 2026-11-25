@@ -80,9 +80,18 @@ def _check_evidence(records: Mapping[str, Any], expected: Mapping[str, Any]) -> 
         if candidate is None or message is None:
             issues.append("span references a missing candidate or message")
             continue
-        checked = validate_evidence_span(actual_span, candidate, messages)
-        if checked["validation_status"] != "valid":
-            issues.append("span failed source, role, ownership, or bounds validation")
+        checked = validate_evidence_span(
+            actual_span, candidate, messages, records.get("source_import")
+        )
+        # The fixture has deterministic source locations but no trusted
+        # authorship verifier. Exact, in-bounds locations are measurable while
+        # the attribution remains unverified and held.
+        if (
+            checked["validation_status"] != expected_span.get("validation_status")
+            or checked["validation_status"] != "invalid"
+            or checked.get("attribution_status") != "uncertain"
+        ):
+            issues.append("span is not held in the declared unverified state")
             continue
         part = next((p for p in message["content_parts"] if p["content_part_id"] == actual_span["content_part_id"]), None)
         if part is None or part["text"][actual_span["start_offset"]:actual_span["end_offset"]] != part["text"][expected_span["start_offset"]:expected_span["end_offset"]]:
