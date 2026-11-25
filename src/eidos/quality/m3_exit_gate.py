@@ -151,7 +151,10 @@ REQUIRED_M3_CRITERIA = (
     RequiredCriterion(
         "retention_expiry_fence",
         "Retention expiry blocks reads and new processing according to the approved policy.",
-        (),
+        (
+            "Synthetic PostgreSQL lock-wait evidence only — PR #20 @ 8ed160d20621c8b57f53ef5b48b1c5dddff03c4e: "
+            "tests/storage/test_postgres_storage.py::test_child_insert_waiting_on_import_lock_is_fenced_after_retention_deadline",
+        ),
         "Deployed expiry/read/processing fence evidence under the approved one-year retention policy.",
     ),
     RequiredCriterion(
