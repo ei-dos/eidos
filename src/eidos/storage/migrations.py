@@ -23,6 +23,11 @@ def apply_migrations(database_url: str) -> list[str]:
     if not migration_files:
         raise MigrationError("NO_MIGRATIONS_FOUND")
 
+    versions = [p.name.split("_", 1)[0] for p in migration_files]
+    if len(versions) != len(set(versions)):
+        raise MigrationError("DUPLICATE_MIGRATION_VERSION")
+    checksums = {p.name.split("_", 1)[0]: hashlib.sha256(p.read_bytes()).hexdigest()
+                 for p in migration_files}
     applied_now: list[str] = []
     with psycopg.connect(database_url) as connection:
         with connection.transaction():
@@ -36,6 +41,21 @@ def apply_migrations(database_url: str) -> list[str]:
                 )
                 """
             )
+
+        with connection.transaction():
+            connection.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
+            history = connection.execute(
+                "SELECT version, checksum FROM eidos_schema_migrations ORDER BY version"
+            ).fetchall()
+            if [row[0] for row in history] != versions[:len(history)]:
+                raise MigrationError("UNSUPPORTED_MIGRATION_HISTORY")
+            for version, checksum in history:
+                if version not in checksums or checksums[version] != checksum:
+                    raise MigrationError("UNSUPPORTED_MIGRATION_HISTORY")
+            if history and "003" not in {row[0] for row in history}:
+                populated = connection.execute("SELECT EXISTS (SELECT 1 FROM source_imports)").fetchone()[0]
+                if populated:
+                    raise MigrationError("ACCEPTANCE_BACKFILL_REQUIRED")
 
         for migration_path in migration_files:
             version = migration_path.name.split("_", maxsplit=1)[0]

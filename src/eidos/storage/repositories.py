@@ -13,7 +13,7 @@ import math
 import re
 import secrets
 from typing import Any, Iterator
-from uuid import UUID, uuid4
+from uuid import RFC_4122, UUID, uuid4
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -377,69 +377,61 @@ class CanonicalStorage:
             raise StorageValidationError("WORKER_ID_REQUIRED")
 
     @contextmanager
-    def _transaction(self, user_id: str) -> Iterator[psycopg.Connection[Any]]:
-        _require_user(user_id)
+    def _transaction(self, user_id: str | None = None) -> Iterator[psycopg.Connection[Any]]:
+        if user_id is not None:
+            _require_user(user_id)
         with self._connect() as connection:
             with connection.transaction():
-                connection.execute(
-                    "SELECT set_config('eidos.tenant_id', %s, true)", (user_id,)
-                )
+                if user_id is None:
+                    # Internal M3 lifecycle methods need fenced rows to finish
+                    # deletion. They bind tenant and enforce their own read gates.
+                    connection.execute("SELECT set_config('eidos.operation', 'lifecycle', true)")
+                if user_id is not None:
+                    _set_tenant(connection, user_id)
+                    _, disabled, *_ = self._lock_tenant_control(connection, user_id)
+                    if disabled:
+                        raise RecordConflict("TENANT_DATA_DISABLED")
                 yield connection
 
     def create_source_import(
-        self,
-        user_id: str,
-        record: Mapping[str, Any],
-        *,
+        self, user_id: str, record: Mapping[str, Any], *, route: str = "/v1/imports",
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         value = _owner_record(user_id, record)
         source_import_id = _record_id(value, "source_import_id")
         _record_id(value, "consent_record_id")
-        key_digest: str | None = None
-        request_digest: str | None = None
+        if not isinstance(route, str) or not route:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_ROUTE")
+        key_digest = None
+        payload_digest = None
         if idempotency_key is not None:
-            if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+            if not isinstance(idempotency_key, str) or not idempotency_key:
                 raise StorageValidationError("INVALID_IDEMPOTENCY_KEY")
             key_digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
-            request_fields = (
-                "source_type",
-                "source_content_hash",
-                "consent_record_id",
-                "consent_version",
-                "consent_scope_ids",
-                "consent_status",
-                "parser_name",
-                "parser_version",
-                "schema_version",
-            )
-            request = {key: value.get(key) for key in request_fields}
-            request_digest = hashlib.sha256(
-                json.dumps(request, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            ).hexdigest()
-        with self._transaction(user_id) as connection:
+            canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            payload_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if disabled:
+                raise RecordConflict("TENANT_DATA_DISABLED")
             if key_digest is not None:
-                lock_name = f"{user_id}:{key_digest}"
                 connection.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                    (lock_name,),
+                    (f"{user_id}:{route}:{key_digest}",),
                 )
                 prior = connection.execute(
-                    """
-                    SELECT source_import_id, request_digest
-                    FROM source_import_idempotency
-                    WHERE user_id = %s AND idempotency_key_digest = %s
-                    """,
-                    (user_id, key_digest),
+                    """SELECT payload_digest, source_import_id FROM source_import_intents
+                       WHERE user_id = %s AND route = %s AND idempotency_key_digest = %s""",
+                    (user_id, route, key_digest),
                 ).fetchone()
                 if prior is not None:
-                    if prior[1] != request_digest:
+                    if prior[0] != payload_digest:
                         raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
-                    stored = self._get_source_import(connection, user_id, _string_id(prior[0]))
+                    stored = self._get_source_import(connection, user_id, _string_id(prior[1]))
                     if stored is None:
                         raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
                     return stored
-
             cursor = connection.execute(
                 """
                 INSERT INTO source_imports (
@@ -475,19 +467,30 @@ class CanonicalStorage:
                 ),
             )
             inserted = cursor.fetchone() is not None
+            if inserted:
+                if key_digest is not None:
+                    connection.execute(
+                        """INSERT INTO source_import_intents
+                           (user_id, route, idempotency_key_digest, payload_digest, source_import_id)
+                           VALUES (%s, %s, %s, %s, %s)""",
+                        (user_id, route, key_digest, payload_digest, source_import_id),
+                    )
+                stored = self._get_source_import(connection, user_id, source_import_id)
+                if stored is None:
+                    raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+                return stored
+
             stored = self._get_source_import(connection, user_id, source_import_id)
             if stored is None:
                 raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
-            if not inserted and stored != value:
+            if stored != value:
                 raise RecordConflict("SOURCE_IMPORT_ID_ALREADY_EXISTS")
             if key_digest is not None:
                 connection.execute(
-                    """
-                    INSERT INTO source_import_idempotency (
-                        user_id, idempotency_key_digest, request_digest, source_import_id
-                    ) VALUES (%s, %s, %s, %s)
-                    """,
-                    (user_id, key_digest, request_digest, source_import_id),
+                    """INSERT INTO source_import_intents
+                       (user_id, route, idempotency_key_digest, payload_digest, source_import_id)
+                       VALUES (%s, %s, %s, %s, %s)""",
+                    (user_id, route, key_digest, payload_digest, source_import_id),
                 )
             return stored
 
@@ -513,117 +516,21 @@ class CanonicalStorage:
     def request_source_import_deletion(
         self, user_id: str, source_import_id: str
     ) -> dict[str, Any] | None:
-        """Fence a tenant import and cancel active extraction leases atomically.
-
-        This starts deletion and blocks normal tenant access through RLS. It
-        does not purge data or mark the import deleted.
-        """
-        _require_user(user_id)
-        _record_id({"source_import_id": source_import_id}, "source_import_id")
-        with self._transaction(user_id) as connection:
-            connection.execute(
-                "SELECT set_config('eidos.operation', 'deletion_fence', true)"
-            )
-            prior = connection.execute(
-                """
-                SELECT requested_at, status
-                FROM source_import_deletion_requests
-                WHERE user_id = %s AND source_import_id = %s
-                """,
-                (user_id, source_import_id),
-            ).fetchone()
-            if prior is not None:
-                return {
-                    "source_import_id": source_import_id,
-                    "status": prior[1],
-                    "requested_at": prior[0],
-                }
-
-            source = connection.execute(
-                """
-                SELECT status FROM source_imports
-                WHERE user_id = %s AND source_import_id = %s
-                FOR UPDATE
-                """,
-                (user_id, source_import_id),
-            ).fetchone()
-            if source is None:
-                prior = connection.execute(
-                    """
-                    SELECT requested_at, status
-                    FROM source_import_deletion_requests
-                    WHERE user_id = %s AND source_import_id = %s
-                    """,
-                    (user_id, source_import_id),
-                ).fetchone()
-                if prior is None:
-                    return None
-                return {
-                    "source_import_id": source_import_id,
-                    "status": prior[1],
-                    "requested_at": prior[0],
-                }
-
-            connection.execute(
-                """
-                UPDATE extraction_runs
-                SET status = 'cancelled',
-                    finished_at = to_char(clock_timestamp() AT TIME ZONE 'UTC',
-                        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-                    failure_code = NULL
-                WHERE user_id = %s AND source_import_id = %s
-                  AND status IN ('queued', 'running', 'retryable_failed')
-                """,
-                (user_id, source_import_id),
-            )
-            connection.execute(
-                """
-                UPDATE extraction_run_leases AS lease
-                SET lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL,
-                    available_at = clock_timestamp()
-                FROM extraction_runs AS run
-                WHERE lease.user_id = run.user_id
-                  AND lease.extraction_run_id = run.extraction_run_id
-                  AND run.user_id = %s AND run.source_import_id = %s
-                """,
-                (user_id, source_import_id),
-            )
-            request = connection.execute(
-                """
-                INSERT INTO source_import_deletion_requests (user_id, source_import_id)
-                VALUES (%s, %s)
-                ON CONFLICT (user_id, source_import_id) DO NOTHING
-                RETURNING requested_at, status
-                """,
-                (user_id, source_import_id),
-            ).fetchone()
-            if request is None:
-                request = connection.execute(
-                    """
-                    SELECT requested_at, status
-                    FROM source_import_deletion_requests
-                    WHERE user_id = %s AND source_import_id = %s
-                    """,
-                    (user_id, source_import_id),
-                ).fetchone()
-            updated = connection.execute(
-                """
-                UPDATE source_imports SET status = 'deletion_pending'
-                WHERE user_id = %s AND source_import_id = %s
-                """,
-                (user_id, source_import_id),
-            )
-            if updated.rowcount != 1 or request is None:
-                raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
-            return {
-                "source_import_id": source_import_id,
-                "status": request[1],
-                "requested_at": request[0],
-            }
+        """Use the canonical M3 deletion fence; completion requires store proofs."""
+        self.request_import_deletion(user_id, source_import_id)
+        result = self.get_import_lifecycle(user_id, source_import_id)
+        if result is None:
+            return None
+        return {"source_import_id": source_import_id, "status": "pending",
+                "requested_at": result["deletion_requested_at"]}
 
     def get_source_import(self, user_id: str, source_import_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction(user_id) as connection:
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, _tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if _tenant_disabled:
+                return None
             return self._get_source_import(connection, user_id, source_import_id)
 
     def get_import_acceptance_receipt(
@@ -1499,6 +1406,14 @@ class CanonicalStorage:
                 if str(event_row[1]) != lease_token:
                     raise RecordConflict("OUTBOX_LEASE_FENCED")
                 connection.execute("SELECT set_config('eidos.tenant_delete_transition', 'on', true)")
+            event = connection.execute(
+                """SELECT e.event_type, i.source_import_id FROM job_outbox_events e
+                   JOIN source_imports i USING (user_id, source_import_id)
+                   WHERE e.user_id=%s AND e.event_id=%s FOR UPDATE OF i""", (user_id,event_id),
+            ).fetchone()
+            if event is None or (event[0] != "deletion_requested" and
+                not self._import_is_active_now(connection, user_id, str(event[1]))):
+                raise RecordConflict("OUTBOX_LEASE_FENCED")
             changed = connection.execute(
                 """UPDATE job_outbox_events SET delivered_at = statement_timestamp(),
                    lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
@@ -1866,7 +1781,11 @@ class CanonicalStorage:
         if not isinstance(provenance, Mapping):
             raise StorageValidationError("INVALID_PROVENANCE")
 
-        with self._transaction(user_id) as connection:
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, _tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if _tenant_disabled:
+                raise RecordConflict("TENANT_DATA_DISABLED")
             cursor = connection.execute(
                 """
                 INSERT INTO messages (
@@ -1923,12 +1842,20 @@ class CanonicalStorage:
 
     def get_message(self, user_id: str, message_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction(user_id) as connection:
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, _tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if _tenant_disabled:
+                return None
             return self._get_message(connection, user_id, message_id)
 
     def list_messages(self, user_id: str, source_import_id: str) -> list[dict[str, Any]]:
         _require_user(user_id)
-        with self._transaction(user_id) as connection:
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, _tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if _tenant_disabled:
+                return []
             rows = connection.execute(
                 """SELECT m.message_id FROM messages m JOIN source_imports i
                    ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
@@ -2238,6 +2165,10 @@ class CanonicalStorage:
                     failure_code = 'RETRY_LIMIT_EXHAUSTED'
                 FROM extraction_run_leases AS lease
                 WHERE run.user_id = %s
+                  AND EXISTS (SELECT 1 FROM source_imports i
+                      WHERE i.user_id=run.user_id AND i.source_import_id=run.source_import_id
+                        AND i.status NOT IN ('deletion_pending','deleted')
+                        AND i.retention_due_at > clock_timestamp())
                   AND lease.user_id = run.user_id
                   AND lease.extraction_run_id = run.extraction_run_id
                   AND (
@@ -2274,6 +2205,10 @@ class CanonicalStorage:
                   ON lease.user_id = run.user_id
                  AND lease.extraction_run_id = run.extraction_run_id
                 WHERE run.user_id = %s
+                  AND EXISTS (SELECT 1 FROM source_imports i
+                      WHERE i.user_id=run.user_id AND i.source_import_id=run.source_import_id
+                        AND i.status NOT IN ('deletion_pending','deleted')
+                        AND i.retention_due_at > clock_timestamp())
                   AND lease.available_at <= clock_timestamp()
                   AND (
                       (run.status = 'queued' AND run.attempt <= %s AND lease.lease_token IS NULL)
@@ -2347,6 +2282,7 @@ class CanonicalStorage:
         lease_token = _lease_token_value(lease_token)
         _positive_duration(lease_duration, "INVALID_LEASE_DURATION")
         with self._transaction(user_id) as connection:
+            self._lock_active_extraction_import(connection, user_id, extraction_run_id)
             row = connection.execute(
                 """
                 UPDATE extraction_run_leases AS lease
@@ -2400,6 +2336,7 @@ class CanonicalStorage:
         ):
             raise StorageValidationError("INVALID_RUN_METRICS")
         with self._transaction(user_id) as connection:
+            self._lock_active_extraction_import(connection, user_id, extraction_run_id)
             return self._complete_extraction_run(
                 connection,
                 user_id,
@@ -2514,6 +2451,7 @@ class CanonicalStorage:
         stored_evidence: list[dict[str, Any]] = []
         stored_annotations: list[dict[str, Any]] = []
         with self._transaction(user_id) as connection:
+            self._lock_active_extraction_import(connection, user_id, extraction_run_id)
             run = self._get_extraction_run(connection, user_id, extraction_run_id)
             if run is None:
                 raise RecordNotFound("EXTRACTION_RUN_NOT_FOUND")
@@ -2592,6 +2530,7 @@ class CanonicalStorage:
             raise StorageValidationError("INVALID_RETRYABLE_FLAG")
 
         with self._transaction(user_id) as connection:
+            self._lock_active_extraction_import(connection, user_id, extraction_run_id)
             active = connection.execute(
                 """
                 SELECT run.attempt
@@ -2654,6 +2593,7 @@ class CanonicalStorage:
         if not isinstance(finished_at, str) or not finished_at:
             raise StorageValidationError("INVALID_FINISHED_AT")
         with self._transaction(user_id) as connection:
+            self._lock_active_extraction_import(connection, user_id, extraction_run_id)
             row = connection.execute(
                 """
                 UPDATE extraction_runs
@@ -2691,7 +2631,11 @@ class CanonicalStorage:
 
     def get_extraction_run(self, user_id: str, extraction_run_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction(user_id) as connection:
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, _tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if _tenant_disabled:
+                return None
             return self._get_extraction_run(connection, user_id, extraction_run_id)
 
     @staticmethod
@@ -2800,7 +2744,11 @@ class CanonicalStorage:
         self, user_id: str, observation_candidate_id: str
     ) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction(user_id) as connection:
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, _tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if _tenant_disabled:
+                return None
             return self._get_observation_candidate(connection, user_id, observation_candidate_id)
 
     def list_candidate_exploration_records(self, user_id: str) -> list[dict[str, Any]]:
@@ -2961,13 +2909,21 @@ class CanonicalStorage:
         connection: psycopg.Connection[Any], user_id: str, value: Mapping[str, Any]
     ) -> dict[str, Any]:
         evidence_id = _record_id(value, "evidence_span_id")
+        candidate = CanonicalStorage._get_observation_candidate(connection, user_id, value["observation_candidate_id"])
+        message = CanonicalStorage._get_message(connection, user_id, value["message_id"])
+        source_import = CanonicalStorage._get_source_import(connection, user_id, value["source_import_id"])
+        if candidate is None or message is None or source_import is None:
+            raise RecordNotFound("EVIDENCE_PARENT_NOT_FOUND")
+        validated = validate_evidence_span(value, candidate, [message], source_import)
+        validated.pop("attribution", None)
         connection.execute(
             """
             INSERT INTO evidence_spans (
                 user_id, evidence_span_id, source_import_id, observation_candidate_id,
                 message_id, content_part_id, start_offset, end_offset, offset_unit,
-                quote_digest, validation_status, schema_version
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                quote_digest, validation_status, attribution_status, attribution_reason,
+                label_verification, schema_version
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 user_id,
@@ -2976,11 +2932,14 @@ class CanonicalStorage:
                 value["observation_candidate_id"],
                 value["message_id"],
                 value["content_part_id"],
-                value["start_offset"],
-                value["end_offset"],
-                value["offset_unit"],
-                value["quote_digest"],
-                value["validation_status"],
+                validated["start_offset"],
+                validated["end_offset"],
+                validated["offset_unit"],
+                validated.get("quote_digest"),
+                validated["validation_status"],
+                validated["attribution_status"],
+                validated["attribution_reason"],
+                validated["label_verification"],
                 value["schema_version"],
             ),
         )
@@ -2991,7 +2950,11 @@ class CanonicalStorage:
 
     def get_evidence_span(self, user_id: str, evidence_span_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction(user_id) as connection:
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, _tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if _tenant_disabled:
+                return None
             return self._get_evidence_span(connection, user_id, evidence_span_id)
 
     @staticmethod
@@ -3191,7 +3154,11 @@ class CanonicalStorage:
         self, user_id: str, user_annotation_id: str
     ) -> dict[str, Any] | None:
         _require_user(user_id)
-        with self._transaction(user_id) as connection:
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, _tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if _tenant_disabled:
+                return None
             return self._get_user_annotation(connection, user_id, user_annotation_id)
 
     @staticmethod
@@ -3257,3 +3224,523 @@ class CanonicalStorage:
             "schema_version": row[9],
             "evidence_span_ids": [_string_id(item[0]) for item in evidence],
         }
+
+
+    @staticmethod
+    def _lock_existing_tenant_control(
+        connection: psycopg.Connection[Any], user_id: str
+    ) -> tuple[int, bool, str, str | None, str | None, str | None] | None:
+        """Lock an existing tenant control row without implicitly creating an account."""
+        return connection.execute(
+            """SELECT lifecycle_epoch, data_disabled, deletion_state,
+                      deletion_operation_id, deletion_key_digest, deletion_request_digest
+               FROM tenant_lifecycle_controls WHERE user_id = %s FOR UPDATE""",
+            (user_id,),
+        ).fetchone()
+
+
+    @staticmethod
+    def _lock_tenant_control(
+        connection: psycopg.Connection[Any], user_id: str
+    ) -> tuple[int, bool, str, str | None, str | None, str | None]:
+        """Lock tenant lifecycle first, the serialization point for every tenant operation."""
+        connection.execute(
+            """INSERT INTO tenant_lifecycle_controls (user_id) VALUES (%s)
+               ON CONFLICT (user_id) DO NOTHING""", (user_id,),
+        )
+        result = connection.execute(
+            """SELECT lifecycle_epoch, data_disabled, deletion_state,
+                      deletion_operation_id, deletion_key_digest, deletion_request_digest
+               FROM tenant_lifecycle_controls WHERE user_id = %s FOR UPDATE""",
+            (user_id,),
+        ).fetchone()
+        return result
+
+
+    def begin_tenant_deletion(
+        self, user_id: str, *, idempotency_key: str, request_digest: str
+    ) -> dict[str, Any]:
+        """Linearize tenant deletion and join/replay the single pending operation."""
+        _require_user(user_id)
+        if not isinstance(idempotency_key, str) or not idempotency_key:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_KEY")
+        if not isinstance(request_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", request_digest):
+            raise StorageValidationError("INVALID_DELETE_REQUEST_DIGEST")
+        key_digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            epoch, disabled, state, operation_id, prior_key, prior_digest = self._lock_tenant_control(connection, user_id)
+            if disabled:
+                if prior_key == key_digest and prior_digest != request_digest:
+                    raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                if prior_key == key_digest or state == "pending":
+                    return {"operation_id": str(operation_id), "state": "pending", "lifecycle_epoch": epoch}
+                # Completion erased the operation and key proof. A new request
+                # after completion is an empty 204-equivalent result.
+                return {"operation_id": None, "state": "complete", "lifecycle_epoch": epoch}
+            connection.execute(
+                """UPDATE tenant_lifecycle_controls SET reactivation_key_digest=NULL,
+                   reactivation_request_digest=NULL, reactivation_consent_id=NULL,
+                   reactivation_consent_version=NULL, reactivation_consent_scopes=NULL,
+                   reactivation_consent_recorded_at=NULL WHERE user_id=%s""", (user_id,),
+            )
+            operation_id = connection.execute("SELECT eidos_uuid_v7()").fetchone()[0]
+            connection.execute(
+                """UPDATE tenant_lifecycle_controls SET data_disabled = true, deletion_state = 'pending',
+                   deletion_operation_id = %s, deletion_key_digest = %s, deletion_request_digest = %s
+                   WHERE user_id = %s""", (operation_id, key_digest, request_digest, user_id),
+            )
+            connection.execute("SELECT set_config('eidos.tenant_delete_transition', 'on', true)")
+            connection.execute(
+                """INSERT INTO tenant_deletion_store_proofs (user_id, store_name) VALUES
+                   (%s,'postgres_rows'),(%s,'live_index_cache'),(%s,'object_versions'),
+                   (%s,'provider_copies'),(%s,'backups') ON CONFLICT DO NOTHING""",
+                (user_id,) * 5,
+            )
+            # Move every import behind its existing per-import worker while the
+            # tenant control row remains locked. This prevents new acceptance.
+            connection.execute(
+                """UPDATE source_imports SET status = 'deletion_pending'
+                   WHERE user_id = %s AND status NOT IN ('deletion_pending','deleted')""", (user_id,),
+            )
+            connection.execute(
+                """INSERT INTO import_deletion_steps (user_id, source_import_id, step_name)
+                   SELECT i.user_id, i.source_import_id, required.step_name
+                   FROM source_imports i
+                   CROSS JOIN (VALUES ('postgres_rows'), ('live_index_cache'), ('object_versions'),
+                                      ('provider_copies'), ('backups')) AS required(step_name)
+                   WHERE i.user_id=%s AND i.status='deletion_pending'
+                   ON CONFLICT DO NOTHING""", (user_id,),
+            )
+            connection.execute(
+                """INSERT INTO source_import_deletion_requests (user_id, source_import_id, reason)
+                   SELECT user_id, source_import_id, 'user_requested' FROM source_imports
+                   WHERE user_id = %s ON CONFLICT (user_id, source_import_id) DO NOTHING""", (user_id,),
+            )
+            connection.execute(
+                """UPDATE conversation_jobs SET state='cancelled', lease_owner=NULL, lease_token=NULL,
+                   lease_expires_at=NULL, finished_at=clock_timestamp(), updated_at=clock_timestamp()
+                   WHERE user_id=%s AND state IN ('queued','retryable_failed','running')""", (user_id,),
+            )
+            return {"operation_id": str(operation_id), "state": "pending", "lifecycle_epoch": epoch}
+
+
+    def complete_tenant_deletion_store(
+        self, user_id: str, store_name: str, *, evidence_ref: str, result_code: str
+    ) -> bool:
+        """Record proof; purge PostgreSQL data and operation evidence only after all stores verify."""
+        _require_user(user_id)
+        allowed = {"postgres_rows", "live_index_cache", "object_versions", "provider_copies", "backups"}
+        if (
+            store_name not in allowed
+            or not isinstance(evidence_ref, str)
+            or not re.fullmatch(rf"evidence:{re.escape(store_name)}:[A-Za-z0-9_-]{{1,96}}", evidence_ref)
+            or result_code not in {"PURGED", "NOT_FOUND"}
+        ):
+            raise StorageValidationError("INVALID_TENANT_DELETE_PROOF")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            epoch, disabled, state, *_ = self._lock_tenant_control(connection, user_id)
+            if not disabled or state != "pending":
+                raise RecordNotFound("TENANT_DELETE_NOT_PENDING")
+            connection.execute(
+                """UPDATE tenant_deletion_store_proofs SET state='verified', attempts=attempts+1,
+                   evidence_ref=%s, result_code=%s, updated_at=clock_timestamp()
+                   WHERE user_id=%s AND store_name=%s AND state <> 'verified'""", (evidence_ref,result_code,user_id,store_name),
+            )
+            proof = connection.execute(
+                "SELECT state FROM tenant_deletion_store_proofs WHERE user_id=%s AND store_name=%s",
+                (user_id, store_name),
+            ).fetchone()
+            if proof is None:
+                raise RecordNotFound("TENANT_DELETE_STORE_NOT_FOUND")
+            remaining = connection.execute(
+                """SELECT count(*) FROM tenant_deletion_store_proofs
+                   WHERE user_id=%s AND store_name <> 'postgres_rows' AND state <> 'verified'""", (user_id,),
+            ).fetchone()[0]
+            if remaining:
+                return False
+            # Core v1 foreign keys are restrictive, not cascading. Purge in
+            # dependency order in this transaction; retain only the control epoch.
+            for table in (
+                "user_annotation_evidence_spans", "user_annotations", "evidence_spans",
+                "observation_candidates", "extraction_run_leases", "extraction_run_inputs",
+                "extraction_runs", "message_source_time_sidecars", "message_content_parts",
+                "messages", "source_imports",
+            ):
+                connection.execute(f"DELETE FROM {table} WHERE user_id=%s", (user_id,))
+            connection.execute(
+                """UPDATE tenant_deletion_store_proofs SET state='verified',
+                   evidence_ref='evidence:postgres_rows:transactional-purge', result_code='PURGED',
+                   attempts=attempts+1, updated_at=clock_timestamp()
+                   WHERE user_id=%s AND store_name='postgres_rows'""", (user_id,),
+            )
+            connection.execute("DELETE FROM tenant_deletion_store_proofs WHERE user_id=%s", (user_id,))
+            connection.execute(
+                """UPDATE tenant_lifecycle_controls SET data_disabled=true, deletion_state='active',
+                   deletion_operation_id=NULL, deletion_key_digest=NULL, deletion_request_digest=NULL
+                   WHERE user_id=%s""", (user_id,),
+            )
+            return True
+
+
+    def record_tenant_deletion_store_failure(
+        self, user_id: str, store_name: str, *, error_code: str
+    ) -> None:
+        """Keep deletion pending when any required store cannot prove purge."""
+        _require_user(user_id)
+        if store_name not in {"postgres_rows", "live_index_cache", "object_versions", "provider_copies", "backups"}:
+            raise StorageValidationError("INVALID_TENANT_DELETE_STORE")
+        if not isinstance(error_code, str) or not re.fullmatch(r"[A-Z0-9_]{1,96}", error_code):
+            raise StorageValidationError("INVALID_TENANT_DELETE_ERROR_CODE")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, disabled, state, *_ = self._lock_tenant_control(connection, user_id)
+            if not disabled or state != "pending":
+                raise RecordNotFound("TENANT_DELETE_NOT_PENDING")
+            if store_name == "postgres_rows":
+                connection.execute("SELECT set_config('eidos.tenant_delete_transition', 'on', true)")
+            connection.execute(
+                """UPDATE tenant_deletion_store_proofs SET state='retryable_failed', attempts=attempts+1,
+                   result_code=%s, updated_at=clock_timestamp() WHERE user_id=%s AND store_name=%s""",
+                (error_code, user_id, store_name),
+            )
+
+
+    def get_tenant_deletion(self, user_id: str) -> dict[str, Any] | None:
+        """Return pending operation metadata without exposing per-store evidence."""
+        _require_user(user_id)
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            control = self._lock_existing_tenant_control(connection, user_id)
+            if control is None or control[2] != "pending":
+                return None
+            return {"operation_id": str(control[3]), "state": "pending", "lifecycle_epoch": control[0]}
+
+
+    def reactivate_tenant(
+        self, user_id: str, *, consent_record_id: str, consent_version: str,
+        consent_scope_ids: Sequence[str], idempotency_key: str, request_digest: str,
+        authenticated: bool,
+    ) -> dict[str, Any]:
+        """Persist fresh consent and open one new lifecycle epoch atomically."""
+        _require_user(user_id)
+        _record_id({"consent_record_id": consent_record_id}, "consent_record_id")
+        if not isinstance(consent_version, str) or not consent_version.strip() or len(consent_version) > 128:
+            raise StorageValidationError("INVALID_CONSENT_VERSION")
+        if (
+            not isinstance(consent_scope_ids, Sequence) or isinstance(consent_scope_ids, (str, bytes))
+            or not consent_scope_ids or any(not isinstance(scope, str) or not scope.strip() for scope in consent_scope_ids)
+            or len(set(consent_scope_ids)) != len(consent_scope_ids)
+        ):
+            raise StorageValidationError("INVALID_CONSENT_SCOPES")
+        if not isinstance(idempotency_key, str) or not idempotency_key:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_KEY")
+        if not isinstance(request_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", request_digest):
+            raise StorageValidationError("INVALID_REACTIVATION_REQUEST_DIGEST")
+        if authenticated is not True:
+            raise StorageValidationError("AUTHENTICATED_CONSENT_REQUIRED")
+        key_digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+        normalized_scopes = sorted(consent_scope_ids)
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            epoch, disabled, state, *_ = self._lock_tenant_control(connection, user_id)
+            control = connection.execute(
+                """SELECT reactivation_key_digest, reactivation_request_digest,
+                          reactivation_consent_id, reactivation_consent_version,
+                          reactivation_consent_scopes, lifecycle_epoch FROM tenant_lifecycle_controls
+                   WHERE user_id=%s""", (user_id,),
+            ).fetchone()
+            if disabled:
+                if state != "active":
+                    raise RecordConflict("TENANT_DELETE_NOT_COMPLETE")
+                if control[0] is not None:
+                    if control[0] == key_digest and control[1] != request_digest:
+                        raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                    if control[0] == key_digest and control[1] == request_digest:
+                        return {"state": "active", "lifecycle_epoch": control[5], "replayed": True}
+            else:
+                if control[0] == key_digest:
+                    if control[1] != request_digest:
+                        raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                    return {"state": "active", "lifecycle_epoch": control[5], "replayed": True}
+                # A distinct key while active is an empty no-op and cannot open
+                # another epoch or replace the consent evidence.
+                return {"state": "active", "lifecycle_epoch": epoch, "replayed": False}
+            row = connection.execute(
+                """UPDATE tenant_lifecycle_controls SET lifecycle_epoch=lifecycle_epoch+1,
+                   data_disabled=false, reactivation_key_digest=%s, reactivation_request_digest=%s,
+                   reactivation_consent_id=%s, reactivation_consent_version=%s,
+                   reactivation_consent_scopes=%s, reactivation_consent_recorded_at=clock_timestamp()
+                   WHERE user_id=%s RETURNING lifecycle_epoch""",
+                (key_digest, request_digest, consent_record_id, consent_version,
+                 Jsonb(normalized_scopes), user_id),
+            ).fetchone()
+            return {"state": "active", "lifecycle_epoch": row[0], "replayed": False}
+
+
+    def accept_import_and_enqueue_jobs(
+        self,
+        user_id: str,
+        record: Mapping[str, Any],
+        *,
+        route: str,
+        request_idempotency_key: str,
+        jobs: Sequence[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        """Atomically accept a processing import and enqueue its single ingest job."""
+        value = _owner_record(user_id, record)
+        source_import_id = _record_id(value, "source_import_id")
+        _record_id(value, "consent_record_id")
+        if value.get("consent_status") != "verified":
+            raise StorageValidationError("CONSENT_RECEIPT_NOT_VERIFIED")
+        if value.get("status") != "processing":
+            raise StorageValidationError("IMPORT_MUST_START_PROCESSING")
+        if not isinstance(route, str) or not route or len(route) > 256:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_ROUTE")
+        if not isinstance(request_idempotency_key, str) or not request_idempotency_key or len(request_idempotency_key) > 256:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_KEY")
+        if not isinstance(jobs, Sequence) or isinstance(jobs, (str, bytes)) or len(jobs) != 1:
+            raise StorageValidationError("EXACTLY_ONE_INGEST_JOB_REQUIRED")
+        job = jobs[0]
+        if not isinstance(job, Mapping) or set(job) != {
+            "conversation_id", "job_type", "job_version", "idempotency_key"
+        }:
+            raise StorageValidationError("INVALID_INGEST_JOB_SPEC")
+        if job.get("conversation_id") is not None or job.get("job_type") != "ingest_import":
+            raise StorageValidationError("INVALID_INGEST_JOB_SPEC")
+        job_version = job.get("job_version")
+        job_key = job.get("idempotency_key")
+        if not isinstance(job_version, str) or not job_version or len(job_version) > 128:
+            raise StorageValidationError("INVALID_JOB_VERSION")
+        if not isinstance(job_key, str) or not job_key or len(job_key) > 256:
+            raise StorageValidationError("INVALID_JOB_IDEMPOTENCY_KEY")
+
+        # Compute the digest at the storage boundary so callers cannot cause a
+        # changed request to replay by reusing an unrelated digest.
+        consent_scopes = value["consent_scope_ids"]
+        if (
+            not isinstance(consent_scopes, list)
+            or any(not isinstance(scope, str) or not scope for scope in consent_scopes)
+            or len(set(consent_scopes)) != len(consent_scopes)
+        ):
+            raise StorageValidationError("INVALID_CONSENT_SCOPE_IDS")
+        digest_value = {
+            "schema_version": "m3-import-request-v1",
+            "route": route,
+            "source_type": value["source_type"],
+            "source_content_hash": value["source_content_hash"],
+            "consent_record_id": value["consent_record_id"],
+            "consent_version": value["consent_version"],
+            "consent_scope_ids": sorted(consent_scopes),
+            "semantic_jobs": [{"job_type": "ingest_import"}],
+        }
+        if value.get("source_locator") is not None:
+            digest_value["source_locator"] = value["source_locator"]
+        canonical_request_digest = hashlib.sha256(
+            json.dumps(digest_value, ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
+
+        key_digest = hashlib.sha256(request_idempotency_key.encode("utf-8")).hexdigest()
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if disabled:
+                raise RecordConflict("TENANT_DATA_DISABLED")
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"{user_id}:{route}:{key_digest}",),
+            )
+            prior = connection.execute(
+                """SELECT payload_digest, source_import_id FROM source_import_intents
+                   WHERE user_id = %s AND route = %s AND idempotency_key_digest = %s""",
+                (user_id, route, key_digest),
+            ).fetchone()
+            if prior is not None:
+                if prior[0] != canonical_request_digest:
+                    raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                existing_id = _string_id(prior[1])
+                status_row = connection.execute(
+                    """SELECT status FROM source_imports
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (user_id, existing_id),
+                ).fetchone()
+                if status_row is None:
+                    raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+                job_rows = connection.execute(
+                    """SELECT job_id FROM conversation_jobs
+                       WHERE user_id = %s AND source_import_id = %s
+                         AND job_type = 'ingest_import' AND conversation_id IS NULL""",
+                    (user_id, existing_id),
+                ).fetchall()
+                if len(job_rows) != 1:
+                    raise RecordNotFound("INGEST_JOB_NOT_FOUND")
+                return {
+                    "source_import_id": existing_id,
+                    "job_ids": [str(job_rows[0][0])],
+                    "disposition": "replay",
+                    "import_status": status_row[0],
+                }
+
+            inserted = connection.execute(
+                """INSERT INTO source_imports (
+                    user_id, source_import_id, source_type, source_content_hash,
+                    consent_record_id, consent_version, consent_scope_ids, consent_status,
+                    status, observed_at, recorded_at, source_locator, parser_name,
+                    parser_version, failure_code, failure_code_present, schema_version
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, 'processing', %s, %s, %s, %s, %s,
+                    %s, %s, %s
+                ) ON CONFLICT DO NOTHING RETURNING source_import_id""",
+                (
+                    user_id, source_import_id, value["source_type"], value["source_content_hash"],
+                    value["consent_record_id"], value["consent_version"],
+                    Jsonb(value["consent_scope_ids"]), value["consent_status"],
+                    value["observed_at"], value["recorded_at"], value["source_locator"],
+                    value["parser_name"], value["parser_version"], value.get("failure_code"),
+                    "failure_code" in value, value["schema_version"],
+                ),
+            ).fetchone()
+            if inserted is None:
+                raise RecordConflict("SOURCE_IMPORT_ID_ALREADY_EXISTS")
+            connection.execute(
+                """INSERT INTO source_import_intents
+                   (user_id, route, idempotency_key_digest, payload_digest, source_import_id)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (user_id, route, key_digest, canonical_request_digest, source_import_id),
+            )
+            job_row = connection.execute(
+                """INSERT INTO conversation_jobs
+                   (user_id, source_import_id, conversation_id, job_type, job_version, idempotency_key)
+                   VALUES (%s, %s, NULL, 'ingest_import', %s, %s)
+                   RETURNING job_id""",
+                (user_id, source_import_id, job_version, job_key),
+            ).fetchone()
+            job_id = str(job_row[0])
+            connection.execute(
+                """INSERT INTO job_outbox_events
+                   (user_id, source_import_id, job_id, event_type, idempotency_key)
+                   VALUES (%s, %s, %s, 'conversation_job_queued', %s)""",
+                (user_id, source_import_id, job_id, "job:" + job_id),
+            )
+            connection.execute(
+                """INSERT INTO import_job_outcomes (user_id, source_import_id, job_id)
+                   VALUES (%s, %s, %s)""", (user_id, source_import_id, job_id),
+            )
+            return {
+                "source_import_id": source_import_id,
+                "job_ids": [job_id],
+                "disposition": "new",
+                "import_status": "processing",
+            }
+
+
+    def get_import_status(self, user_id: str, source_import_id: str) -> dict[str, Any] | None:
+        """Return tenant-scoped, content-free import outcome and job-state counts."""
+        _require_user(user_id)
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if tenant_disabled:
+                return None
+            tenant_state = connection.execute(
+                "SELECT deletion_state FROM tenant_lifecycle_controls WHERE user_id=%s", (user_id,)
+            ).fetchone()[0]
+            if tenant_state == "pending":
+                return None
+            status_row = connection.execute(
+                """SELECT status, updated_at, retention_due_at
+                   FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s
+                   FOR UPDATE""",
+                (user_id, source_import_id),
+            ).fetchone()
+            if status_row is None:
+                return None
+            expired = connection.execute(
+                """SELECT clock_timestamp() >= retention_due_at
+                   FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s""",
+                (user_id, source_import_id),
+            ).fetchone()[0]
+            synthesized_deletion = expired and status_row[0] not in {"deletion_pending", "deleted"}
+            status = "deletion_pending" if synthesized_deletion else status_row[0]
+            fenced = expired or status in {"deletion_pending", "deleted"}
+            if fenced:
+                empty_counts = dict.fromkeys(("accepted", "rejected", "unsupported", "quarantined"), 0)
+                empty_states = {
+                    state: 0 for state in (
+                        "queued", "running", "retryable_failed", "terminal_failed", "succeeded", "cancelled"
+                    )
+                }
+                return {
+                    "source_import_id": source_import_id,
+                    "status": status,
+                    "updated_at": max(
+                        status_row[1], status_row[2] if synthesized_deletion else status_row[1]
+                    ),
+                    "counts": empty_counts,
+                    "job_state_counts": empty_states,
+                    "safe_error_categories": [],
+                }
+            count_row = connection.execute(
+                """SELECT COALESCE(sum(o.accepted_count), 0),
+                          COALESCE(sum(o.rejected_count), 0),
+                          COALESCE(sum(o.unsupported_count), 0),
+                          COALESCE(sum(o.quarantined_count), 0)
+                   FROM import_job_outcomes o
+                   WHERE o.user_id = %s AND o.source_import_id = %s""",
+                (user_id, source_import_id),
+            ).fetchone()
+            state_rows = connection.execute(
+                """SELECT state, count(*) FROM conversation_jobs
+                   WHERE user_id = %s AND source_import_id = %s GROUP BY state""",
+                (user_id, source_import_id),
+            ).fetchall()
+            safe_error_rows = connection.execute(
+                """SELECT DISTINCT category FROM import_job_outcomes o,
+                          unnest(o.safe_error_categories) AS category
+                   WHERE o.user_id = %s AND o.source_import_id = %s ORDER BY category""",
+                (user_id, source_import_id),
+            ).fetchall()
+            updated_at = connection.execute(
+                """SELECT GREATEST(
+                          %s::timestamptz,
+                          COALESCE((SELECT max(j.updated_at) FROM conversation_jobs j
+                                    WHERE j.user_id = %s AND j.source_import_id = %s), %s),
+                          COALESCE((SELECT max(o.updated_at) FROM import_job_outcomes o
+                                    WHERE o.user_id = %s AND o.source_import_id = %s), %s)
+                   )""",
+                (status_row[1], user_id, source_import_id, status_row[1],
+                 user_id, source_import_id, status_row[1]),
+            ).fetchone()[0]
+            job_state_counts = {
+                state: 0 for state in (
+                    "queued", "running", "retryable_failed", "terminal_failed", "succeeded", "cancelled"
+                )
+            }
+            job_state_counts.update({state: amount for state, amount in state_rows})
+            return {
+                "source_import_id": source_import_id,
+                "status": status,
+                "updated_at": updated_at,
+                "counts": dict(zip(("accepted", "rejected", "unsupported", "quarantined"), count_row)),
+                "job_state_counts": job_state_counts,
+                "safe_error_categories": [row[0] for row in safe_error_rows],
+            }
+
+
+    @staticmethod
+    def _lock_active_extraction_import(
+        connection: psycopg.Connection[Any], user_id: str, extraction_run_id: str
+    ) -> None:
+        row = connection.execute(
+            """SELECT i.source_import_id FROM source_imports i JOIN extraction_runs r
+               USING (user_id, source_import_id)
+               WHERE r.user_id=%s AND r.extraction_run_id=%s FOR UPDATE OF i""",
+            (user_id, extraction_run_id),
+        ).fetchone()
+        if row is None or not CanonicalStorage._import_is_active_now(connection, user_id, str(row[0])):
+            raise LeaseLost("EXTRACTION_RUN_LEASE_LOST")
