@@ -67,7 +67,9 @@ class DeterministicFixtureGenerator:
 
                 activity, state, repeat_time = match["activity"], match["state"], match["time"]
                 first_evidence = f"After my {activity}, I felt {state}"
-                repeat_evidence = f"want to do it again {repeat_time}"
+                activity_start, activity_end = match.span("activity")
+                time_start, time_end = match.span("time")
+                repeat_prefix = "want to do it again "
                 definitions = [
                     (
                         "emotional_responses",
@@ -79,8 +81,8 @@ class DeterministicFixtureGenerator:
                         "goals_aspirations",
                         f"The user intends to repeat the {activity} {repeat_time}.",
                         [
-                            (text.index(activity), text.index(activity) + len(activity)),
-                            (text.index(repeat_evidence), text.index(repeat_evidence) + len(repeat_evidence)),
+                            (activity_start, activity_end),
+                            (time_start - len(repeat_prefix), time_end),
                         ],
                         None,
                     ),
