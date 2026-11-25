@@ -343,7 +343,6 @@ class CanonicalStorage:
         *,
         route: str,
         request_idempotency_key: str,
-        canonical_request_digest: str,
         jobs: Sequence[Mapping[str, Any]],
     ) -> dict[str, Any]:
         """Atomically accept a processing import and enqueue its single ingest job."""
@@ -358,8 +357,6 @@ class CanonicalStorage:
             raise StorageValidationError("INVALID_IDEMPOTENCY_ROUTE")
         if not isinstance(request_idempotency_key, str) or not request_idempotency_key or len(request_idempotency_key) > 256:
             raise StorageValidationError("INVALID_IDEMPOTENCY_KEY")
-        if not isinstance(canonical_request_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", canonical_request_digest):
-            raise StorageValidationError("INVALID_CANONICAL_REQUEST_DIGEST")
         if not isinstance(jobs, Sequence) or isinstance(jobs, (str, bytes)) or len(jobs) != 1:
             raise StorageValidationError("EXACTLY_ONE_INGEST_JOB_REQUIRED")
         job = jobs[0]
@@ -375,6 +372,32 @@ class CanonicalStorage:
             raise StorageValidationError("INVALID_JOB_VERSION")
         if not isinstance(job_key, str) or not job_key or len(job_key) > 256:
             raise StorageValidationError("INVALID_JOB_IDEMPOTENCY_KEY")
+
+        # Compute the digest at the storage boundary so callers cannot cause a
+        # changed request to replay by reusing an unrelated digest.
+        consent_scopes = value["consent_scope_ids"]
+        if (
+            not isinstance(consent_scopes, list)
+            or any(not isinstance(scope, str) or not scope for scope in consent_scopes)
+            or len(set(consent_scopes)) != len(consent_scopes)
+        ):
+            raise StorageValidationError("INVALID_CONSENT_SCOPE_IDS")
+        digest_value = {
+            "schema_version": "m3-import-request-v1",
+            "route": route,
+            "source_type": value["source_type"],
+            "source_content_hash": value["source_content_hash"],
+            "consent_record_id": value["consent_record_id"],
+            "consent_version": value["consent_version"],
+            "consent_scope_ids": sorted(consent_scopes),
+            "semantic_jobs": [{"job_type": "ingest_import"}],
+        }
+        if value.get("source_locator") is not None:
+            digest_value["source_locator"] = value["source_locator"]
+        canonical_request_digest = hashlib.sha256(
+            json.dumps(digest_value, ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
 
         key_digest = hashlib.sha256(request_idempotency_key.encode("utf-8")).hexdigest()
         with self._transaction() as connection:
@@ -401,9 +424,9 @@ class CanonicalStorage:
                     raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
                 job_rows = connection.execute(
                     """SELECT job_id FROM conversation_jobs
-                       WHERE user_id = %s AND source_import_id = %s AND idempotency_key = %s
+                       WHERE user_id = %s AND source_import_id = %s
                          AND job_type = 'ingest_import' AND conversation_id IS NULL""",
-                    (user_id, existing_id, job_key),
+                    (user_id, existing_id),
                 ).fetchall()
                 if len(job_rows) != 1:
                     raise RecordNotFound("INGEST_JOB_NOT_FOUND")
@@ -473,17 +496,36 @@ class CanonicalStorage:
         with self._transaction() as connection:
             _set_tenant(connection, user_id)
             status_row = connection.execute(
-                """SELECT status,
-                          retention_due_at <= statement_timestamp()
-                              AND status NOT IN ('deletion_pending', 'deleted')
+                """SELECT status
                    FROM source_imports
-                   WHERE user_id = %s AND source_import_id = %s""",
+                   WHERE user_id = %s AND source_import_id = %s
+                   FOR UPDATE""",
                 (user_id, source_import_id),
             ).fetchone()
             if status_row is None:
                 return None
-            status = "deletion_pending" if status_row[1] else status_row[0]
-            fenced = status_row[1] or status in {"deletion_pending", "deleted"}
+            expired = connection.execute(
+                """SELECT clock_timestamp() >= retention_due_at
+                   FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s""",
+                (user_id, source_import_id),
+            ).fetchone()[0]
+            status = "deletion_pending" if expired and status_row[0] not in {"deletion_pending", "deleted"} else status_row[0]
+            fenced = expired or status in {"deletion_pending", "deleted"}
+            if fenced:
+                empty_counts = dict.fromkeys(("accepted", "rejected", "unsupported", "quarantined"), 0)
+                empty_states = {
+                    state: 0 for state in (
+                        "queued", "running", "retryable_failed", "terminal_failed", "succeeded", "cancelled"
+                    )
+                }
+                return {
+                    "source_import_id": source_import_id,
+                    "status": status,
+                    "counts": empty_counts,
+                    "job_state_counts": empty_states,
+                    "safe_error_categories": [],
+                }
             count_row = connection.execute(
                 """SELECT COALESCE(sum(o.accepted_count), 0),
                           COALESCE(sum(o.rejected_count), 0),
@@ -510,10 +552,6 @@ class CanonicalStorage:
                 )
             }
             job_state_counts.update({state: amount for state, amount in state_rows})
-            if fenced:
-                count_row = (0, 0, 0, 0)
-                job_state_counts = {state: 0 for state in job_state_counts}
-                safe_error_rows = []
             return {
                 "source_import_id": source_import_id,
                 "status": status,

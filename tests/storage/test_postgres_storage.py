@@ -285,19 +285,18 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
 
     def _accept_import(
         self, *, import_id: str = "0196f456-789a-7123-8123-456789abc091",
-        request_key: str = "accept-import-v1", digest_label: str = "payload-v1",
+        request_key: str = "accept-import-v1", source_type: str = "synthetic_export",
         job_key: str = "ingest-v1",
     ) -> dict:
         record = copy.deepcopy(self.records["source_import"])
         record["source_import_id"] = import_id
         record["status"] = "processing"
-        digest = hashlib.sha256(digest_label.encode("utf-8")).hexdigest()
+        record["source_type"] = source_type
         return self.storage.accept_import_and_enqueue_jobs(
             self.user_id,
             record,
             route="/v1/imports",
             request_idempotency_key=request_key,
-            canonical_request_digest=digest,
             jobs=[self._ingest_job_spec(job_key)],
         )
 
@@ -305,12 +304,15 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         first = self._accept_import()
         self.assertEqual(first["disposition"], "new")
         self.assertEqual(first["import_status"], "processing")
-        replay = self._accept_import()
+        replay = self._accept_import(import_id="0196f456-789a-7123-8123-456789abc099")
         self.assertEqual(replay["disposition"], "replay")
         self.assertEqual(replay["source_import_id"], first["source_import_id"])
         self.assertEqual(replay["job_ids"], first["job_ids"])
         with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
-            self._accept_import(digest_label="different-request")
+            self._accept_import(source_type="changed_export")
+        internal_job_variant = self._accept_import(job_key="changed-ingest")
+        self.assertEqual(internal_job_variant["disposition"], "replay")
+        self.assertEqual(internal_job_variant["job_ids"], first["job_ids"])
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             concurrent = list(executor.map(lambda _: self._accept_import(), range(2)))
@@ -349,7 +351,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         first = self._accept_import()
         second = self._accept_import(
             import_id="0196f456-789a-7123-8123-456789abc092",
-            request_key="accept-import-v2", digest_label="payload-v2", job_key="ingest-v2",
+            request_key="accept-import-v2", job_key="ingest-v2",
         )
         self.assertNotEqual(first["source_import_id"], second["source_import_id"])
         self.assertNotEqual(first["job_ids"], second["job_ids"])
@@ -380,7 +382,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(CheckViolation, "TEST_OUTBOX_INSERT_FAILURE"):
                 self._accept_import(
                     import_id="0196f456-789a-7123-8123-456789abc093",
-                    request_key="rollback-acceptance", digest_label="rollback-payload",
+                    request_key="rollback-acceptance",
                 )
             with psycopg.connect(DATABASE_URL) as connection:
                 with connection.transaction():
@@ -404,7 +406,7 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
     def test_import_status_expiry_fence_hides_outcome_counts(self):
         accepted = self._accept_import(
             import_id="0196f456-789a-7123-8123-456789abc094",
-            request_key="expired-status", digest_label="expired-status-payload",
+            request_key="expired-status",
         )
         with psycopg.connect(DATABASE_URL) as connection:
             with connection.transaction():
@@ -422,6 +424,86 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             "accepted": 0, "rejected": 0, "unsupported": 0, "quarantined": 0,
         })
         self.assertTrue(all(count == 0 for count in status["job_state_counts"].values()))
+        self.assertEqual(status["safe_error_categories"], [])
+
+    def test_import_status_waiting_on_row_lock_observes_deletion_fence(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc098",
+            request_key="status-delete-race",
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE import_job_outcomes SET accepted_count = 9,
+                       safe_error_categories = ARRAY['schema_validation']
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                )
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            with psycopg.connect(DATABASE_URL) as lock_connection:
+                with lock_connection.transaction():
+                    lock_connection.execute(
+                        """SELECT 1 FROM source_imports
+                           WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
+                        (self.user_id, accepted["source_import_id"]),
+                    )
+                    deletion_future = executor.submit(
+                        self.storage.request_import_deletion,
+                        self.user_id, accepted["source_import_id"],
+                    )
+                    self._wait_for_blocked_statement("UPDATE source_imports SET status = 'deletion_pending'")
+                    status_future = executor.submit(
+                        self.storage.get_import_status, self.user_id, accepted["source_import_id"]
+                    )
+                    self._wait_for_blocked_statement("SELECT status")
+            deletion_future.result(timeout=5)
+            status = status_future.result(timeout=5)
+        self.assertEqual(status["status"], "deletion_pending")
+        self.assertEqual(status["counts"]["accepted"], 0)
+        self.assertEqual(status["safe_error_categories"], [])
+
+    def test_import_status_waiting_past_retention_deadline_is_fenced(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc096",
+            request_key="status-expiry-lock-race",
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE import_job_outcomes SET accepted_count = 11,
+                       safe_error_categories = ARRAY['schema_validation']
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                )
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with psycopg.connect(DATABASE_URL) as lock_connection:
+                with lock_connection.transaction():
+                    lock_connection.execute(
+                        """SELECT 1 FROM source_imports
+                           WHERE user_id = %s AND source_import_id = %s FOR UPDATE""",
+                        (self.user_id, accepted["source_import_id"]),
+                    )
+                    lock_connection.execute(
+                        "ALTER TABLE source_imports DISABLE TRIGGER source_import_lifecycle_guard"
+                    )
+                    lock_connection.execute(
+                        """UPDATE source_imports
+                           SET accepted_at = transaction_timestamp() - interval '2 years'
+                           WHERE user_id = %s AND source_import_id = %s""",
+                        (self.user_id, accepted["source_import_id"]),
+                    )
+                    lock_connection.execute(
+                        "ALTER TABLE source_imports ENABLE TRIGGER source_import_lifecycle_guard"
+                    )
+                    status_future = executor.submit(
+                        self.storage.get_import_status, self.user_id, accepted["source_import_id"]
+                    )
+                    self._wait_for_blocked_statement("SELECT status")
+            status = status_future.result(timeout=5)
+        self.assertEqual(status["status"], "deletion_pending")
+        self.assertEqual(status["counts"]["accepted"], 0)
         self.assertEqual(status["safe_error_categories"], [])
 
     def test_every_read_is_scoped_to_authenticated_user(self):
