@@ -225,7 +225,7 @@ def _parse_payload(raw: bytes) -> AdaptedBatch:
                 "conversation_id": conversation_id,
                 "source_message_id": source_message_id,
                 "role": original_role if original_role in KNOWN_ROLES else "unknown",
-                "original_role": original_role,
+                "original_role": original_role if original_role in KNOWN_ROLES else "unknown",
                 "sequence": sequence,
                 "content_parts": parts if parts is not None else message.get("content_parts"),
                 "event_time": event_time,
@@ -237,17 +237,18 @@ def _parse_payload(raw: bytes) -> AdaptedBatch:
             }
             if parts is None:
                 raw_parts = message.get("content_parts")
-                unsupported_type = "unknown"
+                unsupported_type = "other"
                 if isinstance(raw_parts, list):
                     unsupported = [part.get("type") for part in raw_parts if isinstance(part, Mapping)
                                    and isinstance(part.get("type"), str)]
                     if unsupported:
-                        unsupported_type = unsupported[0][:128]
+                        candidate = unsupported[0]
+                        unsupported_type = candidate if candidate in {"text", "image", "audio", "video", "file", "refusal", "tool_call"} else "other"
                 quarantined.append({
                     "conversation_id": conversation_id,
                     "source_record_index": record_index,
                     "locator_parser_version": SYNTHETIC_ADAPTER_VERSION,
-                    "original_role": original_role,
+                    "original_role": original_role if original_role in KNOWN_ROLES else "unknown",
                     "reason": "unsupported_content_part",
                     "unsupported_type": unsupported_type,
                     "unsupported_count": 1,

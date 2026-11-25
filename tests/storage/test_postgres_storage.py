@@ -485,6 +485,16 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             "locator_parser_version": "synthetic-test-v1", "original_role": "assistant",
             "reason": "unsupported_content_part", "unsupported_type": "image", "unsupported_count": 1,
         }
+        for key, sentinel in (("original_role", "ROLE_SENTINEL_USER_CONTENT"),
+                              ("unsupported_type", "TYPE_SENTINEL_USER_CONTENT")):
+            unsafe_quarantine = {**quarantine, key: sentinel}
+            with self.assertRaisesRegex(StorageValidationError, "INVALID_QUARANTINE_METADATA"):
+                self.storage.commit_conversation_job(
+                    self.user_id, job["job_id"], job["lease_token"], messages=[message],
+                    source_time_sidecars=[sidecar], quarantines=[unsafe_quarantine],
+                    counts={"accepted": 1, "rejected": 0, "unsupported": 1, "quarantined": 1},
+                    safe_error_categories=["unsupported_content"],
+                )
         with self.assertRaisesRegex(StorageValidationError, "SOURCE_TIME_SIDECARS_REQUIRED_FOR_MESSAGES"):
             self.storage.commit_conversation_job(
                 self.user_id, job["job_id"], job["lease_token"], messages=[message],

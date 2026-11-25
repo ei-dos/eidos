@@ -159,7 +159,12 @@ def _quarantine_for_record(record: Mapping[str, Any]) -> dict[str, Any]:
                "reason", "unsupported_type", "unsupported_count"}
     if not set(record).issuperset(allowed):
         raise ValueError("INVALID_QUARANTINE_METADATA")
-    return {key: record[key] for key in allowed}
+    result = {key: record[key] for key in allowed}
+    result["original_role"] = result["original_role"] if result["original_role"] in {"system", "developer", "user", "assistant", "tool"} else "unknown"
+    result["unsupported_type"] = result["unsupported_type"] if result["unsupported_type"] in {
+        "text", "image", "audio", "video", "file", "refusal", "tool_call"
+    } else "other"
+    return result
 
 
 def _source_time_sidecar(record: Mapping[str, Any], message: Mapping[str, Any], *, tenant_id: str) -> dict[str, Any]:

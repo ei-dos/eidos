@@ -916,6 +916,10 @@ class CanonicalStorage:
                 or not isinstance(item["unsupported_count"], int) or isinstance(item["unsupported_count"], bool)
                 or item["unsupported_count"] < 1):
                 raise StorageValidationError("INVALID_QUARANTINE_METADATA")
+            if item["original_role"] not in {"system", "developer", "user", "assistant", "tool", "unknown"}:
+                raise StorageValidationError("INVALID_QUARANTINE_METADATA")
+            if item["unsupported_type"] not in {"text", "image", "audio", "video", "file", "refusal", "tool_call", "other"}:
+                raise StorageValidationError("INVALID_QUARANTINE_METADATA")
             quarantine_values.append(dict(item))
         expected_count_keys = {"accepted", "rejected", "unsupported", "quarantined"}
         if not isinstance(counts, Mapping) or set(counts) != expected_count_keys or any(

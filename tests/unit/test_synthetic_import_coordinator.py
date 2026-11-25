@@ -186,6 +186,34 @@ class SyntheticImportCoordinatorTests(unittest.TestCase):
         self.assertEqual(commit["source_time_sidecars"][0]["status"], "unknown")
         self.assertIsNone(commit["source_time_sidecars"][0]["raw_timestamp"])
 
+    def test_quarantine_normalizes_attacker_controlled_role_and_type(self):
+        payload = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+        unsupported = payload["conversations"][0]["messages"][2]
+        unsupported["role"] = SENTINEL
+        unsupported["content_parts"][0]["type"] = SENTINEL
+        data = json.dumps(payload).encode("utf-8")
+        buffer = BytesIO()
+        with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+            archive.writestr(SYNTHETIC_EXPORT_MEMBER, data)
+        archive_bytes = buffer.getvalue()
+        batch = SyntheticZipExportAdapter(LIMITS).adapt(archive_bytes)
+        self.assertNotIn(SENTINEL, repr(batch.quarantined_records))
+        storage = FakeStorage()
+        storage.calls.append(("accept", "trusted-tenant", {
+            "source_import_id": SOURCE_IMPORT_ID,
+            "source_content_hash": "sha256:raw-v1:" + hashlib.sha256(archive_bytes).hexdigest(),
+        }, {}))
+        adapter = SyntheticZipExportAdapter(LIMITS)
+        worker = SyntheticImportWorker(storage, adapter)
+        job = {"job_id": "019b0000-0000-7000-8000-000000000011", "lease_token": "019b0000-0000-7000-8000-000000000012",
+               "source_import_id": SOURCE_IMPORT_ID, "conversation_id": "synthetic-conversation-adapter-001"}
+        worker.process_conversation_job("trusted-tenant", job, archive_bytes)
+        commit = next(call[4] for call in storage.calls if call[0] == "commit")
+        quarantine = commit["quarantines"][0]
+        self.assertNotIn(SENTINEL, repr(quarantine))
+        self.assertEqual(quarantine["original_role"], "unknown")
+        self.assertEqual(quarantine["unsupported_type"], "other")
+
     def test_worker_rejects_archive_hash_mismatch_before_parsing(self):
         events = []
         adapter = RecordingSyntheticAdapter(events)
