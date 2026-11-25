@@ -11,6 +11,40 @@ import unicodedata
 from zipfile import BadZipFile, ZipFile
 
 
+PREFLIGHT_ERROR_CODES = frozenset({
+    "ABSOLUTE_ARCHIVE_MEMBER_PATH",
+    "ARCHIVE_MEMBER_COUNT_LIMIT_EXCEEDED",
+    "ARCHIVE_MEMBER_PATH_TRAVERSAL",
+    "ARCHIVE_MEMBER_SIZE_LIMIT_EXCEEDED",
+    "ARCHIVE_SIZE_LIMIT_EXCEEDED",
+    "ARCHIVE_TOTAL_SIZE_LIMIT_EXCEEDED",
+    "DUPLICATE_ARCHIVE_MEMBER_NAME",
+    "ENCRYPTED_ARCHIVE_MEMBER",
+    "INVALID_ARCHIVE_MEMBER_PATH",
+    "INVALID_ARCHIVE_MEMBER_SIZE",
+    "INVALID_PREFLIGHT_LIMITS",
+    "INVALID_UPLOAD_BYTES",
+    "INVALID_ZIP_ARCHIVE",
+    "SUSPICIOUS_COMPRESSION_RATIO",
+    "SYMLINK_ARCHIVE_MEMBER",
+    "UNSUPPORTED_ARCHIVE_MEMBER_TYPE",
+})
+
+
+class UploadPreflightRejected(Exception):
+    """Content-free typed rejection carrying only stable preflight codes."""
+
+    def __init__(self, error_codes: tuple[str, ...]) -> None:
+        if (
+            not isinstance(error_codes, tuple)
+            or not error_codes
+            or any(not isinstance(code, str) or code not in PREFLIGHT_ERROR_CODES for code in error_codes)
+        ):
+            raise ValueError("INVALID_PREFLIGHT_REJECTION")
+        self.error_codes = tuple(sorted(set(error_codes)))
+        super().__init__("UPLOAD_PREFLIGHT_REJECTED")
+
+
 @dataclass(frozen=True)
 class UploadPreflightLimits:
     """Caller-selected bounds for inspecting ZIP metadata."""
