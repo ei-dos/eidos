@@ -48,6 +48,8 @@ class MetadataAuditLimits:
 _ISO_CANDIDATE = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?\Z"
 )
+_READ_CHUNK_SIZE = 4096
+_MAX_RETAINED_STRING_BYTES = 4096
 
 
 class _Scanner:
@@ -57,7 +59,8 @@ class _Scanner:
         self.stream = stream
         self.max_bytes = max_bytes
         self.bytes_read = 0
-        self.lookahead: int | None = None
+        self.buffer = b""
+        self.buffer_index = 0
         self.eof = False
         self.fields = {field.path: field for field in manifest.fields}
         self.opaque = set(manifest.opaque_paths)
@@ -71,20 +74,23 @@ class _Scanner:
         self.root_type = "unknown"
 
     def _peek(self) -> int | None:
-        if self.lookahead is None and not self.eof:
-            chunk = self.stream.read(1)
+        if self.buffer_index >= len(self.buffer) and not self.eof:
+            remaining = self.max_bytes - self.bytes_read
+            chunk = self.stream.read(min(_READ_CHUNK_SIZE, remaining + 1))
             if chunk:
-                self.bytes_read += 1
+                self.bytes_read += len(chunk)
                 if self.bytes_read > self.max_bytes:
                     raise MetadataAuditError("ARCHIVE_EXPANSION_LIMIT")
-                self.lookahead = chunk[0]
+                self.buffer = chunk
+                self.buffer_index = 0
             else:
                 self.eof = True
-        return self.lookahead
+        return self.buffer[self.buffer_index] if self.buffer_index < len(self.buffer) else None
 
     def _take(self) -> int | None:
         byte = self._peek()
-        self.lookahead = None
+        if byte is not None:
+            self.buffer_index += 1
         return byte
 
     def _expect(self, expected: int) -> None:
@@ -98,6 +104,14 @@ class _Scanner:
     def _string(self, retain: bool) -> str | None:
         self._expect(34)
         raw = bytearray() if retain else None
+
+        def append_retained(value: bytes | int) -> None:
+            if raw is None:
+                return
+            raw.extend(value if isinstance(value, bytes) else (value,))
+            if len(raw) > _MAX_RETAINED_STRING_BYTES:
+                raise MetadataAuditError("JSON_TOKEN_LIMIT")
+
         escaped = False
         while True:
             byte = self._take()
@@ -108,11 +122,9 @@ class _Scanner:
                     digits = bytes(self._take() or 0 for _ in range(4))
                     if any(char not in b"0123456789abcdefABCDEF" for char in digits):
                         raise MetadataAuditError("INVALID_JSON")
-                    if raw is not None:
-                        raw.extend(b"\\u" + digits)
+                    append_retained(b"\\u" + digits)
                 elif byte in b'"\\/bfnrt':
-                    if raw is not None:
-                        raw.extend((92, byte))
+                    append_retained(bytes((92, byte)))
                 else:
                     raise MetadataAuditError("INVALID_JSON")
                 escaped = False
@@ -121,16 +133,12 @@ class _Scanner:
             elif byte == 34:
                 if raw is None:
                     return None
-                if len(raw) > 4096:
-                    raise MetadataAuditError("JSON_TOKEN_LIMIT")
                 try:
                     return json.loads(b'"' + raw + b'"')
                 except (ValueError, json.JSONDecodeError):
                     raise MetadataAuditError("INVALID_JSON") from None
             elif raw is not None:
-                raw.append(byte)
-                if len(raw) > 4096:
-                    raise MetadataAuditError("JSON_TOKEN_LIMIT")
+                append_retained(byte)
 
     def _record(self, path: tuple[str, ...], is_string: bool, value: str | None) -> None:
         if path not in self.fields:
@@ -162,7 +170,10 @@ class _Scanner:
             token.append(self._take())
             if len(token) > 128:
                 raise MetadataAuditError("INVALID_JSON")
-        value = token.decode("ascii", errors="ignore")
+        try:
+            value = token.decode("ascii")
+        except UnicodeDecodeError:
+            raise MetadataAuditError("INVALID_JSON") from None
         if value not in {"true", "false", "null"} and not re.fullmatch(
             r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?", value
         ):

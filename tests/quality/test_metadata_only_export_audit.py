@@ -73,7 +73,8 @@ class MetadataOnlyExportAuditTests(unittest.TestCase):
             value if isinstance(value, bytes) else value.encode()
         ) for value in decoded_json_arguments))
         self.assertTrue(read_sizes)
-        self.assertEqual(max(read_sizes), 1)
+        self.assertGreater(max(read_sizes), 1)
+        self.assertLessEqual(max(read_sizes), 4096)
         stats = report["members"][0]["fields"][0]
         self.assertEqual(report["members"][0]["root_type"], "object")
         self.assertEqual(report["members"][0]["structure_counts"]["array_count"], 2)
@@ -129,6 +130,24 @@ class MetadataOnlyExportAuditTests(unittest.TestCase):
             audit_chatgpt_export_metadata(archive.getvalue(), manifest=manifest)
         self.assertEqual(str(raised.exception), "DUPLICATE_JSON_KEY")
         self.assertNotIn(sentinel, str(raised.exception))
+
+    def test_escaped_manifest_string_obeys_retained_token_limit(self) -> None:
+        archive = BytesIO()
+        with ZipFile(archive, "w") as zipped:
+            zipped.writestr("fixture.json", (b'{"stamp":"' + b"\\u0061" * 700 + b'"}'))
+        manifest = MetadataAuditManifest(("fixture.json",), (MetadataField(("stamp",)),), ())
+        with self.assertRaises(MetadataAuditError) as raised:
+            audit_chatgpt_export_metadata(archive.getvalue(), manifest=manifest)
+        self.assertEqual(str(raised.exception), "JSON_TOKEN_LIMIT")
+
+    def test_non_ascii_scalar_bytes_fail_closed(self) -> None:
+        archive = BytesIO()
+        with ZipFile(archive, "w") as zipped:
+            zipped.writestr("fixture.json", b'{"content":tr\xffue}')
+        manifest = MetadataAuditManifest(("fixture.json",), (), (("content",),))
+        with self.assertRaises(MetadataAuditError) as raised:
+            audit_chatgpt_export_metadata(archive.getvalue(), manifest=manifest)
+        self.assertEqual(str(raised.exception), "INVALID_JSON")
 
 
 if __name__ == "__main__":
