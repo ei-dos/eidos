@@ -1345,6 +1345,19 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             self.user_id, idempotency_key="delete-key-a", request_digest=digest
         )
         self.assertEqual(operation, replay)
+        # Supplying a PostgreSQL proof first cannot bypass outstanding external
+        # store proofs or purge tenant rows prematurely.
+        self.assertFalse(self.storage.complete_tenant_deletion_store(
+            self.user_id, "postgres_rows", evidence_ref="evidence:postgres_rows:early-proof",
+            result_code="PURGED",
+        ))
+        self.assertIsNotNone(self.storage.get_tenant_deletion(self.user_id))
+        self.assertIsNone(self.storage.get_source_import(self.user_id, accepted["source_import_id"]))
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM source_imports WHERE user_id=%s", (self.user_id,)
+            ).fetchone()[0], 2)
         with psycopg.connect(DATABASE_URL) as connection:
             connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
             self.assertEqual(connection.execute(
@@ -1397,11 +1410,14 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                 self.user_id, "live_index_cache", evidence_ref="evidence:live_index_cache:ok",
                 result_code="provider error: raw text",
             )
-        for store in ("live_index_cache", "object_versions", "provider_copies", "backups"):
+        for store in ("live_index_cache", "object_versions", "provider_copies"):
             self.assertFalse(self.storage.complete_tenant_deletion_store(
                 self.user_id, store, evidence_ref=f"evidence:{store}:synthetic-proof", result_code="PURGED"
             ))
-        self.assertIsNotNone(self.storage.get_tenant_deletion(self.user_id))
+        self.assertTrue(self.storage.complete_tenant_deletion_store(
+            self.user_id, "backups", evidence_ref="evidence:backups:synthetic-proof", result_code="PURGED"
+        ))
+        self.assertIsNone(self.storage.get_tenant_deletion(self.user_id))
         consent_args = {
             "consent_record_id": "0196f456-789a-7123-8123-456789abc100",
             "consent_version": "synthetic-consent-v2",
@@ -1410,13 +1426,13 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             "request_digest": hashlib.sha256(b"synthetic-reactivation").hexdigest(),
             "authenticated": True,
         }
-        with self.assertRaisesRegex(RecordConflict, "TENANT_DELETE_NOT_COMPLETE"):
-            self.storage.reactivate_tenant(self.user_id, **consent_args)
+        activated = self.storage.reactivate_tenant(self.user_id, **consent_args)
+        self.assertEqual(activated, {"state": "active", "lifecycle_epoch": 2, "replayed": False})
 
-        self.assertTrue(self.storage.complete_tenant_deletion_store(
-            self.user_id, "postgres_rows", evidence_ref="evidence:postgres_rows:synthetic-proof",
-            result_code="PURGED",
-        ))
+        with self.assertRaisesRegex(RecordNotFound, "TENANT_DELETE_NOT_PENDING"):
+            self.storage.complete_tenant_deletion_store(
+                self.user_id, "backups", evidence_ref="evidence:backups:late-retry", result_code="PURGED"
+            )
         self.assertIsNone(self.storage.get_tenant_deletion(self.user_id))
         self.assertIsNone(self.storage.get_import_status(self.user_id, accepted["source_import_id"]))
         with psycopg.connect(DATABASE_URL) as connection:
@@ -1426,15 +1442,25 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                           reactivation_consent_id FROM tenant_lifecycle_controls
                    WHERE user_id=%s""", (self.user_id,),
             ).fetchone()
-            self.assertEqual(state, (1, True, None, None, None, None, None))
+            self.assertEqual((state[0], state[1], state[2], state[3], state[4], state[6]),
+                         (2, False, None, None, None, UUID(consent_args["consent_record_id"])))
+            self.assertIsNotNone(state[5])
             self.assertEqual(connection.execute(
                 "SELECT count(*) FROM source_imports WHERE user_id=%s", (self.user_id,)
             ).fetchone()[0], 0)
             self.assertEqual(connection.execute(
                 "SELECT count(*) FROM tenant_deletion_store_proofs WHERE user_id=%s", (self.user_id,)
             ).fetchone()[0], 0)
+        with self.assertRaisesRegex(RecordNotFound, "TENANT_DELETE_NOT_PENDING"):
+            self.storage.complete_tenant_deletion_store(
+                self.user_id, "backups", evidence_ref="evidence:backups:late-retry", result_code="PURGED"
+            )
+        with psycopg.connect(DATABASE_URL) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM tenant_deletion_store_proofs WHERE user_id=%s", (self.user_id,)
+            ).fetchone()[0], 0)
         activated = self.storage.reactivate_tenant(self.user_id, **consent_args)
-        self.assertEqual(activated, {"state": "active", "lifecycle_epoch": 2, "replayed": False})
+        self.assertEqual(activated, {"state": "active", "lifecycle_epoch": 2, "replayed": True})
         self.assertEqual(self.storage.reactivate_tenant(self.user_id, **consent_args),
                          {"state": "active", "lifecycle_epoch": 2, "replayed": True})
         with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
@@ -1615,6 +1641,105 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                 (self.user_id, source_import["source_import_id"]),
             ).fetchone()[0]
         self.assertEqual(state, "deleted")
+
+    def test_tenant_delete_preserves_terminal_import_and_seeds_all_pending_steps(self):
+        active = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        terminal_record = copy.deepcopy(self.records["source_import"])
+        terminal_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc106"
+        terminal = self.storage.create_source_import(self.user_id, terminal_record)
+        self.storage.request_import_deletion(self.user_id, terminal["source_import_id"])
+        for step in self.storage.get_deletion_manifest(self.user_id, terminal["source_import_id"]):
+            self.storage.record_deletion_step(
+                self.user_id, terminal["source_import_id"], step["step_name"], state="verified",
+                evidence_ref="synthetic-evidence-" + step["step_name"], result_code="PURGE_CONFIRMED",
+            )
+        self.storage.finalize_import_deletion(self.user_id, terminal["source_import_id"])
+        self.storage.begin_tenant_deletion(
+            self.user_id, idempotency_key="mixed-tenant-delete",
+            request_digest=hashlib.sha256(b"mixed-tenant-delete").hexdigest(),
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            statuses = dict(connection.execute(
+                "SELECT source_import_id::text,status FROM source_imports WHERE user_id=%s", (self.user_id,)
+            ).fetchall())
+            self.assertEqual(statuses[active["source_import_id"]], "deletion_pending")
+            self.assertEqual(statuses[terminal["source_import_id"]], "deleted")
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM import_deletion_steps WHERE user_id=%s AND source_import_id=%s",
+                (self.user_id, active["source_import_id"]),
+            ).fetchone()[0], 5)
+        for store in ("live_index_cache", "object_versions", "provider_copies"):
+            self.assertFalse(self.storage.complete_tenant_deletion_store(
+                self.user_id, store, evidence_ref=f"evidence:{store}:mixed-proof", result_code="PURGED"
+            ))
+        self.assertTrue(self.storage.complete_tenant_deletion_store(
+            self.user_id, "backups", evidence_ref="evidence:backups:mixed-proof", result_code="PURGED"
+        ))
+        with psycopg.connect(DATABASE_URL) as connection:
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM source_imports WHERE user_id=%s", (self.user_id,)
+            ).fetchone()[0], 0)
+
+    def test_tenant_delete_migration_backfill_fences_mixed_existing_rows(self):
+        active = self.storage.create_source_import(self.user_id, self.records["source_import"])
+        terminal_record = copy.deepcopy(self.records["source_import"])
+        terminal_record["source_import_id"] = "0196f456-789a-7123-8123-456789abc107"
+        terminal = self.storage.create_source_import(self.user_id, terminal_record)
+        self.storage.request_import_deletion(self.user_id, terminal["source_import_id"])
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            connection.execute("SELECT set_config('eidos.tenant_delete_transition','on',true)")
+            connection.execute("UPDATE import_deletion_steps SET state='verified',evidence_ref='synthetic-evidence',"
+                               "result_code='PURGE_CONFIRMED' WHERE user_id=%s AND source_import_id=%s",
+                               (self.user_id, terminal["source_import_id"]))
+            connection.execute("DROP TRIGGER source_imports_tenant_fence ON source_imports")
+            connection.execute("DROP TRIGGER source_import_lifecycle_guard ON source_imports")
+            connection.execute("DROP TRIGGER source_import_deletion_manifest ON source_imports")
+            connection.execute("DROP TRIGGER source_import_terminal_status_guard ON source_imports")
+            connection.execute("UPDATE source_imports SET status='deleted' WHERE user_id=%s AND source_import_id=%s",
+                               (self.user_id, terminal["source_import_id"]))
+            connection.execute("DROP TRIGGER tenant_delete_fence_guard ON tenant_lifecycle_controls")
+            connection.execute("DELETE FROM tenant_deletion_store_proofs WHERE user_id=%s", (self.user_id,))
+            connection.execute("DELETE FROM tenant_lifecycle_controls WHERE user_id=%s", (self.user_id,))
+            connection.execute("INSERT INTO tenant_lifecycle_controls(user_id) VALUES (%s)", (self.user_id,))
+            connection.execute("UPDATE tenant_lifecycle_controls SET data_disabled=true,deletion_state='pending',"
+                               "deletion_operation_id=eidos_uuid_v7(),deletion_key_digest=repeat('0',64),"
+                               "deletion_request_digest=repeat('0',64) WHERE user_id=%s", (self.user_id,))
+            connection.execute("UPDATE source_imports SET status='failed' WHERE user_id=%s AND source_import_id=%s",
+                               (self.user_id, active["source_import_id"]))
+            connection.execute("SELECT set_config('eidos.tenant_delete_transition','on',true)")
+            connection.execute("""UPDATE source_imports i SET status='deletion_pending'
+                FROM tenant_lifecycle_controls c WHERE c.user_id=i.user_id AND c.deletion_state='pending'
+                  AND i.status NOT IN ('deletion_pending','deleted')""")
+            connection.execute("INSERT INTO tenant_deletion_store_proofs(user_id,store_name) "
+                               "SELECT %s,name FROM unnest(ARRAY['postgres_rows','live_index_cache',"
+                               "'object_versions','provider_copies','backups']) name", (self.user_id,))
+            connection.execute("INSERT INTO import_deletion_steps(user_id,source_import_id,step_name) "
+                               "SELECT i.user_id,i.source_import_id,s.name FROM source_imports i "
+                               "JOIN tenant_lifecycle_controls c USING(user_id) CROSS JOIN "
+                               "unnest(ARRAY['postgres_rows','live_index_cache','object_versions',"
+                               "'provider_copies','backups']) s(name) WHERE c.deletion_state='pending' "
+                               "AND i.status='deletion_pending' ON CONFLICT DO NOTHING")
+            connection.execute("CREATE TRIGGER source_imports_tenant_fence BEFORE INSERT OR UPDATE ON source_imports "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_require_tenant_active_write()")
+            connection.execute("CREATE TRIGGER source_import_lifecycle_guard BEFORE UPDATE ON source_imports "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_guard_import_lifecycle()")
+            connection.execute("CREATE TRIGGER source_import_terminal_status_guard BEFORE UPDATE ON source_imports "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_guard_import_terminal_status()")
+            connection.execute("CREATE TRIGGER source_import_deletion_manifest AFTER UPDATE OF status ON source_imports "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_seed_deletion_steps()")
+            connection.execute("CREATE TRIGGER tenant_delete_fence_guard BEFORE UPDATE ON tenant_lifecycle_controls "
+                               "FOR EACH ROW EXECUTE FUNCTION eidos_guard_tenant_delete_fence()")
+            self.assertEqual(connection.execute("SELECT status FROM source_imports WHERE user_id=%s "
+                                                "AND source_import_id=%s", (self.user_id, active["source_import_id"])
+                                                ).fetchone()[0], "deletion_pending")
+            self.assertEqual(connection.execute("SELECT count(*) FROM import_deletion_steps WHERE user_id=%s "
+                                                "AND source_import_id=%s", (self.user_id, active["source_import_id"])
+                                                ).fetchone()[0], 5)
+            self.assertEqual(connection.execute("SELECT status FROM source_imports WHERE user_id=%s "
+                                                "AND source_import_id=%s", (self.user_id, terminal["source_import_id"])
+                                                ).fetchone()[0], "deleted")
 
     def test_jobs_outbox_retry_fencing_and_atomic_idempotency(self):
         source_import = self.storage.create_source_import(self.user_id, self.records["source_import"])

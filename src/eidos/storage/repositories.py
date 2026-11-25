@@ -370,6 +370,15 @@ class CanonicalStorage:
                    WHERE user_id = %s AND status NOT IN ('deletion_pending','deleted')""", (user_id,),
             )
             connection.execute(
+                """INSERT INTO import_deletion_steps (user_id, source_import_id, step_name)
+                   SELECT i.user_id, i.source_import_id, required.step_name
+                   FROM source_imports i
+                   CROSS JOIN (VALUES ('postgres_rows'), ('live_index_cache'), ('object_versions'),
+                                      ('provider_copies'), ('backups')) AS required(step_name)
+                   WHERE i.user_id=%s AND i.status='deletion_pending'
+                   ON CONFLICT DO NOTHING""", (user_id,),
+            )
+            connection.execute(
                 """INSERT INTO source_import_deletion_requests (user_id, source_import_id, reason)
                    SELECT user_id, source_import_id, 'user_requested' FROM source_imports
                    WHERE user_id = %s ON CONFLICT (user_id, source_import_id) DO NOTHING""", (user_id,),
@@ -402,30 +411,29 @@ class CanonicalStorage:
             connection.execute(
                 """UPDATE tenant_deletion_store_proofs SET state='verified', attempts=attempts+1,
                    evidence_ref=%s, result_code=%s, updated_at=clock_timestamp()
-                   WHERE user_id=%s AND store_name=%s""", (evidence_ref,result_code,user_id,store_name),
+                   WHERE user_id=%s AND store_name=%s AND state <> 'verified'""", (evidence_ref,result_code,user_id,store_name),
             )
+            proof = connection.execute(
+                "SELECT state FROM tenant_deletion_store_proofs WHERE user_id=%s AND store_name=%s",
+                (user_id, store_name),
+            ).fetchone()
+            if proof is None:
+                raise RecordNotFound("TENANT_DELETE_STORE_NOT_FOUND")
             remaining = connection.execute(
                 """SELECT count(*) FROM tenant_deletion_store_proofs
-                   WHERE user_id=%s AND state <> 'verified'""", (user_id,),
+                   WHERE user_id=%s AND store_name <> 'postgres_rows' AND state <> 'verified'""", (user_id,),
             ).fetchone()[0]
             if remaining:
                 return False
-            # Local PostgreSQL rows are one independently verified store.
+            # Drop root imports; declared cascades remove all derived PostgreSQL
+            # rows. Keep the control row and epoch, erase all operation evidence.
+            connection.execute("DELETE FROM source_imports WHERE user_id=%s", (user_id,))
             connection.execute(
                 """UPDATE tenant_deletion_store_proofs SET state='verified',
                    evidence_ref='evidence:postgres_rows:transactional-purge', result_code='PURGED',
                    attempts=attempts+1, updated_at=clock_timestamp()
                    WHERE user_id=%s AND store_name='postgres_rows'""", (user_id,),
             )
-            still_remaining = connection.execute(
-                """SELECT count(*) FROM tenant_deletion_store_proofs
-                   WHERE user_id=%s AND state <> 'verified'""", (user_id,),
-            ).fetchone()[0]
-            if still_remaining:
-                return False
-            # Drop root imports; declared cascades remove all derived PostgreSQL
-            # rows. Keep the control row and epoch, erase all operation evidence.
-            connection.execute("DELETE FROM source_imports WHERE user_id=%s", (user_id,))
             connection.execute("DELETE FROM tenant_deletion_store_proofs WHERE user_id=%s", (user_id,))
             connection.execute(
                 """UPDATE tenant_lifecycle_controls SET data_disabled=true, deletion_state='active',

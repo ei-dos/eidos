@@ -180,12 +180,39 @@ UPDATE tenant_lifecycle_controls c SET data_disabled=true, deletion_state='pendi
     deletion_operation_id=eidos_uuid_v7(), deletion_key_digest=repeat('0',64),
     deletion_request_digest=repeat('0',64)
 WHERE EXISTS (SELECT 1 FROM source_imports i WHERE i.user_id=c.user_id
-              AND i.status IN ('deletion_pending','deleted'));
+              AND i.status='deletion_pending');
 
 INSERT INTO tenant_deletion_store_proofs(user_id,store_name)
 SELECT c.user_id,s.name FROM tenant_lifecycle_controls c CROSS JOIN
 (VALUES ('postgres_rows'),('live_index_cache'),('object_versions'),('provider_copies'),('backups')) s(name)
 WHERE c.deletion_state='pending' ON CONFLICT DO NOTHING;
+
+-- Complete the tenant fence for every tenant discovered during backfill. Keep
+-- terminal imports terminal; active imports receive the normal per-import
+-- deletion manifest through the lifecycle trigger.
+UPDATE source_imports i SET status='deletion_pending'
+FROM tenant_lifecycle_controls c
+WHERE c.user_id=i.user_id AND c.deletion_state='pending'
+  AND i.status NOT IN ('deletion_pending','deleted');
+
+INSERT INTO import_deletion_steps (user_id,source_import_id,step_name)
+SELECT i.user_id,i.source_import_id,s.name
+FROM source_imports i JOIN tenant_lifecycle_controls c USING (user_id)
+CROSS JOIN (VALUES ('postgres_rows'),('live_index_cache'),('object_versions'),('provider_copies'),('backups')) s(name)
+WHERE c.deletion_state='pending' AND i.status='deletion_pending'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO source_import_deletion_requests (user_id,source_import_id,reason)
+SELECT i.user_id,i.source_import_id,'user_requested'
+FROM source_imports i JOIN tenant_lifecycle_controls c USING (user_id)
+WHERE c.deletion_state='pending'
+ON CONFLICT (user_id,source_import_id) DO NOTHING;
+
+UPDATE conversation_jobs j SET state='cancelled',lease_owner=NULL,lease_token=NULL,
+    lease_expires_at=NULL,finished_at=clock_timestamp(),updated_at=clock_timestamp()
+FROM tenant_lifecycle_controls c
+WHERE c.user_id=j.user_id AND c.deletion_state='pending'
+  AND j.state IN ('queued','retryable_failed','running');
 
 -- Preserve import lifecycle immutability while giving the fenced cleanup worker
 -- a path to finish an import after all five verified deletion steps are present.
