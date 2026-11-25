@@ -282,6 +282,7 @@ def accept_synthetic_upload(
     archive_bytes: bytes, *, trusted_host_context: object, idempotency_key: str,
     principal_resolver: PrincipalResolver | None, consent_verifier: ConsentVerifier | None,
     adapter: SyntheticAdapter | None, storage, preflight_limits: UploadPreflightLimits,
+    route: str = "/synthetic-fixture-imports",
     required_consent_scope: str = "synthetic_fixture_processing",
 ) -> dict[str, Any]:
     """Accept a synthetic archive and enqueue exactly one ingest job before parsing it."""
@@ -289,6 +290,8 @@ def accept_synthetic_upload(
         raise ValueError("INVALID_UPLOAD")
     if principal_resolver is None or consent_verifier is None or adapter is None:
         raise ValueError("IMPORT_DEPENDENCY_REQUIRED")
+    if route not in {"/synthetic-fixture-imports", "/v1/imports"}:
+        raise ValueError("INVALID_IMPORT_ROUTE")
     principal = principal_resolver.resolve(trusted_host_context)
     if not isinstance(principal, TrustedPrincipal) or not principal.authenticated or not principal.tenant_id:
         raise ValueError("PRINCIPAL_REQUIRED")
@@ -317,7 +320,7 @@ def accept_synthetic_upload(
         "failure_code": None, "schema_version": "1",
     }
     return storage.accept_import_and_enqueue_jobs(
-        principal.tenant_id, source_import, route="/synthetic-fixture-imports",
+        principal.tenant_id, source_import, route=route,
         request_idempotency_key=idempotency_key,
         jobs=[{"conversation_id": None, "job_type": "ingest_import", "job_version": "synthetic-ingest-v1",
                "idempotency_key": "ingest:" + idempotency_key}],
