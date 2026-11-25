@@ -36,6 +36,11 @@ class M3ExitGateTests(unittest.TestCase):
             "user_visible_processing_status_and_results",
         )
         self.assertEqual(tuple(item.key for item in REQUIRED_M3_CRITERIA), expected_keys)
+        self.assertTrue(all(item.repository_evidence or item.external_evidence_expectation for item in REQUIRED_M3_CRITERIA))
+        self.assertTrue(all(item.external_evidence_expectation for item in REQUIRED_M3_CRITERIA if item.key not in {
+            "synthetic_adapter_role_locator_and_order",
+            "synthetic_timestamp_provenance_and_unknowns",
+        }))
 
         empty_report = evaluate_m3_exit_gate({})
         self.assertFalse(empty_report.m3_exit_complete)
@@ -107,6 +112,40 @@ class M3ExitGateTests(unittest.TestCase):
         self.assertIsNone(adapter_row.reviewed_on)
         self.assertFalse(incomplete_report.personal_data_processing_authorized)
         self.assertFalse(incomplete_report.pilot_authorized)
+
+    def test_external_rows_need_a_separately_reviewed_external_reference(self) -> None:
+        criterion = next(
+            item for item in REQUIRED_M3_CRITERIA if item.key == "provider_copy_purge"
+        )
+        evidence = {
+            criterion.key: CriterionEvidence(
+                GateStatus.PASS,
+                "tests/quality/test_harness.py",
+                reviewer_role="reviewer",
+                reviewed_on="2026-11-25",
+            )
+        }
+        report = evaluate_m3_exit_gate(evidence)
+        row = next(item for item in report.criteria if item.name == criterion.key)
+        self.assertEqual(row.status, GateStatus.PENDING)
+        self.assertEqual(row.repository_evidence, ())
+        self.assertIsNone(row.external_evidence_reference)
+
+        evidence[criterion.key] = CriterionEvidence(
+            GateStatus.PASS,
+            "provider-purge-review.md",
+            reviewer_role="privacy_reviewer",
+            reviewed_on="2026-11-25",
+            external_evidence_reference="evidence://provider/purge-receipt-001",
+        )
+        # The evaluator records a caller-reviewed reference; it does not dereference it.
+        row = next(
+            item
+            for item in evaluate_m3_exit_gate(evidence).criteria
+            if item.name == criterion.key
+        )
+        self.assertEqual(row.status, GateStatus.PASS)
+        self.assertEqual(row.external_evidence_reference, "evidence://provider/purge-receipt-001")
 
 
 if __name__ == "__main__":
