@@ -28,6 +28,18 @@
     "extractor_name": "deterministic_fixture_extractor",
     "extractor_version": "0.2.0"
   },
+  "attribution_spans": [
+    {
+      "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+      "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
+      "start_offset": 0,
+      "end_offset": 73,
+      "role": "user",
+      "kind": "user_authored",
+      "adoption": "explicit",
+      "adoption_scope": "surrounding_user_span"
+    }
+  ],
   "review_inputs": [
     {
       "candidate_index": 0,
@@ -218,7 +230,8 @@
         },
         "candidate_status": "evidence_validated",
         "created_at": "2026-01-10T10:01:00Z",
-        "schema_version": "1"
+        "schema_version": "1",
+        "displayable": true
       },
       {
         "observation_candidate_id": "01a1f25d-2b64-7051-8e70-ed42d7eaf391",
@@ -233,7 +246,8 @@
         "event_time": null,
         "candidate_status": "evidence_validated",
         "created_at": "2026-01-10T10:01:00Z",
-        "schema_version": "1"
+        "schema_version": "1",
+        "displayable": true
       }
     ],
     "evidence_spans": [
@@ -248,8 +262,21 @@
         "end_offset": 39,
         "offset_unit": "unicode_code_point",
         "quote_digest": null,
+        "attribution": {
+          "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+          "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
+          "start_offset": 0,
+          "end_offset": 73,
+          "role": "user",
+          "kind": "user_authored",
+          "adoption": "explicit",
+          "adoption_scope": "surrounding_user_span"
+        },
         "validation_status": "valid",
-        "schema_version": "1"
+        "schema_version": "1",
+        "attribution_status": "direct_evidence",
+        "attribution_reason": "USER_AUTHORED_SPAN",
+        "attribution_label_verification": "unverified"
       },
       {
         "evidence_span_id": "01a1f25d-2b64-7051-8e70-ed4423ae541b",
@@ -262,8 +289,21 @@
         "end_offset": 21,
         "offset_unit": "unicode_code_point",
         "quote_digest": null,
+        "attribution": {
+          "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+          "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
+          "start_offset": 0,
+          "end_offset": 73,
+          "role": "user",
+          "kind": "user_authored",
+          "adoption": "explicit",
+          "adoption_scope": "surrounding_user_span"
+        },
         "validation_status": "valid",
-        "schema_version": "1"
+        "schema_version": "1",
+        "attribution_status": "direct_evidence",
+        "attribution_reason": "USER_AUTHORED_SPAN",
+        "attribution_label_verification": "unverified"
       },
       {
         "evidence_span_id": "01a1f25d-2b64-7051-8e70-ed459e52219d",
@@ -276,8 +316,21 @@
         "end_offset": 72,
         "offset_unit": "unicode_code_point",
         "quote_digest": null,
+        "attribution": {
+          "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
+          "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
+          "start_offset": 0,
+          "end_offset": 73,
+          "role": "user",
+          "kind": "user_authored",
+          "adoption": "explicit",
+          "adoption_scope": "surrounding_user_span"
+        },
         "validation_status": "valid",
-        "schema_version": "1"
+        "schema_version": "1",
+        "attribution_status": "direct_evidence",
+        "attribution_reason": "USER_AUTHORED_SPAN",
+        "attribution_label_verification": "unverified"
       }
     ],
     "user_annotations": [
@@ -306,6 +359,41 @@
         "supersedes_annotation_id": null,
         "evidence_span_ids": [],
         "schema_version": "1"
+      }
+    ]
+  },
+  "source_data": {
+    "conversation_id": "source-conversation-001",
+    "messages": [
+      {
+        "source_message_id": "source-msg-1",
+        "role": "user",
+        "sequence": 1,
+        "content_parts": [
+          {
+            "type": "text",
+            "text": "After my morning walk, I felt energized and want to do it again tomorrow."
+          }
+        ],
+        "event_time": {
+          "kind": "interval",
+          "start": "2026-01-10T07:30:00+09:00",
+          "end": "2026-01-10T07:31:00+09:00",
+          "precision": "minute",
+          "source_expression": "2026-01-10T07:30+09:00"
+        }
+      },
+      {
+        "source_message_id": null,
+        "role": "assistant",
+        "sequence": 2,
+        "content_parts": [
+          {
+            "type": "text",
+            "text": "That sounds like a positive routine."
+          }
+        ],
+        "event_time": null
       }
     ]
   }
