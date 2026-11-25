@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:eidos:contracts:source-time-sidecar-v1",
+  "title": "EIDOS Source Time Sidecar v1",
+  "description": "Versioned source-message timestamp provenance, separate from canonical Message event_time, observed_at, and recorded_at.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "user_id",
+    "source_import_id",
+    "message_id",
+    "adapter_version",
+    "source_field_path",
+    "raw_timestamp",
+    "status",
+    "timezone_present",
+    "fractional_precision",
+    "parsed_instant",
+    "semantics_evidence_ref"
+  ],
+  "properties": {
+    "contract_version": {
+      "const": "1"
+    },
+    "user_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_import_id": {
+      "$ref": "#/$defs/UuidV7"
+    },
+    "message_id": {
+      "$ref": "#/$defs/UuidV7"
+    },
+    "adapter_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "source_field_path": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Caller-selected path relative to one source message; no provider field is implied."
+    },
+    "raw_timestamp": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 512,
+      "description": "Exact raw timestamp string; values exceeding 512 Unicode code points are rejected, never truncated."
+    },
+    "status": {
+      "enum": [
+        "present",
+        "missing",
+        "unknown",
+        "unparsed"
+      ],
+      "description": "Present means the adapter recognized its timestamp lexical shape; it does not prove field semantics."
+    },
+    "timezone_present": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "Whether a timezone marker was explicitly detected in the unchanged raw string; no timezone is inferred."
+    },
+    "fractional_precision": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 512,
+      "description": "Exact number of fractional-second digits in the raw timestamp string, when detected."
+    },
+    "parsed_instant": {
+      "type": "null",
+      "description": "Must remain null in sidecar contract v1 until a trusted approved semantics gate exists."
+    },
+    "semantics_evidence_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 2048,
+      "description": "A nonblank reference supporting timestamp semantics; the reference alone does not validate them."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "present"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "raw_timestamp": {
+            "type": "string",
+            "minLength": 1
+          },
+          "timezone_present": {
+            "type": "boolean"
+          },
+          "fractional_precision": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "missing",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "raw_timestamp": {
+            "type": "null"
+          },
+          "timezone_present": {
+            "type": "null"
+          },
+          "fractional_precision": {
+            "type": "null"
+          },
+          "parsed_instant": {
+            "type": "null"
+          },
+          "semantics_evidence_ref": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "unparsed"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "raw_timestamp": {
+            "type": "string"
+          },
+          "timezone_present": {
+            "type": "null"
+          },
+          "fractional_precision": {
+            "type": "null"
+          },
+          "parsed_instant": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "semantics_evidence_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^$|\\S"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "UuidV7": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    }
+  }
+}

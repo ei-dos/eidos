@@ -106,6 +106,98 @@ def _string_id(value: UUID | str) -> str:
     return str(value)
 
 
+def _source_time_sidecar_record(
+    user_id: str, record: Mapping[str, Any]
+) -> dict[str, Any]:
+    value = _owner_record(user_id, record)
+    required = {
+        "contract_version",
+        "source_import_id",
+        "message_id",
+        "adapter_version",
+        "source_field_path",
+        "raw_timestamp",
+        "status",
+        "timezone_present",
+        "fractional_precision",
+        "parsed_instant",
+        "semantics_evidence_ref",
+    }
+    if set(value) != required | {"user_id"}:
+        raise StorageValidationError("INVALID_SOURCE_TIME_SIDECAR_FIELDS")
+    if value["contract_version"] != "1":
+        raise StorageValidationError("INVALID_SOURCE_TIME_SIDECAR_VERSION")
+    _record_id(value, "source_import_id")
+    _record_id(value, "message_id")
+    adapter_version = value["adapter_version"]
+    if not isinstance(adapter_version, str) or not 1 <= len(adapter_version) <= 128:
+        raise StorageValidationError("INVALID_SOURCE_TIME_ADAPTER_VERSION")
+    path = value["source_field_path"]
+    if (
+        not isinstance(path, list)
+        or not path
+        or any(not isinstance(part, str) or not part for part in path)
+    ):
+        raise StorageValidationError("INVALID_SOURCE_TIME_FIELD_PATH")
+
+    status = value["status"]
+    raw_timestamp = value["raw_timestamp"]
+    timezone_present = value["timezone_present"]
+    fractional_precision = value["fractional_precision"]
+    if not isinstance(status, str) or status not in {
+        "present", "missing", "unknown", "unparsed"
+    }:
+        raise StorageValidationError("INVALID_SOURCE_TIME_STATUS")
+    if raw_timestamp is not None and (
+        not isinstance(raw_timestamp, str) or len(raw_timestamp) > 512
+    ):
+        raise StorageValidationError("INVALID_RAW_SOURCE_TIMESTAMP")
+    if timezone_present is not None and not isinstance(timezone_present, bool):
+        raise StorageValidationError("INVALID_SOURCE_TIMEZONE_PRESENCE")
+    if fractional_precision is not None and (
+        not isinstance(fractional_precision, int)
+        or isinstance(fractional_precision, bool)
+        or not 0 <= fractional_precision <= 512
+    ):
+        raise StorageValidationError("INVALID_SOURCE_TIME_PRECISION")
+    if value["parsed_instant"] is not None:
+        raise StorageValidationError("SOURCE_TIME_INSTANT_NOT_APPROVED")
+
+    if status == "present":
+        valid_status_values = (
+            isinstance(raw_timestamp, str)
+            and bool(raw_timestamp)
+            and isinstance(timezone_present, bool)
+            and isinstance(fractional_precision, int)
+            and not isinstance(fractional_precision, bool)
+        )
+    elif status == "unparsed":
+        valid_status_values = (
+            isinstance(raw_timestamp, str)
+            and timezone_present is None
+            and fractional_precision is None
+        )
+    else:
+        valid_status_values = (
+            raw_timestamp is None
+            and timezone_present is None
+            and fractional_precision is None
+        )
+    if not valid_status_values:
+        raise StorageValidationError("SOURCE_TIME_STATUS_VALUE_MISMATCH")
+
+    evidence_ref = value["semantics_evidence_ref"]
+    if evidence_ref is not None and (
+        not isinstance(evidence_ref, str)
+        or not evidence_ref.strip()
+        or len(evidence_ref) > 2048
+    ):
+        raise StorageValidationError("INVALID_SOURCE_TIME_SEMANTICS_REF")
+    if status in {"missing", "unknown"} and evidence_ref is not None:
+        raise StorageValidationError("SOURCE_TIME_STATUS_VALUE_MISMATCH")
+    return value
+
+
 class CanonicalStorage:
     """PostgreSQL repositories; every public operation is tenant-scoped."""
 
@@ -465,6 +557,114 @@ class CanonicalStorage:
             ).fetchall()
             records = [self._get_message(connection, user_id, _string_id(row[0])) for row in rows]
             return [record for record in records if record is not None]
+
+    def create_source_time_sidecar(
+        self, user_id: str, record: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Persist immutable, versioned source-time provenance for one message."""
+        value = _source_time_sidecar_record(user_id, record)
+        with self._transaction() as connection:
+            connection.execute(
+                "SELECT set_config('eidos.tenant_id', %s, true)", (user_id,)
+            )
+            connection.execute(
+                """INSERT INTO message_source_time_sidecars (
+                       user_id, source_import_id, message_id, contract_version,
+                       adapter_version, source_field_path, raw_timestamp, status,
+                       timezone_present, fractional_precision, parsed_instant,
+                       semantics_evidence_ref
+                   ) VALUES (
+                       %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, %s
+                   )
+                   ON CONFLICT DO NOTHING""",
+                (
+                    user_id,
+                    value["source_import_id"],
+                    value["message_id"],
+                    value["contract_version"],
+                    value["adapter_version"],
+                    value["source_field_path"],
+                    value["raw_timestamp"],
+                    value["status"],
+                    value["timezone_present"],
+                    value["fractional_precision"],
+                    value["semantics_evidence_ref"],
+                ),
+            )
+            stored = self._get_source_time_sidecar(
+                connection,
+                user_id,
+                value["source_import_id"],
+                value["message_id"],
+                value["contract_version"],
+                value["adapter_version"],
+            )
+            if stored is None:
+                raise RecordNotFound("SOURCE_TIME_SIDECAR_NOT_FOUND")
+            if stored != value:
+                raise RecordConflict("SOURCE_TIME_SIDECAR_VERSION_CONFLICT")
+            return stored
+
+    def list_source_time_sidecars(
+        self, user_id: str, source_import_id: str, message_id: str
+    ) -> list[dict[str, Any]]:
+        """List only active sidecars for this tenant, import, and message."""
+        _require_user(user_id)
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
+        _record_id({"message_id": message_id}, "message_id")
+        with self._transaction() as connection:
+            connection.execute(
+                "SELECT set_config('eidos.tenant_id', %s, true)", (user_id,)
+            )
+            rows = connection.execute(
+                """SELECT source_import_id, message_id, contract_version,
+                          adapter_version, source_field_path, raw_timestamp, status,
+                          timezone_present, fractional_precision, parsed_instant,
+                          semantics_evidence_ref
+                   FROM active_message_source_time_sidecars
+                   WHERE user_id = %s AND source_import_id = %s AND message_id = %s
+                   ORDER BY contract_version, adapter_version""",
+                (user_id, source_import_id, message_id),
+            ).fetchall()
+            return [self._sidecar_record(user_id, row) for row in rows]
+
+    @staticmethod
+    def _get_source_time_sidecar(
+        connection: psycopg.Connection[Any],
+        user_id: str,
+        source_import_id: str,
+        message_id: str,
+        contract_version: str,
+        adapter_version: str,
+    ) -> dict[str, Any] | None:
+        row = connection.execute(
+            """SELECT source_import_id, message_id, contract_version,
+                      adapter_version, source_field_path, raw_timestamp, status,
+                      timezone_present, fractional_precision, parsed_instant,
+                      semantics_evidence_ref
+               FROM active_message_source_time_sidecars
+               WHERE user_id = %s AND source_import_id = %s AND message_id = %s
+                 AND contract_version = %s AND adapter_version = %s""",
+            (user_id, source_import_id, message_id, contract_version, adapter_version),
+        ).fetchone()
+        return CanonicalStorage._sidecar_record(user_id, row) if row is not None else None
+
+    @staticmethod
+    def _sidecar_record(user_id: str, row: tuple[Any, ...]) -> dict[str, Any]:
+        return {
+            "contract_version": row[2],
+            "user_id": user_id,
+            "source_import_id": _string_id(row[0]),
+            "message_id": _string_id(row[1]),
+            "adapter_version": row[3],
+            "source_field_path": list(row[4]),
+            "raw_timestamp": row[5],
+            "status": row[6],
+            "timezone_present": row[7],
+            "fractional_precision": row[8],
+            "parsed_instant": row[9].isoformat() if row[9] is not None else None,
+            "semantics_evidence_ref": row[10],
+        }
 
     @staticmethod
     def _get_message(
