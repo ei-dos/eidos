@@ -52,6 +52,8 @@ class ImportStorage(Protocol):
 
     def get_import_lifecycle(self, user_id: str, source_import_id: str) -> dict[str, Any] | None: ...
 
+    def get_source_import(self, user_id: str, source_import_id: str) -> dict[str, Any] | None: ...
+
 
 class _TrustedPrincipalResolver:
     """Adapt an already trusted principal to the legacy coordinator port."""
@@ -145,11 +147,21 @@ class ImportApplication:
             disposition not in {"new", "replay"}
             or not isinstance(import_id, str)
             or not isinstance(job_ids, list)
-            or not job_ids
-            or any(not isinstance(job_id, str) for job_id in job_ids)
+            or len(job_ids) != 1
+            or not isinstance(job_ids[0], str)
             or status not in SAFE_IMPORT_STATUSES
         ):
             raise ValueError("INVALID_IMPORT_ACCEPTANCE_RESULT")
+        source_import = self.storage.get_source_import(principal.tenant_id, import_id)
+        if not isinstance(source_import, Mapping):
+            raise ValueError("IMPORT_RECEIPT_METADATA_UNAVAILABLE")
+        consent_version = source_import.get("consent_version")
+        schema_version = source_import.get("schema_version")
+        if (
+            not isinstance(consent_version, str) or not consent_version
+            or not isinstance(schema_version, str) or not schema_version
+        ):
+            raise ValueError("IMPORT_RECEIPT_METADATA_UNAVAILABLE")
         lifecycle = self.storage.get_import_lifecycle(principal.tenant_id, import_id)
         if not isinstance(lifecycle, Mapping) or not isinstance(lifecycle.get("accepted_at"), datetime):
             raise ValueError("IMPORT_ACCEPTED_AT_UNAVAILABLE")
@@ -159,10 +171,12 @@ class ImportApplication:
         accepted_at_value = accepted_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
         return ApplicationResponse(202, {
             "source_import_id": import_id,
-            "job_ids": list(job_ids),
+            "job_id": job_ids[0],
             "disposition": disposition,
             "status": status,
+            "consent_version": consent_version,
             "accepted_at": accepted_at_value,
+            "schema_version": schema_version,
         })
 
     def get_import(self, source_import_id: str, *, principal: TrustedPrincipal) -> ApplicationResponse:

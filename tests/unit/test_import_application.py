@@ -68,11 +68,26 @@ class Storage:
         self.imports[result["source_import_id"]] = {
             "status": "processing",
             "accepted_at": datetime(2026, 11, 25, 1, 2, 3, tzinfo=timezone.utc),
+            "consent_version": "synthetic-v1",
+            "schema_version": "1",
         }
         return result
 
     def get_import_lifecycle(self, user_id, source_import_id):
         return self.imports.get(source_import_id)
+
+    def get_source_import(self, user_id, source_import_id):
+        stored = self.imports.get(source_import_id)
+        if stored is None:
+            return None
+        return {
+            "source_import_id": source_import_id,
+            "user_id": user_id,
+            "consent_version": stored["consent_version"],
+            "schema_version": stored["schema_version"],
+            "source_content_hash": "must-not-escape",
+            "source_locator": "must-not-escape",
+        }
 
     def get_import_status(self, user_id, source_import_id):
         if user_id != USER or source_import_id not in self.imports:
@@ -103,6 +118,10 @@ class ImportApplicationTests(unittest.TestCase):
         self.assertEqual(first.status_code, 202)
         self.assertEqual(first.body["disposition"], "new")
         self.assertEqual(first.body["accepted_at"], "2026-11-25T01:02:03Z")
+        self.assertEqual(first.body["job_id"], "synthetic-job-id")
+        self.assertEqual(first.body["consent_version"], "synthetic-v1")
+        self.assertEqual(first.body["schema_version"], "1")
+        self.assertNotIn("job_ids", first.body)
         self.assertEqual(self.storage.last_route, API_IMPORT_ROUTE)
         self.assertNotIn("user_id", first.body)
         self.assertNotIn("source_content_hash", first.body)
@@ -112,6 +131,8 @@ class ImportApplicationTests(unittest.TestCase):
         self.assertEqual(replay.body["disposition"], "replay")
         self.assertEqual(replay.body["source_import_id"], first.body["source_import_id"])
         self.assertEqual(replay.body["accepted_at"], first.body["accepted_at"])
+        self.assertEqual(replay.body["consent_version"], first.body["consent_version"])
+        self.assertEqual(replay.body["schema_version"], first.body["schema_version"])
 
         mismatch = self.app.post_import(archive("changed"), principal=PRINCIPAL, idempotency_key="same-key")
         self.assertEqual(mismatch.status_code, 409)
