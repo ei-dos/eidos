@@ -39,7 +39,7 @@ def classify_evidence_attribution(
             elif not valid_offsets:
                 reason = "INVALID_ATTRIBUTION_OFFSETS"
             else:
-                status, reason = "direct_evidence", "USER_AUTHORED_SPAN"
+                reason = "UNVERIFIED_ATTRIBUTION_LABELS"
         elif role != "user":
             status, reason = "context_only", "NON_USER_ROLE"
     return {
@@ -54,12 +54,9 @@ def attribute_evidence_spans(
 ) -> list[dict[str, Any]]:
     """Classify structured spans as direct evidence, context, or abstention.
 
-    Each span must declare ``role`` (``user`` or another role), ``kind``
-    (``user_authored`` or ``third_party_quote``), and ``adoption`` (``explicit``,
-    ``none``, or ``ambiguous``). A quoted span remains context even when adopted;
-    adoption only allows a separately supplied surrounding user-authored span
-    with ``adoption_scope == "surrounding_user_span"`` to support a claim.
-    This function does not parse text or infer these declarations.
+    Declarations are caller-supplied and unverified, so this function never
+    upgrades user-authored labels to direct evidence. A quoted span remains
+    context even when adoption is declared; adoption cannot establish authorship.
     """
     results: list[dict[str, Any]] = []
     for source in spans:
@@ -77,7 +74,7 @@ def attribute_evidence_spans(
                 if adoption == "explicit" and source.get("adoption_scope") != "surrounding_user_span":
                     reason = "INVALID_ADOPTION_SCOPE"
                 else:
-                    status, reason = "direct_evidence", "USER_AUTHORED_SPAN"
+                    reason = "UNVERIFIED_ATTRIBUTION_LABELS"
         elif kind == "third_party_quote":
             status, reason = "context_only", "THIRD_PARTY_QUOTE"
             if adoption == "ambiguous":

@@ -26,7 +26,7 @@ def parsed_fixture():
     return fixture, source_import, messages
 
 
-def evidence_pair(message, start: int, end: int):
+def evidence_pair(message, start: int, end: int, source_import):
     candidate = {
         "observation_candidate_id": "candidate-test",
         "user_id": message["user_id"],
@@ -56,33 +56,34 @@ def evidence_pair(message, start: int, end: int):
 
 class ObservationValidationTests(unittest.TestCase):
     def test_unicode_code_point_offsets_validate_at_exact_text_bounds(self):
-        _, _, messages = parsed_fixture()
+        _, source_import, messages = parsed_fixture()
         message = deepcopy(messages[0])
         message["content_parts"][0]["text"] = "🙂é walk"
-        candidate, span = evidence_pair(message, 0, 2)
+        candidate, span = evidence_pair(message, 0, 2, source_import)
 
-        validated = validate_evidence_span(span, candidate, [message])
-        self.assertEqual(validated["validation_status"], "valid")
+        validated = validate_evidence_span(span, candidate, [message], source_import)
+        self.assertEqual(validated["validation_status"], "invalid")
+        self.assertEqual(validated["attribution_reason"], "UNVERIFIED_ATTRIBUTION_LABELS")
         self.assertEqual(message["content_parts"][0]["text"][span["start_offset"]:span["end_offset"]], "🙂é")
 
         span["end_offset"] = 8
-        self.assertEqual(validate_evidence_span(span, candidate, [message])["validation_status"], "invalid")
+        self.assertEqual(validate_evidence_span(span, candidate, [message], source_import)["validation_status"], "invalid")
 
     def test_duplicate_message_and_content_part_references_are_invalid(self):
-        _, _, messages = parsed_fixture()
+        _, source_import, messages = parsed_fixture()
         message = deepcopy(messages[0])
-        candidate, span = evidence_pair(message, 0, 5)
+        candidate, span = evidence_pair(message, 0, 5, source_import)
 
-        self.assertEqual(validate_evidence_span(span, candidate, [message, deepcopy(message)])["validation_status"], "invalid")
+        self.assertEqual(validate_evidence_span(span, candidate, [message, deepcopy(message)], source_import)["validation_status"], "invalid")
 
         message["content_parts"].append(deepcopy(message["content_parts"][0]))
-        self.assertEqual(validate_evidence_span(span, candidate, [message])["validation_status"], "invalid")
+        self.assertEqual(validate_evidence_span(span, candidate, [message], source_import)["validation_status"], "invalid")
 
     def test_non_user_message_cannot_support_evidence(self):
-        _, _, messages = parsed_fixture()
+        _, source_import, messages = parsed_fixture()
         assistant = deepcopy(messages[1])
-        candidate, span = evidence_pair(assistant, 0, 4)
-        self.assertEqual(validate_evidence_span(span, candidate, [assistant])["validation_status"], "invalid")
+        candidate, span = evidence_pair(assistant, 0, 4, source_import)
+        self.assertEqual(validate_evidence_span(span, candidate, [assistant], source_import)["validation_status"], "invalid")
 
     def test_id_plan_exhaustion_raises_stable_value_error(self):
         fixture, source_import, messages = parsed_fixture()
@@ -117,17 +118,17 @@ class ObservationValidationTests(unittest.TestCase):
         self.assertEqual(holds, [{"message_id": user_message["message_id"], "reason": "NO_DETERMINISTIC_RULE_MATCH"}])
 
     def test_quote_and_ambiguous_attribution_are_invalid_evidence(self):
-        _, _, messages = parsed_fixture()
+        _, source_import, messages = parsed_fixture()
         message = deepcopy(messages[0])
-        candidate, span = evidence_pair(message, 0, 5)
+        candidate, span = evidence_pair(message, 0, 5, source_import)
         span["attribution"].update({"kind": "third_party_quote", "adoption": "explicit"})
-        quote_result = validate_evidence_span(span, candidate, [message])
+        quote_result = validate_evidence_span(span, candidate, [message], source_import)
         self.assertEqual(quote_result["attribution_status"], "context_only")
         self.assertEqual(quote_result["attribution_label_verification"], "unverified")
         self.assertEqual(quote_result["validation_status"], "invalid")
 
         span["attribution"].update({"kind": "user_authored", "adoption": "ambiguous"})
-        ambiguous_result = validate_evidence_span(span, candidate, [message])
+        ambiguous_result = validate_evidence_span(span, candidate, [message], source_import)
         self.assertEqual(ambiguous_result["attribution_status"], "uncertain")
         self.assertEqual(ambiguous_result["validation_status"], "invalid")
 

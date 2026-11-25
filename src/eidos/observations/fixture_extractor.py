@@ -146,7 +146,7 @@ class DeterministicFixtureGenerator:
                             "validation_status": "pending",
                             "schema_version": SCHEMA_VERSION,
                         }
-                        span = validate_evidence_span(span, candidate, messages)
+                        span = validate_evidence_span(span, candidate, messages, source_import)
                         spans.append(span)
                         candidate_spans.append(span)
                     candidate["candidate_status"] = (
