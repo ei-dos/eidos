@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -573,6 +574,93 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                            WHERE user_id = %s AND job_id = %s""",
                         (self.user_id, first["job_ids"][0]),
                     )
+
+    def test_import_status_updated_at_tracks_progress_lifecycle_and_fences(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc090",
+            request_key="status-updated-at-active",
+        )
+        initial = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(initial["status"], "processing")
+        self.assertIsInstance(initial["updated_at"], datetime)
+
+        sleep(0.01)
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE import_job_outcomes SET accepted_count = 4, updated_at = clock_timestamp()
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                )
+                outcome_updated_at = connection.execute(
+                    """SELECT max(updated_at) FROM import_job_outcomes
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                ).fetchone()[0]
+        sleep(0.01)
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE conversation_jobs SET updated_at = clock_timestamp()
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                )
+                job_updated_at = connection.execute(
+                    """SELECT max(updated_at) FROM conversation_jobs
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, accepted["source_import_id"]),
+                ).fetchone()[0]
+        progress = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(progress["counts"]["accepted"], 4)
+        self.assertGreater(job_updated_at, outcome_updated_at)
+        self.assertEqual(progress["updated_at"], job_updated_at)
+        self.assertGreater(progress["updated_at"], initial["updated_at"])
+
+        self.storage.request_import_deletion(self.user_id, accepted["source_import_id"])
+        deleted_status = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(deleted_status["status"], "deletion_pending")
+        self.assertEqual(deleted_status["counts"], {
+            "accepted": 0, "rejected": 0, "unsupported": 0, "quarantined": 0,
+        })
+        self.assertTrue(all(value == 0 for value in deleted_status["job_state_counts"].values()))
+        self.assertEqual(deleted_status["safe_error_categories"], [])
+        with psycopg.connect(DATABASE_URL) as connection:
+            parent_updated_at = connection.execute(
+                """SELECT updated_at FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s""",
+                (self.user_id, accepted["source_import_id"]),
+            ).fetchone()[0]
+        self.assertEqual(deleted_status["updated_at"], parent_updated_at)
+
+        expired = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc091",
+            request_key="status-updated-at-expired",
+        )
+        self._age_import_for_read_fence_test(self.user_id, expired["source_import_id"])
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("ALTER TABLE source_imports DISABLE TRIGGER source_import_updated_at")
+                connection.execute(
+                    """UPDATE source_imports SET updated_at = retention_due_at - interval '1 second'
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, expired["source_import_id"]),
+                )
+                connection.execute("ALTER TABLE source_imports ENABLE TRIGGER source_import_updated_at")
+                retention_due_at = connection.execute(
+                    """SELECT retention_due_at FROM source_imports
+                       WHERE user_id = %s AND source_import_id = %s""",
+                    (self.user_id, expired["source_import_id"]),
+                ).fetchone()[0]
+        expired_status = self.storage.get_import_status(self.user_id, expired["source_import_id"])
+        self.assertEqual(expired_status["status"], "deletion_pending")
+        self.assertEqual(expired_status["counts"], {
+            "accepted": 0, "rejected": 0, "unsupported": 0, "quarantined": 0,
+        })
+        self.assertTrue(all(value == 0 for value in expired_status["job_state_counts"].values()))
+        self.assertEqual(expired_status["safe_error_categories"], [])
+        self.assertGreaterEqual(expired_status["updated_at"], retention_due_at)
 
     def test_leased_source_hash_is_tenant_and_lease_fenced(self):
         accepted = self._accept_import(

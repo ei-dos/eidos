@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 import json
 from pathlib import Path
@@ -104,6 +104,7 @@ class Storage:
         return {
             "source_import_id": source_import_id,
             "status": self.imports[source_import_id]["status"],
+            "updated_at": datetime(2026, 11, 25, 10, 2, 3, tzinfo=timezone(timedelta(hours=9))),
             "counts": {"accepted": 0, "rejected": 0, "unsupported": 0, "quarantined": 0},
             "job_state_counts": {"queued": 1, "running": 0, "retryable_failed": 0,
                                  "terminal_failed": 0, "succeeded": 0, "cancelled": 0},
@@ -201,6 +202,7 @@ class ImportApplicationTests(unittest.TestCase):
         accepted = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="status-key")
         result = self.app.get_import(accepted.body["source_import_id"], principal=PRINCIPAL)
         self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.body["updated_at"], "2026-11-25T01:02:03Z")
         self.assertEqual(result.body["safe_error_categories"], ["input_validation"])
         self.assertNotIn("source_content_hash", result.body)
         self.assertNotIn("user_id", result.body)

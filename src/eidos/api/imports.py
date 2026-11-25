@@ -78,9 +78,12 @@ def _status_body(record: Mapping[str, Any]) -> dict[str, Any]:
     job_states = record.get("job_state_counts")
     categories = record.get("safe_error_categories")
     source_import_id = record.get("source_import_id")
+    updated_at = record.get("updated_at")
     if (
         status not in SAFE_IMPORT_STATUSES
         or not isinstance(source_import_id, str)
+        or not isinstance(updated_at, datetime)
+        or updated_at.utcoffset() is None
         or not isinstance(counts, Mapping)
         or not isinstance(job_states, Mapping)
         or not isinstance(categories, list)
@@ -93,9 +96,11 @@ def _status_body(record: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("INVALID_SAFE_IMPORT_STATUS")
     if any(not isinstance(category, str) for category in categories):
         raise ValueError("INVALID_SAFE_IMPORT_STATUS")
+    updated_at_value = updated_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
     return {
         "source_import_id": source_import_id,
         "status": status,
+        "updated_at": updated_at_value,
         "counts": safe_counts,
         "job_state_counts": safe_states,
         "safe_error_categories": sorted(set(categories) & SAFE_ERROR_CATEGORIES),

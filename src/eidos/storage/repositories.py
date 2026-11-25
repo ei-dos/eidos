@@ -551,7 +551,7 @@ class CanonicalStorage:
         with self._transaction() as connection:
             _set_tenant(connection, user_id)
             status_row = connection.execute(
-                """SELECT status
+                """SELECT status, updated_at, retention_due_at
                    FROM source_imports
                    WHERE user_id = %s AND source_import_id = %s
                    FOR UPDATE""",
@@ -565,7 +565,8 @@ class CanonicalStorage:
                    WHERE user_id = %s AND source_import_id = %s""",
                 (user_id, source_import_id),
             ).fetchone()[0]
-            status = "deletion_pending" if expired and status_row[0] not in {"deletion_pending", "deleted"} else status_row[0]
+            synthesized_deletion = expired and status_row[0] not in {"deletion_pending", "deleted"}
+            status = "deletion_pending" if synthesized_deletion else status_row[0]
             fenced = expired or status in {"deletion_pending", "deleted"}
             if fenced:
                 empty_counts = dict.fromkeys(("accepted", "rejected", "unsupported", "quarantined"), 0)
@@ -577,6 +578,9 @@ class CanonicalStorage:
                 return {
                     "source_import_id": source_import_id,
                     "status": status,
+                    "updated_at": max(
+                        status_row[1], status_row[2] if synthesized_deletion else status_row[1]
+                    ),
                     "counts": empty_counts,
                     "job_state_counts": empty_states,
                     "safe_error_categories": [],
@@ -601,6 +605,17 @@ class CanonicalStorage:
                    WHERE o.user_id = %s AND o.source_import_id = %s ORDER BY category""",
                 (user_id, source_import_id),
             ).fetchall()
+            updated_at = connection.execute(
+                """SELECT GREATEST(
+                          %s::timestamptz,
+                          COALESCE((SELECT max(j.updated_at) FROM conversation_jobs j
+                                    WHERE j.user_id = %s AND j.source_import_id = %s), %s),
+                          COALESCE((SELECT max(o.updated_at) FROM import_job_outcomes o
+                                    WHERE o.user_id = %s AND o.source_import_id = %s), %s)
+                   )""",
+                (status_row[1], user_id, source_import_id, status_row[1],
+                 user_id, source_import_id, status_row[1]),
+            ).fetchone()[0]
             job_state_counts = {
                 state: 0 for state in (
                     "queued", "running", "retryable_failed", "terminal_failed", "succeeded", "cancelled"
@@ -610,6 +625,7 @@ class CanonicalStorage:
             return {
                 "source_import_id": source_import_id,
                 "status": status,
+                "updated_at": updated_at,
                 "counts": dict(zip(("accepted", "rejected", "unsupported", "quarantined"), count_row)),
                 "job_state_counts": job_state_counts,
                 "safe_error_categories": [row[0] for row in safe_error_rows],
