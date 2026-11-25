@@ -50,6 +50,8 @@ class Storage:
         self.last_route = None
         self.receipt_reads = 0
         self.lifecycle_reads = 0
+        self.lifecycle_status_override = None
+        self.hide_receipt = False
 
     def accept_import_and_enqueue_jobs(self, user_id, record, *, route, request_idempotency_key, jobs):
         self.last_route = route
@@ -77,12 +79,15 @@ class Storage:
 
     def get_import_lifecycle(self, user_id, source_import_id):
         self.lifecycle_reads += 1
-        return self.imports.get(source_import_id)
+        stored = self.imports.get(source_import_id)
+        if stored is not None and self.lifecycle_status_override:
+            return stored | {"status": self.lifecycle_status_override}
+        return stored
 
     def get_source_import(self, user_id, source_import_id):
         self.receipt_reads += 1
         stored = self.imports.get(source_import_id)
-        if stored is None:
+        if stored is None or self.hide_receipt:
             return None
         return {
             "source_import_id": source_import_id,
@@ -138,20 +143,18 @@ class ImportApplicationTests(unittest.TestCase):
         self.assertEqual(replay.body["consent_version"], first.body["consent_version"])
         self.assertEqual(replay.body["schema_version"], first.body["schema_version"])
 
+        mismatch = self.app.post_import(archive("changed"), principal=PRINCIPAL, idempotency_key="same-key")
+        self.assertEqual(mismatch.status_code, 409)
+        self.assertEqual(mismatch.body, {"error": "idempotency_conflict"})
+
         self.storage.imports[first.body["source_import_id"]]["status"] = "deletion_pending"
         receipt_reads_before = self.storage.receipt_reads
         lifecycle_reads_before = self.storage.lifecycle_reads
         fenced = self.app.post_import(body, principal=PRINCIPAL, idempotency_key="same-key")
-        self.assertEqual(fenced.status_code, 200)
-        self.assertEqual(fenced.body["status"], "deletion_pending")
-        self.assertNotIn("accepted_at", fenced.body)
-        self.assertNotIn("consent_version", fenced.body)
+        self.assertEqual(fenced.status_code, 404)
+        self.assertEqual(fenced.body, {"error": "not_found"})
         self.assertEqual(self.storage.receipt_reads, receipt_reads_before)
         self.assertEqual(self.storage.lifecycle_reads, lifecycle_reads_before)
-
-        mismatch = self.app.post_import(archive("changed"), principal=PRINCIPAL, idempotency_key="same-key")
-        self.assertEqual(mismatch.status_code, 409)
-        self.assertEqual(mismatch.body, {"error": "idempotency_conflict"})
 
         legacy = accept_synthetic_upload(
             body, trusted_host_context=PRINCIPAL, idempotency_key="same-key",
@@ -160,6 +163,24 @@ class ImportApplicationTests(unittest.TestCase):
         )
         self.assertEqual(legacy["disposition"], "new")
         self.assertEqual(self.storage.last_route, "/synthetic-fixture-imports")
+
+    def test_lifecycle_fence_and_missing_safe_projection_return_generic_not_found(self):
+        first = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="fence-key")
+        import_id = first.body["source_import_id"]
+        self.storage.lifecycle_status_override = "deleted"
+        receipt_reads = self.storage.receipt_reads
+        result = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="fence-key")
+        self.assertEqual(result.status_code, 404)
+        self.assertEqual(result.body, {"error": "not_found"})
+        self.assertEqual(self.storage.receipt_reads, receipt_reads)
+
+        self.storage.lifecycle_status_override = None
+        self.storage.hide_receipt = True
+        missing_projection = self.app.post_import(
+            archive("same request"), principal=PRINCIPAL, idempotency_key="different-key"
+        )
+        self.assertEqual(missing_projection.status_code, 404)
+        self.assertEqual(missing_projection.body, {"error": "not_found"})
 
     def test_get_projects_only_tenant_scoped_safe_fields(self):
         accepted = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="status-key")
