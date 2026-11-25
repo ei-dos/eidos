@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
+import hashlib
+import json
 from typing import Any, Iterator
 from uuid import UUID
 
@@ -126,11 +128,41 @@ class CanonicalStorage:
             with connection.transaction():
                 yield connection
 
-    def create_source_import(self, user_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
+    def create_source_import(
+        self, user_id: str, record: Mapping[str, Any], *, route: str = "/v1/imports",
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
         value = _owner_record(user_id, record)
         source_import_id = _record_id(value, "source_import_id")
         _record_id(value, "consent_record_id")
+        if not isinstance(route, str) or not route:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_ROUTE")
+        key_digest = None
+        payload_digest = None
+        if idempotency_key is not None:
+            if not isinstance(idempotency_key, str) or not idempotency_key:
+                raise StorageValidationError("INVALID_IDEMPOTENCY_KEY")
+            key_digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+            canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            payload_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         with self._transaction() as connection:
+            if key_digest is not None:
+                connection.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                    (f"{user_id}:{route}:{key_digest}",),
+                )
+                prior = connection.execute(
+                    """SELECT payload_digest, source_import_id FROM source_import_intents
+                       WHERE user_id = %s AND route = %s AND idempotency_key_digest = %s""",
+                    (user_id, route, key_digest),
+                ).fetchone()
+                if prior is not None:
+                    if prior[0] != payload_digest:
+                        raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                    stored = self._get_source_import(connection, user_id, _string_id(prior[1]))
+                    if stored is None:
+                        raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+                    return stored
             cursor = connection.execute(
                 """
                 INSERT INTO source_imports (
@@ -167,21 +199,14 @@ class CanonicalStorage:
             )
             inserted = cursor.fetchone() is not None
             if inserted:
+                if key_digest is not None:
+                    connection.execute(
+                        """INSERT INTO source_import_intents
+                           (user_id, route, idempotency_key_digest, payload_digest, source_import_id)
+                           VALUES (%s, %s, %s, %s, %s)""",
+                        (user_id, route, key_digest, payload_digest, source_import_id),
+                    )
                 stored = self._get_source_import(connection, user_id, source_import_id)
-                if stored is None:
-                    raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
-                return stored
-
-            duplicate_id = connection.execute(
-                """
-                SELECT source_import_id FROM source_imports
-                WHERE user_id = %s AND source_content_hash = %s
-                """,
-                (user_id, value["source_content_hash"]),
-            ).fetchone()
-            if duplicate_id is not None:
-                existing_id = _string_id(duplicate_id[0])
-                stored = self._get_source_import(connection, user_id, existing_id)
                 if stored is None:
                     raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
                 return stored
@@ -191,12 +216,106 @@ class CanonicalStorage:
                 raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
             if stored != value:
                 raise RecordConflict("SOURCE_IMPORT_ID_ALREADY_EXISTS")
+            if key_digest is not None:
+                connection.execute(
+                    """INSERT INTO source_import_intents
+                       (user_id, route, idempotency_key_digest, payload_digest, source_import_id)
+                       VALUES (%s, %s, %s, %s, %s)""",
+                    (user_id, route, key_digest, payload_digest, source_import_id),
+                )
             return stored
 
     def get_source_import(self, user_id: str, source_import_id: str) -> dict[str, Any] | None:
         _require_user(user_id)
         with self._transaction() as connection:
             return self._get_source_import(connection, user_id, source_import_id)
+
+    def request_import_deletion(
+        self, user_id: str, source_import_id: str, *, reason: str = "user_requested"
+    ) -> None:
+        """Atomically fence an import from reads and further derived writes."""
+        _require_user(user_id)
+        if reason not in {"user_requested", "consent_revoked", "retention_expired"}:
+            raise StorageValidationError("INVALID_DELETION_REASON")
+        with self._transaction() as connection:
+            updated = connection.execute(
+                """UPDATE source_imports SET status = 'deletion_pending'
+                   WHERE user_id = %s AND source_import_id = %s
+                     AND status NOT IN ('deletion_pending', 'deleted')
+                   RETURNING source_import_id""",
+                (user_id, source_import_id),
+            ).fetchone()
+            exists = updated is not None or connection.execute(
+                "SELECT 1 FROM source_imports WHERE user_id = %s AND source_import_id = %s",
+                (user_id, source_import_id),
+            ).fetchone() is not None
+            if not exists:
+                raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+            connection.execute(
+                """INSERT INTO source_import_deletion_requests
+                   (user_id, source_import_id, reason) VALUES (%s, %s, %s)
+                   ON CONFLICT (user_id, source_import_id) DO NOTHING""",
+                (user_id, source_import_id, reason),
+            )
+
+    def get_import_lifecycle(self, user_id: str, source_import_id: str) -> dict[str, Any] | None:
+        """Return only lifecycle metadata, including for a fenced import."""
+        _require_user(user_id)
+        with self._transaction() as connection:
+            row = connection.execute(
+                """SELECT i.status, i.accepted_at, i.retention_due_at, d.requested_at, d.reason
+                   FROM source_imports i LEFT JOIN source_import_deletion_requests d
+                     ON d.user_id = i.user_id AND d.source_import_id = i.source_import_id
+                   WHERE i.user_id = %s AND i.source_import_id = %s""",
+                (user_id, source_import_id),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "status": row[0], "accepted_at": row[1], "retention_due_at": row[2],
+                "deletion_requested_at": row[3], "deletion_reason": row[4],
+            }
+
+    def mark_expired_imports_pending(self, user_id: str) -> int:
+        """Fence only this tenant's imports whose UTC retention deadline has passed."""
+        _require_user(user_id)
+        with self._transaction() as connection:
+            rows = connection.execute(
+                """UPDATE source_imports SET status = 'deletion_pending'
+                   WHERE user_id = %s AND retention_due_at <= transaction_timestamp()
+                     AND status NOT IN ('deletion_pending', 'deleted')
+                   RETURNING source_import_id""",
+                (user_id,),
+            ).fetchall()
+            for (import_id,) in rows:
+                connection.execute(
+                    """INSERT INTO source_import_deletion_requests
+                       (user_id, source_import_id, reason) VALUES (%s, %s, 'retention_expired')
+                       ON CONFLICT (user_id, source_import_id) DO NOTHING""",
+                    (user_id, import_id),
+                )
+            return len(rows)
+
+    def revoke_import_consent(self, user_id: str, consent_record_id: str) -> int:
+        """Mark matching imports revoked and fenced; consent records remain owner-managed."""
+        _require_user(user_id)
+        _record_id({"consent_record_id": consent_record_id}, "consent_record_id")
+        with self._transaction() as connection:
+            rows = connection.execute(
+                """UPDATE source_imports SET consent_status = 'revoked', status = 'deletion_pending'
+                   WHERE user_id = %s AND consent_record_id = %s
+                     AND status NOT IN ('deletion_pending', 'deleted')
+                   RETURNING source_import_id""",
+                (user_id, consent_record_id),
+            ).fetchall()
+            for (import_id,) in rows:
+                connection.execute(
+                    """INSERT INTO source_import_deletion_requests
+                       (user_id, source_import_id, reason) VALUES (%s, %s, 'consent_revoked')
+                       ON CONFLICT (user_id, source_import_id) DO NOTHING""",
+                    (user_id, import_id),
+                )
+            return len(rows)
 
     @staticmethod
     def _get_source_import(
@@ -210,6 +329,7 @@ class CanonicalStorage:
                    parser_version, failure_code, failure_code_present, schema_version
             FROM source_imports
             WHERE user_id = %s AND source_import_id = %s
+              AND status NOT IN ('deletion_pending', 'deleted')
             """,
             (user_id, source_import_id),
         ).fetchone()
@@ -334,7 +454,11 @@ class CanonicalStorage:
         _require_user(user_id)
         with self._transaction() as connection:
             rows = connection.execute(
-                "SELECT message_id FROM messages WHERE user_id = %s AND source_import_id = %s ORDER BY sequence, message_id",
+                """SELECT m.message_id FROM messages m JOIN source_imports i
+                   ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
+                   WHERE m.user_id = %s AND m.source_import_id = %s
+                     AND i.status NOT IN ('deletion_pending', 'deleted')
+                   ORDER BY m.sequence, m.message_id""",
                 (user_id, source_import_id),
             ).fetchall()
             records = [self._get_message(connection, user_id, _string_id(row[0])) for row in rows]
@@ -346,11 +470,14 @@ class CanonicalStorage:
     ) -> dict[str, Any] | None:
         row = connection.execute(
             """
-            SELECT message_id, user_id, source_import_id, conversation_id, source_message_id,
-                   source_record_index, locator_parser_version, role, original_role, sequence,
-                   event_time, observed_at, recorded_at, parser_version, content_digest,
-                   provenance, schema_version
-            FROM messages WHERE user_id = %s AND message_id = %s
+            SELECT m.message_id, m.user_id, m.source_import_id, m.conversation_id, m.source_message_id,
+                   m.source_record_index, m.locator_parser_version, m.role, m.original_role, m.sequence,
+                   m.event_time, m.observed_at, m.recorded_at, m.parser_version, m.content_digest,
+                   m.provenance, m.schema_version
+            FROM messages m JOIN source_imports i
+              ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
+            WHERE m.user_id = %s AND m.message_id = %s
+              AND i.status NOT IN ('deletion_pending', 'deleted')
             """,
             (user_id, message_id),
         ).fetchone()
@@ -468,10 +595,13 @@ class CanonicalStorage:
     ) -> dict[str, Any] | None:
         row = connection.execute(
             """
-            SELECT extraction_run_id, user_id, source_import_id, idempotency_key,
-                   extractor_name, extractor_version, prompt_version, provider, model,
-                   schema_version, started_at, finished_at, status, attempt, failure_code, metrics
-            FROM extraction_runs WHERE user_id = %s AND extraction_run_id = %s
+            SELECT r.extraction_run_id, r.user_id, r.source_import_id, r.idempotency_key,
+                   r.extractor_name, r.extractor_version, r.prompt_version, r.provider, r.model,
+                   r.schema_version, r.started_at, r.finished_at, r.status, r.attempt, r.failure_code, r.metrics
+            FROM extraction_runs r JOIN source_imports i
+              ON i.user_id = r.user_id AND i.source_import_id = r.source_import_id
+            WHERE r.user_id = %s AND r.extraction_run_id = %s
+              AND i.status NOT IN ('deletion_pending', 'deleted')
             """,
             (user_id, extraction_run_id),
         ).fetchone()
@@ -554,11 +684,13 @@ class CanonicalStorage:
     ) -> dict[str, Any] | None:
         row = connection.execute(
             """
-            SELECT observation_candidate_id, user_id, source_import_id, extraction_run_id,
-                   dimension_id, dimension_registry_version, claim, epistemic_type,
-                   confidence, event_time, candidate_status, created_at, schema_version
-            FROM observation_candidates
-            WHERE user_id = %s AND observation_candidate_id = %s
+            SELECT c.observation_candidate_id, c.user_id, c.source_import_id, c.extraction_run_id,
+                   c.dimension_id, c.dimension_registry_version, c.claim, c.epistemic_type,
+                   c.confidence, c.event_time, c.candidate_status, c.created_at, c.schema_version
+            FROM observation_candidates c JOIN source_imports i
+              ON i.user_id = c.user_id AND i.source_import_id = c.source_import_id
+            WHERE c.user_id = %s AND c.observation_candidate_id = %s
+              AND i.status NOT IN ('deletion_pending', 'deleted')
             """,
             (user_id, candidate_id),
         ).fetchone()
@@ -625,10 +757,13 @@ class CanonicalStorage:
     ) -> dict[str, Any] | None:
         row = connection.execute(
             """
-            SELECT evidence_span_id, user_id, source_import_id, observation_candidate_id,
-                   message_id, content_part_id, start_offset, end_offset, offset_unit,
-                   quote_digest, validation_status, schema_version
-            FROM evidence_spans WHERE user_id = %s AND evidence_span_id = %s
+            SELECT e.evidence_span_id, e.user_id, e.source_import_id, e.observation_candidate_id,
+                   e.message_id, e.content_part_id, e.start_offset, e.end_offset, e.offset_unit,
+                   e.quote_digest, e.validation_status, e.schema_version
+            FROM evidence_spans e JOIN source_imports i
+              ON i.user_id = e.user_id AND i.source_import_id = e.source_import_id
+            WHERE e.user_id = %s AND e.evidence_span_id = %s
+              AND i.status NOT IN ('deletion_pending', 'deleted')
             """,
             (user_id, evidence_id),
         ).fetchone()
@@ -749,10 +884,14 @@ class CanonicalStorage:
     ) -> dict[str, Any] | None:
         row = connection.execute(
             """
-            SELECT user_annotation_id, user_id, observation_candidate_id, revision,
-                   action, edited_claim, interpretation, recorded_at,
-                   supersedes_annotation_id, schema_version
-            FROM user_annotations WHERE user_id = %s AND user_annotation_id = %s
+            SELECT a.user_annotation_id, a.user_id, a.observation_candidate_id, a.revision,
+                   a.action, a.edited_claim, a.interpretation, a.recorded_at,
+                   a.supersedes_annotation_id, a.schema_version
+            FROM user_annotations a JOIN observation_candidates c
+              ON c.user_id = a.user_id AND c.observation_candidate_id = a.observation_candidate_id
+            JOIN source_imports i ON i.user_id = c.user_id AND i.source_import_id = c.source_import_id
+            WHERE a.user_id = %s AND a.user_annotation_id = %s
+              AND i.status NOT IN ('deletion_pending', 'deleted')
             """,
             (user_id, annotation_id),
         ).fetchone()
