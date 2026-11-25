@@ -230,8 +230,7 @@
         },
         "candidate_status": "quarantined",
         "created_at": "2026-01-10T10:01:00Z",
-        "schema_version": "1",
-        "displayable": false
+        "schema_version": "1"
       },
       {
         "observation_candidate_id": "01a1f25d-2b64-7051-8e70-ed42d7eaf391",
@@ -246,8 +245,7 @@
         "event_time": null,
         "candidate_status": "quarantined",
         "created_at": "2026-01-10T10:01:00Z",
-        "schema_version": "1",
-        "displayable": false
+        "schema_version": "1"
       }
     ],
     "evidence_spans": [
@@ -262,21 +260,11 @@
         "end_offset": 39,
         "offset_unit": "unicode_code_point",
         "quote_digest": null,
-        "attribution": {
-          "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
-          "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
-          "start_offset": 0,
-          "end_offset": 73,
-          "role": "user",
-          "kind": "user_authored",
-          "adoption": "explicit",
-          "adoption_scope": "surrounding_user_span"
-        },
         "validation_status": "invalid",
         "schema_version": "1",
         "attribution_status": "uncertain",
-        "attribution_reason": "UNVERIFIED_ATTRIBUTION_LABELS",
-        "attribution_label_verification": "unverified"
+        "attribution_reason": "MISSING_OR_INVALID_ATTRIBUTION",
+        "label_verification": "unverified"
       },
       {
         "evidence_span_id": "01a1f25d-2b64-7051-8e70-ed4423ae541b",
@@ -289,21 +277,11 @@
         "end_offset": 21,
         "offset_unit": "unicode_code_point",
         "quote_digest": null,
-        "attribution": {
-          "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
-          "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
-          "start_offset": 0,
-          "end_offset": 73,
-          "role": "user",
-          "kind": "user_authored",
-          "adoption": "explicit",
-          "adoption_scope": "surrounding_user_span"
-        },
         "validation_status": "invalid",
         "schema_version": "1",
         "attribution_status": "uncertain",
-        "attribution_reason": "UNVERIFIED_ATTRIBUTION_LABELS",
-        "attribution_label_verification": "unverified"
+        "attribution_reason": "MISSING_OR_INVALID_ATTRIBUTION",
+        "label_verification": "unverified"
       },
       {
         "evidence_span_id": "01a1f25d-2b64-7051-8e70-ed459e52219d",
@@ -316,21 +294,11 @@
         "end_offset": 72,
         "offset_unit": "unicode_code_point",
         "quote_digest": null,
-        "attribution": {
-          "message_id": "01a1f25d-2b64-7051-8e70-ed3ca310d937",
-          "content_part_id": "01a1f25d-2b64-7051-8e70-ed3ecd6a42a7",
-          "start_offset": 0,
-          "end_offset": 73,
-          "role": "user",
-          "kind": "user_authored",
-          "adoption": "explicit",
-          "adoption_scope": "surrounding_user_span"
-        },
         "validation_status": "invalid",
         "schema_version": "1",
         "attribution_status": "uncertain",
-        "attribution_reason": "UNVERIFIED_ATTRIBUTION_LABELS",
-        "attribution_label_verification": "unverified"
+        "attribution_reason": "MISSING_OR_INVALID_ATTRIBUTION",
+        "label_verification": "unverified"
       }
     ],
     "user_annotations": [

@@ -45,7 +45,7 @@ def classify_evidence_attribution(
     return {
         "attribution_status": status,
         "attribution_reason": reason,
-        "attribution_label_verification": "unverified",
+        "label_verification": "unverified",
     }
 
 

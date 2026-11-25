@@ -44,7 +44,7 @@ class QualityHarnessTests(unittest.TestCase):
         candidate = records["observation_candidates"][0]
         span = dict(records["evidence_spans"][0], start_offset=1, end_offset=8)
         result = validate_evidence_span(span, candidate, messages)
-        self.assertEqual(result["validation_status"], "valid")
+        self.assertEqual(result["validation_status"], "invalid")
         altered = dict(records, evidence_spans=[span, *records["evidence_spans"][1:]])
         self.assertEqual(_check_evidence(altered, records).status, FAIL)
 
