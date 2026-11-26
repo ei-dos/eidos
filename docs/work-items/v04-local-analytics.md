@@ -14,6 +14,10 @@ Do not download, inspect, or process WildChat, Keural, OASST, AI Hub, other exte
 - Do not persist message IDs, content-part IDs, evidence spans, text, or individual conversation rows in Parquet, DuckDB files, logs, metrics, errors, or status responses.
 - Missing source dimensions remain `unknown` only where the aggregate contract includes that dimension. Do not synthesize locale, time, model, genre, or topic values.
 
+The optional local analytics runtime is pinned by the `analytics` extra in `pyproject.toml`; CI and the local runbook must install that extra and report the exact DuckDB version. DuckDB reads and writes Parquet directly; do not add a second Parquet engine for this fixture.
+
+The release loader returns only allowlisted aggregate inputs through `AnalyticsRecord(role: str, locale: str | None, time_status: str)` and `AnalyticsRelease(release_id, source_sha256, manifest_sha256, record_count, records: tuple[AnalyticsRecord, ...])`. Its public boundary is `load_analytics_release(manifest_path: Path, repository_root: Path) -> AnalyticsRelease`. It must reject paths outside the repository-owned fixture/manifest roots and must not expose source message text or identifiers.
+
 ## Aggregate Parquet contract
 
 Schema version: `v04-aggregate-v1`. One row is one release-level aggregate bucket, never one message or user.
@@ -35,6 +39,8 @@ Rows are sorted by `(source_release_id, dimension, bucket)` before Parquet outpu
 ## Reproducibility and publication
 
 `run_key` is SHA-256 over canonical ordered identity fields: release ID, source SHA-256, source-manifest SHA-256, code revision, transform version, schema version, DuckDB version, and transform-config SHA-256. A retry of the same identity is idempotent. A changed source, transform, schema, engine, or config creates a distinct version and never overwrites prior published artifacts.
+
+The aggregate boundary is `aggregate_release(release: AnalyticsRelease, *, run_key: str) -> list[dict[str, object]]`. The artifact layer consumes the generated Parquet and a manifest, not source records. Its public boundary is `publish_artifact(root: Path, *, run_key: str, attempt_id: str, release_id: str, parquet_path: Path, manifest: Mapping[str, object]) -> PublishedArtifact`; it verifies that the explicit release ID matches the manifest and that the manifest's expected Parquet checksum, row count, schema, and derived run identity match staged bytes before publication. The manifest records source release/source and source-manifest checksums, code revision, transform/schema versions, DuckDB version, config checksum, Parquet checksum, row count, dimensions, and publication time. It contains no record-level identifiers or content.
 
 Write to an isolated attempt staging directory, validate schema/count/lineage and output checksum, then atomically publish Parquet plus a content-free manifest and latest-success pointer. Failed/cancelled runs do not advance the pointer. Reset targets only incomplete v0.4 staging; preserve published outputs and prior success.
 
