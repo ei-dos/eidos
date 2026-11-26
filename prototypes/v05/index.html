@@ -25,32 +25,41 @@
     <section class="review-card" aria-labelledby="review-title">
       <div class="section-heading"><div><p class="eyebrow">INDEPENDENT ANNOTATION</p><h2 id="review-title">Your review</h2></div><span id="review-status" class="status">Reviewer 1 · draft</span></div>
       <label class="field">Reviewer slot<select id="reviewer"><option value="reviewer-1">Reviewer 1</option><option value="reviewer-2">Reviewer 2</option></select></label>
+      <label class="field">Pseudonymous alias<input id="reviewer-alias" type="text" maxlength="64" autocomplete="off" placeholder="Choose a non-identifying alias"></label>
       <p class="privacy-note">Reviews stay hidden from the other reviewer until both have submitted.</p>
       <form id="review-form">
         <fieldset><legend>Expression type <span class="sublegend">Stratification</span></legend>
           <label class="field">Choose a type<select id="expression-type"><option value="">Choose…</option><option>emotion</option><option>intent</option><option>preference</option><option>fact</option><option>other</option><option>unknown</option></select></label>
-          <label class="field hidden" id="unknown-reason-wrap">Why is this unknown?<select id="unknown-reason"><option value="">Choose…</option><option value="insufficient_evidence">Insufficient evidence</option><option value="ambiguous_expression">Ambiguous expression</option></select></label>
+          <label class="field hidden" id="unknown-reason-wrap">Why is this unknown?<input id="unknown-reason" type="text" autocomplete="off"></label>
           <label class="check hidden" id="context-evidence-wrap"><input id="context-evidence" type="checkbox"> Attach the selected span as context only</label>
         </fieldset>
         <fieldset><legend>Mapping judgment <span class="sublegend">Separate from expression type</span></legend>
           <label class="field">Expected concept<select id="concept-id"><option value="">Choose a registry concept…</option><option value="synthetic:morning-walk">Morning walk</option><option value="synthetic:creative-writing">Creative writing</option></select></label>
-          <label class="field hidden" id="mapping-unknown-wrap">If no concept is known, why?<select id="mapping-unknown"><option value="">Choose…</option><option value="insufficient_evidence">Insufficient evidence</option><option value="ambiguous_expression">Ambiguous expression</option></select></label>
+          <label class="field hidden" id="mapping-unknown-wrap">If no concept is known, why?<input id="mapping-unknown" type="text" autocomplete="off"></label>
           <label class="check hidden" id="mapping-context-wrap"><input id="mapping-context-evidence" type="checkbox"> Attach the selected span as mapping context only</label>
         </fieldset>
         <p id="form-error" class="error" role="alert"></p><button id="submit-review" type="submit">Submit independent review</button>
       </form>
       <div id="submitted-review" class="submitted hidden" aria-live="polite"></div>
+      <button id="export-review" class="hidden" type="button">Export this review JSON</button>
+    </section>
+    <section class="review-card" aria-labelledby="handoff-title">
+      <div class="section-heading"><div><p class="eyebrow">LOCAL JSON HANDOFF</p><h2 id="handoff-title">Import a peer review</h2></div><span class="version">No network or backend</span></div>
+      <p class="privacy-note">Exports contain locators, offsets, hashes, and review judgments; source message text is never included. Payload SHA-256 detects changes and binds references, but does not authenticate a signer.</p>
+      <label class="field">Review JSON file<input id="handoff-file" type="file" accept="application/json,.json"></label>
+      <output id="handoff-status" aria-live="polite">Reviews remain private until two distinct aliases have submitted or imported.</output>
+      <button id="export-adjudication" class="hidden" type="button">Export adjudication JSON</button>
     </section>
     <section id="adjudication" class="review-card hidden" aria-labelledby="adjudication-title">
       <div class="section-heading"><div><p class="eyebrow">AFTER BOTH REVIEWS</p><h2 id="adjudication-title">Adjudication</h2></div><span class="status">Separate resolution</span></div>
       <p id="adjudication-summary"></p><p class="privacy-note">Both submitted records remain unchanged. The resolution is stored separately.</p>
       <form id="adjudication-form"><label class="field">Adjudicator slot<select id="adjudicator"><option value="adjudicator-1">Adjudicator 1</option><option value="adjudicator-2">Adjudicator 2</option></select></label>
         <label class="field">Resolved expression type<select id="resolved-type"><option value="">Choose…</option><option>emotion</option><option>intent</option><option>preference</option><option>fact</option><option>other</option><option>unknown</option></select></label>
-        <label class="field hidden" id="resolved-unknown-wrap">Unknown reason<select id="resolved-unknown"><option value="">Choose…</option><option value="insufficient_evidence">Insufficient evidence</option><option value="ambiguous_expression">Ambiguous expression</option></select></label>
+        <label class="field hidden" id="resolved-unknown-wrap">Unknown reason<input id="resolved-unknown" type="text" autocomplete="off"></label>
         <label class="check"><input id="resolved-context-evidence" type="checkbox"> Attach selected span to an unknown expression as context only</label>
         <p class="sublegend">Mapping resolution is recorded separately from expression type.</p>
         <label class="field">Resolved expected concept<select id="resolved-concept"><option value="">Choose a registry concept…</option><option value="synthetic:morning-walk">Morning walk</option><option value="synthetic:creative-writing">Creative writing</option></select></label>
-        <label class="field" id="resolved-mapping-unknown-wrap">If no concept is known, why?<select id="resolved-mapping-unknown"><option value="">Choose…</option><option value="insufficient_evidence">Insufficient evidence</option><option value="ambiguous_expression">Ambiguous expression</option></select></label>
+        <label class="field" id="resolved-mapping-unknown-wrap">If no concept is known, why?<input id="resolved-mapping-unknown" type="text" autocomplete="off"></label>
         <label class="check"><input id="resolved-mapping-context-evidence" type="checkbox"> Attach selected span to unknown mapping as context only</label>
         <p id="adjudication-error" class="error" role="alert"></p><button type="submit">Save separate adjudication</button></form>
       <div id="adjudication-result" class="submitted hidden" aria-live="polite"></div>

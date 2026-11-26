@@ -27,8 +27,33 @@ class Element {
   dispatch(name, event = {}) { return this.listeners[name]?.({ preventDefault() {}, target: this, ...event }); }
 }
 
-function loadDemo() {
-  const ids = ["source-text", "selection-info", "expression-type", "unknown-reason-wrap", "context-evidence-wrap", "concept-id", "mapping-unknown-wrap", "mapping-context-wrap", "mapping-context-evidence", "reviewer", "review-status", "review-form", "submitted-review", "adjudication", "adjudication-summary", "adjudication-form", "adjudication-result", "form-error", "unknown-reason", "context-evidence", "mapping-unknown", "resolved-type", "resolved-unknown-wrap", "resolved-concept", "resolved-unknown", "resolved-mapping-unknown", "resolved-context-evidence", "resolved-mapping-context-evidence", "adjudicator", "adjudication-error"];
+function testOnlyReleaseDescriptor() {
+  const descriptor = {
+    release_id: "test-only-release",
+    manifest_sha256: "a".repeat(64),
+    release_key: "",
+    source_id: "test-only-source-id",
+    source_sha256: "315534fa557b4a58cdf09fe011db4f6f145c1693c88978f1ec64d711e43a1ce4",
+    registry_path: "evals/fixtures/ulm-synthetic-v1.json",
+    registry_sha256: "ed0f216d22363e6236888ab6c76484a27a3bd37764fbfce58cfd5cbda8205c64",
+    guideline_version: "mapping-guideline-v1",
+    guideline_path: "evals/fixtures/v05/guidelines/mapping-guideline-v1.json",
+    guideline_sha256: "6ac0e6c5c0e4d1af56cda402d438cbeb7ba565d6672f85b8d2836655957ee9d2",
+    config_path: "configs/v05/dataset-config-v1.json",
+    config_sha256: "b".repeat(64),
+    annotation_schema_version: "v05-annotation-v3",
+  };
+  descriptor.release_key = createHash("sha256").update(canonicalJson({
+    release_id: descriptor.release_id,
+    source_id: descriptor.source_id,
+    source_sha256: descriptor.source_sha256,
+    manifest_sha256: descriptor.manifest_sha256,
+  })).digest("hex");
+  return descriptor;
+}
+
+function loadDemo({ withReleaseDescriptor = true } = {}) {
+  const ids = ["source-text", "selection-info", "expression-type", "unknown-reason-wrap", "context-evidence-wrap", "concept-id", "mapping-unknown-wrap", "mapping-context-wrap", "mapping-context-evidence", "reviewer", "reviewer-alias", "review-status", "review-form", "submitted-review", "export-review", "handoff-file", "handoff-status", "export-adjudication", "adjudication", "adjudication-summary", "adjudication-form", "adjudication-result", "form-error", "unknown-reason", "context-evidence", "mapping-unknown", "resolved-type", "resolved-unknown-wrap", "resolved-concept", "resolved-unknown", "resolved-mapping-unknown", "resolved-context-evidence", "resolved-mapping-context-evidence", "adjudicator", "adjudication-error"];
   const elements = Object.fromEntries(ids.map((id) => [id, new Element(id)]));
   elements.reviewer.value = "reviewer-1";
   elements["reviewer"].value = "reviewer-1";
@@ -44,8 +69,10 @@ function loadDemo() {
   elements["adjudication-form"].classList = elements["adjudication-form"].classList;
   const document = { getElementById: (id) => elements[id] };
   const window = { crypto: webcrypto };
+  if (withReleaseDescriptor) window.__EIDOS_V05_RELEASE_DESCRIPTOR__ = testOnlyReleaseDescriptor();
   const source = fs.readFileSync(path.join(root, "prototypes/v05/app.js"), "utf8");
   vm.runInNewContext(source, { document, window, Object, Array, Map, Boolean, String, TextEncoder, Uint8Array });
+  elements.readyPromise = window.__v05ReviewDemo.readyPromise;
   return { elements, api: window.__v05ReviewDemo };
 }
 
@@ -54,6 +81,32 @@ function chooseExactSpan(elements) {
   elements["source-text"].selectionStart = 8;
   elements["source-text"].selectionEnd = 12;
   elements["source-text"].dispatch("select");
+}
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+
+function resignEnvelope(envelope) {
+  const { payload_sha256: _oldHash, ...fields } = envelope;
+  return { ...fields, payload_sha256: createHash("sha256").update(canonicalJson(fields)).digest("hex") };
+}
+
+async function submitPositive(elements, alias, slot = "reviewer-1") {
+  await elements.readyPromise;
+  if (elements.reviewer.value !== slot) {
+    elements.reviewer.value = slot;
+    elements.reviewer.dispatch("change");
+  }
+  elements["reviewer-alias"].value = alias;
+  elements["expression-type"].value = "preference";
+  elements["concept-id"].value = "synthetic:morning-walk";
+  chooseExactSpan(elements);
+  await elements["review-form"].dispatch("submit");
+  assert.equal(elements["form-error"].textContent, "");
+  return elements;
 }
 
 test("converts browser UTF-16 selection boundaries to exact code-point evidence offsets", () => {
@@ -65,13 +118,18 @@ test("converts browser UTF-16 selection boundaries to exact code-point evidence 
 
 test("submits a positive expression and separate mapping judgment with exact user evidence", async () => {
   const { elements, api } = loadDemo();
+  await elements.readyPromise;
+  elements["reviewer-alias"].value = "moss";
   elements["concept-id"].value = "synthetic:morning-walk";
   await elements["review-form"].dispatch("submit");
   assert.match(elements["form-error"].textContent, /exact user-authored evidence span/);
   chooseExactSpan(elements);
   await elements["review-form"].dispatch("submit");
-  const review = api.reviews.get("reviewer-1");
+  const record = api.reviews.get("reviewer-1");
+  const review = record.review;
   assert.equal(review.human_annotation.review_state, "submitted");
+  assert.equal(review.human_annotation.protocol_version, "v05-annotation-v3");
+  assert.equal(review.human_annotation.annotator_id, "moss");
   assert.equal(review.human_annotation.expression_type, "preference");
   assert.equal(review.human_annotation.evidence.evidence.start_offset, 8);
   assert.equal(review.human_annotation.evidence.evidence.end_offset, 11);
@@ -83,25 +141,30 @@ test("submits a positive expression and separate mapping judgment with exact use
   assert.equal(review.mapping_judgment.registry_version, "ulm-synthetic-v1");
   assert.equal(review.mapping_judgment.guideline_version, "mapping-guideline-v1");
   assert.equal(review.mapping_judgment.evidence.evidence.span_sha256.length, 64);
+  assert.equal(record.envelope.kind, "review");
+  assert.equal(record.envelope.annotation_schema_version, "v05-annotation-v3");
+  assert.equal(record.envelope.payload_sha256.length, 64);
   assert.equal(elements["review-form"].classes.has("hidden"), true);
 });
 
 test("requires unknown reason, constrains attached span to context, and gates separate adjudication", async () => {
   const { elements, api } = loadDemo();
+  await elements.readyPromise;
+  elements["reviewer-alias"].value = "moss";
   elements["expression-type"].value = "unknown";
   elements["concept-id"].value = "";
   await elements["review-form"].dispatch("submit");
   assert.match(elements["form-error"].textContent, /reason/);
-  elements["unknown-reason"].value = "ambiguous_expression";
-  elements["mapping-unknown"].value = "ambiguous_expression";
+  elements["unknown-reason"].value = "The statement is open to two readings.";
+  elements["mapping-unknown"].value = "No registry concept is a sufficiently close match.";
   elements["mapping-context-evidence"].checked = true;
   chooseExactSpan(elements);
   elements["context-evidence"].checked = true;
   await elements["review-form"].dispatch("submit");
-  assert.equal(api.reviews.get("reviewer-1").human_annotation.evidence.evidence.purpose, "context_only");
-  assert.equal(api.reviews.get("reviewer-1").mapping_judgment.evidence.evidence.purpose, "context_only");
+  assert.equal(api.reviews.get("reviewer-1").review.human_annotation.evidence.evidence.purpose, "context_only");
+  assert.equal(api.reviews.get("reviewer-1").review.mapping_judgment.evidence.evidence.purpose, "context_only");
   assert.equal(elements.adjudication.classes.has("hidden"), true);
-  assert.doesNotMatch(elements["adjudication-summary"].textContent, /reviewer-1|ambiguous_expression/);
+  assert.doesNotMatch(elements["adjudication-summary"].textContent, /moss|two readings/);
 
   elements.reviewer.value = "reviewer-2";
   elements.reviewer.dispatch("change");
@@ -109,24 +172,35 @@ test("requires unknown reason, constrains attached span to context, and gates se
   assert.equal(elements["concept-id"].value, "");
   assert.equal(elements["selection-info"].textContent, "No evidence span selected.");
   elements["expression-type"].value = "fact";
+  elements["reviewer-alias"].value = "fern";
   elements["concept-id"].value = "synthetic:creative-writing";
   chooseExactSpan(elements);
   await elements["review-form"].dispatch("submit");
   assert.equal(elements.adjudication.classes.has("hidden"), false);
-  assert.match(elements["adjudication-summary"].textContent, /reviewer-1: expression unknown/);
-  assert.match(elements["adjudication-summary"].textContent, /reviewer-2: expression fact/);
-  assert.equal(elements["submitted-review"].textContent, "Your independent review is submitted and locked for this demo.");
+  assert.match(elements["adjudication-summary"].textContent, /moss: expression unknown/);
+  assert.match(elements["adjudication-summary"].textContent, /fern: expression fact/);
+  assert.match(elements["submitted-review"].textContent, /fern.*submitted/);
   assert.equal(elements["adjudication-form"].classes.has("hidden"), false);
-  elements["resolved-type"].value = "preference";
-  elements["resolved-concept"].value = "synthetic:morning-walk";
+  elements["resolved-type"].value = "unknown";
+  elements["resolved-unknown"].value = "The independent judgments do not resolve the expression type.";
+  elements["resolved-concept"].value = "";
+  elements["resolved-mapping-unknown"].value = "Neither reviewer established a common registry concept.";
   await elements["adjudication-form"].dispatch("submit");
   assert.equal(api.adjudication.expression.review_state, "resolved");
-  assert.deepEqual(Array.from(api.adjudication.expression.annotation_ids), ["reviewer-1-annotation", "reviewer-2-annotation"]);
-  assert.equal(api.adjudication.mapping.expected_concept_id, "synthetic:morning-walk");
-  assert.deepEqual(Array.from(api.adjudication.mapping.mapping_judgment_ids), ["reviewer-1-mapping-judgment", "reviewer-2-mapping-judgment"]);
+  assert.equal(api.adjudication.expression.unknown_reason, "The independent judgments do not resolve the expression type.");
+  assert.deepEqual(Array.from(api.adjudication.expression.annotation_ids), [api.reviews.get("reviewer-1").review.human_annotation.annotation_id, api.reviews.get("reviewer-2").review.human_annotation.annotation_id]);
+  assert.equal(api.adjudication.mapping.expected_concept_id, null);
+  assert.equal(api.adjudication.mapping.unknown_reason, "Neither reviewer established a common registry concept.");
+  assert.deepEqual(Array.from(api.adjudication.mapping.mapping_judgment_ids), [api.reviews.get("reviewer-1").review.mapping_judgment.mapping_judgment_id, api.reviews.get("reviewer-2").review.mapping_judgment.mapping_judgment_id]);
   assert.equal(elements["adjudication-result"].classes.has("hidden"), false);
-  assert.equal(api.reviews.get("reviewer-1").human_annotation.expression_type, "unknown");
-  assert.equal(api.reviews.get("reviewer-2").human_annotation.expression_type, "fact");
+  assert.equal(api.reviews.get("reviewer-1").review.human_annotation.expression_type, "unknown");
+  assert.equal(api.reviews.get("reviewer-2").review.human_annotation.expression_type, "fact");
+  const adjudicationEnvelope = await api.makeAdjudicationEnvelope();
+  assert.equal(adjudicationEnvelope.kind, "adjudication");
+  assert.deepEqual(adjudicationEnvelope.review_refs.map((ref) => ref.annotation_id), api.adjudication.expression.annotation_ids);
+  assert.deepEqual(adjudicationEnvelope.review_refs.map((ref) => ref.mapping_judgment_id), api.adjudication.mapping.mapping_judgment_ids);
+  assert.deepEqual(Array.from(adjudicationEnvelope.review_refs, (ref) => ref.payload_sha256), [api.reviews.get("reviewer-1").payloadSha256, api.reviews.get("reviewer-2").payloadSha256]);
+  assert.doesNotMatch(JSON.stringify(adjudicationEnvelope), /I enjoy 산책🙂\.|Here is a short synthetic acknowledgement\./);
 });
 
 test("screen contains no expected answer or model candidate leakage", () => {
@@ -142,4 +216,92 @@ test("screen contains no expected answer or model candidate leakage", () => {
   assert.equal(loadDemo().elements["concept-id"].value, "");
   assert.equal(loadDemo().elements["resolved-concept"].value, "");
   assert.doesNotMatch(html, /placeholder="[^"]*(synthetic:morning-walk|synthetic:creative-writing)/);
+});
+
+test("review handoffs round-trip locally without source text and reveal only after a second distinct alias", async () => {
+  const author = loadDemo();
+  await submitPositive(author.elements, "moss");
+  const envelope = author.api.reviews.get("reviewer-1").envelope;
+  const json = JSON.stringify(envelope);
+  assert.equal(envelope.schema_id, "eidos.v05.review-handoff");
+  assert.equal(envelope.schema_version, 1);
+  assert.equal(envelope.annotation_schema_version, "v05-annotation-v3");
+  assert.deepEqual(Object.keys(envelope.binding).sort(), ["annotation_schema_version", "config", "guideline", "registry", "release", "source"]);
+  assert.equal(envelope.binding.release.id, "test-only-release");
+  assert.equal(envelope.binding.release.manifest_sha256, "a".repeat(64));
+  assert.equal(envelope.binding.release.release_key, testOnlyReleaseDescriptor().release_key);
+  assert.equal(envelope.binding.source.id, "test-only-source-id");
+  assert.equal(envelope.binding.source.record_id, "source-record-v05-walk-001");
+  assert.equal(envelope.binding.source.sha256, createHash("sha256").update(fs.readFileSync(path.join(root, "evals/fixtures/v05/sources/m1-source-record-v1.json"))).digest("hex"));
+  assert.equal(envelope.binding.registry.id, "ulm-synthetic-v1");
+  assert.equal(envelope.binding.registry.sha256, createHash("sha256").update(fs.readFileSync(path.join(root, "evals/fixtures/ulm-synthetic-v1.json"))).digest("hex"));
+  assert.equal(envelope.binding.guideline.id, "mapping-guideline-v1");
+  assert.equal(envelope.binding.config.path, "configs/v05/dataset-config-v1.json");
+  assert.equal(envelope.binding.config.sha256, "b".repeat(64));
+  assert.equal(envelope.binding.guideline.sha256, "6ac0e6c5c0e4d1af56cda402d438cbeb7ba565d6672f85b8d2836655957ee9d2");
+  assert.doesNotMatch(json, /I enjoy 산책🙂\.|Here is a short synthetic acknowledgement\./);
+  assert.equal(envelope.payload_sha256, resignEnvelope(envelope).payload_sha256);
+
+  const recipient = loadDemo();
+  await recipient.elements.readyPromise;
+  await recipient.elements["handoff-file"].dispatch("change", {
+    target: { files: [{ text: async () => json }], value: "review.json" },
+  });
+  assert.equal(recipient.api.importedReviews.size, 1);
+  assert.equal(recipient.elements.adjudication.classes.has("hidden"), true);
+  assert.match(recipient.elements["handoff-status"].textContent, /Imported review from alias moss/);
+  await submitPositive(recipient.elements, "fern");
+  assert.equal(recipient.elements.adjudication.classes.has("hidden"), false);
+  assert.match(recipient.elements["adjudication-summary"].textContent, /moss: expression preference/);
+  assert.match(recipient.elements["adjudication-summary"].textContent, /fern: expression preference/);
+});
+
+test("rejects handoffs with changed versions or source, unknown concepts, duplicate IDs, or duplicate aliases", async () => {
+  const author = loadDemo();
+  await submitPositive(author.elements, "moss");
+  const validEnvelope = author.api.reviews.get("reviewer-1").envelope;
+  const recipient = loadDemo();
+  await recipient.elements.readyPromise;
+
+  const wrongVersion = { ...validEnvelope, annotation_schema_version: "v05-annotation-v2" };
+  await assert.rejects(recipient.api.validateAndImportReview(wrongVersion), /HANDOFF_SCHEMA_MISMATCH/);
+
+  const wrongSource = structuredClone(validEnvelope);
+  wrongSource.review.human_annotation.source_locator.message_id = "message-other";
+  await assert.rejects(recipient.api.validateAndImportReview(resignEnvelope(wrongSource)), /SOURCE_LOCATOR_MISMATCH/);
+
+  const unknownConcept = structuredClone(validEnvelope);
+  unknownConcept.review.mapping_judgment.expected_concept_id = "synthetic:unregistered";
+  await assert.rejects(recipient.api.validateAndImportReview(resignEnvelope(unknownConcept)), /MAPPING_CONCEPT_INVALID/);
+
+  await recipient.api.validateAndImportReview(validEnvelope);
+  const duplicateAlias = structuredClone(validEnvelope);
+  duplicateAlias.alias = "MOSS";
+  duplicateAlias.review.human_annotation.annotator_id = "MOSS";
+  duplicateAlias.review.mapping_judgment.annotator_id = "MOSS";
+  await assert.rejects(recipient.api.validateAndImportReview(resignEnvelope(duplicateAlias)), /DUPLICATE_ALIAS/);
+
+  const duplicateIds = structuredClone(validEnvelope);
+  duplicateIds.alias = "fern";
+  duplicateIds.review.human_annotation.annotator_id = "fern";
+  duplicateIds.review.mapping_judgment.annotator_id = "fern";
+  await assert.rejects(recipient.api.validateAndImportReview(resignEnvelope(duplicateIds)), /DUPLICATE_REVIEW_ID/);
+
+  const badHash = structuredClone(validEnvelope);
+  badHash.alias = "changed";
+  await assert.rejects(recipient.api.validateAndImportReview(badHash), /PAYLOAD_HASH_MISMATCH/);
+});
+
+test("fails closed for JSON handoff when the host has not supplied the pinned release descriptor", async () => {
+  const author = loadDemo();
+  await submitPositive(author.elements, "moss");
+  const validEnvelope = author.api.reviews.get("reviewer-1").envelope;
+  const localOnly = loadDemo({ withReleaseDescriptor: false });
+  await localOnly.elements.readyPromise;
+  assert.equal(localOnly.elements["handoff-file"].disabled, true);
+  assert.match(localOnly.elements["handoff-status"].textContent, /RELEASE_DESCRIPTOR_REQUIRED/);
+  await submitPositive(localOnly.elements, "fern");
+  assert.equal(localOnly.api.reviews.get("reviewer-1").envelope, null);
+  assert.equal(localOnly.elements["export-review"].classes.has("hidden"), true);
+  await assert.rejects(localOnly.api.validateAndImportReview(validEnvelope), /RELEASE_DESCRIPTOR_REQUIRED/);
 });
