@@ -75,4 +75,5 @@ def aggregate_release(
                 "record_count": count,
                 "denominator": release.record_count,
             })
+    rows.sort(key=lambda row: (str(row["source_release_id"]), str(row["dimension"]), str(row["bucket"])))
     return rows

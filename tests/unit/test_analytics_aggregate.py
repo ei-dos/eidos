@@ -21,9 +21,9 @@ class AggregateReleaseTests(unittest.TestCase):
         self.assertEqual(
             [(row["dimension"], row["bucket"], row["record_count"], row["denominator"]) for row in rows],
             [
-                ("role", "user", 2, 2),
                 ("locale", "en", 1, 2),
                 ("locale", "unknown", 1, 2),
+                ("role", "user", 2, 2),
                 ("time_status", "known", 1, 2),
                 ("time_status", "unknown", 1, 2),
             ],

@@ -19,3 +19,4 @@ data/processed/
 *.db
 .airflow-v03/
 artifacts/v03/
+artifacts/v04/

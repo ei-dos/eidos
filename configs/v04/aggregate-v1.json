@@ -1,0 +1,7 @@
+{
+  "config_version": "v04-aggregate-config-1",
+  "dimensions": ["role", "locale", "time_status"],
+  "missing_locale_bucket": "unknown",
+  "schema_version": "v04-aggregate-v1",
+  "transform_version": "v04-aggregate-1"
+}
