@@ -53,8 +53,8 @@ def aggregate_release(
         time_status = record.time_status
         if role not in _ROLE_BUCKETS:
             raise ValueError("INVALID_ROLE_BUCKET")
-        if locale is not None and (not isinstance(locale, str) or not locale.strip()):
-            locale = None
+        if locale is not None and locale != "unknown":
+            raise ValueError("LOCALE_BUCKET_NOT_APPROVED")
         if time_status not in _TIME_BUCKETS:
             raise ValueError("INVALID_TIME_STATUS")
         counts["role"][role] += 1

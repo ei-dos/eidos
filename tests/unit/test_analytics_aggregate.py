@@ -12,7 +12,7 @@ class AggregateReleaseTests(unittest.TestCase):
             record_count=2,
             records=(
                 SimpleNamespace(role="user", locale=None, time_status="unknown"),
-                SimpleNamespace(role="user", locale="en", time_status="known"),
+                SimpleNamespace(role="user", locale=None, time_status="known"),
             ),
         )
 
@@ -21,8 +21,7 @@ class AggregateReleaseTests(unittest.TestCase):
         self.assertEqual(
             [(row["dimension"], row["bucket"], row["record_count"], row["denominator"]) for row in rows],
             [
-                ("locale", "en", 1, 2),
-                ("locale", "unknown", 1, 2),
+                ("locale", "unknown", 2, 2),
                 ("role", "user", 2, 2),
                 ("time_status", "known", 1, 2),
                 ("time_status", "unknown", 1, 2),
@@ -40,6 +39,8 @@ class AggregateReleaseTests(unittest.TestCase):
             aggregate_release(SimpleNamespace(**base, records=(SimpleNamespace(role="user", locale=None, time_status="unknown"),)), run_key="bad")
         with self.assertRaisesRegex(ValueError, "INVALID_ROLE_BUCKET"):
             aggregate_release(SimpleNamespace(**base, records=(SimpleNamespace(role="untrusted", locale=None, time_status="unknown"),)), run_key="b" * 64)
+        with self.assertRaisesRegex(ValueError, "LOCALE_BUCKET_NOT_APPROVED"):
+            aggregate_release(SimpleNamespace(**base, records=(SimpleNamespace(role="user", locale="private", time_status="unknown"),)), run_key="b" * 64)
 
 
 if __name__ == "__main__":

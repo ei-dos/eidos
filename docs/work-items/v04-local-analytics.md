@@ -46,6 +46,15 @@ Write to an isolated attempt staging directory, validate schema/count/lineage an
 
 ## Quality and UI contract
 
+The v0.4 consumer is an operator or portfolio reviewer checking the pipeline, not a user interpreting personal behavior. The screen answers only these verification questions:
+
+| Operator question | Evidence shown | Claim boundary |
+| --- | --- | --- |
+| Which aggregate buckets and denominators did the pinned synthetic release produce? | Aggregate rows and per-dimension denominator | Fixture pipeline check only; no prevalence estimate |
+| Which expected dimensions are missing or unknown? | Present dimensions and explicit `unknown` buckets | No inferred locale/time or user attributes |
+| Which source and transformation produced this artifact? | Release ID, source/config checksums, run key, schema/transform/engine versions | Exact synthetic artifact lineage only |
+| Did an identical replay keep the same result? | Same run key, Parquet checksum and publication timestamp | Deterministic pipeline evidence only; no product-value validation |
+
 - Quality checks: required fields/types, no nulls in required provenance/aggregate columns, unique aggregate keys, bucket counts sum to each dimension denominator, source-to-output count reconciliation, exact manifest/checksum/run-key lineage, and identical logical output on replay.
 - Errors and status contain rule/code/release/version metadata only, never source record fields.
 - The local read-only screen displays only aggregate rows, denominator, source/release version, checksum, and limitations. Filters are limited to dimensions actually present. Missing dimensions are shown as unavailable. No raw text, individual rows, or inferred cohort claims.

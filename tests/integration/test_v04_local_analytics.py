@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+
+from eidos.analytics.runner import PINNED_DUCKDB_VERSION, run_local_analytics
+from eidos.analytics.service import build_analytics_payload
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+_FIXTURE_FILES = (
+    "evals/fixtures/m4-synthetic-journey-v1.json",
+    "evals/fixtures/v04-analytics-release-v1.json",
+    "configs/v04/aggregate-v1.json",
+)
+
+
+class LocalAnalyticsAcceptanceTests(unittest.TestCase):
+    def test_run_publish_replay_and_read_api_are_content_free(self) -> None:
+        try:
+            import duckdb
+        except ImportError:
+            self.skipTest("Optional v0.4 analytics extra is not installed")
+        if duckdb.__version__ != PINNED_DUCKDB_VERSION:
+            self.skipTest("The pinned v0.4 DuckDB runtime is not installed")
+
+        with tempfile.TemporaryDirectory(prefix="eidos-v04-acceptance-") as temporary:
+            root = Path(temporary) / "repository"
+            for relative in _FIXTURE_FILES:
+                destination = root / relative
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPOSITORY_ROOT / relative, destination)
+
+            first = run_local_analytics(
+                root, attempt_id="acceptance-first", code_revision="a" * 40,
+            )
+            replay = run_local_analytics(
+                root, attempt_id="acceptance-replay", code_revision="a" * 40,
+            )
+
+            self.assertEqual(first.run_key, replay.run_key)
+            self.assertEqual(first.parquet_sha256, replay.parquet_sha256)
+            self.assertEqual(first.published_at, replay.published_at)
+            self.assertEqual(first.row_count, 3)
+            self.assertEqual(set(first.dimensions), {"role", "locale", "time_status"})
+
+            payload = build_analytics_payload(root, first.run_key)
+            self.assertEqual(payload["schema_version"], 1)
+            self.assertEqual(payload["latest_attempt"]["state"], "succeeded")
+            selected = payload["selected_artifact"]
+            self.assertIsInstance(selected, dict)
+            self.assertEqual(selected["denominator"], 1)
+            serialized = json.dumps(payload, sort_keys=True)
+            self.assertNotIn("I enjoy morning walks.", serialized)
+            self.assertNotIn("message-synthetic-m4-001", serialized)
+            self.assertNotIn("content-synthetic-m4-001", serialized)
+
+
+if __name__ == "__main__":
+    unittest.main()
