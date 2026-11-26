@@ -133,14 +133,18 @@ def _on_failure(context: dict[str, Any]) -> None:
     ti = context.get("task_instance")
     task_id = getattr(ti, "task_id", "")
     dag_run = context.get("dag_run")
-    run_conf = getattr(dag_run, "conf", None)
-    if isinstance(run_conf, dict) and run_conf.get("demo_cancel_after_aggregate") is True:
-        _set_attempt(context, state="cancelled", error="cancelled", stage_state="cancelled")
+    run_id = _safe_identifier(getattr(dag_run, "run_id", "unknown"))
+    existing = _read_status().get("latest_attempt")
+    if (
+        task_id == "validate_artifact"
+        and isinstance(existing, dict)
+        and existing.get("attempt_id") == run_id
+        and existing.get("state") == "cancelled"
+        and isinstance(existing.get("stage_states"), dict)
+        and existing["stage_states"].get("validate_artifact") == "cancelled"
+    ):
         return
     exception = context.get("exception")
-    if isinstance(exception, AirflowFailException) and str(exception) == "DEMO_CANCELLED_AFTER_AGGREGATE":
-        _set_attempt(context, state="cancelled", error="cancelled", stage_state="cancelled")
-        return
     if ti is not None and getattr(ti, "try_number", 1) <= getattr(ti, "max_tries", 0):
         _set_attempt(context, stage_state="up_for_retry")
         return
@@ -261,6 +265,7 @@ def eidos_synthetic_release_batch():
         if run_conf.get("demo_fail_validation") is True:
             raise ValueError("DEMO_FORCED_VALIDATION_FAILURE")
         if run_conf.get("demo_cancel_after_aggregate") is True:
+            _set_attempt(context, state="cancelled", error="cancelled", stage_state="cancelled")
             raise AirflowFailException("DEMO_CANCELLED_AFTER_AGGREGATE")
         _set_attempt(context, stage_state="succeeded")
         return artifact
