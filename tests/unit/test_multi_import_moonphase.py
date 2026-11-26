@@ -148,8 +148,10 @@ class MultiImportMoonphaseTests(unittest.TestCase):
     def test_empty_selection_has_versioned_empty_snapshot(self) -> None:
         result = project_multi_import_moonphase([], [], snapshot_at=SNAPSHOT_AT)
         self.assertEqual(result["status"], "empty")
-        self.assertEqual(result["lineage"]["selection_version"], "moonphase-import-selection-v1")
-        self.assertEqual(result["lineage"]["snapshot_version"], "moonphase-cumulative-snapshot-v1")
+        self.assertEqual(result["lineage"]["selection_version"], 0)
+        self.assertEqual(result["lineage"]["snapshot_version"], 0)
+        self.assertEqual(result["lineage"]["selection_schema_version"], "moonphase-import-selection-v1")
+        self.assertEqual(result["lineage"]["snapshot_schema_version"], "moonphase-cumulative-snapshot-v1")
         self.assertEqual(result["lineage"]["selected_source_import_ids"], [])
 
     def test_cross_owner_selection_is_rejected(self) -> None:

@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 
-SELECTION_VERSION = "moonphase-import-selection-v1"
-SNAPSHOT_VERSION = "moonphase-cumulative-snapshot-v1"
+SELECTION_SCHEMA_VERSION = "moonphase-import-selection-v1"
+SNAPSHOT_SCHEMA_VERSION = "moonphase-cumulative-snapshot-v1"
 _COMPLETED_IMPORT_STATUSES = frozenset({"completed", "completed_with_errors"})
 
 
@@ -18,8 +18,8 @@ def project_multi_import_moonphase(
     selected_source_import_ids: Sequence[str],
     *,
     snapshot_at: str,
-    selection_version: str = SELECTION_VERSION,
-    snapshot_version: str = SNAPSHOT_VERSION,
+    selection_version: int = 0,
+    snapshot_version: int = 0,
 ) -> dict[str, Any]:
     """Build a read-only snapshot from an explicit set of eligible imports.
 
@@ -34,8 +34,8 @@ def project_multi_import_moonphase(
     unknown times last. Conflicts are reported for differing claims in the
     same dimension, without choosing a winner or calculating a score.
     """
-    _require_version(selection_version, "INVALID_SELECTION_VERSION")
-    _require_version(snapshot_version, "INVALID_SNAPSHOT_VERSION")
+    _require_counter(selection_version, "INVALID_SELECTION_VERSION")
+    _require_counter(snapshot_version, "INVALID_SNAPSHOT_VERSION")
     snapshot_instant = _parse_instant(snapshot_at, "INVALID_SNAPSHOT_TIME")
     if not isinstance(import_bundles, Sequence) or isinstance(import_bundles, (str, bytes)):
         raise ValueError("INVALID_IMPORT_BUNDLES")
@@ -101,6 +101,8 @@ def project_multi_import_moonphase(
         "lineage": {
             "selection_version": selection_version,
             "snapshot_version": snapshot_version,
+            "selection_schema_version": SELECTION_SCHEMA_VERSION,
+            "snapshot_schema_version": SNAPSHOT_SCHEMA_VERSION,
             "snapshot_at": _utc_string(snapshot_instant),
             "selected_source_import_ids": list(selected),
             "included_source_import_ids": included_import_ids,
@@ -331,8 +333,8 @@ def _conflicts(observations: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
     ]
 
 
-def _require_version(value: Any, error: str) -> None:
-    if not isinstance(value, str) or not value:
+def _require_counter(value: Any, error: str) -> None:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise ValueError(error)
 
 
