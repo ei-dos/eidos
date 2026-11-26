@@ -1,0 +1,13 @@
+{
+  "manifest_version": 1,
+  "release_id": "v04-m4-synthetic-release-v1",
+  "release_kind": "synthetic",
+  "source_path": "evals/fixtures/m4-synthetic-journey-v1.json",
+  "source_sha256": "df9223791648063c6e946d471474dc3f36148b29d0653adab65ff0615c7a0f94",
+  "record_schema": "m4-synthetic-journey-v1",
+  "transform_version": "v04-release-metadata-v1",
+  "rights_declaration": "project_owned_synthetic_fixture",
+  "permitted_purpose": "local_pipeline_demonstration_and_quality_checks",
+  "output_scope": "aggregate_only",
+  "aggregate_dimensions": ["role", "locale", "time_status"]
+}
