@@ -17,7 +17,7 @@ const elements = Object.fromEntries(
     "demo-state-control",
     "question-form", "question-input", "answer-button", "answer-card", "answer-title",
     "answer-copy", "answer-evidence", "answer-source",
-    "imports-list", "selection-status", "save-selection", "refresh-imports",
+    "imports-list", "selection-status", "save-selection", "refresh-imports", "observation-select",
   ].map((id) => [id, document.getElementById(id)]),
 );
 
@@ -29,6 +29,7 @@ let imports = [];
 let selectedImportIds = new Set();
 let selectionVersion = null;
 let selectionBusy = false;
+let observations = [];
 
 function requireString(value, field) {
   if (typeof value !== "string" || value.length === 0) {
@@ -249,14 +250,16 @@ function renderImports() {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = selectedImportIds.has(id);
-    checkbox.disabled = selectionBusy || item.locked === true;
+    checkbox.disabled = selectionBusy || ["created", "validating", "processing"].includes(item.status);
     checkbox.addEventListener("change", () => {
       if (checkbox.checked) selectedImportIds.add(id); else selectedImportIds.delete(id);
       renderImports();
     });
     const info = document.createElement("span");
     info.className = "import-info";
-    const status = item.locked ? "처리 완료 후 포함 예정" : `${item.status ?? "상태 미상"} · ${Number(item.accepted_count ?? 0)}개 관측`;
+    const status = ["processing", "validating", "created"].includes(item.status)
+      ? "처리 완료 후 포함 예정"
+      : `${item.status ?? "상태 미상"} · ${Number(item.counts?.accepted ?? 0)}개 관측`;
     info.textContent = `${status} · ${item.accepted_at ?? "가져온 시각 미상"}`;
     row.append(checkbox, info);
     container.append(row);
@@ -268,7 +271,7 @@ async function refreshSelectionView() {
   elements["selection-status"].textContent = "가져오기와 최신 월상 상태를 불러오는 중입니다.";
   try {
     const [list, moon] = await Promise.all([api("/v1/imports"), api("/v1/moon")]);
-    imports = Array.isArray(list.imports) ? list.imports : [];
+    imports = Array.isArray(list.items) ? list.items : [];
     selectionVersion = list.selection_version ?? moon.selection_version ?? null;
     selectedImportIds = new Set(imports.filter((item) => item.included === true).map((item) => item.source_import_id));
     renderImports();
@@ -278,12 +281,18 @@ async function refreshSelectionView() {
     } else if (moon.status === "failed") {
       elements["selection-status"].textContent = "월상 갱신에 실패했습니다. 새로고침해 다시 확인하세요.";
       journey = null; setState("failure");
-    } else if (moon.status === "completed" && moon.selection_version === selectionVersion && moon.snapshot) {
-      const current = moon.snapshot;
-      if (current.selection_version !== undefined && current.selection_version !== selectionVersion) throw new Error("최신 선택과 snapshot 버전이 일치하지 않습니다.");
-      journey = journeyFromApi({ status: "ready", journey: current.journey ?? current });
-      elements["selection-status"].textContent = imports.length ? "최신 완료 snapshot을 표시하고 있습니다." : "선택할 수 있는 가져오기가 없습니다.";
-      setState(journey.mapping.status === "mapped" ? "mapped" : "unmapped", "최신 완료 snapshot의 근거와 시간 정보를 표시합니다.");
+    } else if (moon.status === "completed" && moon.selection_version === selectionVersion) {
+      observations = Array.isArray(moon.observations) ? moon.observations : [];
+      renderObservationChoices();
+      if (observations.length) {
+        journey = observationToJourney(observations[0]);
+        elements["selection-status"].textContent = `완료된 최신 snapshot · v${moon.snapshot_version ?? "—"}`;
+        setState(journey.mapping.status === "mapped" ? "mapped" : "unmapped", "최신 완료 snapshot의 근거와 시간 정보를 표시합니다.");
+      } else {
+        journey = null;
+        elements["selection-status"].textContent = "선택된 가져오기에 표시할 관측이 없습니다.";
+        setState("empty");
+      }
     } else {
       journey = null;
       elements["selection-status"].textContent = imports.length ? "완료된 최신 snapshot이 없습니다." : "가져오기가 없습니다. 합성 가져오기를 완료하면 여기에 표시됩니다.";
@@ -293,6 +302,35 @@ async function refreshSelectionView() {
     elements["selection-status"].textContent = `가져오기 상태를 불러오지 못했습니다: ${error.message}`;
     journey = null; setState("failure");
   }
+}
+
+function observationToJourney(item) {
+  const observation = item.observation ?? {};
+  const mapping = item.mapping ?? { status: "unmapped" };
+  const source = item.source_message ?? {};
+  const evidence = Array.isArray(item.evidence) ? item.evidence[0] : null;
+  if (!evidence || typeof evidence.exact_text !== "string") throw new Error("관측의 exact evidence가 없습니다.");
+  return {
+    fixtureId: item.source_import_id, messageId: source.message_id, contentPartId: evidence.content_part_id,
+    role: source.role, sourceText: source.text ?? evidence.exact_text, claim: observation.claim,
+    codePointLength: evidence.end_offset - evidence.start_offset, registryVersion: mapping.registry_version ?? "—",
+    dimension: observation.dimension_id, eventTime: observation.event_time, evidence,
+    mapping: mapping.status === "mapped"
+      ? { status: "mapped", conceptId: mapping.concept_id, conceptLabel: mapping.concept_label ?? mapping.concept_id, type: mapping.mapping_type ?? "—", confidence: mapping.mapping_confidence ?? null }
+      : { status: "unmapped", conceptId: null, conceptLabel: null, type: null, confidence: null },
+  };
+}
+
+function renderObservationChoices() {
+  const select = elements["observation-select"];
+  select.replaceChildren();
+  observations.forEach((item, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = `${item.observation?.claim ?? "관측"} · ${item.source_import_id ?? "import"}`;
+    select.append(option);
+  });
+  select.disabled = observations.length < 2;
 }
 
 async function saveSelection() {
@@ -414,3 +452,11 @@ if (new URLSearchParams(location.search).has("preview")) {
 }
 elements["refresh-imports"].addEventListener("click", refreshSelectionView);
 elements["save-selection"].addEventListener("click", saveSelection);
+elements["observation-select"].addEventListener("change", (event) => {
+  const item = observations[Number(event.target.value)];
+  if (!item) return;
+  try {
+    journey = observationToJourney(item);
+    setState(journey.mapping.status === "mapped" ? "mapped" : "unmapped", "최신 완료 snapshot에서 선택한 관측입니다.");
+  } catch (error) { journey = null; setState("failure", error.message); }
+});

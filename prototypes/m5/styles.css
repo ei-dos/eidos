@@ -138,6 +138,9 @@ button { color: inherit; }
 .import-row input { accent-color: #aab3c1; }
 .import-info { color: #c5cad3; font-size: 12px; }
 .imports-panel button:disabled { opacity: .5; cursor: wait; }
+.observation-picker { display: block; margin-top: 14px; color: var(--muted); font-size: 11px; }
+.imports-panel select { width: 100%; margin-top: 6px; padding: 8px; border: 1px solid #343a45; border-radius: 7px; background: #12151a; color: var(--text); }
+.imports-panel select:disabled { opacity: .65; }
 
 .main-content {
   width: min(1440px, 100%);
