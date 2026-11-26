@@ -11,7 +11,8 @@ from datetime import timedelta
 from typing import Any
 
 from eidos.storage import CanonicalStorage, RetryPolicy
-from eidos.storage.demo_sandbox import reset_demo_database
+from eidos.storage.demo_sandbox import _validate_demo_database_url, reset_demo_database
+from eidos.storage.migrations import apply_migrations
 from eidos.worker.persisted_synthetic_pipeline import process_and_persist_synthetic_fixture
 
 
@@ -24,6 +25,7 @@ def _database_url() -> str:
     value = os.environ.get("EIDOS_DEMO_DATABASE_URL")
     if not value:
         raise ValueError("DEMO_DATABASE_URL_REQUIRED")
+    _validate_demo_database_url(value)
     return value
 
 
@@ -49,6 +51,7 @@ def _safe_status(storage: CanonicalStorage, fixture: dict[str, Any]) -> dict[str
 
 def run_demo() -> dict[str, Any]:
     database_url = _database_url()
+    apply_migrations(database_url)
     fixture, source_bytes = _load_fixture()
     storage = CanonicalStorage(database_url)
     result = process_and_persist_synthetic_fixture(

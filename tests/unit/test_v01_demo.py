@@ -52,6 +52,25 @@ class V01DemoTests(unittest.TestCase):
         reset.assert_called_once_with("postgresql://localhost/eidos_demo_test")
         self.assertEqual(json.loads(output.getvalue()), {"state": "reset", "applied_versions": [1]})
 
+    def test_inject_applies_migrations_before_processing(self):
+        with (
+            patch.dict(os.environ, {"EIDOS_DEMO_DATABASE_URL": "postgresql://localhost/eidos_demo_test"}),
+            patch.object(v01_demo, "_load_fixture", return_value=({"import_context": {"user_id": "u", "source_import_id": "i"}}, b"synthetic")),
+            patch.object(v01_demo, "apply_migrations") as migrations,
+            patch.object(v01_demo, "CanonicalStorage") as storage_type,
+            patch.object(v01_demo, "process_and_persist_synthetic_fixture", return_value={"source_import": {"status": "completed"}}) as process,
+        ):
+            storage_type.return_value.get_import_status.return_value = {
+                "status": "completed", "counts": {}, "job_state_counts": {}, "safe_error_categories": []
+            }
+            output = StringIO()
+            with redirect_stdout(output):
+                result = v01_demo.main(["inject"])
+        self.assertEqual(result, 0)
+        migrations.assert_called_once_with("postgresql://localhost/eidos_demo_test")
+        process.assert_called_once()
+        self.assertEqual(json.loads(output.getvalue())["status"], "completed")
+
     def test_failure_output_does_not_include_exception_text(self):
         with (
             patch.dict(os.environ, {"EIDOS_DEMO_DATABASE_URL": "postgresql://localhost/eidos_demo_test"}),
@@ -71,6 +90,19 @@ class V01DemoTests(unittest.TestCase):
                 result = v01_demo.main(["status"])
         self.assertEqual(result, 1)
         self.assertEqual(json.loads(output.getvalue()), {"status": "error", "error": "demo_operation_failed"})
+
+    def test_every_command_uses_the_demo_database_guard(self):
+        with (
+            patch.dict(os.environ, {"EIDOS_DEMO_DATABASE_URL": "postgresql://remote/eidos_demo_test"}),
+            patch.object(v01_demo, "_validate_demo_database_url", side_effect=ValueError("unsafe URL")) as guard,
+        ):
+            for command in ("inject", "status", "reset"):
+                output = StringIO()
+                with redirect_stdout(output):
+                    result = v01_demo.main([command])
+                self.assertEqual(result, 1)
+                self.assertEqual(json.loads(output.getvalue()), {"status": "error", "error": "demo_operation_failed"})
+        self.assertEqual(guard.call_count, 3)
 
 
 if __name__ == "__main__":
