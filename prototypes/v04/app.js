@@ -2,7 +2,7 @@
 
 const API = "/api/v04/analytics";
 const ALLOWED_DIMENSIONS = ["role", "locale", "time_status"];
-const ids = ["refresh", "notice", "attempt-state", "attempt-id", "attempt-run-key", "attempt-start", "attempt-finish", "attempt-error", "run-select", "artifact-empty", "artifact-content", "release-id", "run-key", "schema-version", "transform-version", "engine-version", "checksum", "row-count", "published-at", "dimension-filter", "unavailable", "aggregate-rows", "caveats"];
+const ids = ["refresh", "notice", "attempt-state", "attempt-id", "attempt-run-key", "attempt-start", "attempt-finish", "attempt-error", "run-select", "artifact-empty", "artifact-content", "release-id", "manifest-version", "analysis-period", "run-key", "schema-version", "transform-version", "engine-version", "checksum", "row-count", "published-at", "dimension-filter", "unavailable", "aggregate-rows", "caveats"];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 let artifacts = [];
 let selectedArtifact = null;
@@ -41,6 +41,11 @@ function renderArtifact(artifact) {
     return;
   }
   setText(el["release-id"], artifact.release_id);
+  setText(el["manifest-version"], artifact.manifest_version);
+  setText(
+    el["analysis-period"],
+    artifact.analysis_period ?? "Unavailable — this artifact has no period dimension.",
+  );
   setText(el["run-key"], artifact.run_key);
   setText(el["schema-version"], artifact.schema_version);
   setText(el["transform-version"], artifact.transform_version);

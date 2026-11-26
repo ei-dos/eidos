@@ -72,6 +72,8 @@ class FakeOption {
 function fixtureArtifact(overrides = {}) {
   return {
     release_id: "synthetic-release-v1",
+    manifest_version: 1,
+    analysis_period: null,
     run_key: "run-123",
     schema_version: "v04-aggregate-v1",
     transform_version: "aggregate-v1",
@@ -138,6 +140,8 @@ test("renders safe aggregate metadata and filters rows by an available dimension
   assert.equal(elements.get("attempt-id").textContent, "attempt-1");
   assert.equal(elements.get("attempt-run-key").textContent, "run-123");
   assert.equal(elements.get("release-id").textContent, "synthetic-release-v1");
+  assert.equal(elements.get("manifest-version").textContent, "1");
+  assert.match(elements.get("analysis-period").textContent, /no period dimension/);
   assert.equal(elements.get("run-key").textContent, "run-123");
   assert.equal(elements.get("schema-version").textContent, "v04-aggregate-v1");
   assert.equal(elements.get("transform-version").textContent, "aggregate-v1");
