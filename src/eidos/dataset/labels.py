@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 import math
+import re
 
 from eidos.dataset.contracts import (
     AdjudicationReviewState,
@@ -21,6 +22,9 @@ from eidos.dataset.contracts import (
 class CandidateState(StrEnum):
     SUGGESTED = "suggested"
     ABSTAINED = "abstained"
+
+
+_CANONICAL_CONCEPT_ID = re.compile(r"[a-z][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*\Z")
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +148,103 @@ class Adjudication:
             )
 
 
+@dataclass(frozen=True, slots=True)
+class MappingJudgment:
+    """One annotator's independent expected-concept judgment."""
+
+    mapping_judgment_id: str
+    example_id: str
+    annotator_id: str
+    review_state: AnnotationReviewState
+    source_locator: SourceLocator
+    registry_version: str
+    guideline_version: str
+    expected_concept_id: str | None
+    evidence: VerifiedSourceEvidence | None = None
+    unknown_reason: UnknownReason | None = None
+
+    def __post_init__(self) -> None:
+        _validate_mapping_metadata(
+            self.mapping_judgment_id, self.example_id, self.annotator_id,
+            self.source_locator, self.registry_version, self.guideline_version,
+            self.review_state, AnnotationReviewState,
+        )
+        _validate_mapping_outcome(
+            self.expected_concept_id, self.source_locator, self.evidence, self.unknown_reason,
+            required=self.review_state is AnnotationReviewState.SUBMITTED,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MappingAdjudication:
+    """Separate expected-concept resolution linking two independent judgments."""
+
+    mapping_adjudication_id: str
+    example_id: str
+    mapping_judgment_ids: tuple[str, str]
+    adjudicator_id: str
+    review_state: AdjudicationReviewState
+    source_locator: SourceLocator
+    registry_version: str
+    guideline_version: str
+    expected_concept_id: str | None = None
+    evidence: VerifiedSourceEvidence | None = None
+    unknown_reason: UnknownReason | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.mapping_judgment_ids, tuple)
+            or len(self.mapping_judgment_ids) != 2
+            or any(not isinstance(value, str) or not value for value in self.mapping_judgment_ids)
+            or self.mapping_judgment_ids[0] == self.mapping_judgment_ids[1]
+        ):
+            raise ValueError("MAPPING_ADJUDICATION_JUDGMENTS_INVALID")
+        _validate_mapping_metadata(
+            self.mapping_adjudication_id, self.example_id, self.adjudicator_id,
+            self.source_locator, self.registry_version, self.guideline_version,
+            self.review_state, AdjudicationReviewState,
+        )
+        if self.review_state is AdjudicationReviewState.PENDING:
+            if self.expected_concept_id is not None or self.evidence is not None or self.unknown_reason is not None:
+                raise ValueError("PENDING_MAPPING_ADJUDICATION_HAS_OUTCOME")
+        else:
+            _validate_mapping_outcome(
+                self.expected_concept_id, self.source_locator, self.evidence, self.unknown_reason,
+                required=True,
+            )
+
+
+def validate_independent_mapping_adjudication(
+    judgments: tuple[MappingJudgment, MappingJudgment],
+    adjudication: MappingAdjudication,
+) -> None:
+    """Bind adjudication to two submitted, independent judgments of one item."""
+    if (
+        not isinstance(adjudication, MappingAdjudication)
+        or not isinstance(judgments, tuple)
+        or len(judgments) != 2
+        or not all(isinstance(item, MappingJudgment) for item in judgments)
+    ):
+        raise ValueError("MAPPING_ADJUDICATION_INPUT_INVALID")
+    first, second = judgments
+    if (
+        first.review_state is not AnnotationReviewState.SUBMITTED
+        or second.review_state is not AnnotationReviewState.SUBMITTED
+        or first.example_id != second.example_id
+        or first.example_id != adjudication.example_id
+        or first.source_locator != second.source_locator
+        or first.source_locator != adjudication.source_locator
+        or first.registry_version != second.registry_version
+        or first.registry_version != adjudication.registry_version
+        or first.guideline_version != second.guideline_version
+        or first.guideline_version != adjudication.guideline_version
+        or first.mapping_judgment_id == second.mapping_judgment_id
+        or first.annotator_id == second.annotator_id
+        or adjudication.mapping_judgment_ids != (first.mapping_judgment_id, second.mapping_judgment_id)
+    ):
+        raise ValueError("MAPPING_ADJUDICATION_REVIEW_MISMATCH")
+
+
 def validate_independent_adjudication(
     annotations: tuple[HumanAnnotation, HumanAnnotation],
     adjudication: Adjudication,
@@ -193,3 +294,58 @@ def _validate_labeled_outcome(
         raise ValueError("POSITIVE_EVIDENCE_MUST_SUPPORT_LABEL")
     if source_locator.role != "user":
         raise ValueError("POSITIVE_EVIDENCE_MUST_BE_USER_AUTHORED")
+
+
+def _validate_mapping_metadata(
+    record_id: str,
+    example_id: str,
+    reviewer_id: str,
+    source_locator: SourceLocator,
+    registry_version: str,
+    guideline_version: str,
+    review_state: AnnotationReviewState | AdjudicationReviewState,
+    review_state_type: type[AnnotationReviewState] | type[AdjudicationReviewState],
+) -> None:
+    for value in (record_id, example_id, reviewer_id, registry_version, guideline_version):
+        if not isinstance(value, str) or not value:
+            raise ValueError("MAPPING_JUDGMENT_METADATA_INVALID")
+    if not isinstance(source_locator, SourceLocator):
+        raise ValueError("MAPPING_JUDGMENT_LOCATOR_REQUIRED")
+    if not isinstance(review_state, review_state_type):
+        raise ValueError("MAPPING_JUDGMENT_REVIEW_STATE_INVALID")
+
+
+def _validate_mapping_outcome(
+    expected_concept_id: str | None,
+    source_locator: SourceLocator,
+    evidence: VerifiedSourceEvidence | None,
+    unknown_reason: UnknownReason | None,
+    *,
+    required: bool,
+) -> None:
+    if evidence is not None and not isinstance(evidence, VerifiedSourceEvidence):
+        raise ValueError("MAPPING_JUDGMENT_EVIDENCE_INVALID")
+    if evidence is not None and evidence.evidence.locator != source_locator:
+        raise ValueError("MAPPING_JUDGMENT_EVIDENCE_LOCATOR_MISMATCH")
+    if unknown_reason is not None and not isinstance(unknown_reason, UnknownReason):
+        raise ValueError("MAPPING_JUDGMENT_UNKNOWN_REASON_INVALID")
+    if expected_concept_id is None:
+        if not required and unknown_reason is None and evidence is None:
+            return
+        if unknown_reason is None:
+            raise ValueError("MAPPING_UNKNOWN_REASON_REQUIRED")
+        if evidence is not None and evidence.evidence.purpose is not EvidencePurpose.CONTEXT_ONLY:
+            raise ValueError("MAPPING_UNKNOWN_EVIDENCE_MUST_BE_CONTEXT_ONLY")
+        return
+    if not isinstance(expected_concept_id, str) or not _CANONICAL_CONCEPT_ID.fullmatch(expected_concept_id):
+        raise ValueError("MAPPING_CONCEPT_ID_INVALID")
+    if unknown_reason is not None:
+        raise ValueError("MAPPING_UNKNOWN_REASON_ON_POSITIVE")
+    if evidence is None:
+        if required:
+            raise ValueError("MAPPING_POSITIVE_EVIDENCE_REQUIRED")
+        return
+    if evidence.evidence.purpose is not EvidencePurpose.SUPPORTING:
+        raise ValueError("MAPPING_POSITIVE_EVIDENCE_MUST_SUPPORT")
+    if source_locator.role != "user":
+        raise ValueError("MAPPING_POSITIVE_EVIDENCE_MUST_BE_USER_AUTHORED")

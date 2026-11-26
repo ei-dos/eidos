@@ -8,7 +8,7 @@ import hashlib
 import re
 
 
-ANNOTATION_SCHEMA_VERSION = "v05-annotation-v1"
+ANNOTATION_SCHEMA_VERSION = "v05-annotation-v2"
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 

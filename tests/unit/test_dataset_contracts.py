@@ -20,7 +20,10 @@ from eidos.dataset.labels import (
     Adjudication,
     CandidateState,
     HumanAnnotation,
+    MappingAdjudication,
+    MappingJudgment,
     MachineCandidate,
+    validate_independent_mapping_adjudication,
     validate_independent_adjudication,
 )
 
@@ -83,9 +86,37 @@ def _annotation(
     )
 
 
+def _mapping_judgment(
+    judgment_id: str,
+    annotator_id: str,
+    *,
+    source_locator: SourceLocator | None = None,
+    registry_version: str = "ulm-synthetic-v1",
+    guideline_version: str = "mapping-guideline-v1",
+    expected_concept_id: str | None = "synthetic:morning-walk",
+    evidence: VerifiedSourceEvidence | None = None,
+    unknown_reason: UnknownReason | None = None,
+) -> MappingJudgment:
+    locator = source_locator or _locator()
+    if evidence is None and expected_concept_id is not None:
+        evidence = _verified_evidence(locator=locator)
+    return MappingJudgment(
+        mapping_judgment_id=judgment_id,
+        example_id="example-1",
+        annotator_id=annotator_id,
+        review_state=AnnotationReviewState.SUBMITTED,
+        source_locator=locator,
+        registry_version=registry_version,
+        guideline_version=guideline_version,
+        expected_concept_id=expected_concept_id,
+        evidence=evidence,
+        unknown_reason=unknown_reason,
+    )
+
+
 class DatasetContractTests(unittest.TestCase):
     def test_expression_types_are_small_exclusive_and_include_unknown_other(self) -> None:
-        self.assertEqual(ANNOTATION_SCHEMA_VERSION, "v05-annotation-v1")
+        self.assertEqual(ANNOTATION_SCHEMA_VERSION, "v05-annotation-v2")
         self.assertEqual(
             {item.value for item in ExpressionType},
             {"emotion", "intent", "preference", "fact", "other", "unknown"},
@@ -329,6 +360,107 @@ class DatasetContractTests(unittest.TestCase):
 
         self.assertIsNone(decision.evidence)
         self.assertIs(decision.expression_type, ExpressionType.UNKNOWN)
+
+    def test_mapping_judgments_are_separate_and_positive_targets_are_canonical(self) -> None:
+        judgment = _mapping_judgment("mapping-1", "annotator-1")
+        self.assertEqual(judgment.expected_concept_id, "synthetic:morning-walk")
+        self.assertNotIsInstance(judgment, HumanAnnotation)
+
+        with self.assertRaisesRegex(ValueError, "MAPPING_CONCEPT_ID_INVALID"):
+            _mapping_judgment(
+                "mapping-invalid", "annotator-1", expected_concept_id="not a canonical id",
+            )
+        with self.assertRaisesRegex(ValueError, "MAPPING_POSITIVE_EVIDENCE_MUST_BE_USER_AUTHORED"):
+            _mapping_judgment(
+                "mapping-assistant", "annotator-1", source_locator=_locator("assistant"),
+            )
+
+    def test_unknown_mapping_judgment_requires_reason_and_only_context_citation(self) -> None:
+        unknown = _mapping_judgment(
+            "mapping-unknown", "annotator-1", expected_concept_id=None,
+            unknown_reason=UnknownReason.INSUFFICIENT_EVIDENCE,
+        )
+        self.assertIsNone(unknown.evidence)
+
+        locator = _locator()
+        ambiguous = _mapping_judgment(
+            "mapping-ambiguous", "annotator-1", source_locator=locator,
+            expected_concept_id=None, unknown_reason=UnknownReason.AMBIGUOUS_EXPRESSION,
+            evidence=_verified_evidence(locator=locator, purpose=EvidencePurpose.CONTEXT_ONLY),
+        )
+        self.assertIs(ambiguous.evidence.evidence.purpose, EvidencePurpose.CONTEXT_ONLY)
+
+        with self.assertRaisesRegex(ValueError, "MAPPING_UNKNOWN_REASON_REQUIRED"):
+            _mapping_judgment("mapping-no-reason", "annotator-1", expected_concept_id=None)
+
+        with self.assertRaisesRegex(ValueError, "MAPPING_UNKNOWN_EVIDENCE_MUST_BE_CONTEXT_ONLY"):
+            _mapping_judgment(
+                "mapping-supporting", "annotator-1", expected_concept_id=None,
+                unknown_reason=UnknownReason.AMBIGUOUS_EXPRESSION,
+                evidence=_verified_evidence(),
+            )
+
+    def test_mapping_adjudication_binds_two_independent_versioned_judgments(self) -> None:
+        first = _mapping_judgment("mapping-1", "annotator-1")
+        second = _mapping_judgment("mapping-2", "annotator-2")
+        pending = MappingAdjudication(
+            mapping_adjudication_id="mapping-adjudication-1", example_id="example-1",
+            mapping_judgment_ids=(first.mapping_judgment_id, second.mapping_judgment_id),
+            adjudicator_id="adjudicator-1", review_state=AdjudicationReviewState.PENDING,
+            source_locator=_locator(), registry_version="ulm-synthetic-v1",
+            guideline_version="mapping-guideline-v1",
+        )
+        validate_independent_mapping_adjudication((first, second), pending)
+
+        resolved = MappingAdjudication(
+            mapping_adjudication_id="mapping-adjudication-1", example_id="example-1",
+            mapping_judgment_ids=(first.mapping_judgment_id, second.mapping_judgment_id),
+            adjudicator_id="adjudicator-1", review_state=AdjudicationReviewState.RESOLVED,
+            source_locator=_locator(), registry_version="ulm-synthetic-v1",
+            guideline_version="mapping-guideline-v1", expected_concept_id="synthetic:morning-walk",
+            evidence=_verified_evidence(),
+        )
+        validate_independent_mapping_adjudication((first, second), resolved)
+
+        mismatched = MappingAdjudication(
+            mapping_adjudication_id="mapping-adjudication-2", example_id="example-1",
+            mapping_judgment_ids=(first.mapping_judgment_id, second.mapping_judgment_id),
+            adjudicator_id="adjudicator-1", review_state=AdjudicationReviewState.PENDING,
+            source_locator=_locator(), registry_version="ulm-synthetic-v2",
+            guideline_version="mapping-guideline-v1",
+        )
+        with self.assertRaisesRegex(ValueError, "MAPPING_ADJUDICATION_REVIEW_MISMATCH"):
+            validate_independent_mapping_adjudication((first, second), mismatched)
+
+        unknown_resolution = MappingAdjudication(
+            mapping_adjudication_id="mapping-adjudication-unknown", example_id="example-1",
+            mapping_judgment_ids=(first.mapping_judgment_id, second.mapping_judgment_id),
+            adjudicator_id="adjudicator-1", review_state=AdjudicationReviewState.RESOLVED,
+            source_locator=_locator(), registry_version="ulm-synthetic-v1",
+            guideline_version="mapping-guideline-v1", expected_concept_id=None,
+            unknown_reason=UnknownReason.INSUFFICIENT_EVIDENCE,
+        )
+        validate_independent_mapping_adjudication((first, second), unknown_resolution)
+
+        mismatched_guideline = MappingAdjudication(
+            mapping_adjudication_id="mapping-adjudication-guideline", example_id="example-1",
+            mapping_judgment_ids=(first.mapping_judgment_id, second.mapping_judgment_id),
+            adjudicator_id="adjudicator-1", review_state=AdjudicationReviewState.PENDING,
+            source_locator=_locator(), registry_version="ulm-synthetic-v1",
+            guideline_version="mapping-guideline-v2",
+        )
+        with self.assertRaisesRegex(ValueError, "MAPPING_ADJUDICATION_REVIEW_MISMATCH"):
+            validate_independent_mapping_adjudication((first, second), mismatched_guideline)
+
+        mismatched_locator = MappingAdjudication(
+            mapping_adjudication_id="mapping-adjudication-locator", example_id="example-1",
+            mapping_judgment_ids=(first.mapping_judgment_id, second.mapping_judgment_id),
+            adjudicator_id="adjudicator-1", review_state=AdjudicationReviewState.PENDING,
+            source_locator=_locator(message_id="message-2"), registry_version="ulm-synthetic-v1",
+            guideline_version="mapping-guideline-v1",
+        )
+        with self.assertRaisesRegex(ValueError, "MAPPING_ADJUDICATION_REVIEW_MISMATCH"):
+            validate_independent_mapping_adjudication((first, second), mismatched_locator)
 
 
 if __name__ == "__main__":
