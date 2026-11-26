@@ -124,4 +124,7 @@ test("screen contains no expected answer or model candidate leakage", () => {
   const html = fs.readFileSync(path.join(root, "prototypes/v05/index.html"), "utf8");
   const js = fs.readFileSync(path.join(root, "prototypes/v05/app.js"), "utf8");
   assert.doesNotMatch(html + js, /gold_label|expected_label|machine_candidate|model_suggestion/i);
+  assert.match(html, /2025-02-03T09:15:00\+09:00/);
+  assert.match(html, /ulm-synthetic-v1/);
+  assert.match(html, /synthetic:morning-walk/);
 });
