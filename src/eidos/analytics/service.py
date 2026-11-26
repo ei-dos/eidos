@@ -38,8 +38,12 @@ class AnalyticsServiceError(RuntimeError):
 def build_analytics_payload(repository_root: Path, run_key: str | None = None) -> dict[str, object]:
     """Return validated attempt/artifact metadata and aggregate rows only."""
     try:
-        latest_attempt = load_latest_attempt(repository_root)
-        artifacts = list_published_artifacts(repository_root)
+        root = repository_root.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise AnalyticsServiceError("ANALYTICS_STORAGE_UNAVAILABLE") from None
+    try:
+        latest_attempt = load_latest_attempt(root)
+        artifacts = list_published_artifacts(root)
     except Exception:
         raise AnalyticsServiceError("ANALYTICS_STORAGE_UNAVAILABLE") from None
 

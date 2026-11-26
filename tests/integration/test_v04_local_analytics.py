@@ -6,13 +6,15 @@ import shutil
 import tempfile
 from threading import Thread
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from http.server import ThreadingHTTPServer
 
-from eidos.analytics.runner import PINNED_DUCKDB_VERSION, run_local_analytics
+from eidos.analytics.runner import AnalyticsRunError, PINNED_DUCKDB_VERSION, run_local_analytics
 from eidos.analytics.service import build_analytics_payload, make_handler
+from eidos.analytics.artifacts import list_published_artifacts, reset_incomplete_staging
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -69,6 +71,18 @@ class LocalAnalyticsAcceptanceTests(unittest.TestCase):
             self.assertNotIn("message-synthetic-m4-001", serialized)
             self.assertNotIn("content-synthetic-m4-001", serialized)
 
+            with patch("eidos.analytics.runner.duckdb.connect", side_effect=RuntimeError("private failure detail")):
+                with self.assertRaisesRegex(AnalyticsRunError, "PARQUET_WRITE_FAILED"):
+                    run_local_analytics(
+                        root, attempt_id="acceptance-failure", code_revision="a" * 40,
+                    )
+            failed_payload = build_analytics_payload(root, first.run_key)
+            self.assertEqual(failed_payload["latest_attempt"]["state"], "failed")
+            self.assertEqual(len(failed_payload["available_artifacts"]), 1)
+            canonical_root = root.resolve(strict=True)
+            self.assertEqual(reset_incomplete_staging(canonical_root, release_id=first.release_id), 1)
+            self.assertEqual(len(list_published_artifacts(canonical_root, release_id=first.release_id)), 1)
+
             static_root = root / "prototypes/v04"
             server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(root, static_root))
             thread = Thread(target=server.serve_forever, daemon=True)
@@ -85,6 +99,7 @@ class LocalAnalyticsAcceptanceTests(unittest.TestCase):
                 with self.assertRaises(HTTPError) as error:
                     urlopen(Request(f"{base_url}/api/v04/analytics", method="POST"), timeout=5)
                 self.assertEqual(error.exception.code, 405)
+                error.exception.close()
             finally:
                 server.shutdown()
                 server.server_close()

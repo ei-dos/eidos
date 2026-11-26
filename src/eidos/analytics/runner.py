@@ -182,8 +182,9 @@ def _load_config(root: Path) -> tuple[bytes, dict[str, object]]:
 
 
 def _write_parquet(path: Path, rows: list[dict[str, object]]) -> None:
-    connection = duckdb.connect(database=":memory:")
+    connection = None
     try:
+        connection = duckdb.connect(database=":memory:")
         connection.execute(
             "CREATE TABLE aggregate ("
             "source_release_id VARCHAR, source_sha256 VARCHAR, run_key VARCHAR, "
@@ -199,7 +200,8 @@ def _write_parquet(path: Path, rows: list[dict[str, object]]) -> None:
     except Exception:
         raise AnalyticsRunError("PARQUET_WRITE_FAILED") from None
     finally:
-        connection.close()
+        if connection is not None:
+            connection.close()
 
 
 def _git_revision(root: Path) -> str:
