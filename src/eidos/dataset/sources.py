@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
-from pathlib import Path
+import re
 from typing import Any
 
 
-SOURCE_RELATIVE_PATH = Path("evals/fixtures/v05/sources/m1-source-record-v1.json")
 _ALLOWED_ROLES = frozenset({"user", "assistant", "system", "developer", "tool"})
+_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
 _RECORD_FIELDS = {
     "record_schema", "synthetic_only", "source_record_id",
     "conversation_group_id", "messages",
@@ -137,33 +138,17 @@ def _parse_record(payload: Any) -> SourceRecord:
     )
 
 
-def load_synthetic_source_record(
-    fixture_path: Path,
-    repository_root: Path,
+def parse_synthetic_source_record(
+    data: bytes,
+    *,
+    expected_sha256: str | None = None,
 ) -> SourceRecord:
-    """Load only the checked-in v0.5 synthetic source fixture."""
-    if not isinstance(fixture_path, Path) or not isinstance(repository_root, Path):
-        raise SourceValidationError("SOURCE_PATH_INVALID")
-    try:
-        root = repository_root.resolve(strict=True)
-        if fixture_path.is_absolute():
-            candidate = fixture_path
-        else:
-            if fixture_path != SOURCE_RELATIVE_PATH:
-                raise SourceValidationError("SOURCE_PATH_NOT_ALLOWED")
-            candidate = root / fixture_path
-        resolved = candidate.resolve(strict=True)
-    except (OSError, RuntimeError):
-        raise SourceValidationError("SOURCE_PATH_INVALID") from None
-    if not root.is_dir() or not resolved.is_file():
-        raise SourceValidationError("SOURCE_PATH_INVALID")
-    try:
-        if resolved.relative_to(root) != SOURCE_RELATIVE_PATH:
-            raise SourceValidationError("SOURCE_PATH_NOT_ALLOWED")
-    except ValueError:
-        raise SourceValidationError("SOURCE_PATH_NOT_ALLOWED") from None
-    try:
-        payload_bytes = resolved.read_bytes()
-    except OSError:
-        raise SourceValidationError("SOURCE_READ_FAILED") from None
-    return _parse_record(_decode_fixture(payload_bytes))
+    """Parse source bytes only after an optional checksum has matched."""
+    if not isinstance(data, bytes):
+        raise SourceValidationError("SOURCE_BYTES_INVALID")
+    if expected_sha256 is not None:
+        if not isinstance(expected_sha256, str) or not _SHA256_PATTERN.fullmatch(expected_sha256):
+            raise SourceValidationError("SOURCE_CHECKSUM_INVALID")
+        if hashlib.sha256(data).hexdigest() != expected_sha256:
+            raise SourceValidationError("SOURCE_CHECKSUM_MISMATCH")
+    return _parse_record(_decode_fixture(data))
