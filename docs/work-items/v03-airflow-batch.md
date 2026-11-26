@@ -17,6 +17,13 @@ This is a portfolio/demo batch, not the user-import pipeline. It must not read, 
 - Stage under `artifacts/v03/staging/<run_key>/<attempt_id>/`. Publish versioned output under `artifacts/v03/published/<release_id>/<run_key>/`; atomically update the per-release latest-success pointer only after all validations pass. Same key and same output is idempotent; a conflict fails closed. A failed/cancelled attempt never replaces the latest successful artifact.
 - All run/status/error records are content-free. Retry/backfill repeats the same pinned input and key; no automatic source discovery or unbounded concurrency.
 
+## Python module interfaces
+
+- `eidos.batch.release.load_synthetic_release(manifest_path: Path, repository_root: Path) -> ValidatedRelease` returns a frozen release descriptor with `release_id`, `source_sha256`, `transform_version`, and `records`. Each record has `message_id`, `role`, optional `locale`, optional `event_time`, and source-only `text`; text and IDs are input-only and never copied into artifacts/status/logs.
+- `eidos.batch.aggregate.aggregate_release(release: ValidatedRelease) -> dict[str, object]` returns a content-free summary with `artifact_schema_version`, `release_id`, `source_sha256`, `record_count`, `messages_by_role`, `messages_by_locale` (missing locale grouped as `unknown`), and `messages_by_time_status` (`known`/`unknown`). It does not emit message IDs or text.
+- `eidos.batch.artifacts.publish_artifact(root: Path, *, run_key: str, attempt_id: str, release_id: str, artifact: Mapping[str, object], provenance: Mapping[str, str]) -> PublishedArtifact` validates and stages the summary, then atomically publishes its manifest/summary and latest-success pointer. `PublishedArtifact` exposes only published paths/versions/checksums.
+- The local status API reads the current attempt and latest-success pointer from the artifact root. Airflow tasks pass only identifiers, version strings, checksums, and aggregate counts through XCom.
+
 ## Operator status API and UI contract
 
 Local-only, read-only endpoint: `GET /api/v03/batch/status`. It returns this shape, with ISO-8601 UTC timestamps and no credentials or source text:
@@ -46,9 +53,9 @@ Local-only, read-only endpoint: `GET /api/v03/batch/status`. It returns this sha
 | Owner | Exclusive paths | Deliverable | Reviewer / dependency |
 | --- | --- | --- | --- |
 | CTO integrator | `airflow/`, `docker-compose.v03.yaml`, `scripts/v03/`, `docs/runbooks/v03-airflow-batch.md`, integration tests | DAG/task composition, loopback status API, local Docker setup, run/reset guide, end-to-end acceptance | Reviews all slices; this contract |
-| slave03 — ingestion/input | `src/eidos/batch/release.py`, `evals/fixtures/v03-batch-release-v1.json`, `tests/unit/test_batch_release.py` | Pinned synthetic-release manifest loader and checksum/schema validation | slave07 reviews; contract above |
-| slave07 — domain/data | `src/eidos/batch/aggregate.py`, `tests/unit/test_batch_aggregate.py` | Deterministic content-free aggregation over validated synthetic input | slave03 reviews; release contract above |
-| slave04 — storage | `src/eidos/batch/artifacts.py`, `tests/unit/test_batch_artifacts.py` | Staging, artifact checksum/manifest validation, idempotent atomic publish, latest-success preservation | CTO reviews; run-key contract above |
+| slave03 — ingestion/input | `src/eidos/batch/release.py`, `evals/fixtures/v03-batch-release-v1.json`, `tests/unit/test_batch_release.py` | Pinned synthetic-release manifest loader, `ValidatedRelease` contract and checksum/schema validation | slave07 reviews; module interface above |
+| slave07 — domain/data | `src/eidos/batch/aggregate.py`, `tests/unit/test_batch_aggregate.py` | Deterministic content-free aggregation over `ValidatedRelease` | slave03 reviews; module interface above |
+| slave04 — storage | `src/eidos/batch/artifacts.py`, `tests/unit/test_batch_artifacts.py` | Staging, artifact checksum/manifest validation, idempotent atomic publish, latest-success preservation, `PublishedArtifact` contract | CTO reviews; module interface above |
 | slave06 — UI | `prototypes/v03/` | Operator view for latest attempt, safe failure category/next action, stage states, and last-success artifact | CTO reviews; status JSON contract above |
 | slave08 — AI/evidence | No implementation files initially | Read-only privacy/evidence review of the source/aggregate boundary and M6 quality assertions after the first integrated slice | CTO assigns only if a concrete gap remains |
 
