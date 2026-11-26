@@ -33,7 +33,7 @@
           <label class="check hidden" id="context-evidence-wrap"><input id="context-evidence" type="checkbox"> Attach the selected span as context only</label>
         </fieldset>
         <fieldset><legend>Mapping judgment <span class="sublegend">Separate from expression type</span></legend>
-          <label class="field">Expected concept ID (leave empty when unknown)<input id="concept-id" type="text" placeholder="synthetic:morning-walk" autocomplete="off"></label>
+          <label class="field">Expected concept<select id="concept-id"><option value="">Choose a registry concept…</option><option value="synthetic:morning-walk">Morning walk</option><option value="synthetic:creative-writing">Creative writing</option></select></label>
           <label class="field hidden" id="mapping-unknown-wrap">If no concept is known, why?<select id="mapping-unknown"><option value="">Choose…</option><option value="insufficient_evidence">Insufficient evidence</option><option value="ambiguous_expression">Ambiguous expression</option></select></label>
           <label class="check hidden" id="mapping-context-wrap"><input id="mapping-context-evidence" type="checkbox"> Attach the selected span as mapping context only</label>
         </fieldset>
@@ -49,7 +49,7 @@
         <label class="field hidden" id="resolved-unknown-wrap">Unknown reason<select id="resolved-unknown"><option value="">Choose…</option><option value="insufficient_evidence">Insufficient evidence</option><option value="ambiguous_expression">Ambiguous expression</option></select></label>
         <label class="check"><input id="resolved-context-evidence" type="checkbox"> Attach selected span to an unknown expression as context only</label>
         <p class="sublegend">Mapping resolution is recorded separately from expression type.</p>
-        <label class="field">Resolved expected concept ID<input id="resolved-concept" type="text" autocomplete="off"></label>
+        <label class="field">Resolved expected concept<select id="resolved-concept"><option value="">Choose a registry concept…</option><option value="synthetic:morning-walk">Morning walk</option><option value="synthetic:creative-writing">Creative writing</option></select></label>
         <label class="field" id="resolved-mapping-unknown-wrap">If no concept is known, why?<select id="resolved-mapping-unknown"><option value="">Choose…</option><option value="insufficient_evidence">Insufficient evidence</option><option value="ambiguous_expression">Ambiguous expression</option></select></label>
         <label class="check"><input id="resolved-mapping-context-evidence" type="checkbox"> Attach selected span to unknown mapping as context only</label>
         <p id="adjudication-error" class="error" role="alert"></p><button type="submit">Save separate adjudication</button></form>

@@ -18,6 +18,7 @@ class Element {
     this.textContent = "";
     this.selectionStart = 0;
     this.selectionEnd = 0;
+    this.options = [];
     this.listeners = {};
     this.classes = new Set();
     this.classList = { toggle: (name, force) => force ? this.classes.add(name) : this.classes.delete(name) };
@@ -33,7 +34,12 @@ function loadDemo() {
   elements["reviewer"].value = "reviewer-1";
   elements["source-text"].value = "I enjoy 산책🙂.";
   elements["expression-type"].value = "preference";
-  elements["concept-id"].value = "synthetic:morning-walk";
+  const html = fs.readFileSync(path.join(root, "prototypes/v05/index.html"), "utf8");
+  for (const id of ["concept-id", "resolved-concept"]) {
+    const selectMarkup = html.match(new RegExp(`<select id="${id}">([\\s\\S]*?)<\\/select>`))[1];
+    elements[id].options = Array.from(selectMarkup.matchAll(/<option value="([^"]*)">/g), (match) => match[1]);
+    elements[id].value = elements[id].options[0];
+  }
   elements["review-form"].classList = elements["review-form"].classList;
   elements["adjudication-form"].classList = elements["adjudication-form"].classList;
   const document = { getElementById: (id) => elements[id] };
@@ -59,6 +65,9 @@ test("converts browser UTF-16 selection boundaries to exact code-point evidence 
 
 test("submits a positive expression and separate mapping judgment with exact user evidence", async () => {
   const { elements, api } = loadDemo();
+  elements["concept-id"].value = "synthetic:morning-walk";
+  await elements["review-form"].dispatch("submit");
+  assert.match(elements["form-error"].textContent, /exact user-authored evidence span/);
   chooseExactSpan(elements);
   await elements["review-form"].dispatch("submit");
   const review = api.reviews.get("reviewer-1");
@@ -100,7 +109,7 @@ test("requires unknown reason, constrains attached span to context, and gates se
   assert.equal(elements["concept-id"].value, "");
   assert.equal(elements["selection-info"].textContent, "No evidence span selected.");
   elements["expression-type"].value = "fact";
-  elements["concept-id"].value = "fact:self_reported";
+  elements["concept-id"].value = "synthetic:creative-writing";
   chooseExactSpan(elements);
   await elements["review-form"].dispatch("submit");
   assert.equal(elements.adjudication.classes.has("hidden"), false);
@@ -123,8 +132,14 @@ test("requires unknown reason, constrains attached span to context, and gates se
 test("screen contains no expected answer or model candidate leakage", () => {
   const html = fs.readFileSync(path.join(root, "prototypes/v05/index.html"), "utf8");
   const js = fs.readFileSync(path.join(root, "prototypes/v05/app.js"), "utf8");
+  const registry = JSON.parse(fs.readFileSync(path.join(root, "evals/fixtures/ulm-synthetic-v1.json"), "utf8"));
+  const registeredConceptIds = registry.concepts.map((concept) => concept.concept_id);
   assert.doesNotMatch(html + js, /gold_label|expected_label|machine_candidate|model_suggestion/i);
   assert.match(html, /2025-02-03T09:15:00\+09:00/);
   assert.match(html, /ulm-synthetic-v1/);
-  assert.match(html, /synthetic:morning-walk/);
+  assert.deepEqual(loadDemo().elements["concept-id"].options.slice(1), registeredConceptIds);
+  assert.deepEqual(loadDemo().elements["resolved-concept"].options.slice(1), registeredConceptIds);
+  assert.equal(loadDemo().elements["concept-id"].value, "");
+  assert.equal(loadDemo().elements["resolved-concept"].value, "");
+  assert.doesNotMatch(html, /placeholder="[^"]*(synthetic:morning-walk|synthetic:creative-writing)/);
 });
