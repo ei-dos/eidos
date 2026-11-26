@@ -582,6 +582,260 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                         (self.user_id, first["job_ids"][0]),
                     )
 
+    def test_cancel_import_fences_queued_jobs_and_replays_idempotently(self):
+        accepted = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc130",
+            request_key="cancel-queued-import",
+            job_key="cancel-queued-ingest",
+        )
+        child = self.storage.enqueue_conversation_job(
+            self.user_id,
+            accepted["source_import_id"],
+            conversation_id="cancel-queued-conversation",
+            job_type="ingest_conversation",
+            job_version="synthetic-v1",
+            idempotency_key="cancel-queued-conversation-job",
+        )
+        before_retention = self.storage.get_source_import_retention(
+            self.user_id, accepted["source_import_id"]
+        )
+
+        cancelled = self.storage.cancel_source_import(
+            self.user_id,
+            accepted["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-request-130",
+        )
+        replay = self.storage.cancel_source_import(
+            self.user_id,
+            accepted["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-request-130",
+        )
+        self.assertEqual(cancelled, replay)
+        self.assertEqual(cancelled["status"], "cancelled")
+        status = self.storage.get_import_status(self.user_id, accepted["source_import_id"])
+        self.assertEqual(status["status"], "cancelled")
+        self.assertEqual(status["job_state_counts"]["cancelled"], 2)
+        self.assertIsNone(self.storage.claim_next_job(self.user_id, "cancelled-worker"))
+        self.assertEqual(
+            self.storage.get_source_import_retention(self.user_id, accepted["source_import_id"]),
+            before_retention,
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, false)", (self.user_id,))
+            states = connection.execute(
+                """SELECT job_id, state, lease_token FROM conversation_jobs
+                   WHERE user_id = %s AND source_import_id = %s ORDER BY job_id""",
+                (self.user_id, accepted["source_import_id"]),
+            ).fetchall()
+            pending_events = connection.execute(
+                """SELECT count(*) FROM job_outbox_events
+                   WHERE user_id = %s AND source_import_id = %s
+                     AND event_type = 'conversation_job_queued' AND delivered_at IS NULL""",
+                (self.user_id, accepted["source_import_id"]),
+            ).fetchone()[0]
+        self.assertEqual({row[1] for row in states}, {"cancelled"})
+        self.assertTrue(all(row[2] is None for row in states))
+        self.assertEqual(pending_events, 0)
+        self.assertIn(child["job_id"], {str(row[0]) for row in states})
+        with self.assertRaises(RecordNotFound):
+            self.storage.enqueue_conversation_job(
+                self.user_id,
+                accepted["source_import_id"],
+                conversation_id="after-cancel",
+                job_type="ingest_conversation",
+                job_version="synthetic-v1",
+                idempotency_key="after-cancel-job",
+            )
+
+        other_import = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc131",
+            request_key="cancel-other-import",
+            job_key="cancel-other-ingest",
+        )
+        with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            self.storage.cancel_source_import(
+                self.user_id,
+                other_import["source_import_id"],
+                route="/v1/imports/{id}/cancel",
+                idempotency_key="cancel-request-130",
+            )
+
+    def test_cancel_import_fences_running_dispatch_and_commit(self):
+        raced = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc135",
+            request_key="cancel-claim-race",
+            job_key="cancel-claim-race-job",
+        )
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            claim_future = executor.submit(
+                self.storage.claim_next_job, self.user_id, "cancel-race-worker"
+            )
+            cancel_future = executor.submit(
+                self.storage.cancel_source_import,
+                self.user_id,
+                raced["source_import_id"],
+                route="/v1/imports/{id}/cancel",
+                idempotency_key="cancel-claim-race-request",
+            )
+            raced_claim = claim_future.result()
+            raced_cancel = cancel_future.result()
+        self.assertEqual(raced_cancel["status"], "cancelled")
+        self.assertEqual(
+            self.storage.get_import_status(self.user_id, raced["source_import_id"])["status"],
+            "cancelled",
+        )
+        if raced_claim is not None:
+            with self.assertRaisesRegex(RecordConflict, "JOB_DISPATCH_FENCED"):
+                self.storage.validate_job_dispatch(
+                    self.user_id, raced_claim["job_id"], raced_claim["lease_token"]
+                )
+
+        prepared = self._prepare_observation_commit(
+            import_id="0196f456-789a-7123-8123-456789abc132"
+        )
+        accepted, job, *_ = prepared
+        cancelled = self.storage.cancel_source_import(
+            self.user_id,
+            accepted["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-running-132",
+        )
+        self.assertEqual(cancelled["status"], "cancelled")
+        with self.assertRaisesRegex(RecordConflict, "JOB_DISPATCH_FENCED"):
+            self.storage.validate_job_dispatch(self.user_id, job["job_id"], job["lease_token"])
+        with self.assertRaises(RecordConflict):
+            self._commit_observation_inputs(prepared)
+        self.assertEqual(self._observation_row_counts(accepted["source_import_id"]), (0, 0, 0, 0))
+
+    def test_cancel_import_preserves_terminal_states_and_hides_deletion_fences(self):
+        completed = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc133",
+            request_key="cancel-completed-import",
+            job_key="cancel-completed-ingest",
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute(
+                """UPDATE source_imports SET status = 'completed'
+                   WHERE user_id = %s AND source_import_id = %s""",
+                (self.user_id, completed["source_import_id"]),
+            )
+        result = self.storage.cancel_source_import(
+            self.user_id,
+            completed["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-completed-133",
+        )
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(
+            self.storage.get_import_status(self.user_id, completed["source_import_id"])["status"],
+            "completed",
+        )
+
+        failed = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc136",
+            request_key="cancel-failed-import",
+            job_key="cancel-failed-ingest",
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute(
+                """UPDATE source_imports SET status = 'failed'
+                   WHERE user_id = %s AND source_import_id = %s""",
+                (self.user_id, failed["source_import_id"]),
+            )
+            connection.execute(
+                """UPDATE conversation_jobs SET state = 'terminal_failed',
+                   finished_at = statement_timestamp(), updated_at = statement_timestamp()
+                   WHERE user_id = %s AND source_import_id = %s""",
+                (self.user_id, failed["source_import_id"]),
+            )
+        failed_result = self.storage.cancel_source_import(
+            self.user_id,
+            failed["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-failed-136",
+        )
+        self.assertEqual(failed_result["status"], "failed")
+        self.assertEqual(
+            self.storage.get_import_status(self.user_id, failed["source_import_id"])["job_state_counts"][
+                "terminal_failed"
+            ],
+            1,
+        )
+
+        fenced = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc134",
+            request_key="cancel-fenced-import",
+            job_key="cancel-fenced-ingest",
+        )
+        self.storage.request_import_deletion(self.user_id, fenced["source_import_id"])
+        with self.assertRaises(RecordNotFound):
+            self.storage.cancel_source_import(
+                self.user_id,
+                fenced["source_import_id"],
+                route="/v1/imports/{id}/cancel",
+                idempotency_key="cancel-fenced-134",
+            )
+        with self.assertRaises(RecordNotFound):
+            self.storage.cancel_source_import(
+                self.other_user_id,
+                completed["source_import_id"],
+                route="/v1/imports/{id}/cancel",
+                idempotency_key="cancel-foreign-133",
+            )
+
+        retry_target = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc137",
+            request_key="cancel-after-fence-404",
+            job_key="cancel-after-fence-404-ingest",
+        )
+        retry_after_fence_404 = self.storage.cancel_source_import(
+            self.user_id,
+            retry_target["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-fenced-134",
+        )
+        self.assertEqual(retry_after_fence_404["status"], "cancelled")
+
+        retry_after_missing_404 = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc138",
+            request_key="cancel-after-missing-404",
+            job_key="cancel-after-missing-404-ingest",
+        )
+        with self.assertRaises(RecordNotFound):
+            self.storage.cancel_source_import(
+                self.user_id,
+                "0196f456-789a-7123-8123-456789abc139",
+                route="/v1/imports/{id}/cancel",
+                idempotency_key="cancel-missing-139",
+            )
+        self.assertEqual(self.storage.cancel_source_import(
+            self.user_id,
+            retry_after_missing_404["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-missing-139",
+        )["status"], "cancelled")
+
+        retry_after_foreign_404 = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc140",
+            request_key="cancel-after-foreign-404",
+            job_key="cancel-after-foreign-404-ingest",
+        )
+        with self.assertRaises(RecordNotFound):
+            self.storage.cancel_source_import(
+                self.other_user_id,
+                retry_after_foreign_404["source_import_id"],
+                route="/v1/imports/{id}/cancel",
+                idempotency_key="cancel-foreign-140",
+            )
+        self.assertEqual(self.storage.cancel_source_import(
+            self.user_id,
+            retry_after_foreign_404["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-foreign-140",
+        )["status"], "cancelled")
+
     def test_import_status_updated_at_tracks_progress_lifecycle_and_fences(self):
         accepted = self._accept_import(
             import_id="0196f456-789a-7123-8123-456789abc090",

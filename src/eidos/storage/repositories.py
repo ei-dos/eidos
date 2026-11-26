@@ -620,6 +620,102 @@ class CanonicalStorage:
                 (user_id, source_import_id, reason),
             )
 
+    def cancel_source_import(
+        self, user_id: str, source_import_id: str, *,
+        idempotency_key: str, route: str = "/v1/imports/{id}/cancel",
+    ) -> dict[str, Any]:
+        """Cancel active import work atomically without deleting accepted content."""
+        _require_user(user_id)
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
+        if not isinstance(route, str) or not route or len(route) > 256:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_ROUTE")
+        if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 256:
+            raise StorageValidationError("INVALID_IDEMPOTENCY_KEY")
+
+        key_digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+        payload_digest = hashlib.sha256(
+            json.dumps(
+                {"source_import_id": source_import_id},
+                sort_keys=True, separators=(",", ":"), allow_nan=False,
+            ).encode("utf-8")
+        ).hexdigest()
+
+        with self._transaction() as connection:
+            _set_tenant(connection, user_id)
+            _epoch, tenant_disabled, *_ = self._lock_tenant_control(connection, user_id)
+            if tenant_disabled:
+                raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"{user_id}:{route}:{key_digest}",),
+            )
+            prior = connection.execute(
+                """SELECT payload_digest, source_import_id FROM source_import_intents
+                   WHERE user_id = %s AND route = %s AND idempotency_key_digest = %s""",
+                (user_id, route, key_digest),
+            ).fetchone()
+            if prior is not None and prior[0] != payload_digest:
+                raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+
+            row = connection.execute(
+                """SELECT status, updated_at, retention_due_at > clock_timestamp()
+                   FROM source_imports
+                   WHERE user_id = %s AND source_import_id = %s
+                   FOR UPDATE""",
+                (user_id, source_import_id),
+            ).fetchone()
+            if (
+                row is None
+                or row[0] in {"deletion_pending", "deleted"}
+                or not row[2]
+            ):
+                raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+
+            status = row[0]
+            updated_at = row[1]
+            if status in {"created", "validating", "processing"}:
+                updated_at = connection.execute(
+                    """UPDATE source_imports SET status = 'cancelled', updated_at = statement_timestamp()
+                       WHERE user_id = %s AND source_import_id = %s
+                         AND status IN ('created', 'validating', 'processing')
+                       RETURNING updated_at""",
+                    (user_id, source_import_id),
+                ).fetchone()[0]
+                status = "cancelled"
+                connection.execute(
+                    """UPDATE conversation_jobs
+                       SET state = 'cancelled', lease_owner = NULL, lease_token = NULL,
+                           lease_expires_at = NULL, finished_at = COALESCE(finished_at, statement_timestamp()),
+                           updated_at = statement_timestamp()
+                       WHERE user_id = %s AND source_import_id = %s
+                         AND state IN ('queued', 'running', 'retryable_failed')""",
+                    (user_id, source_import_id),
+                )
+                connection.execute(
+                    """DELETE FROM job_outbox_events e
+                       USING conversation_jobs j
+                       WHERE e.user_id = j.user_id AND e.job_id = j.job_id
+                         AND e.source_import_id = j.source_import_id
+                         AND j.user_id = %s AND j.source_import_id = %s
+                         AND j.state = 'cancelled'
+                         AND e.event_type = 'conversation_job_queued'
+                         AND e.delivered_at IS NULL""",
+                    (user_id, source_import_id),
+                )
+
+            if prior is None:
+                connection.execute(
+                    """INSERT INTO source_import_intents
+                       (user_id, route, idempotency_key_digest, payload_digest, source_import_id)
+                       VALUES (%s, %s, %s, %s, %s)""",
+                    (user_id, route, key_digest, payload_digest, source_import_id),
+                )
+            return {
+                "source_import_id": source_import_id,
+                "status": status,
+                "updated_at": updated_at,
+            }
+
     def enqueue_conversation_job(
         self, user_id: str, source_import_id: str, *, conversation_id: str | None,
         job_type: str, job_version: str, idempotency_key: str,
@@ -650,7 +746,11 @@ class CanonicalStorage:
                    FROM source_imports WHERE user_id = %s AND source_import_id = %s""",
                 (user_id, source_import_id),
             ).fetchone()[0]
-            if parent is None or parent[0] in {"deletion_pending", "deleted"} or not active_after_lock:
+            if (
+                parent is None
+                or parent[0] in {"cancelled", "deletion_pending", "deleted"}
+                or not active_after_lock
+            ):
                 raise RecordNotFound("ACTIVE_SOURCE_IMPORT_NOT_FOUND")
             row = connection.execute(
                 """INSERT INTO conversation_jobs
@@ -1303,7 +1403,7 @@ class CanonicalStorage:
                         (j.state IN ('queued', 'retryable_failed') AND j.available_at <= statement_timestamp())
                         OR (j.state = 'running' AND j.lease_expires_at <= statement_timestamp())
                     ) AND j.attempts < j.max_attempts
-                      AND i.status NOT IN ('deletion_pending', 'deleted')
+                      AND i.status NOT IN ('cancelled', 'deletion_pending', 'deleted')
                       AND i.retention_due_at > clock_timestamp()
                     ORDER BY j.available_at, j.created_at
                     FOR UPDATE OF i, j SKIP LOCKED LIMIT 1

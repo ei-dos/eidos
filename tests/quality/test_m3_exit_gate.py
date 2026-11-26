@@ -21,6 +21,7 @@ class M3ExitGateTests(unittest.TestCase):
             "actual_export_format_and_timestamp_verification",
             "import_request_idempotency",
             "changed_request_conflict_409",
+            "import_cancellation_contract",
             "bounded_transient_retry_at_most_five",
             "checkpoint_resume_idempotency",
             "visible_partial_success_and_error_counts",
@@ -41,6 +42,19 @@ class M3ExitGateTests(unittest.TestCase):
             "synthetic_adapter_role_locator_and_order",
             "synthetic_timestamp_provenance_and_unknowns",
         }))
+        cancellation = next(
+            item for item in REQUIRED_M3_CRITERIA if item.key == "import_cancellation_contract"
+        )
+        cancellation_evidence = "\n".join(cancellation.repository_evidence)
+        for locator in (
+            "test_cancel_import_is_tenant_scoped_idempotent_and_returns_safe_status",
+            "test_cancel_import_maps_authentication_and_key_conflict_safely",
+            "test_cancel_import_fences_queued_jobs_and_replays_idempotently",
+            "test_cancel_import_fences_running_dispatch_and_commit",
+            "test_cancel_import_preserves_terminal_states_and_hides_deletion_fences",
+        ):
+            self.assertIn(locator, cancellation_evidence)
+        self.assertIn("Deployed", cancellation.external_evidence_expectation)
 
         empty_report = evaluate_m3_exit_gate({})
         self.assertFalse(empty_report.m3_exit_complete)
