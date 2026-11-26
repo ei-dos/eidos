@@ -81,3 +81,20 @@ All slices start in isolated worktrees from the contract commit. The aggregate s
 - M6: quality checks run and report safe, reproducible results.
 - M7: local path reproduced; cloud scope remains explicitly deferred/not run absent approvals.
 - M8: one local end-to-end run, repeat, failure/reset behavior, CI checks, exact code/input/config versions, claim-to-evidence map, and limitations.
+
+## Local reproduction
+
+Use Python 3.11 or newer from a clean checkout. The runner records the committed code revision, so uncommitted or untracked repository changes cause it to fail closed.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[analytics]'
+python scripts/v04/run_local.py
+python scripts/v04/run_local.py
+python scripts/v04/serve_local.py
+```
+
+Both successful runs use the same `run_key` and Parquet checksum; an idempotent replay preserves the original publication time. Open `http://127.0.0.1:8768/` to inspect the read-only aggregate view. The focused end-to-end acceptance command is `PYTHONPATH=src python -m unittest tests.integration.test_v04_local_analytics -v`; CI installs the pinned analytics extra before running it.
+
+To clear failed/cancelled staging only, run `python scripts/v04/reset_local.py`. The reset refuses a running/unknown attempt and leaves successful attempts, immutable publications, and latest-success pointers intact. Re-running the pipeline after reset produces the same artifact for the same identity.
