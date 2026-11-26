@@ -16,9 +16,9 @@
     <section class="panel artifact" aria-labelledby="artifact-title"><div class="section-heading"><div><p class="eyebrow">VALIDATED PUBLICATIONS</p><h2 id="artifact-title">Aggregate artifact</h2></div><label for="run-select">Version <select id="run-select" disabled><option value="">No artifact</option></select></label></div>
       <div id="artifact-empty" class="empty" hidden>No validated aggregate artifact is available.</div>
       <div id="artifact-content" hidden>
-        <dl class="facts artifact-facts"><div><dt>Release</dt><dd id="release-id">—</dd></div><div><dt>Run key</dt><dd id="run-key">—</dd></div><div><dt>Schema</dt><dd id="schema-version">—</dd></div><div><dt>Transform</dt><dd id="transform-version">—</dd></div><div><dt>Engine</dt><dd id="engine-version">—</dd></div><div><dt>Parquet checksum</dt><dd id="checksum">—</dd></div><div><dt>Rows</dt><dd id="row-count">—</dd></div><div><dt>Published</dt><dd id="published-at">—</dd></div></dl>
+        <dl class="facts artifact-facts"><div><dt>Release</dt><dd id="release-id">—</dd></div><div><dt>Artifact manifest</dt><dd id="manifest-version">—</dd></div><div><dt>Analysis period</dt><dd id="analysis-period">—</dd></div><div><dt>Run key</dt><dd id="run-key">—</dd></div><div><dt>Schema</dt><dd id="schema-version">—</dd></div><div><dt>Transform</dt><dd id="transform-version">—</dd></div><div><dt>Engine</dt><dd id="engine-version">—</dd></div><div><dt>Parquet checksum</dt><dd id="checksum">—</dd></div><div><dt>Rows</dt><dd id="row-count">—</dd></div><div><dt>Published</dt><dd id="published-at">—</dd></div></dl>
         <div class="filter-row"><label for="dimension-filter">Dimension</label><select id="dimension-filter"><option value="">All available dimensions</option></select><span id="unavailable" class="muted"></span></div>
-        <div class="table-wrap"><table><thead><tr><th>Dimension</th><th>Bucket</th><th>Count</th><th>Denominator</th></tr></thead><tbody id="aggregate-rows"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Dimension</th><th>Bucket</th><th>Record count</th><th>Denominator</th></tr></thead><tbody id="aggregate-rows"></tbody></table></div>
         <p class="caveats" id="caveats"></p>
       </div>
     </section>

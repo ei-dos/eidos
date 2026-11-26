@@ -72,6 +72,7 @@ def _artifact_summary(artifact: Any) -> dict[str, object]:
     return {
         "release_id": artifact.release_id,
         "run_key": artifact.run_key,
+        "manifest_version": artifact.manifest["manifest_version"],
         "schema_version": artifact.schema_version,
         "transform_version": artifact.transform_version,
         "engine_version": artifact.duckdb_version,
@@ -79,6 +80,7 @@ def _artifact_summary(artifact: Any) -> dict[str, object]:
         "row_count": artifact.row_count,
         "dimensions": list(artifact.dimensions),
         "published_at": artifact.published_at,
+        "analysis_period": None,
     }
 
 

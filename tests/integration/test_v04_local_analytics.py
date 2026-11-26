@@ -66,6 +66,8 @@ class LocalAnalyticsAcceptanceTests(unittest.TestCase):
             selected = payload["selected_artifact"]
             self.assertIsInstance(selected, dict)
             self.assertEqual(selected["denominator"], 1)
+            self.assertEqual(selected["manifest_version"], 1)
+            self.assertIsNone(selected["analysis_period"])
             serialized = json.dumps(payload, sort_keys=True)
             self.assertNotIn("I enjoy morning walks.", serialized)
             self.assertNotIn("message-synthetic-m4-001", serialized)
