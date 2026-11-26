@@ -609,7 +609,10 @@ class V02ImportToMoonphaseAcceptanceTests(unittest.TestCase):
         with psycopg.connect(DATABASE_URL) as connection:
             connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
             for table in (
-                "source_imports", "messages", "evidence_spans",
+                "source_imports", "messages", "message_content_parts",
+                "message_source_time_sidecars", "extraction_runs", "extraction_run_inputs",
+                "observation_candidates", "evidence_spans", "user_annotations",
+                "user_annotation_evidence_spans",
                 "tenant_aggregation_outbox", "tenant_aggregation_snapshots",
                 "tenant_import_selection_members", "tenant_import_selection_requests",
                 "tenant_import_selections",
