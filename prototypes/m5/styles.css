@@ -130,6 +130,18 @@ button { color: inherit; }
 .answer-card small { color: var(--quiet); }
 .question-form:has(:disabled) { opacity: .65; }
 
+.imports-panel { margin: 0 0 16px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.imports-panel h2 { margin: 0; color: #e4e6eb; font-size: 15px; font-weight: 590; }
+.selection-status { margin: 12px 0; color: var(--muted); font-size: 12px; }
+.imports-list { display: grid; gap: 7px; margin: 10px 0 13px; }
+.import-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 7px; background: #12151a; cursor: pointer; }
+.import-row input { accent-color: #aab3c1; }
+.import-info { color: #c5cad3; font-size: 12px; }
+.imports-panel button:disabled { opacity: .5; cursor: wait; }
+.observation-picker { display: block; margin-top: 14px; color: var(--muted); font-size: 11px; }
+.imports-panel select { width: 100%; margin-top: 6px; padding: 8px; border: 1px solid #343a45; border-radius: 7px; background: #12151a; color: var(--text); }
+.imports-panel select:disabled { opacity: .65; }
+
 .main-content {
   width: min(1440px, 100%);
   margin: 0 auto;
