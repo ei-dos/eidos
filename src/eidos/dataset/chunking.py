@@ -203,6 +203,7 @@ def _make_span(
     context_only: bool,
 ) -> ChunkSpan:
     text = message.text[start:end]
+    context_only = context_only or message.role != "user"
     evidence = SourceEvidence(
         locator=SourceLocator(
             source_record_id=record.source_record_id,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -7,13 +8,16 @@ import unittest
 
 from eidos.dataset.contracts import (
     AdjudicationReviewState,
+    AnnotationReviewState,
     EvidencePurpose,
     ExpressionType,
     SourceEvidence,
     SourceLocator,
     UnknownReason,
 )
-from eidos.dataset.labels import MappingAdjudication
+from eidos.dataset.labels import MappingAdjudication, MappingJudgment
+from eidos.dataset.chunking import chunk_source_record
+from eidos.dataset.sources import SourceMessage, SourceRecord
 from eidos.quality.v05_mapping_eval import (
     MachineMappingCandidate,
     MappingDisposition,
@@ -28,23 +32,22 @@ FIXTURE = ROOT / "evals/fixtures/v05/mapping/mapping-eval-v1.json"
 REGISTRY = json.loads((ROOT / "evals/fixtures/ulm-synthetic-v1.json").read_text())
 
 
-def _verified_span(text: str, example_id: str):
-    locator = SourceLocator(
-        source_record_id=example_id,
-        conversation_group_id=f"group-{example_id}",
+def _source_input(text: str, example_id: str, locale: str = "en"):
+    message = SourceMessage(
         message_id=f"message-{example_id}",
         content_part_id=f"part-{example_id}",
         message_ordinal=0,
         role="user",
+        locale=locale,
         source_time=None,
+        text=text,
     )
-    return SourceEvidence(
-        locator=locator,
-        start_offset=0,
-        end_offset=len(text),
-        source_text_sha256=hashlib.sha256(text.encode()).hexdigest(),
-        span_sha256=hashlib.sha256(text.encode()).hexdigest(),
-    ).verified_against(text)
+    record = SourceRecord(
+        source_record_id=example_id,
+        conversation_group_id=f"group-{example_id}",
+        messages=(message,),
+    )
+    return record, chunk_source_record(record, len)[0]
 
 
 def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalItem:
@@ -91,6 +94,21 @@ def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalI
         evidence=evidence,
         unknown_reason=reason,
     )
+    judgments = tuple(
+        MappingJudgment(
+            mapping_judgment_id=f"judgment-{reviewer}-{example_id}",
+            example_id=example_id,
+            annotator_id=f"synthetic-annotator-{reviewer}",
+            review_state=AnnotationReviewState.SUBMITTED,
+            source_locator=locator,
+            registry_version=str(fixture["registry_version"]),
+            guideline_version=str(fixture["guideline_version"]),
+            expected_concept_id=str(expected) if expected is not None else None,
+            evidence=evidence,
+            unknown_reason=reason,
+        )
+        for reviewer in ("a", "b")
+    )
     machine_evidence = SourceEvidence(
         locator=locator,
         start_offset=0,
@@ -120,6 +138,7 @@ def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalI
     return MappingEvalItem(
         language=str(record["language"]),
         expression_type=ExpressionType(str(record["expression_type"])),
+        judgments=judgments,
         adjudication=adjudication,
         candidate=candidate,
     )
@@ -131,9 +150,12 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertIs(fixture["synthetic_only"], True)
         items = tuple(_item(record, fixture) for record in fixture["examples"])
 
-        (cell,) = evaluate_mapping_cells(items)
+        (cell,) = evaluate_mapping_cells(items, registry=REGISTRY)
 
         self.assertEqual(cell.example_count, 3)
+        self.assertEqual(cell.registry_version, "ulm-synthetic-v1")
+        self.assertEqual(cell.guideline_version, "mapping-guideline-synthetic-v1")
+        self.assertEqual(cell.mapper_version, "synthetic-fixture-mapper-v1")
         self.assertEqual(cell.source_record_count, 3)
         self.assertEqual(cell.conversation_group_count, 3)
         self.assertEqual(cell.precision_denominator, 2)
@@ -148,7 +170,7 @@ class V05MappingEvalTests(unittest.TestCase):
     def test_unknown_only_cell_has_no_precision_denominator(self) -> None:
         fixture = json.loads(FIXTURE.read_text())
         item = _item(fixture["examples"][2], fixture)
-        (cell,) = evaluate_mapping_cells((item,))
+        (cell,) = evaluate_mapping_cells((item,), registry=REGISTRY)
 
         self.assertEqual(cell.precision_denominator, 0)
         self.assertIsNone(cell.precision)
@@ -158,9 +180,8 @@ class V05MappingEvalTests(unittest.TestCase):
     def test_exact_alias_mapping(self) -> None:
         candidate = create_mapping_candidate(
             example_id="synthetic-exact-1",
-            source_text="Enjoys morning walks",
-            source_evidence=_verified_span("Enjoys morning walks", "synthetic-exact-1"),
-            locale="en",
+            source_record=_source_input("Enjoys morning walks", "synthetic-exact-1")[0],
+            source_chunk=_source_input("Enjoys morning walks", "synthetic-exact-1")[1],
             registry=REGISTRY,
         )
         self.assertEqual(candidate.concept_id, "synthetic:morning-walk")
@@ -170,22 +191,21 @@ class V05MappingEvalTests(unittest.TestCase):
     def test_token_overlap_precedes_fallback(self) -> None:
         candidate = create_mapping_candidate(
             example_id="synthetic-overlap-1",
-            source_text="I enjoy walks sometimes",
-            source_evidence=_verified_span("I enjoy walks sometimes", "synthetic-overlap-1"),
-            locale="en",
+            source_record=_source_input("I enjoy walks sometimes", "synthetic-overlap-1")[0],
+            source_chunk=_source_input("I enjoy walks sometimes", "synthetic-overlap-1")[1],
             registry=REGISTRY,
         )
 
         self.assertEqual(candidate.concept_id, "synthetic:morning-walk")
         self.assertEqual(candidate.match_type, "token_overlap")
-        self.assertFalse(candidate.display_abstained)
+        self.assertGreater(candidate.confidence, 0)
+        self.assertTrue(candidate.display_abstained)
 
     def test_unmatched_claim_uses_canonical_fallback_and_abstains_from_display(self) -> None:
         candidate = create_mapping_candidate(
             example_id="synthetic-unmatched-2",
-            source_text="Completely unrelated",
-            source_evidence=_verified_span("Completely unrelated", "synthetic-unmatched-2"),
-            locale="en",
+            source_record=_source_input("Completely unrelated", "synthetic-unmatched-2")[0],
+            source_chunk=_source_input("Completely unrelated", "synthetic-unmatched-2")[1],
             registry=REGISTRY,
         )
 
@@ -198,13 +218,29 @@ class V05MappingEvalTests(unittest.TestCase):
     def test_mapping_output_is_not_a_human_judgment(self) -> None:
         candidate = create_mapping_candidate(
             example_id="synthetic-exact-2",
-            source_text="Enjoys creative writing",
-            source_evidence=_verified_span("Enjoys creative writing", "synthetic-exact-2"),
-            locale="en",
+            source_record=_source_input("Enjoys creative writing", "synthetic-exact-2")[0],
+            source_chunk=_source_input("Enjoys creative writing", "synthetic-exact-2")[1],
             registry=REGISTRY,
         )
 
         self.assertNotIsInstance(candidate, MappingAdjudication)
+
+    def test_eval_requires_two_distinct_submitted_judgments(self) -> None:
+        fixture = json.loads(FIXTURE.read_text())
+        item = _item(fixture["examples"][0], fixture)
+        same_annotator = (
+            item.judgments[0],
+            replace(item.judgments[1], annotator_id=item.judgments[0].annotator_id),
+        )
+        with self.assertRaisesRegex(ValueError, "^MAPPING_ADJUDICATION_REVIEW_MISMATCH$"):
+            replace(item, judgments=same_annotator)
+
+        wrong_reference = (
+            item.judgments[0],
+            replace(item.judgments[1], mapping_judgment_id="unreferenced-judgment"),
+        )
+        with self.assertRaisesRegex(ValueError, "^MAPPING_ADJUDICATION_REVIEW_MISMATCH$"):
+            replace(item, judgments=wrong_reference)
 
     def test_candidate_and_gold_versions_must_match(self) -> None:
         fixture = json.loads(FIXTURE.read_text())
@@ -231,9 +267,48 @@ class V05MappingEvalTests(unittest.TestCase):
             MappingEvalItem(
                 language=item.language,
                 expression_type=item.expression_type,
+                judgments=item.judgments,
                 adjudication=item.adjudication,
                 candidate=stale_candidate,
             )
+
+    def test_evaluator_rejects_gold_and_candidate_ids_outside_pinned_registry(self) -> None:
+        fixture = json.loads(FIXTURE.read_text())
+        item = _item(fixture["examples"][0], fixture)
+        unknown_gold = replace(
+            item,
+            adjudication=replace(item.adjudication, expected_concept_id="synthetic:invented"),
+        )
+        with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_GOLD_CONCEPT_UNKNOWN$"):
+            evaluate_mapping_cells((unknown_gold,), registry=REGISTRY)
+
+        unknown_prediction = replace(
+            item,
+            candidate=replace(item.candidate, concept_id="synthetic:invented"),
+        )
+        with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_CANDIDATE_CONCEPT_UNKNOWN$"):
+            evaluate_mapping_cells((unknown_prediction,), registry=REGISTRY)
+
+        stale_registry = {**REGISTRY, "registry_version": "ulm-synthetic-old"}
+        with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_REGISTRY_MISMATCH$"):
+            evaluate_mapping_cells((item,), registry=stale_registry)
+
+    def test_language_stratum_must_match_source_locale(self) -> None:
+        fixture = json.loads(FIXTURE.read_text())
+        item = _item(fixture["examples"][0], fixture)
+        with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_LANGUAGE_LOCALE_MISMATCH$"):
+            replace(item, language="ko")
+
+    def test_metric_run_rejects_mixed_guideline_or_mapper_versions(self) -> None:
+        fixture = json.loads(FIXTURE.read_text())
+        item = _item(fixture["examples"][0], fixture)
+        different_example = _item(fixture["examples"][1], fixture)
+        mixed = replace(
+            different_example,
+            candidate=replace(different_example.candidate, mapper_version="different-mapper-v2"),
+        )
+        with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_RUN_VERSION_MISMATCH$"):
+            evaluate_mapping_cells((item, mixed), registry=REGISTRY)
 
 
 if __name__ == "__main__":

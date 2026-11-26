@@ -80,6 +80,11 @@ class DatasetChunkingTests(unittest.TestCase):
         assistant_chunks = [chunk for chunk in chunks if chunk.primary.evidence.locator.message_id == "message-1"]
 
         self.assertGreater(len(assistant_chunks), 1)
+        self.assertTrue(all(chunk.primary.context_only for chunk in assistant_chunks))
+        self.assertTrue(all(
+            chunk.primary.evidence.purpose is EvidencePurpose.CONTEXT_ONLY
+            for chunk in assistant_chunks
+        ))
         self.assertTrue(all(chunk.context for chunk in assistant_chunks))
         self.assertTrue(all(chunk.token_count <= 16 for chunk in assistant_chunks))
         self.assertTrue(all(span.context_only for chunk in assistant_chunks for span in chunk.context))

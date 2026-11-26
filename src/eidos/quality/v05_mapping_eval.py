@@ -18,7 +18,13 @@ from eidos.dataset.contracts import (
     SourceLocator,
     VerifiedSourceEvidence,
 )
-from eidos.dataset.labels import MappingAdjudication
+from eidos.dataset.labels import (
+    MappingAdjudication,
+    MappingJudgment,
+    validate_independent_mapping_adjudication,
+)
+from eidos.dataset.chunking import ChunkSpan, SourceChunk
+from eidos.dataset.sources import SourceRecord
 
 
 class MappingDisposition(StrEnum):
@@ -106,6 +112,7 @@ class MappingEvalItem:
 
     language: str
     expression_type: ExpressionType
+    judgments: tuple[MappingJudgment, MappingJudgment]
     adjudication: MappingAdjudication
     candidate: MachineMappingCandidate
 
@@ -114,24 +121,36 @@ class MappingEvalItem:
             raise ValueError("MAPPING_EVAL_LANGUAGE_INVALID")
         if not isinstance(self.expression_type, ExpressionType):
             raise ValueError("MAPPING_EVAL_EXPRESSION_TYPE_INVALID")
+        if (
+            not isinstance(self.judgments, tuple)
+            or len(self.judgments) != 2
+            or not all(isinstance(item, MappingJudgment) for item in self.judgments)
+        ):
+            raise ValueError("MAPPING_EVAL_JUDGMENTS_REQUIRED")
         if not isinstance(self.adjudication, MappingAdjudication):
             raise ValueError("MAPPING_EVAL_ADJUDICATION_REQUIRED")
         if not isinstance(self.candidate, MachineMappingCandidate):
             raise ValueError("MAPPING_EVAL_CANDIDATE_REQUIRED")
         if self.adjudication.review_state is not AdjudicationReviewState.RESOLVED:
             raise ValueError("MAPPING_EVAL_ADJUDICATION_UNRESOLVED")
+        validate_independent_mapping_adjudication(self.judgments, self.adjudication)
         if self.adjudication.example_id != self.candidate.example_id:
             raise ValueError("MAPPING_EVAL_EXAMPLE_MISMATCH")
         if self.adjudication.source_locator != self.candidate.source_locator:
             raise ValueError("MAPPING_EVAL_LOCATOR_MISMATCH")
         if self.adjudication.registry_version != self.candidate.registry_version:
             raise ValueError("MAPPING_EVAL_REGISTRY_MISMATCH")
+        if _language_from_locale(self.candidate.locale) != self.language:
+            raise ValueError("MAPPING_EVAL_LANGUAGE_LOCALE_MISMATCH")
 
 
 @dataclass(frozen=True, slots=True)
 class MappingCellResult:
     language: str
     expression_type: ExpressionType
+    registry_version: str
+    guideline_version: str
+    mapper_version: str
     example_count: int
     source_record_count: int
     conversation_group_count: int
@@ -148,12 +167,10 @@ class MappingCellResult:
 def create_mapping_candidate(
     *,
     example_id: str,
-    source_text: str,
-    source_evidence: VerifiedSourceEvidence,
-    locale: str | None,
+    source_record: SourceRecord,
+    source_chunk: SourceChunk,
     registry: Mapping[str, Any],
     mapper_version: str = "synthetic-registry-mapper-v1",
-    context_evidence: tuple[VerifiedSourceEvidence, ...] = (),
 ) -> MachineMappingCandidate:
     """Return a top-1 candidate from exact alias, token overlap, or fallback."""
     if not isinstance(registry, Mapping):
@@ -167,16 +184,31 @@ def create_mapping_candidate(
         or not example_id
         or not isinstance(mapper_version, str)
         or not mapper_version
-        or not isinstance(source_evidence, VerifiedSourceEvidence)
-        or not isinstance(source_text, str)
-        or not isinstance(locale, (str, type(None)))
-        or not isinstance(context_evidence, tuple)
+        or not isinstance(source_record, SourceRecord)
+        or not isinstance(source_chunk, SourceChunk)
     ):
         raise ValueError("INVALID_MAPPING_INPUT")
-    evidence = source_evidence.evidence
-    if evidence.purpose is not EvidencePurpose.SUPPORTING or evidence.locator.role != "user":
+    if (
+        source_record.source_record_id != source_chunk.source_record_id
+        or source_record.conversation_group_id != source_chunk.conversation_group_id
+        or not isinstance(source_chunk.primary, ChunkSpan)
+    ):
+        raise ValueError("MAPPING_CHUNK_SOURCE_MISMATCH")
+    primary = source_chunk.primary
+    evidence = primary.evidence
+    if (
+        evidence.purpose is not EvidencePurpose.SUPPORTING
+        or evidence.locator.role != "user"
+        or primary.context_only
+    ):
         raise ValueError("MAPPING_SOURCE_MUST_BE_USER_SUPPORT")
-    claim = evidence.validate_against(source_text)
+    source_message = _source_message_for_span(source_record, primary)
+    claim = evidence.validate_against(source_message.text)
+    verified_source_evidence = evidence.verified_against(source_message.text)
+    verified_context = tuple(
+        span.evidence.verified_against(_source_message_for_span(source_record, span).text)
+        for span in source_chunk.context
+    )
     concept_by_id: dict[str, Mapping[str, Any]] = {}
     exact_matches: list[tuple[str, str]] = []
     overlap_matches: list[tuple[float, str, str]] = []
@@ -205,10 +237,10 @@ def create_mapping_candidate(
         candidate_id=f"{example_id}:{version}:{mapper_version}:top1",
         example_id=example_id,
         source_locator=evidence.locator,
-        source_evidence=source_evidence,
+        source_evidence=verified_source_evidence,
         phrase=claim,
-        locale=locale,
-        context_evidence=context_evidence,
+        locale=source_message.locale,
+        context_evidence=verified_context,
         registry_version=version,
         mapper_version=mapper_version,
     )
@@ -234,7 +266,7 @@ def create_mapping_candidate(
             rationale="registry_token_overlap",
             matched_alias=alias,
             match_type="token_overlap",
-            display_abstained=False,
+            display_abstained=True,
         )
     fallback_id = min(concept_by_id)
     return MachineMappingCandidate(
@@ -249,20 +281,43 @@ def create_mapping_candidate(
     )
 
 
-def evaluate_mapping_cells(items: Sequence[MappingEvalItem]) -> tuple[MappingCellResult, ...]:
+def evaluate_mapping_cells(
+    items: Sequence[MappingEvalItem],
+    *,
+    registry: Mapping[str, Any],
+) -> tuple[MappingCellResult, ...]:
     """Compare top-1 IDs to positive adjudications; report display coverage apart."""
     if not isinstance(items, (tuple, list)) or not items:
         raise ValueError("MAPPING_EVAL_ITEMS_REQUIRED")
+    registry_version, concept_ids = _registry_concept_ids(registry)
     cells: dict[tuple[str, ExpressionType], list[MappingEvalItem]] = defaultdict(list)
     seen: set[str] = set()
+    run_versions: set[tuple[str, str, str]] = set()
     for item in items:
         if not isinstance(item, MappingEvalItem):
             raise ValueError("MAPPING_EVAL_ITEM_INVALID")
+        if item.adjudication.registry_version != registry_version:
+            raise ValueError("MAPPING_EVAL_REGISTRY_MISMATCH")
+        if item.candidate.concept_id not in concept_ids:
+            raise ValueError("MAPPING_EVAL_CANDIDATE_CONCEPT_UNKNOWN")
+        if (
+            item.adjudication.expected_concept_id is not None
+            and item.adjudication.expected_concept_id not in concept_ids
+        ):
+            raise ValueError("MAPPING_EVAL_GOLD_CONCEPT_UNKNOWN")
+        run_versions.add((
+            item.adjudication.registry_version,
+            item.adjudication.guideline_version,
+            item.candidate.mapper_version,
+        ))
         example_id = item.adjudication.example_id
         if example_id in seen:
             raise ValueError("MAPPING_EVAL_EXAMPLE_DUPLICATE")
         seen.add(example_id)
         cells[(item.language, item.expression_type)].append(item)
+    if len(run_versions) != 1:
+        raise ValueError("MAPPING_EVAL_RUN_VERSION_MISMATCH")
+    registry_version, guideline_version, mapper_version = next(iter(run_versions))
 
     results: list[MappingCellResult] = []
     for (language, expression_type), cell in sorted(
@@ -285,6 +340,9 @@ def evaluate_mapping_cells(items: Sequence[MappingEvalItem]) -> tuple[MappingCel
         results.append(MappingCellResult(
             language=language,
             expression_type=expression_type,
+            registry_version=registry_version,
+            guideline_version=guideline_version,
+            mapper_version=mapper_version,
             example_count=len(cell),
             source_record_count=source_record_count,
             conversation_group_count=conversation_group_count,
@@ -319,3 +377,50 @@ def _normalize(value: str) -> str:
 
 def _tokens(value: str) -> tuple[str, ...]:
     return tuple(re.findall(r"[^\W_]+", value.casefold(), flags=re.UNICODE))
+
+
+def _registry_concept_ids(registry: Mapping[str, Any]) -> tuple[str, set[str]]:
+    if not isinstance(registry, Mapping):
+        raise ValueError("INVALID_ULM_REGISTRY")
+    version = registry.get("registry_version")
+    concepts = registry.get("concepts")
+    if not isinstance(version, str) or not version or not isinstance(concepts, list) or not concepts:
+        raise ValueError("INVALID_ULM_REGISTRY")
+    concept_ids: set[str] = set()
+    for concept in concepts:
+        if not isinstance(concept, Mapping):
+            raise ValueError("INVALID_ULM_CONCEPT")
+        concept_id = concept.get("concept_id")
+        if not isinstance(concept_id, str) or not concept_id or concept_id in concept_ids:
+            raise ValueError("INVALID_ULM_CONCEPT")
+        concept_ids.add(concept_id)
+    return version, concept_ids
+
+
+def _source_message_for_span(source_record: SourceRecord, span: ChunkSpan):
+    locator = span.evidence.locator
+    if (
+        locator.source_record_id != source_record.source_record_id
+        or locator.conversation_group_id != source_record.conversation_group_id
+        or locator.message_ordinal >= len(source_record.messages)
+    ):
+        raise ValueError("MAPPING_SPAN_SOURCE_MISMATCH")
+    message = source_record.messages[locator.message_ordinal]
+    if (
+        message.message_id != locator.message_id
+        or message.content_part_id != locator.content_part_id
+        or message.role != locator.role
+        or message.source_time != locator.source_time
+        or message.locale != span.locale
+    ):
+        raise ValueError("MAPPING_SPAN_SOURCE_MISMATCH")
+    return message
+
+
+def _language_from_locale(locale: str | None) -> str:
+    if not isinstance(locale, str) or not locale:
+        raise ValueError("MAPPING_EVAL_SOURCE_LOCALE_REQUIRED")
+    language = locale.replace("_", "-").split("-", 1)[0].lower()
+    if not re.fullmatch(r"[a-z]{2,3}", language):
+        raise ValueError("MAPPING_EVAL_SOURCE_LOCALE_INVALID")
+    return language
