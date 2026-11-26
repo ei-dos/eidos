@@ -19,8 +19,11 @@ from eidos.dataset.contracts import (
     VerifiedSourceEvidence,
 )
 from eidos.dataset.labels import (
+    Adjudication,
+    HumanAnnotation,
     MappingAdjudication,
     MappingJudgment,
+    validate_independent_adjudication,
     validate_independent_mapping_adjudication,
 )
 from eidos.dataset.chunking import ChunkSpan, SourceChunk
@@ -112,6 +115,8 @@ class MappingEvalItem:
 
     language: str
     expression_type: ExpressionType
+    annotations: tuple[HumanAnnotation, HumanAnnotation]
+    expression_adjudication: Adjudication
     judgments: tuple[MappingJudgment, MappingJudgment]
     adjudication: MappingAdjudication
     candidate: MachineMappingCandidate
@@ -121,6 +126,14 @@ class MappingEvalItem:
             raise ValueError("MAPPING_EVAL_LANGUAGE_INVALID")
         if not isinstance(self.expression_type, ExpressionType):
             raise ValueError("MAPPING_EVAL_EXPRESSION_TYPE_INVALID")
+        if (
+            not isinstance(self.annotations, tuple)
+            or len(self.annotations) != 2
+            or not all(isinstance(item, HumanAnnotation) for item in self.annotations)
+        ):
+            raise ValueError("MAPPING_EVAL_ANNOTATIONS_REQUIRED")
+        if not isinstance(self.expression_adjudication, Adjudication):
+            raise ValueError("MAPPING_EVAL_EXPRESSION_ADJUDICATION_REQUIRED")
         if (
             not isinstance(self.judgments, tuple)
             or len(self.judgments) != 2
@@ -133,6 +146,13 @@ class MappingEvalItem:
             raise ValueError("MAPPING_EVAL_CANDIDATE_REQUIRED")
         if self.adjudication.review_state is not AdjudicationReviewState.RESOLVED:
             raise ValueError("MAPPING_EVAL_ADJUDICATION_UNRESOLVED")
+        validate_independent_adjudication(self.annotations, self.expression_adjudication)
+        if (
+            self.expression_adjudication.expression_type is not self.expression_type
+            or self.expression_adjudication.example_id != self.adjudication.example_id
+            or self.expression_adjudication.source_locator != self.adjudication.source_locator
+        ):
+            raise ValueError("MAPPING_EVAL_EXPRESSION_LABEL_MISMATCH")
         validate_independent_mapping_adjudication(self.judgments, self.adjudication)
         if self.adjudication.example_id != self.candidate.example_id:
             raise ValueError("MAPPING_EVAL_EXAMPLE_MISMATCH")

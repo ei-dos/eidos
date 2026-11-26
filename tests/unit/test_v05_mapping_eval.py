@@ -15,7 +15,12 @@ from eidos.dataset.contracts import (
     SourceLocator,
     UnknownReason,
 )
-from eidos.dataset.labels import MappingAdjudication, MappingJudgment
+from eidos.dataset.labels import (
+    Adjudication,
+    HumanAnnotation,
+    MappingAdjudication,
+    MappingJudgment,
+)
 from eidos.dataset.chunking import chunk_source_record
 from eidos.dataset.sources import SourceMessage, SourceRecord
 from eidos.quality.v05_mapping_eval import (
@@ -94,6 +99,39 @@ def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalI
         evidence=evidence,
         unknown_reason=reason,
     )
+    expression_evidence = SourceEvidence(
+        locator=locator,
+        start_offset=0,
+        end_offset=len(source_text),
+        source_text_sha256=hashlib.sha256(source_text.encode()).hexdigest(),
+        span_sha256=hashlib.sha256(source_text.encode()).hexdigest(),
+        purpose=EvidencePurpose.SUPPORTING,
+    ).verified_against(source_text)
+    expression_type = ExpressionType(str(record["expression_type"]))
+    annotations = tuple(
+        HumanAnnotation(
+            annotation_id=f"annotation-{reviewer}-{example_id}",
+            example_id=example_id,
+            annotator_id=f"synthetic-expression-annotator-{reviewer}",
+            protocol_version="v05-annotation-v2",
+            review_state=AnnotationReviewState.SUBMITTED,
+            source_locator=locator,
+            expression_type=expression_type,
+            evidence=expression_evidence,
+        )
+        for reviewer in ("a", "b")
+    )
+    expression_adjudication = Adjudication(
+        adjudication_id=f"expression-adjudication-{example_id}",
+        example_id=example_id,
+        annotation_ids=(annotations[0].annotation_id, annotations[1].annotation_id),
+        adjudicator_id="synthetic-expression-adjudicator",
+        protocol_version="v05-annotation-v2",
+        review_state=AdjudicationReviewState.RESOLVED,
+        source_locator=locator,
+        expression_type=expression_type,
+        evidence=expression_evidence,
+    )
     judgments = tuple(
         MappingJudgment(
             mapping_judgment_id=f"judgment-{reviewer}-{example_id}",
@@ -137,7 +175,9 @@ def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalI
     )
     return MappingEvalItem(
         language=str(record["language"]),
-        expression_type=ExpressionType(str(record["expression_type"])),
+        expression_type=expression_type,
+        annotations=annotations,
+        expression_adjudication=expression_adjudication,
         judgments=judgments,
         adjudication=adjudication,
         candidate=candidate,
@@ -267,10 +307,22 @@ class V05MappingEvalTests(unittest.TestCase):
             MappingEvalItem(
                 language=item.language,
                 expression_type=item.expression_type,
+                annotations=item.annotations,
+                expression_adjudication=item.expression_adjudication,
                 judgments=item.judgments,
                 adjudication=item.adjudication,
                 candidate=stale_candidate,
             )
+
+    def test_expression_type_is_bound_to_independent_human_adjudication(self) -> None:
+        fixture = json.loads(FIXTURE.read_text())
+        item = _item(fixture["examples"][0], fixture)
+
+        with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_EXPRESSION_LABEL_MISMATCH$"):
+            replace(item, expression_type=ExpressionType.FACT)
+
+        with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_ANNOTATIONS_REQUIRED$"):
+            replace(item, annotations=())
 
     def test_evaluator_rejects_gold_and_candidate_ids_outside_pinned_registry(self) -> None:
         fixture = json.loads(FIXTURE.read_text())
