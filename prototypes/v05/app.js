@@ -46,11 +46,43 @@
     if (!value || typeof value !== "object" || Array.isArray(value) || canonicalJson(Object.keys(value).sort()) !== canonicalJson([...expectedKeys].sort())) throw new Error(code);
   }
 
-  function includesSourceText(value) {
-    if (typeof value === "string") return value.includes(sourceText) || value.includes("Here is a short synthetic acknowledgement.");
-    if (Array.isArray(value)) return value.some(includesSourceText);
-    if (value && typeof value === "object") return Object.values(value).some(includesSourceText);
+  function includesSourceText(value, fieldName = "") {
+    if (typeof value === "string") {
+      if (fieldName !== "alias" && fieldName !== "unknown_reason") return false;
+      const sourceTexts = [sourceText, "Here is a short synthetic acknowledgement."];
+      const sourceTerms = new Set(sourceTexts.flatMap((text) => text.match(/[\p{L}\p{N}]+/gu) || [])
+        .filter((term) => Array.from(term).length >= 3 || /[^\x00-\x7f]/u.test(term))
+        .map((term) => term.toLocaleLowerCase("en-US")));
+      const candidateTerms = value.match(/[\p{L}\p{N}]+/gu) || [];
+      if (candidateTerms.some((term) => sourceTerms.has(term.toLocaleLowerCase("en-US")))) return true;
+      const sourceLexemes = new Set(sourceTexts.flatMap((text) => text.split(/\s+/u)
+        .map((part) => part.replace(/[^\p{L}\p{N}]/gu, "").toLocaleLowerCase("en-US"))
+        .filter((part) => Array.from(part).length >= 3 || /[^\x00-\x7f]/u.test(part))));
+      const candidateLexemes = value.split(/\s+/u)
+        .map((part) => part.replace(/[^\p{L}\p{N}]/gu, "").toLocaleLowerCase("en-US"));
+      if (candidateLexemes.some((part) => sourceLexemes.has(part))) return true;
+      const compactValue = value.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "").toLocaleLowerCase("en-US");
+      if ([...sourceLexemes].some((lexeme) => compactValue.includes(lexeme))) return true;
+      const sourceSymbols = new Set([
+        ...sourceTexts.flatMap((text) => text.match(/[^\p{L}\p{N}\s.,!?;:'"()[\]{}-]+/gu) || []),
+      ]);
+      const candidateSymbols = value.match(/[^\p{L}\p{N}\s.,!?;:'"()[\]{}-]+/gu) || [];
+      return candidateSymbols.some((symbol) => sourceSymbols.has(symbol));
+    }
+    if (Array.isArray(value)) return value.some((item) => includesSourceText(item, fieldName));
+    if (value && typeof value === "object") {
+      return Object.entries(value).some(([key, item]) => includesSourceText(item, key));
+    }
     return false;
+  }
+
+  function isValidAlias(alias) {
+    return typeof alias === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(alias);
+  }
+
+  function isOpaqueId(value, prefix) {
+    return typeof value === "string"
+      && new RegExp(`^${prefix}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`).test(value);
   }
 
   async function getPinnedBinding() {
@@ -157,8 +189,8 @@
   async function validateReview(review, alias) {
     const annotation = review && review.human_annotation;
     const mapping = review && review.mapping_judgment;
-    if (!annotation || !mapping || typeof alias !== "string" || !alias.trim()) throw new Error("REVIEW_SCHEMA_INVALID");
-    if (includesSourceText(review) || includesSourceText(alias)) throw new Error("SOURCE_TEXT_FORBIDDEN");
+    if (!annotation || !mapping || !isValidAlias(alias)) throw new Error("REVIEW_SCHEMA_INVALID");
+    if (includesSourceText(review) || includesSourceText(alias, "alias")) throw new Error("SOURCE_TEXT_FORBIDDEN");
     assertKeys(review, ["human_annotation", "mapping_judgment"], "REVIEW_SCHEMA_INVALID");
     assertKeys(annotation, ["annotation_id", "example_id", "annotator_id", "protocol_version", "review_state", "source_locator", "expression_type", "evidence", "unknown_reason"], "ANNOTATION_SCHEMA_INVALID");
     assertKeys(mapping, ["mapping_judgment_id", "example_id", "annotator_id", "review_state", "source_locator", "registry_version", "guideline_version", "expected_concept_id", "evidence", "unknown_reason"], "MAPPING_JUDGMENT_SCHEMA_INVALID");
@@ -169,7 +201,9 @@
     if (annotation.annotator_id !== alias || mapping.annotator_id !== alias) throw new Error("ALIAS_MISMATCH");
     if (annotation.protocol_version !== protocolVersion || mapping.registry_version !== registryVersion || mapping.guideline_version !== guidelineVersion) throw new Error("REVIEW_VERSION_MISMATCH");
     if (canonicalJson(annotation.source_locator) !== canonicalJson(locator) || canonicalJson(mapping.source_locator) !== canonicalJson(locator)) throw new Error("SOURCE_LOCATOR_MISMATCH");
-    if (typeof annotation.annotation_id !== "string" || !annotation.annotation_id.trim() || typeof mapping.mapping_judgment_id !== "string" || !mapping.mapping_judgment_id.trim() || annotation.annotation_id === mapping.mapping_judgment_id) throw new Error("REVIEW_ID_INVALID");
+    if (!isOpaqueId(annotation.annotation_id, "annotation")
+      || !isOpaqueId(mapping.mapping_judgment_id, "mapping")
+      || annotation.annotation_id === mapping.mapping_judgment_id) throw new Error("REVIEW_ID_INVALID");
     if (!expressionTypes.has(annotation.expression_type)) throw new Error("EXPRESSION_TYPE_INVALID");
     if (annotation.expression_type === "unknown") {
       if (!isValidUnknownReason(annotation.unknown_reason)) throw new Error("UNKNOWN_REASON_INVALID");
@@ -237,8 +271,25 @@
   async function makeAdjudicationEnvelope() {
     if (!adjudication) throw new Error("ADJUDICATION_NOT_SAVED");
     if (includesSourceText(adjudication)) throw new Error("SOURCE_TEXT_FORBIDDEN");
+    const expression = adjudication.expression;
+    const mapping = adjudication.mapping;
+    const records = allReviewRecords();
+    const expectedAnnotationIds = records.map((item) => item.review.human_annotation.annotation_id);
+    const expectedMappingIds = records.map((item) => item.review.mapping_judgment.mapping_judgment_id);
+    if (!isOpaqueId(expression.adjudication_id, "adjudication")
+      || !isOpaqueId(mapping.mapping_adjudication_id, "mapping-adjudication")
+      || !Array.isArray(expression.annotation_ids)
+      || !Array.isArray(mapping.mapping_judgment_ids)
+      || expression.annotation_ids.length !== 2
+      || mapping.mapping_judgment_ids.length !== 2
+      || expression.annotation_ids.some((id) => !isOpaqueId(id, "annotation"))
+      || mapping.mapping_judgment_ids.some((id) => !isOpaqueId(id, "mapping"))
+      || canonicalJson(expression.annotation_ids) !== canonicalJson(expectedAnnotationIds)
+      || canonicalJson(mapping.mapping_judgment_ids) !== canonicalJson(expectedMappingIds)) {
+      throw new Error("ADJUDICATION_ID_INVALID");
+    }
     if (!releaseBindingReady) await getPinnedBinding();
-    for (const item of allReviewRecords()) {
+    for (const item of records) {
       if (!item.envelope) item.envelope = await makeReviewEnvelope(item.alias, item.review);
       item.payloadSha256 = item.envelope.payload_sha256;
     }
@@ -391,7 +442,7 @@
     error.textContent = "";
     const existingReviews = allReviewRecords();
     if (distinctAliasCount(existingReviews) >= 2) error.textContent = "The two-review handoff is complete.";
-    else if (!alias || alias.length > 64) error.textContent = "Enter a pseudonymous alias of 1–64 characters.";
+    else if (!isValidAlias(alias)) error.textContent = "Enter a pseudonymous ASCII alias of 1–64 letters, numbers, hyphens, or underscores; do not include source text.";
     else if (existingReviews.some((item) => aliasKey(item.alias) === aliasKey(alias))) error.textContent = "This alias is already used by another submitted review.";
     else if (!expressionType) error.textContent = "Choose an expression type.";
     else if (expressionType === "unknown" && !isValidUnknownReason(unknownReason)) error.textContent = "Enter a specific unknown reason of at most 512 characters.";

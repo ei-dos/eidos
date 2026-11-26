@@ -202,6 +202,8 @@ test("requires unknown reason, constrains attached span to context, and gates se
   assert.deepEqual(adjudicationEnvelope.review_refs.map((ref) => ref.mapping_judgment_id), api.adjudication.mapping.mapping_judgment_ids);
   assert.deepEqual(Array.from(adjudicationEnvelope.review_refs, (ref) => ref.payload_sha256), [api.reviews.get("reviewer-1").payloadSha256, api.reviews.get("reviewer-2").payloadSha256]);
   assert.doesNotMatch(JSON.stringify(adjudicationEnvelope), /I enjoy 산책🙂\.|Here is a short synthetic acknowledgement\./);
+  api.adjudication.expression.annotation_ids[0] = "enjoy";
+  await assert.rejects(api.makeAdjudicationEnvelope(), /ADJUDICATION_ID_INVALID/);
 });
 
 test("screen contains no expected answer or model candidate leakage", () => {
@@ -297,6 +299,45 @@ test("rejects handoffs with changed versions or source, unknown concepts, duplic
   const badHash = structuredClone(validEnvelope);
   badHash.alias = "changed";
   await assert.rejects(recipient.api.validateAndImportReview(badHash), /PAYLOAD_HASH_MISMATCH/);
+});
+
+test("rejects source excerpts in free-text reasons, aliases, and imported review IDs", async () => {
+  const local = loadDemo({ withReleaseDescriptor: true });
+  await local.elements.readyPromise;
+  local.elements["reviewer-alias"].value = "moss";
+  local.elements["expression-type"].value = "unknown";
+  local.elements["unknown-reason"].value = "산책🙂";
+  local.elements["mapping-unknown"].value = "No supported registry concept.";
+  await local.elements["review-form"].dispatch("submit");
+  assert.equal(local.elements["form-error"].textContent, "SOURCE_TEXT_FORBIDDEN");
+  assert.equal(local.api.reviews.size, 0);
+
+  const author = loadDemo({ withReleaseDescriptor: true });
+  await submitPositive(author.elements, "moss");
+  const valid = author.api.reviews.get("reviewer-1").envelope;
+
+  const quotedReason = structuredClone(valid);
+  quotedReason.review.human_annotation.unknown_reason = "산책🙂";
+  await assert.rejects(
+    author.api.validateAndImportReview(resignEnvelope(quotedReason)),
+    /SOURCE_TEXT_FORBIDDEN/,
+  );
+
+  const quotedAlias = structuredClone(valid);
+  quotedAlias.alias = "산책🙂";
+  quotedAlias.review.human_annotation.annotator_id = "산책🙂";
+  quotedAlias.review.mapping_judgment.annotator_id = "산책🙂";
+  await assert.rejects(
+    author.api.validateAndImportReview(resignEnvelope(quotedAlias)),
+    /SOURCE_TEXT_FORBIDDEN/,
+  );
+
+  const quotedId = structuredClone(valid);
+  quotedId.review.human_annotation.annotation_id = "annotation-enjoy-0000-0000-0000-000000000000";
+  await assert.rejects(
+    author.api.validateAndImportReview(resignEnvelope(quotedId)),
+    /REVIEW_ID_INVALID/,
+  );
 });
 
 test("fails closed for JSON handoff when the host has not supplied the pinned release descriptor", async () => {
