@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from eidos.dataset.releases import (
+    CONFIG_RELATIVE_PATH,
     MANIFEST_RELATIVE_PATH,
     DatasetReleaseError,
     load_dataset_release,
@@ -36,6 +37,10 @@ class DatasetReleaseTests(unittest.TestCase):
         self.source_bytes = b'{"fixture_status":"synthetic_only","message":{"role":"user"}}'
         self.source_path = fixture_directory / Path(SYNTHETIC_SOURCE_PATH).name
         self.source_path.write_bytes(self.source_bytes)
+        self.config_path = self.root / CONFIG_RELATIVE_PATH
+        self.config_path.parent.mkdir(parents=True, exist_ok=True)
+        self.config_bytes = b'{"dataset_config_version":"v05-dataset-config-v1"}'
+        self.config_path.write_bytes(self.config_bytes)
         self.manifest_path = self.root / MANIFEST_RELATIVE_PATH
 
     def tearDown(self) -> None:
@@ -60,7 +65,8 @@ class DatasetReleaseTests(unittest.TestCase):
             "transform_version": "m4-evidence-v1",
             "schema_version": "v05-dataset-v1",
             "annotation_schema_version": ANNOTATION_SCHEMA_VERSION,
-            "config_sha256": "c" * 64,
+            "config_path": CONFIG_RELATIVE_PATH.as_posix(),
+            "config_sha256": hashlib.sha256(self.config_bytes).hexdigest(),
             "guideline_version": "pending-m2-v1",
             "split_version": "pending-m6-v1",
             "evaluator_version": "pending-m6-v1",
@@ -86,6 +92,8 @@ class DatasetReleaseTests(unittest.TestCase):
         self.assertEqual(first.release_key, second.release_key)
         self.assertEqual(first.source_sha256, hashlib.sha256(self.source_bytes).hexdigest())
         self.assertEqual(first.record_schema, "eidos.v05.source-record.v1")
+        self.assertEqual(first.config_path, self.config_path)
+        self.assertEqual(first.config_sha256, hashlib.sha256(self.config_bytes).hexdigest())
         self.assertEqual(first.manifest_sha256, hashlib.sha256(self.manifest_path.read_bytes()).hexdigest())
         self.assertEqual(first.rights.retention, SYNTHETIC_RETENTION)
         self.assertFalse(hasattr(first, "records"))
@@ -129,6 +137,32 @@ class DatasetReleaseTests(unittest.TestCase):
         with self.assertRaises(DatasetReleaseError) as error:
             self.load()
         self.assertEqual(error.exception.code, "ANNOTATION_SCHEMA_VERSION_NOT_SUPPORTED")
+
+    def test_config_checksum_and_path_are_verified_after_rights(self) -> None:
+        manifest = self.manifest()
+        manifest["config_sha256"] = "d" * 64
+        self.write_manifest(manifest)
+        with self.assertRaises(DatasetReleaseError) as checksum_error:
+            self.load()
+        self.assertEqual(checksum_error.exception.code, "CONFIG_CHECKSUM_MISMATCH")
+
+        manifest = self.manifest()
+        manifest["config_path"] = "configs/v04/aggregate-v1.json"
+        self.write_manifest(manifest)
+        with self.assertRaises(DatasetReleaseError) as path_error:
+            self.load()
+        self.assertEqual(path_error.exception.code, "CONFIG_PATH_NOT_ALLOWLISTED")
+
+    def test_config_symlink_is_rejected(self) -> None:
+        outside = self.root / "outside-config.json"
+        outside.write_bytes(self.config_bytes)
+        self.config_path.unlink()
+        self.config_path.symlink_to(outside)
+        self.write_manifest(self.manifest())
+
+        with self.assertRaises(DatasetReleaseError) as error:
+            self.load()
+        self.assertEqual(error.exception.code, "CONFIG_PATH_UNSAFE")
 
     def test_missing_rights_metadata_fails_before_source_read(self) -> None:
         manifest = self.manifest()
@@ -177,6 +211,10 @@ class DatasetReleaseTests(unittest.TestCase):
         })
         self.write_manifest(manifest)
         self.source_path.unlink()
+        outside_config = self.root / "outside-config.json"
+        outside_config.write_bytes(self.config_bytes)
+        self.config_path.unlink()
+        self.config_path.symlink_to(outside_config)
 
         with self.assertRaises(SourceRightsError) as error:
             self.load()
@@ -185,6 +223,8 @@ class DatasetReleaseTests(unittest.TestCase):
 
         self.write_manifest(self.manifest())
         self.source_path.write_bytes(self.source_bytes)
+        self.config_path.unlink()
+        self.config_path.write_bytes(self.config_bytes)
         self.assertEqual(self.load().source_id, SYNTHETIC_SOURCE_ID)
 
     def test_manifest_checksum_tracks_exact_bytes_and_symlink_is_rejected(self) -> None:

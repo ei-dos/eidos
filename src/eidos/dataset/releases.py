@@ -21,19 +21,20 @@ from eidos.dataset.rights import (
 
 
 MANIFEST_RELATIVE_PATH = Path("evals/fixtures/v05-dataset-release-v1.json")
+CONFIG_RELATIVE_PATH = Path("configs/v05/dataset-config-v1.json")
 _SOURCE_RELATIVE_PATH = Path(SYNTHETIC_SOURCE_PATH)
 _MANIFEST_FIELDS = frozenset({
     "manifest_version", "source_id", "release_id", "release_kind", "source_path",
     "source_sha256", "record_schema", "rights_declaration", "attribution",
     "permitted_purpose", "retention", "output_scope", "code_revision",
     "parser_version", "transform_version", "schema_version", "annotation_schema_version",
-    "config_sha256",
+    "config_path", "config_sha256",
     "guideline_version", "split_version", "evaluator_version",
 })
 _CORE_FIELDS = frozenset({
     "manifest_version", "source_id", "release_id", "release_kind", "source_path",
     "source_sha256", "record_schema", "code_revision", "parser_version",
-    "transform_version", "schema_version", "config_sha256", "guideline_version",
+    "transform_version", "schema_version", "config_path", "config_sha256", "guideline_version",
     "split_version", "evaluator_version", "annotation_schema_version",
 })
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
@@ -65,6 +66,7 @@ class DatasetRelease:
     transform_version: str
     schema_version: str
     annotation_schema_version: str
+    config_path: Path
     config_sha256: str
     guideline_version: str
     split_version: str
@@ -118,6 +120,15 @@ def load_dataset_release(
     if manifest["annotation_schema_version"] != ANNOTATION_SCHEMA_VERSION:
         raise DatasetReleaseError("ANNOTATION_SCHEMA_VERSION_NOT_SUPPORTED")
 
+    config_path = _resolve_config_path(root, manifest["config_path"])
+    try:
+        config_bytes = config_path.read_bytes()
+    except OSError:
+        raise DatasetReleaseError("CONFIG_READ_FAILED") from None
+    actual_config_sha256 = hashlib.sha256(config_bytes).hexdigest()
+    if actual_config_sha256 != config_sha256:
+        raise DatasetReleaseError("CONFIG_CHECKSUM_MISMATCH")
+
     source_path = _resolve_synthetic_source(root)
     try:
         source_bytes = source_path.read_bytes()
@@ -147,7 +158,8 @@ def load_dataset_release(
         transform_version=manifest["transform_version"],
         schema_version=manifest["schema_version"],
         annotation_schema_version=manifest["annotation_schema_version"],
-        config_sha256=config_sha256,
+        config_path=config_path,
+        config_sha256=actual_config_sha256,
         guideline_version=manifest["guideline_version"],
         split_version=manifest["split_version"],
         evaluator_version=manifest["evaluator_version"],
@@ -188,6 +200,25 @@ def _resolve_synthetic_source(root: Path) -> Path:
         raise
     except (OSError, RuntimeError, ValueError):
         raise DatasetReleaseError("SOURCE_PATH_UNSAFE") from None
+    return resolved
+
+
+def _resolve_config_path(root: Path, declared_path: object) -> Path:
+    if declared_path != CONFIG_RELATIVE_PATH.as_posix():
+        raise DatasetReleaseError("CONFIG_PATH_NOT_ALLOWLISTED")
+    candidate = root / CONFIG_RELATIVE_PATH
+    try:
+        resolved = candidate.resolve(strict=True)
+        if (
+            candidate.absolute() != resolved
+            or resolved.relative_to(root) != CONFIG_RELATIVE_PATH
+            or not resolved.is_file()
+        ):
+            raise DatasetReleaseError("CONFIG_PATH_UNSAFE")
+    except DatasetReleaseError:
+        raise
+    except (OSError, RuntimeError, ValueError):
+        raise DatasetReleaseError("CONFIG_PATH_UNSAFE") from None
     return resolved
 
 
