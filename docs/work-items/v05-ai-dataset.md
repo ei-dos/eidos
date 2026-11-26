@@ -13,6 +13,8 @@ Build a reproducible, evidence-preserving evaluation-data path and annotation wo
 5. M6 evaluates a versioned, group-split held-out set. Keep expected labels/evidence out of model input. Record example counts and independent source/conversation-group counts by language and mutually exclusive expression type. Only a language×type cell with a 95% Wilson precision lower bound >=0.85 may be described as high-confidence; sparse, dependent, unmeasured, or failing cells remain low-confidence/broader/exploratory. The target of 200 KO + 200 EN examples and two independent annotators plus adjudication is not evidence that the examples or reviewers already exist.
 6. M8 connects only implemented M1–M7 behavior and evidence; it does not waive rights, human annotation, deletion, or evaluation gates.
 
+M2 label semantics: each example represents one atomic expression; separable expressions use separate examples. The mutually exclusive starter labels are emotion, intent, preference, fact, other, and unknown. `fact` means self-reported content, not verified truth. Do not force a priority when types overlap. Positive labels require a validated exact span from a user-authored message. `unknown` means ambiguity or insufficient evidence after context review; it requires the source locator and an explicit reason, may omit a positive evidence span, and any cited ambiguous text remains context-only. Evaluate unknown/abstention separately from substantive expression-type precision cells.
+
 ## Workstream ownership
 
 | Owner | Milestones and exclusive paths | Dependencies | Completion evidence |
