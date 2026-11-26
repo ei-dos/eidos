@@ -26,6 +26,12 @@ class DemoSandboxUrlTests(unittest.TestCase):
 class DemoSandboxResetTests(unittest.TestCase):
     def test_reset_reapplies_migrations_and_leaves_no_application_rows(self):
         database_url = os.environ["EIDOS_DEMO_SANDBOX_TEST_DATABASE_URL"]
+        reset_demo_database(database_url)
+        with psycopg.connect(database_url) as connection:
+            connection.execute(
+                "INSERT INTO tenant_lifecycle_controls (user_id) VALUES (%s)",
+                ("synthetic-demo-reset-tenant",),
+            )
         result = reset_demo_database(database_url)
         self.assertEqual(result["state"], "reset")
         with psycopg.connect(database_url) as connection:
@@ -33,6 +39,10 @@ class DemoSandboxResetTests(unittest.TestCase):
                 "SELECT version FROM eidos_schema_migrations ORDER BY version"
             ).fetchall()]
             self.assertEqual(migration_versions, result["applied_versions"])
+            self.assertEqual(connection.execute(
+                "SELECT count(*) FROM tenant_lifecycle_controls WHERE user_id=%s",
+                ("synthetic-demo-reset-tenant",),
+            ).fetchone()[0], 0)
             tables = connection.execute(
                 """SELECT tablename FROM pg_tables
                    WHERE schemaname='public' AND tablename <> 'eidos_schema_migrations'"""

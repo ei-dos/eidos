@@ -28,6 +28,7 @@ def _validate_demo_database_url(database_url: str) -> None:
 def reset_demo_database(database_url: str) -> dict[str, object]:
     """Clear a dedicated local demo database and apply the current migrations."""
     _validate_demo_database_url(database_url)
+    apply_migrations(database_url)
     with psycopg.connect(database_url) as connection:
         with connection.transaction():
             connection.execute("SELECT pg_advisory_xact_lock(5851005212)")
@@ -41,6 +42,7 @@ def reset_demo_database(database_url: str) -> dict[str, object]:
                     sql.Identifier("public", row[0]) for row in names
                 )
                 connection.execute(sql.SQL("TRUNCATE TABLE {} RESTART IDENTITY CASCADE").format(identifiers))
-            connection.execute("DROP TABLE IF EXISTS eidos_schema_migrations")
-    applied_versions = apply_migrations(database_url)
-    return {"state": "reset", "applied_versions": applied_versions}
+            versions = [row[0] for row in connection.execute(
+                "SELECT version FROM eidos_schema_migrations ORDER BY version"
+            ).fetchall()]
+    return {"state": "reset", "applied_versions": versions}
