@@ -13,13 +13,11 @@ _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 
 class ExpressionType(StrEnum):
-    """Mutually exclusive synthetic coverage labels; select one per example.
+    """Mutually exclusive synthetic coverage labels for one atomic expression.
 
-    Prefer a specific category over ``FACT``: ``EMOTION`` is an expressed
-    affect, ``INTENT`` a goal or plan, ``PREFERENCE`` a like or dislike, and
-    ``FACT`` other personal/contextual statements. ``OTHER`` is in-scope but
-    outside those categories; ``UNKNOWN`` means the evidence is insufficient
-    to decide. These labels describe the expression, not a verified truth.
+    Split separable expressions into distinct examples; no type has priority
+    over another. ``FACT`` means a self-reported fact, not verified truth.
+    ``UNKNOWN`` means evidence is insufficient; model abstention is separate.
     """
 
     EMOTION = "emotion"
@@ -42,12 +40,8 @@ class AdjudicationReviewState(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class SourceEvidence:
-    """Exact source locator; release identity lives in the manifest.
-
-    ``message_ordinal`` is zero-based, offsets are half-open Unicode code-point
-    positions, and ``source_time=None`` means unknown.
-    """
+class SourceLocator:
+    """Source identity locator; release identity lives in the release manifest."""
 
     source_record_id: str
     conversation_group_id: str
@@ -56,10 +50,6 @@ class SourceEvidence:
     message_ordinal: int
     role: str
     source_time: str | None
-    start_offset: int
-    end_offset: int
-    source_text_sha256: str
-    span_sha256: str
 
     def __post_init__(self) -> None:
         for value in (
@@ -75,6 +65,36 @@ class SourceEvidence:
             raise ValueError("EVIDENCE_MESSAGE_ORDINAL_INVALID")
         if self.source_time is not None and not isinstance(self.source_time, str):
             raise ValueError("EVIDENCE_TIME_INVALID")
+
+
+class EvidencePurpose(StrEnum):
+    SUPPORTING = "supporting"
+    CONTEXT_ONLY = "context_only"
+
+
+class UnknownReason(StrEnum):
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    AMBIGUOUS_EXPRESSION = "ambiguous_expression"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceEvidence:
+    """Exact half-open span associated with a locator.
+
+    Offsets count Unicode code points in the exact unnormalized content part.
+    Ambiguous text attached to an unknown label must be ``CONTEXT_ONLY``.
+    """
+
+    locator: SourceLocator
+    start_offset: int
+    end_offset: int
+    source_text_sha256: str
+    span_sha256: str
+    purpose: EvidencePurpose = EvidencePurpose.SUPPORTING
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.locator, SourceLocator):
+            raise ValueError("EVIDENCE_LOCATOR_INVALID")
         if (
             not _is_offset(self.start_offset)
             or not _is_offset(self.end_offset)
@@ -83,6 +103,8 @@ class SourceEvidence:
             raise ValueError("EVIDENCE_SPAN_INVALID")
         if not _valid_sha256(self.source_text_sha256) or not _valid_sha256(self.span_sha256):
             raise ValueError("EVIDENCE_CHECKSUM_INVALID")
+        if not isinstance(self.purpose, EvidencePurpose):
+            raise ValueError("EVIDENCE_PURPOSE_INVALID")
 
     def validate_against(self, source_text: str) -> str:
         """Verify offsets and both checksums against exact unnormalized text."""
@@ -96,6 +118,26 @@ class SourceEvidence:
         ):
             raise ValueError("EVIDENCE_SOURCE_MISMATCH")
         return span
+
+    def verified_against(self, source_text: str) -> VerifiedSourceEvidence:
+        """Return an evidence marker only after exact source text validation."""
+        self.validate_against(source_text)
+        return VerifiedSourceEvidence._from_validated(self)
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class VerifiedSourceEvidence:
+    """Evidence that has been round-tripped against its exact source text."""
+
+    evidence: SourceEvidence
+
+    @classmethod
+    def _from_validated(cls, evidence: SourceEvidence) -> VerifiedSourceEvidence:
+        if not isinstance(evidence, SourceEvidence):
+            raise ValueError("VERIFIED_EVIDENCE_INVALID")
+        instance = object.__new__(cls)
+        object.__setattr__(instance, "evidence", evidence)
+        return instance
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,9 +8,13 @@ from eidos.dataset.contracts import (
     ANNOTATION_SCHEMA_VERSION,
     AdjudicationReviewState,
     AnnotationReviewState,
+    EvidencePurpose,
     ExpressionType,
     ModelInput,
+    SourceLocator,
     SourceEvidence,
+    UnknownReason,
+    VerifiedSourceEvidence,
 )
 from eidos.dataset.labels import (
     Adjudication,
@@ -21,22 +25,43 @@ from eidos.dataset.labels import (
 )
 
 
-def _evidence(text: str = "😀 prefers tea") -> SourceEvidence:
-    start, end = 2, 9
-    span = text[start:end]
-    return SourceEvidence(
+def _locator(role: str = "user") -> SourceLocator:
+    return SourceLocator(
         source_record_id="record-1",
         conversation_group_id="conversation-1",
         message_id="message-1",
         content_part_id="content-1",
         message_ordinal=0,
-        role="user",
+        role=role,
         source_time=None,
+    )
+
+
+def _evidence(
+    text: str = "😀 prefers tea",
+    *,
+    locator: SourceLocator | None = None,
+    purpose: EvidencePurpose = EvidencePurpose.SUPPORTING,
+) -> SourceEvidence:
+    start, end = 2, 9
+    span = text[start:end]
+    return SourceEvidence(
+        locator=locator or _locator(),
         start_offset=start,
         end_offset=end,
         source_text_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         span_sha256=hashlib.sha256(span.encode("utf-8")).hexdigest(),
+        purpose=purpose,
     )
+
+
+def _verified_evidence(
+    text: str = "😀 prefers tea",
+    *,
+    locator: SourceLocator | None = None,
+    purpose: EvidencePurpose = EvidencePurpose.SUPPORTING,
+) -> VerifiedSourceEvidence:
+    return _evidence(text, locator=locator, purpose=purpose).verified_against(text)
 
 
 def _annotation(annotation_id: str, annotator_id: str) -> HumanAnnotation:
@@ -46,8 +71,9 @@ def _annotation(annotation_id: str, annotator_id: str) -> HumanAnnotation:
         annotator_id=annotator_id,
         protocol_version="protocol-v1",
         review_state=AnnotationReviewState.SUBMITTED,
+        source_locator=_locator(),
         expression_type=ExpressionType.PREFERENCE,
-        evidence=_evidence(),
+        evidence=_verified_evidence(),
     )
 
 
@@ -64,24 +90,24 @@ class DatasetContractTests(unittest.TestCase):
         evidence = _evidence(text)
 
         self.assertEqual(evidence.validate_against(text), "prefers")
-        self.assertIsNone(evidence.source_time)
-        self.assertEqual(evidence.message_ordinal, 0)
-        self.assertNotIn("source_release_id", {item.name for item in fields(SourceEvidence)})
+        verified = evidence.verified_against(text)
+        self.assertIsInstance(verified, VerifiedSourceEvidence)
+        self.assertEqual(verified.evidence, evidence)
+        self.assertIsNone(evidence.locator.source_time)
+        self.assertEqual(evidence.locator.message_ordinal, 0)
+        self.assertNotIn("source_release_id", {item.name for item in fields(SourceLocator)})
         with self.assertRaisesRegex(ValueError, "EVIDENCE_SOURCE_MISMATCH"):
             evidence.validate_against("😀 likes tea")
         with self.assertRaisesRegex(ValueError, "EVIDENCE_SPAN_INVALID"):
             SourceEvidence(
-                source_record_id="r", conversation_group_id="c", message_id="m",
-                content_part_id="p", message_ordinal=0, role="user", source_time=None,
+                locator=_locator(),
                 start_offset=0, end_offset=0, source_text_sha256="a" * 64,
                 span_sha256="b" * 64,
             )
         with self.assertRaisesRegex(ValueError, "EVIDENCE_MESSAGE_ORDINAL_INVALID"):
-            SourceEvidence(
+            SourceLocator(
                 source_record_id="r", conversation_group_id="c", message_id="m",
                 content_part_id="p", message_ordinal=-1, role="user", source_time=None,
-                start_offset=0, end_offset=1, source_text_sha256="a" * 64,
-                span_sha256="b" * 64,
             )
 
     def test_model_input_has_no_label_or_evidence_fields(self) -> None:
@@ -108,9 +134,16 @@ class DatasetContractTests(unittest.TestCase):
             model_version="v1", state=CandidateState.ABSTAINED,
             expression_type=None, confidence=None,
         )
+        unknown = MachineCandidate(
+            candidate_id="candidate-unknown", example_id="example-1", model_name="local-test",
+            model_version="v1", state=CandidateState.SUGGESTED,
+            expression_type=ExpressionType.UNKNOWN, confidence=0.5,
+        )
 
         self.assertEqual(suggested.expression_type, ExpressionType.PREFERENCE)
         self.assertIsNone(abstained.expression_type)
+        self.assertEqual(unknown.expression_type, ExpressionType.UNKNOWN)
+        self.assertIs(unknown.state, CandidateState.SUGGESTED)
         self.assertNotIsInstance(suggested, HumanAnnotation)
         with self.assertRaisesRegex(ValueError, "MACHINE_CONFIDENCE_INVALID"):
             MachineCandidate(
@@ -127,6 +160,7 @@ class DatasetContractTests(unittest.TestCase):
             annotation_ids=(first.annotation_id, second.annotation_id),
             adjudicator_id="adjudicator-1", protocol_version="protocol-v1",
             review_state=AdjudicationReviewState.PENDING,
+            source_locator=_locator(),
         )
         validate_independent_adjudication((first, second), pending)
 
@@ -135,7 +169,8 @@ class DatasetContractTests(unittest.TestCase):
             annotation_ids=(first.annotation_id, second.annotation_id),
             adjudicator_id="adjudicator-1", protocol_version="protocol-v1",
             review_state=AdjudicationReviewState.RESOLVED,
-            expression_type=ExpressionType.PREFERENCE, evidence=_evidence(),
+            source_locator=_locator(),
+            expression_type=ExpressionType.PREFERENCE, evidence=_verified_evidence(),
         )
         validate_independent_adjudication((first, second), resolved)
         self.assertEqual(first.expression_type, ExpressionType.PREFERENCE)
@@ -149,6 +184,7 @@ class DatasetContractTests(unittest.TestCase):
             annotation_ids=(first.annotation_id, second.annotation_id),
             adjudicator_id="adjudicator-1", protocol_version="protocol-v1",
             review_state=AdjudicationReviewState.PENDING,
+            source_locator=_locator(),
         )
 
         with self.assertRaisesRegex(ValueError, "ADJUDICATION_REVIEW_MISMATCH"):
@@ -159,13 +195,107 @@ class DatasetContractTests(unittest.TestCase):
             HumanAnnotation(
                 annotation_id="annotation-1", example_id="example-1", annotator_id="annotator-1",
                 protocol_version="protocol-v1", review_state=AnnotationReviewState.SUBMITTED,
+                source_locator=_locator(),
             )
         with self.assertRaisesRegex(ValueError, "RESOLVED_ADJUDICATION_INCOMPLETE"):
             Adjudication(
                 adjudication_id="adjudication-1", example_id="example-1",
                 annotation_ids=("annotation-1", "annotation-2"), adjudicator_id="adjudicator-1",
                 protocol_version="protocol-v1", review_state=AdjudicationReviewState.RESOLVED,
+                source_locator=_locator(),
             )
+
+    def test_unknown_requires_locator_and_reason_but_not_positive_span(self) -> None:
+        unknown = HumanAnnotation(
+            annotation_id="annotation-unknown", example_id="example-unknown",
+            annotator_id="annotator-1", protocol_version="protocol-v1",
+            review_state=AnnotationReviewState.SUBMITTED, source_locator=_locator("assistant"),
+            expression_type=ExpressionType.UNKNOWN,
+            unknown_reason=UnknownReason.INSUFFICIENT_EVIDENCE,
+        )
+        self.assertIsNone(unknown.evidence)
+
+        with self.assertRaisesRegex(ValueError, "UNKNOWN_REASON_REQUIRED"):
+            HumanAnnotation(
+                annotation_id="annotation-no-reason", example_id="example-unknown",
+                annotator_id="annotator-1", protocol_version="protocol-v1",
+                review_state=AnnotationReviewState.SUBMITTED, source_locator=_locator(),
+                expression_type=ExpressionType.UNKNOWN,
+            )
+
+    def test_ambiguous_unknown_text_is_context_only(self) -> None:
+        locator = _locator()
+        context_only = HumanAnnotation(
+            annotation_id="annotation-context", example_id="example-unknown",
+            annotator_id="annotator-1", protocol_version="protocol-v1",
+            review_state=AnnotationReviewState.SUBMITTED, source_locator=locator,
+            expression_type=ExpressionType.UNKNOWN,
+            evidence=_verified_evidence(locator=locator, purpose=EvidencePurpose.CONTEXT_ONLY),
+            unknown_reason=UnknownReason.AMBIGUOUS_EXPRESSION,
+        )
+        self.assertIs(context_only.evidence.evidence.purpose, EvidencePurpose.CONTEXT_ONLY)
+
+        with self.assertRaisesRegex(ValueError, "UNKNOWN_EVIDENCE_MUST_BE_CONTEXT_ONLY"):
+            HumanAnnotation(
+                annotation_id="annotation-supporting", example_id="example-unknown",
+                annotator_id="annotator-1", protocol_version="protocol-v1",
+                review_state=AnnotationReviewState.SUBMITTED, source_locator=locator,
+                expression_type=ExpressionType.UNKNOWN, evidence=_verified_evidence(locator=locator),
+                unknown_reason=UnknownReason.AMBIGUOUS_EXPRESSION,
+            )
+
+    def test_positive_labels_require_exact_supporting_user_evidence(self) -> None:
+        assistant_locator = _locator("assistant")
+        with self.assertRaisesRegex(ValueError, "POSITIVE_EVIDENCE_MUST_BE_USER_AUTHORED"):
+            HumanAnnotation(
+                annotation_id="annotation-assistant", example_id="example-1",
+                annotator_id="annotator-1", protocol_version="protocol-v1",
+                review_state=AnnotationReviewState.SUBMITTED,
+                source_locator=assistant_locator, expression_type=ExpressionType.FACT,
+                evidence=_verified_evidence(locator=assistant_locator),
+            )
+
+        with self.assertRaisesRegex(ValueError, "ANNOTATION_EVIDENCE_INVALID"):
+            HumanAnnotation(
+                annotation_id="annotation-unverified", example_id="example-1",
+                annotator_id="annotator-1", protocol_version="protocol-v1",
+                review_state=AnnotationReviewState.SUBMITTED, source_locator=_locator(),
+                expression_type=ExpressionType.FACT, evidence=_evidence(),
+            )
+
+        with self.assertRaisesRegex(ValueError, "POSITIVE_EVIDENCE_MUST_SUPPORT_LABEL"):
+            HumanAnnotation(
+                annotation_id="annotation-context", example_id="example-1",
+                annotator_id="annotator-1", protocol_version="protocol-v1",
+                review_state=AnnotationReviewState.SUBMITTED, source_locator=_locator(),
+                expression_type=ExpressionType.FACT,
+                evidence=_verified_evidence(purpose=EvidencePurpose.CONTEXT_ONLY),
+            )
+
+    def test_resolved_adjudication_enforces_user_authored_evidence(self) -> None:
+        assistant_locator = _locator("assistant")
+        with self.assertRaisesRegex(ValueError, "POSITIVE_EVIDENCE_MUST_BE_USER_AUTHORED"):
+            Adjudication(
+                adjudication_id="adjudication-assistant", example_id="example-1",
+                annotation_ids=("annotation-1", "annotation-2"),
+                adjudicator_id="adjudicator-1", protocol_version="protocol-v1",
+                review_state=AdjudicationReviewState.RESOLVED,
+                source_locator=assistant_locator, expression_type=ExpressionType.INTENT,
+                evidence=_verified_evidence(locator=assistant_locator),
+            )
+
+    def test_unknown_adjudication_uses_reason_and_locator_without_positive_span(self) -> None:
+        decision = Adjudication(
+            adjudication_id="adjudication-unknown", example_id="example-unknown",
+            annotation_ids=("annotation-1", "annotation-2"),
+            adjudicator_id="adjudicator-1", protocol_version="protocol-v1",
+            review_state=AdjudicationReviewState.RESOLVED,
+            source_locator=_locator("assistant"), expression_type=ExpressionType.UNKNOWN,
+            unknown_reason=UnknownReason.AMBIGUOUS_EXPRESSION,
+        )
+
+        self.assertIsNone(decision.evidence)
+        self.assertIs(decision.expression_type, ExpressionType.UNKNOWN)
 
 
 if __name__ == "__main__":

@@ -9,8 +9,12 @@ import math
 from eidos.dataset.contracts import (
     AdjudicationReviewState,
     AnnotationReviewState,
+    EvidencePurpose,
     ExpressionType,
+    SourceLocator,
     SourceEvidence,
+    UnknownReason,
+    VerifiedSourceEvidence,
 )
 
 
@@ -64,8 +68,10 @@ class HumanAnnotation:
     annotator_id: str
     protocol_version: str
     review_state: AnnotationReviewState
+    source_locator: SourceLocator
     expression_type: ExpressionType | None = None
-    evidence: SourceEvidence | None = None
+    evidence: VerifiedSourceEvidence | None = None
+    unknown_reason: UnknownReason | None = None
 
     def __post_init__(self) -> None:
         for value in (self.annotation_id, self.example_id, self.annotator_id, self.protocol_version):
@@ -73,14 +79,21 @@ class HumanAnnotation:
                 raise ValueError("ANNOTATION_METADATA_INVALID")
         if not isinstance(self.review_state, AnnotationReviewState):
             raise ValueError("ANNOTATION_REVIEW_STATE_INVALID")
+        if not isinstance(self.source_locator, SourceLocator):
+            raise ValueError("ANNOTATION_LOCATOR_REQUIRED")
         if self.expression_type is not None and not isinstance(self.expression_type, ExpressionType):
             raise ValueError("ANNOTATION_LABEL_INVALID")
-        if self.evidence is not None and not isinstance(self.evidence, SourceEvidence):
+        if self.evidence is not None and not isinstance(self.evidence, VerifiedSourceEvidence):
             raise ValueError("ANNOTATION_EVIDENCE_INVALID")
-        if self.review_state is AnnotationReviewState.SUBMITTED and (
-            self.expression_type is None or self.evidence is None
-        ):
-            raise ValueError("SUBMITTED_ANNOTATION_INCOMPLETE")
+        if self.unknown_reason is not None and not isinstance(self.unknown_reason, UnknownReason):
+            raise ValueError("ANNOTATION_UNKNOWN_REASON_INVALID")
+        if self.evidence is not None and self.evidence.evidence.locator != self.source_locator:
+            raise ValueError("ANNOTATION_EVIDENCE_LOCATOR_MISMATCH")
+        if self.review_state is AnnotationReviewState.SUBMITTED:
+            _validate_labeled_outcome(
+                self.expression_type, self.source_locator, self.evidence, self.unknown_reason,
+                "SUBMITTED_ANNOTATION_INCOMPLETE",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,8 +106,10 @@ class Adjudication:
     adjudicator_id: str
     protocol_version: str
     review_state: AdjudicationReviewState
+    source_locator: SourceLocator
     expression_type: ExpressionType | None = None
-    evidence: SourceEvidence | None = None
+    evidence: VerifiedSourceEvidence | None = None
+    unknown_reason: UnknownReason | None = None
 
     def __post_init__(self) -> None:
         for value in (self.adjudication_id, self.example_id, self.adjudicator_id, self.protocol_version):
@@ -109,15 +124,24 @@ class Adjudication:
             raise ValueError("ADJUDICATION_ANNOTATIONS_INVALID")
         if not isinstance(self.review_state, AdjudicationReviewState):
             raise ValueError("ADJUDICATION_REVIEW_STATE_INVALID")
+        if not isinstance(self.source_locator, SourceLocator):
+            raise ValueError("ADJUDICATION_LOCATOR_REQUIRED")
         if self.expression_type is not None and not isinstance(self.expression_type, ExpressionType):
             raise ValueError("ADJUDICATION_LABEL_INVALID")
-        if self.evidence is not None and not isinstance(self.evidence, SourceEvidence):
+        if self.evidence is not None and not isinstance(self.evidence, VerifiedSourceEvidence):
             raise ValueError("ADJUDICATION_EVIDENCE_INVALID")
+        if self.unknown_reason is not None and not isinstance(self.unknown_reason, UnknownReason):
+            raise ValueError("ADJUDICATION_UNKNOWN_REASON_INVALID")
+        if self.evidence is not None and self.evidence.evidence.locator != self.source_locator:
+            raise ValueError("ADJUDICATION_EVIDENCE_LOCATOR_MISMATCH")
         if self.review_state is AdjudicationReviewState.PENDING:
-            if self.expression_type is not None or self.evidence is not None:
+            if self.expression_type is not None or self.evidence is not None or self.unknown_reason is not None:
                 raise ValueError("PENDING_ADJUDICATION_HAS_OUTCOME")
-        elif self.expression_type is None or self.evidence is None:
-            raise ValueError("RESOLVED_ADJUDICATION_INCOMPLETE")
+        else:
+            _validate_labeled_outcome(
+                self.expression_type, self.source_locator, self.evidence, self.unknown_reason,
+                "RESOLVED_ADJUDICATION_INCOMPLETE",
+            )
 
 
 def validate_independent_adjudication(
@@ -142,3 +166,28 @@ def validate_independent_adjudication(
         or adjudication.annotation_ids != (first.annotation_id, second.annotation_id)
     ):
         raise ValueError("ADJUDICATION_REVIEW_MISMATCH")
+
+
+def _validate_labeled_outcome(
+    expression_type: ExpressionType | None,
+    source_locator: SourceLocator,
+    evidence: VerifiedSourceEvidence | None,
+    unknown_reason: UnknownReason | None,
+    incomplete_error: str,
+) -> None:
+    if expression_type is None:
+        raise ValueError(incomplete_error)
+    if expression_type is ExpressionType.UNKNOWN:
+        if unknown_reason is None:
+            raise ValueError("UNKNOWN_REASON_REQUIRED")
+        if evidence is not None and evidence.evidence.purpose is not EvidencePurpose.CONTEXT_ONLY:
+            raise ValueError("UNKNOWN_EVIDENCE_MUST_BE_CONTEXT_ONLY")
+        return
+    if unknown_reason is not None:
+        raise ValueError("UNKNOWN_REASON_ON_POSITIVE_LABEL")
+    if evidence is None:
+        raise ValueError(incomplete_error)
+    if evidence.evidence.purpose is not EvidencePurpose.SUPPORTING:
+        raise ValueError("POSITIVE_EVIDENCE_MUST_SUPPORT_LABEL")
+    if source_locator.role != "user":
+        raise ValueError("POSITIVE_EVIDENCE_MUST_BE_USER_AUTHORED")
