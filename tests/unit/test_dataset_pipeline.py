@@ -10,7 +10,11 @@ import unittest
 from unittest.mock import patch
 
 from eidos.dataset import pipeline
-from eidos.dataset.releases import CONFIG_RELATIVE_PATH
+from eidos.dataset.releases import (
+    CONFIG_RELATIVE_PATH,
+    GUIDELINE_RELATIVE_PATH,
+    REGISTRY_RELATIVE_PATH,
+)
 from eidos.dataset.rights import (
     SYNTHETIC_ATTRIBUTION,
     SYNTHETIC_OUTPUT_SCOPE,
@@ -21,6 +25,9 @@ from eidos.dataset.rights import (
 )
 from eidos.dataset.sources import SourceValidationError
 from eidos.dataset.contracts import ANNOTATION_SCHEMA_VERSION
+
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 class DatasetPipelineTests(unittest.TestCase):
@@ -35,6 +42,14 @@ class DatasetPipelineTests(unittest.TestCase):
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
         self.config_bytes = b'{"dataset_config_version":"v05-dataset-config-v1"}'
         self.config_path.write_bytes(self.config_bytes)
+        self.registry_path = self.root / REGISTRY_RELATIVE_PATH
+        self.registry_path.parent.mkdir(parents=True, exist_ok=True)
+        self.registry_bytes = (REPOSITORY_ROOT / REGISTRY_RELATIVE_PATH).read_bytes()
+        self.registry_path.write_bytes(self.registry_bytes)
+        self.guideline_path = self.root / GUIDELINE_RELATIVE_PATH
+        self.guideline_path.parent.mkdir(parents=True, exist_ok=True)
+        self.guideline_bytes = (REPOSITORY_ROOT / GUIDELINE_RELATIVE_PATH).read_bytes()
+        self.guideline_path.write_bytes(self.guideline_bytes)
         self.source_bytes = self._source_bytes()
         self.source_path.write_bytes(self.source_bytes)
         self.manifest_path.write_text(
@@ -85,6 +100,10 @@ class DatasetPipelineTests(unittest.TestCase):
             "annotation_schema_version": ANNOTATION_SCHEMA_VERSION,
             "config_path": CONFIG_RELATIVE_PATH.as_posix(),
             "config_sha256": hashlib.sha256(self.config_bytes).hexdigest(),
+            "registry_path": REGISTRY_RELATIVE_PATH.as_posix(),
+            "registry_sha256": hashlib.sha256(self.registry_bytes).hexdigest(),
+            "guideline_path": GUIDELINE_RELATIVE_PATH.as_posix(),
+            "guideline_sha256": hashlib.sha256(self.guideline_bytes).hexdigest(),
             "guideline_version": "pending-m2-v1",
             "split_version": "pending-m6-v1",
             "evaluator_version": "pending-m6-v1",
