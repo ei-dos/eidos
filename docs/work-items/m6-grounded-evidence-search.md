@@ -19,7 +19,7 @@ Input is an authenticated tenant ID, one source import ID, a lexical question, a
 
 ## Failure states
 
-Abstain for unsupported queries, missing/invalid direct evidence, conflicting matching claims, and a time request whose source-message time is unknown. Invalid filter syntax is rejected with a stable validation error.
+Abstain for unsupported queries, missing/invalid direct evidence, conflicting matching claims, and a time request whose source-message timestamp is unknown. Do not substitute text-derived event time or import processing time for source-message time. Invalid filter syntax is rejected with a stable validation error.
 
 ## Acceptance evidence
 
@@ -42,6 +42,6 @@ Supported: What do I enjoy? returns the stored claim with the exact user span.
 
 Unsupported: What do I dislike? abstains when no matching evidence exists.
 
-Unknown time: When did I enjoy morning walks? abstains when the source-message event time is unknown; import processing time is never substituted.
+Unknown time: When did I enjoy morning walks? abstains when the source-message timestamp is unknown; text-derived event time and import processing time are never substituted.
 
 Conflicting: two matching but different claims abstain rather than choosing one.

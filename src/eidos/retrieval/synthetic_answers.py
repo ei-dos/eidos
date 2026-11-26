@@ -11,7 +11,9 @@ from typing import Any, Protocol
 class CandidateRepository(Protocol):
     """Tenant-scoped read interface implemented by canonical storage."""
 
-    def list_candidate_exploration_records(self, user_id: str) -> list[dict[str, Any]]: ...
+    def list_candidate_exploration_records_for_import(
+        self, user_id: str, source_import_id: str
+    ) -> list[dict[str, Any]]: ...
 
 
 _TOKEN = re.compile(r"[a-z0-9]+", re.IGNORECASE)
@@ -46,7 +48,9 @@ def answer_synthetic_fixture(
     if lower_bound and upper_bound and lower_bound > upper_bound:
         raise ValueError("INVALID_TIME_RANGE")
 
-    rows = repository.list_candidate_exploration_records(user_id)
+    rows = repository.list_candidate_exploration_records_for_import(
+        user_id, source_import_id
+    )
     within_import = [
         row for row in rows
         if isinstance(row, Mapping)
@@ -72,7 +76,7 @@ def answer_synthetic_fixture(
             continue
         if not _matches_query(candidate, query_terms, exact_text):
             continue
-        event_day = _event_day(source_message.get("event_time"))
+        event_day = _event_day(source_message.get("source_message_time"))
         if time_requested:
             if event_day is None:
                 unknown_time_match = True
@@ -125,6 +129,7 @@ def _validated_evidence(
             or evidence.get("attribution_status") != "direct_evidence"
             or evidence.get("label_verification") != "verified"
             or evidence.get("observation_candidate_id") != candidate.get("observation_candidate_id")
+            or evidence.get("source_import_id") != candidate.get("source_import_id")
         ):
             continue
         for message in row.get("source_messages", ()):

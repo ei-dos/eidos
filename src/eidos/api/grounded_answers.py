@@ -12,7 +12,9 @@ from eidos.retrieval import answer_synthetic_fixture
 class GroundedAnswerRepository(Protocol):
     """Tenant-scoped candidate exploration records used by retrieval."""
 
-    def list_candidate_exploration_records(self, user_id: str) -> list[dict[str, Any]]: ...
+    def list_candidate_exploration_records_for_import(
+        self, user_id: str, source_import_id: str
+    ) -> list[dict[str, Any]]: ...
 
 
 class GroundedAnswerApplication:

@@ -58,8 +58,13 @@ class FakeRepository:
     def __init__(self, records: list[dict]) -> None:
         self.records = records
 
-    def list_candidate_exploration_records(self, _user_id: str) -> list[dict]:
-        return self.records
+    def list_candidate_exploration_records_for_import(
+        self, _user_id: str, source_import_id: str
+    ) -> list[dict]:
+        return [
+            item for item in self.records
+            if item["candidate"]["source_import_id"] == source_import_id
+        ]
 
 
 class SyntheticAnswerTests(unittest.TestCase):
@@ -79,7 +84,9 @@ class SyntheticAnswerTests(unittest.TestCase):
         self.assertEqual(result["source_import_id"], "import-1")
 
     def test_unknown_time_and_unsupported_query_abstain(self):
-        repository = FakeRepository([record()])
+        repository = FakeRepository([
+            record(event_time={"kind": "date", "start": "2026-01-01"}),
+        ])
 
         timed = answer_synthetic_fixture(
             repository, "tenant-1", "import-1", "When did I enjoy morning walks?"

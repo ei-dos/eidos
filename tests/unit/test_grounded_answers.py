@@ -11,7 +11,9 @@ class FakeRepository:
     def __init__(self) -> None:
         self.user_ids: list[str] = []
 
-    def list_candidate_exploration_records(self, user_id: str) -> list[dict]:
+    def list_candidate_exploration_records_for_import(
+        self, user_id: str, _source_import_id: str
+    ) -> list[dict]:
         self.user_ids.append(user_id)
         return []
 
