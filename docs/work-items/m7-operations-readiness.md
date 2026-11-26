@@ -1,6 +1,19 @@
 # M7 service operations readiness
 
-**Status:** In progress; M7 is not complete.
+**Status:** v0.1 isolated synthetic-demo operations are in progress. Production service-operations readiness remains incomplete.
+
+## v0.1 scope boundary
+
+The versioned roadmap defines M7 in v0.1 as isolated local operations for the synthetic demo: reproduce the fixture flow in a fresh local environment, inspect safe status/error output, reset the dedicated demo database, and rerun without residual application rows. This is tracked in [the v0.1 synthetic demo runbook](../runbooks/v0.1-synthetic-demo-operations.md).
+
+The production authentication, provider purge, backup/restore, SLO, cost, and pilot items below are not part of the v0.1 demo gate and are not satisfied by local synthetic-demo operations. Keep their evidence gates open for a later release scope.
+
+### v0.1 implementation evidence
+
+- The local CLI supports synthetic fixture injection, content-free status inspection, and guarded reset. All commands reject remote targets, non-demo database names, libpq service indirection, and non-loopback host addresses.
+- On 2026-11-26, the focused local PostgreSQL run on disposable database eidos_demo_m7_sandbox_check returned completed after injection; reset returned migration versions 001–016; status immediately after reset returned not_found; re-injection and status returned completed again.
+- Focused checks: demo reset test passed with 6 unsafe-target refusal subtests; demo CLI tests passed (6); git diff --check passed. No source text, evidence quotes, or exception strings appeared in CLI output.
+- This evidence proves only the local synthetic demo path. It does not close any production-readiness item below.
 
 ## Approved gates and current readiness
 
