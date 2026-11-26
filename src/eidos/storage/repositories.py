@@ -3578,8 +3578,12 @@ class CanonicalStorage:
             if remaining:
                 return False
             # Core v1 foreign keys are restrictive, not cascading. Purge in
-            # dependency order in this transaction; retain only the control epoch.
+            # dependency order in this transaction; remove derived selection
+            # state while retaining the tenant lifecycle fence.
             for table in (
+                "tenant_aggregation_outbox", "tenant_aggregation_snapshots",
+                "tenant_import_selection_members", "tenant_import_selection_requests",
+                "tenant_import_selections",
                 "user_annotation_evidence_spans", "user_annotations", "evidence_spans",
                 "observation_candidates", "extraction_run_leases", "extraction_run_inputs",
                 "extraction_runs", "message_source_time_sidecars", "message_content_parts",
