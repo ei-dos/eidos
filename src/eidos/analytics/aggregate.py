@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 TRANSFORM_VERSION = "v04-aggregate-1"
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 _DIMENSIONS = ("role", "locale", "time_status")
-_ROLE_BUCKETS = frozenset({"user", "assistant", "system", "developer", "unknown"})
+_ROLE_BUCKETS = frozenset({"user", "assistant", "system", "developer", "tool", "unknown"})
 _TIME_BUCKETS = frozenset({"known", "unknown"})
 
 
