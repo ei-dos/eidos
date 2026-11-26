@@ -43,6 +43,7 @@ Write to an isolated attempt staging directory, validate schema/count/lineage an
 - Quality checks: required fields/types, no nulls in required provenance/aggregate columns, unique aggregate keys, bucket counts sum to each dimension denominator, source-to-output count reconciliation, exact manifest/checksum/run-key lineage, and identical logical output on replay.
 - Errors and status contain rule/code/release/version metadata only, never source record fields.
 - The local read-only screen displays only aggregate rows, denominator, source/release version, checksum, and limitations. Filters are limited to dimensions actually present. Missing dimensions are shown as unavailable. No raw text, individual rows, or inferred cohort claims.
+- Local API is loopback-bound and read-only: `GET /api/v04/analytics` returns `schema_version`, `latest_attempt` (attempt ID, run key, state, timestamps, safe error code), `available_artifacts` (release ID, run key, schema/transform/engine versions, Parquet checksum, row count, dimensions, publication time), and an optional selected artifact containing only aggregate rows and denominator. An optional `run_key` query selects one validated version. Latest attempt and latest successful artifact remain separate; a failed attempt never hides or replaces prior success.
 - v0.4 local acceptance can complete with M7 cloud scope recorded as deferred/not run. Do not claim cloud spend or cleanup evidence.
 
 ## Ownership and integration
@@ -53,7 +54,7 @@ Write to an isolated attempt staging directory, validate schema/count/lineage an
 | slave03 | `src/eidos/analytics/release.py`, `evals/fixtures/v04-analytics-release-v1.json`, `tests/unit/test_analytics_release.py` | Synthetic-only manifest loader and allowlist validation | slave07 reviews; contract above |
 | slave04 | `src/eidos/analytics/artifacts.py`, `tests/unit/test_analytics_artifacts.py` | Staging, validation, immutable publication, latest-success pointer | CTO reviews; contract above |
 | slave07 | `src/eidos/analytics/quality.py`, `tests/unit/test_analytics_quality.py` | Focused schema, count, uniqueness and lineage checks | slave03 reviews; contract above |
-| slave06 | `prototypes/v04/` | Read-only aggregate exploration UI after response shape is frozen | CTO reviews |
+| slave06 | `prototypes/v04/` | Read-only aggregate exploration UI against the API shape above | CTO reviews |
 | slave08 | No initial implementation slice | Specific privacy/output review only if a concrete risk remains | CTO assigns narrowly |
 
 All slices start in isolated worktrees from the contract commit. The aggregate schema, orchestration, API, tests, and runbook remain CTO-owned. Integrate compatible slices into one v0.4 PR.
