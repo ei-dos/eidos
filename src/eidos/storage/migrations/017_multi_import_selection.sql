@@ -71,10 +71,9 @@ BEGIN
 END $$;
 
 CREATE FUNCTION eidos_auto_include_terminal_import() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-    new_selection_version bigint;
-    new_snapshot_version bigint;
-    selected_ids uuid[];
+DECLARE new_selection_version bigint;
+DECLARE new_snapshot_version bigint;
+DECLARE selected_ids uuid[];
 BEGIN
     IF NEW.status NOT IN ('completed', 'completed_with_errors')
        OR OLD.status IS DISTINCT FROM 'processing'
@@ -135,11 +134,10 @@ CREATE TRIGGER source_import_auto_include_terminal
     FOR EACH ROW EXECUTE FUNCTION eidos_auto_include_terminal_import();
 
 CREATE FUNCTION eidos_fence_deleting_import_from_selection() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-    new_selection_version bigint;
-    new_snapshot_version bigint;
-    selected_ids uuid[];
-    member_removed boolean;
+DECLARE new_selection_version bigint;
+DECLARE new_snapshot_version bigint;
+DECLARE selected_ids uuid[];
+DECLARE member_removed boolean;
 BEGIN
     IF NEW.status NOT IN ('deletion_pending', 'deleted')
        OR OLD.status IS NOT DISTINCT FROM NEW.status THEN
