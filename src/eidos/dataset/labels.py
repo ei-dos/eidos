@@ -13,7 +13,6 @@ from eidos.dataset.contracts import (
     ExpressionType,
     SourceLocator,
     SourceEvidence,
-    UnknownReason,
     VerifiedSourceEvidence,
 )
 
@@ -24,6 +23,7 @@ class CandidateState(StrEnum):
 
 
 _MAX_CONCEPT_ID_LENGTH = 512
+_MAX_UNKNOWN_REASON_LENGTH = 512
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +74,7 @@ class HumanAnnotation:
     source_locator: SourceLocator
     expression_type: ExpressionType | None = None
     evidence: VerifiedSourceEvidence | None = None
-    unknown_reason: UnknownReason | None = None
+    unknown_reason: str | None = None
 
     def __post_init__(self) -> None:
         for value in (self.annotation_id, self.example_id, self.annotator_id, self.protocol_version):
@@ -88,8 +88,7 @@ class HumanAnnotation:
             raise ValueError("ANNOTATION_LABEL_INVALID")
         if self.evidence is not None and not isinstance(self.evidence, VerifiedSourceEvidence):
             raise ValueError("ANNOTATION_EVIDENCE_INVALID")
-        if self.unknown_reason is not None and not isinstance(self.unknown_reason, UnknownReason):
-            raise ValueError("ANNOTATION_UNKNOWN_REASON_INVALID")
+        _validate_unknown_reason(self.unknown_reason, "ANNOTATION_UNKNOWN_REASON_INVALID")
         if self.evidence is not None and self.evidence.evidence.locator != self.source_locator:
             raise ValueError("ANNOTATION_EVIDENCE_LOCATOR_MISMATCH")
         if self.review_state is AnnotationReviewState.SUBMITTED:
@@ -112,7 +111,7 @@ class Adjudication:
     source_locator: SourceLocator
     expression_type: ExpressionType | None = None
     evidence: VerifiedSourceEvidence | None = None
-    unknown_reason: UnknownReason | None = None
+    unknown_reason: str | None = None
 
     def __post_init__(self) -> None:
         for value in (self.adjudication_id, self.example_id, self.adjudicator_id, self.protocol_version):
@@ -133,8 +132,7 @@ class Adjudication:
             raise ValueError("ADJUDICATION_LABEL_INVALID")
         if self.evidence is not None and not isinstance(self.evidence, VerifiedSourceEvidence):
             raise ValueError("ADJUDICATION_EVIDENCE_INVALID")
-        if self.unknown_reason is not None and not isinstance(self.unknown_reason, UnknownReason):
-            raise ValueError("ADJUDICATION_UNKNOWN_REASON_INVALID")
+        _validate_unknown_reason(self.unknown_reason, "ADJUDICATION_UNKNOWN_REASON_INVALID")
         if self.evidence is not None and self.evidence.evidence.locator != self.source_locator:
             raise ValueError("ADJUDICATION_EVIDENCE_LOCATOR_MISMATCH")
         if self.review_state is AdjudicationReviewState.PENDING:
@@ -160,7 +158,7 @@ class MappingJudgment:
     guideline_version: str
     expected_concept_id: str | None
     evidence: VerifiedSourceEvidence | None = None
-    unknown_reason: UnknownReason | None = None
+    unknown_reason: str | None = None
 
     def __post_init__(self) -> None:
         _validate_mapping_metadata(
@@ -188,7 +186,7 @@ class MappingAdjudication:
     guideline_version: str
     expected_concept_id: str | None = None
     evidence: VerifiedSourceEvidence | None = None
-    unknown_reason: UnknownReason | None = None
+    unknown_reason: str | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -274,7 +272,7 @@ def _validate_labeled_outcome(
     expression_type: ExpressionType | None,
     source_locator: SourceLocator,
     evidence: VerifiedSourceEvidence | None,
-    unknown_reason: UnknownReason | None,
+    unknown_reason: str | None,
     incomplete_error: str,
 ) -> None:
     if expression_type is None:
@@ -318,7 +316,7 @@ def _validate_mapping_outcome(
     expected_concept_id: str | None,
     source_locator: SourceLocator,
     evidence: VerifiedSourceEvidence | None,
-    unknown_reason: UnknownReason | None,
+    unknown_reason: str | None,
     *,
     required: bool,
 ) -> None:
@@ -326,8 +324,7 @@ def _validate_mapping_outcome(
         raise ValueError("MAPPING_JUDGMENT_EVIDENCE_INVALID")
     if evidence is not None and evidence.evidence.locator != source_locator:
         raise ValueError("MAPPING_JUDGMENT_EVIDENCE_LOCATOR_MISMATCH")
-    if unknown_reason is not None and not isinstance(unknown_reason, UnknownReason):
-        raise ValueError("MAPPING_JUDGMENT_UNKNOWN_REASON_INVALID")
+    _validate_unknown_reason(unknown_reason, "MAPPING_JUDGMENT_UNKNOWN_REASON_INVALID")
     if expected_concept_id is None:
         if not required and unknown_reason is None and evidence is None:
             return
@@ -352,3 +349,12 @@ def _validate_mapping_outcome(
         raise ValueError("MAPPING_POSITIVE_EVIDENCE_MUST_SUPPORT")
     if source_locator.role != "user":
         raise ValueError("MAPPING_POSITIVE_EVIDENCE_MUST_BE_USER_AUTHORED")
+
+
+def _validate_unknown_reason(reason: str | None, error_code: str) -> None:
+    if reason is not None and (
+        not isinstance(reason, str)
+        or not reason.strip()
+        or len(reason) > _MAX_UNKNOWN_REASON_LENGTH
+    ):
+        raise ValueError(error_code)

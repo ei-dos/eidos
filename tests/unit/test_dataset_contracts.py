@@ -116,7 +116,7 @@ def _mapping_judgment(
 
 class DatasetContractTests(unittest.TestCase):
     def test_expression_types_are_small_exclusive_and_include_unknown_other(self) -> None:
-        self.assertEqual(ANNOTATION_SCHEMA_VERSION, "v05-annotation-v2")
+        self.assertEqual(ANNOTATION_SCHEMA_VERSION, "v05-annotation-v3")
         self.assertEqual(
             {item.value for item in ExpressionType},
             {"emotion", "intent", "preference", "fact", "other", "unknown"},
@@ -287,6 +287,25 @@ class DatasetContractTests(unittest.TestCase):
                 expression_type=ExpressionType.UNKNOWN,
             )
 
+        custom_reason = HumanAnnotation(
+            annotation_id="annotation-custom-reason", example_id="example-unknown",
+            annotator_id="annotator-1", protocol_version="protocol-v1",
+            review_state=AnnotationReviewState.SUBMITTED, source_locator=_locator(),
+            expression_type=ExpressionType.UNKNOWN,
+            unknown_reason="The short message does not identify the subject.",
+        )
+        self.assertEqual(custom_reason.unknown_reason, "The short message does not identify the subject.")
+
+        for blank_reason in ("", "  \t\n"):
+            with self.subTest(reason=repr(blank_reason)):
+                with self.assertRaisesRegex(ValueError, "ANNOTATION_UNKNOWN_REASON_INVALID"):
+                    HumanAnnotation(
+                        annotation_id="annotation-blank-reason", example_id="example-unknown",
+                        annotator_id="annotator-1", protocol_version="protocol-v1",
+                        review_state=AnnotationReviewState.SUBMITTED, source_locator=_locator(),
+                        expression_type=ExpressionType.UNKNOWN, unknown_reason=blank_reason,
+                    )
+
     def test_ambiguous_unknown_text_is_context_only(self) -> None:
         locator = _locator()
         context_only = HumanAnnotation(
@@ -400,6 +419,20 @@ class DatasetContractTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "MAPPING_UNKNOWN_REASON_REQUIRED"):
             _mapping_judgment("mapping-no-reason", "annotator-1", expected_concept_id=None)
+
+        custom_reason = _mapping_judgment(
+            "mapping-custom-reason", "annotator-1", expected_concept_id=None,
+            unknown_reason="The utterance is too vague to map.",
+        )
+        self.assertEqual(custom_reason.unknown_reason, "The utterance is too vague to map.")
+
+        for blank_reason in ("", " \t"):
+            with self.subTest(reason=repr(blank_reason)):
+                with self.assertRaisesRegex(ValueError, "MAPPING_JUDGMENT_UNKNOWN_REASON_INVALID"):
+                    _mapping_judgment(
+                        "mapping-blank-reason", "annotator-1", expected_concept_id=None,
+                        unknown_reason=blank_reason,
+                    )
 
         with self.assertRaisesRegex(ValueError, "MAPPING_UNKNOWN_EVIDENCE_MUST_BE_CONTEXT_ONLY"):
             _mapping_judgment(
