@@ -107,6 +107,23 @@ REQUIRED_M3_CRITERIA = (
         "Deployed HTTP/API evidence that changed requests return the approved 409 response.",
     ),
     RequiredCriterion(
+        "import_cancellation_contract",
+        "Tenant-scoped idempotent cancellation fences queued and running work, preserves terminal states, and returns a safe status.",
+        (
+            "Synthetic API/auth/tenant/idempotency evidence — "
+            "tests/unit/test_import_application.py::test_cancel_import_is_tenant_scoped_idempotent_and_returns_safe_status",
+            "Synthetic API authentication/key-conflict evidence — "
+            "tests/unit/test_import_application.py::test_cancel_import_maps_authentication_and_key_conflict_safely",
+            "Synthetic PostgreSQL queued-job, outbox, and replay evidence — "
+            "tests/storage/test_postgres_storage.py::test_cancel_import_fences_queued_jobs_and_replays_idempotently",
+            "Synthetic PostgreSQL worker claim/dispatch/commit fence evidence — "
+            "tests/storage/test_postgres_storage.py::test_cancel_import_fences_running_dispatch_and_commit",
+            "Synthetic PostgreSQL terminal-state and deletion-fence evidence — "
+            "tests/storage/test_postgres_storage.py::test_cancel_import_preserves_terminal_states_and_hides_deletion_fences",
+        ),
+        "Deployed authentication-to-tenant binding and observed API/worker cancellation-fence evidence.",
+    ),
+    RequiredCriterion(
         "bounded_transient_retry_at_most_five",
         "Transient-only retries are bounded to at most five retries after the initial attempt.",
         (
