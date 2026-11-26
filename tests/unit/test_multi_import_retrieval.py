@@ -87,6 +87,60 @@ def original_source_message(
     }
 
 
+class FakeCandidateRepository:
+    def __init__(self, records: list[dict]) -> None:
+        self.records = records
+
+    def list_candidate_exploration_records_for_import(
+        self, user_id: str, source_import_id: str
+    ) -> list[dict]:
+        return [
+            record for record in self.records
+            if record["candidate"]["user_id"] == user_id
+            and record["candidate"]["source_import_id"] == source_import_id
+        ]
+
+
+def candidate_repository(value: dict, originals: list[dict]) -> FakeCandidateRepository:
+    original_by_id = {item["message_id"]: item for item in originals}
+    records = []
+    for projected in value["observations"]:
+        observation = projected["observation"]
+        projected_message = projected["source_message"]
+        original = original_by_id.get(projected_message["message_id"])
+        if original is None:
+            continue
+        source_time = projected_message["time"]
+        event_time = (
+            {"kind": "instant", "start": source_time["value"], "end": None,
+             "precision": source_time.get("precision")}
+            if source_time.get("kind") == "known"
+            else {"kind": "unknown", "start": None, "end": None}
+        )
+        records.append({
+            "candidate": {
+                "observation_candidate_id": observation["id"],
+                "user_id": projected["user_id"],
+                "source_import_id": projected["source_import_id"],
+                "dimension_id": observation["dimension_id"],
+                "claim": observation["claim"],
+                "confidence": observation["confidence"],
+                "candidate_status": observation["candidate_status"],
+            },
+            "evidence_spans": [
+                {key: span.get(key) for key in (
+                    "evidence_span_id", "observation_candidate_id", "source_import_id",
+                    "message_id", "content_part_id", "start_offset", "end_offset",
+                    "validation_status", "attribution_status", "attribution_reason",
+                    "label_verification",
+                )}
+                for span in projected["evidence"]
+            ],
+            "source_messages": [{**original, "event_time": event_time}],
+        })
+    return FakeCandidateRepository(records)
+
+
 def source_import(
     import_id: str,
     *,
@@ -177,11 +231,11 @@ class MultiImportRetrievalTests(unittest.TestCase):
             "What do I enjoy about morning walks?",
             context(selected),
             value,
-            [
+            candidate_repository(value, [
                 original_source_message("import-a"),
                 original_source_message("import-b", text="I write short stories.", record_key="b-writing"),
                 original_source_message("import-b", record_key="b-walk"),
-            ],
+            ]),
             now=NOW,
         )
 
@@ -206,15 +260,20 @@ class MultiImportRetrievalTests(unittest.TestCase):
         self.assertEqual(
             [item["event_time"] for item in result["evidence"]],
             [
-                {"kind": "unknown", "value": None},
-                {"kind": "known", "value": "2026-05-01T09:00:00Z", "precision": "minute"},
+                {"kind": "unknown", "start": None, "end": None},
+                {
+                    "kind": "instant",
+                    "start": "2026-05-01T09:00:00Z",
+                    "end": None,
+                    "precision": "minute",
+                },
             ],
         )
         self.assertEqual(
             [item["time_uncertainty"] for item in result["evidence"]],
             [
                 {"kind": "unknown", "precision": None},
-                {"kind": "known", "precision": "minute"},
+                {"kind": "instant", "precision": "minute"},
             ],
         )
         self.assertEqual([item["observation_confidence"] for item in result["evidence"]], [None, 0.7])
@@ -249,7 +308,7 @@ class MultiImportRetrievalTests(unittest.TestCase):
             "What do I enjoy about morning walks?",
             context(selected, source_imports=lifecycles),
             value,
-            [original_source_message(import_id) for import_id in selected],
+            candidate_repository(value, [original_source_message(import_id) for import_id in selected]),
             now=NOW,
         )
 
@@ -263,13 +322,14 @@ class MultiImportRetrievalTests(unittest.TestCase):
         current = context(selected)
 
         originals = [original_source_message("import-a")]
-        unsupported = answer_selected_imports("Tell me about kayaking.", current, value, originals, now=NOW)
-        unknown_time = answer_selected_imports("When do I enjoy morning walks?", current, value, originals, now=NOW)
+        repository = candidate_repository(value, originals)
+        unsupported = answer_selected_imports("Tell me about kayaking.", current, value, repository, now=NOW)
+        unknown_time = answer_selected_imports("When do I enjoy morning walks?", current, value, repository, now=NOW)
         empty = answer_selected_imports(
             "What do I enjoy about morning walks?",
             context(()),
             snapshot([], []),
-            [],
+            FakeCandidateRepository([]),
             now=NOW,
         )
 
@@ -295,7 +355,7 @@ class MultiImportRetrievalTests(unittest.TestCase):
             "morning walks",
             context(selected),
             value,
-            [original_source_message(import_id) for import_id in selected],
+            candidate_repository(value, [original_source_message(import_id) for import_id in selected]),
             now=NOW,
         )
 
@@ -318,12 +378,12 @@ class MultiImportRetrievalTests(unittest.TestCase):
         )
 
         results = [
-            answer_selected_imports("morning walks", outdated, value, [original_source_message("import-a")], now=NOW),
-            answer_selected_imports("morning walks", updating, value, [original_source_message("import-a")], now=NOW),
-            answer_selected_imports("morning walks", failed, value, [original_source_message("import-a")], now=NOW),
-            answer_selected_imports("morning walks", context(selected), mismatched_selection, [original_source_message("import-a")], now=NOW),
-            answer_selected_imports("morning walks", context(selected), old_selection_lineage, [original_source_message("import-a")], now=NOW),
-            answer_selected_imports("morning walks", context(selected), old_snapshot_lineage, [original_source_message("import-a")], now=NOW),
+            answer_selected_imports("morning walks", outdated, value, FakeCandidateRepository([]), now=NOW),
+            answer_selected_imports("morning walks", updating, value, FakeCandidateRepository([]), now=NOW),
+            answer_selected_imports("morning walks", failed, value, FakeCandidateRepository([]), now=NOW),
+            answer_selected_imports("morning walks", context(selected), mismatched_selection, FakeCandidateRepository([]), now=NOW),
+            answer_selected_imports("morning walks", context(selected), old_selection_lineage, FakeCandidateRepository([]), now=NOW),
+            answer_selected_imports("morning walks", context(selected), old_snapshot_lineage, FakeCandidateRepository([]), now=NOW),
         ]
 
         for result in results:
@@ -336,22 +396,50 @@ class MultiImportRetrievalTests(unittest.TestCase):
         original = original_source_message("import-a")
         quarantined = snapshot(list(selected), [projected_observation("import-a")])
         quarantined["observations"][0]["observation"]["candidate_status"] = "quarantined"
-        altered_quote = snapshot(list(selected), [projected_observation("import-a")])
-        altered_quote["observations"][0]["evidence"][0]["exact_text"] = "I enjoy evening walks."
+        result = answer_selected_imports(
+            "What do I enjoy about morning walks?",
+            context(selected),
+            quarantined,
+            candidate_repository(quarantined, [original]),
+            now=NOW,
+        )
+        self.assertEqual(result["status"], "abstained")
+        self.assertIsNone(result["answer"])
+        self.assertEqual(result["evidence"], [])
 
-        for value in (quarantined, altered_quote):
-            with self.subTest(candidate_status=value["observations"][0]["observation"]["candidate_status"],
-                              exact_text=value["observations"][0]["evidence"][0]["exact_text"]):
-                result = answer_selected_imports(
-                    "What do I enjoy about morning walks?",
-                    context(selected),
-                    value,
-                    [original],
-                    now=NOW,
-                )
-                self.assertEqual(result["status"], "abstained")
-                self.assertIsNone(result["answer"])
-                self.assertEqual(result["evidence"], [])
+    def test_altered_snapshot_quote_cannot_replace_canonical_quote(self) -> None:
+        selected = ("import-a",)
+        value = snapshot(list(selected), [projected_observation("import-a")])
+        repository = candidate_repository(value, [original_source_message("import-a")])
+        value["observations"][0]["evidence"][0]["exact_text"] = "I enjoy evening walks."
+
+        result = answer_selected_imports(
+            "What do I enjoy about morning walks?",
+            context(selected),
+            value,
+            repository,
+            now=NOW,
+        )
+
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["evidence"][0]["exact_text"], EVIDENCE_TEXT)
+
+    def test_forged_snapshot_claim_does_not_override_canonical_claim(self) -> None:
+        selected = ("import-a",)
+        value = snapshot(list(selected), [projected_observation("import-a")])
+        repository = candidate_repository(value, [original_source_message("import-a")])
+        value["observations"][0]["observation"]["claim"] = "Avoids morning walks"
+
+        result = answer_selected_imports(
+            "What do I enjoy about morning walks?",
+            context(selected),
+            value,
+            repository,
+            now=NOW,
+        )
+
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["answer"], "Enjoys morning walks")
 
 
 if __name__ == "__main__":
