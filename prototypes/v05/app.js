@@ -28,6 +28,7 @@
   const sourceChecksum = "315534fa557b4a58cdf09fe011db4f6f145c1693c88978f1ec64d711e43a1ce4";
   const registryChecksum = "ed0f216d22363e6236888ab6c76484a27a3bd37764fbfce58cfd5cbda8205c64";
   const guidelineChecksum = "6ac0e6c5c0e4d1af56cda402d438cbeb7ba565d6672f85b8d2836655957ee9d2";
+  const approvedSourceId = "m1-source-record-v1";
   let releaseBindingReady = false;
   const conceptIds = new Set(["synthetic:morning-walk", "synthetic:creative-writing"]);
   const expressionTypes = new Set(["emotion", "intent", "preference", "fact", "other", "unknown"]);
@@ -57,6 +58,7 @@
     const descriptor = window.__EIDOS_V05_RELEASE_DESCRIPTOR__;
     const expectedKeys = ["release_id", "manifest_sha256", "release_key", "source_id", "source_sha256", "registry_path", "registry_sha256", "guideline_version", "guideline_path", "guideline_sha256", "config_path", "config_sha256", "annotation_schema_version"];
     assertKeys(descriptor, expectedKeys, "RELEASE_DESCRIPTOR_REQUIRED");
+    if (descriptor.source_id !== approvedSourceId) throw new Error("SOURCE_ID_NOT_ALLOWLISTED");
     if (descriptor.annotation_schema_version !== protocolVersion
       || descriptor.source_sha256 !== sourceChecksum
       || descriptor.registry_path !== registryPath
@@ -136,6 +138,10 @@
     return alias.trim().toLocaleLowerCase("en-US");
   }
 
+  function isValidUnknownReason(value) {
+    return typeof value === "string" && value.trim().length > 0 && Array.from(value).length <= 512;
+  }
+
   function assertEvidenceShape(evidence, expectedPurpose, optional) {
     if (evidence == null && optional) return;
     if (!evidence || !evidence.evidence) throw new Error("EVIDENCE_REQUIRED");
@@ -166,14 +172,14 @@
     if (typeof annotation.annotation_id !== "string" || !annotation.annotation_id.trim() || typeof mapping.mapping_judgment_id !== "string" || !mapping.mapping_judgment_id.trim() || annotation.annotation_id === mapping.mapping_judgment_id) throw new Error("REVIEW_ID_INVALID");
     if (!expressionTypes.has(annotation.expression_type)) throw new Error("EXPRESSION_TYPE_INVALID");
     if (annotation.expression_type === "unknown") {
-      if (typeof annotation.unknown_reason !== "string" || !annotation.unknown_reason.trim()) throw new Error("UNKNOWN_REASON_REQUIRED");
+      if (!isValidUnknownReason(annotation.unknown_reason)) throw new Error("UNKNOWN_REASON_INVALID");
       assertEvidenceShape(annotation.evidence, "context_only", true);
     } else {
       if (annotation.unknown_reason != null) throw new Error("UNKNOWN_REASON_ON_POSITIVE");
       assertEvidenceShape(annotation.evidence, "supporting", false);
     }
     if (mapping.expected_concept_id == null) {
-      if (typeof mapping.unknown_reason !== "string" || !mapping.unknown_reason.trim()) throw new Error("MAPPING_UNKNOWN_REASON_REQUIRED");
+      if (!isValidUnknownReason(mapping.unknown_reason)) throw new Error("MAPPING_UNKNOWN_REASON_INVALID");
       assertEvidenceShape(mapping.evidence, "context_only", true);
     } else {
       if (!conceptIds.has(mapping.expected_concept_id) || mapping.unknown_reason != null) throw new Error("MAPPING_CONCEPT_INVALID");
@@ -388,9 +394,9 @@
     else if (!alias || alias.length > 64) error.textContent = "Enter a pseudonymous alias of 1–64 characters.";
     else if (existingReviews.some((item) => aliasKey(item.alias) === aliasKey(alias))) error.textContent = "This alias is already used by another submitted review.";
     else if (!expressionType) error.textContent = "Choose an expression type.";
-    else if (expressionType === "unknown" && !unknownReason) error.textContent = "Choose a reason for the unknown expression.";
+    else if (expressionType === "unknown" && !isValidUnknownReason(unknownReason)) error.textContent = "Enter a specific unknown reason of at most 512 characters.";
     else if (expressionType !== "unknown" && !selection) error.textContent = "Select an exact user-authored evidence span for a positive expression type.";
-    else if (!conceptId && !mappingUnknownReason) error.textContent = "Enter an expected concept ID or choose a reason the mapping is unknown.";
+    else if (!conceptId && !isValidUnknownReason(mappingUnknownReason)) error.textContent = "Enter a specific mapping-unknown reason of at most 512 characters.";
     else if (conceptId && !selection) error.textContent = "Select exact user-authored evidence for a positive mapping judgment.";
     if (error.textContent) return;
 
@@ -427,9 +433,9 @@
     error.textContent = "";
     const mappingUnknownReason = byId("resolved-mapping-unknown").value.trim() || null;
     if (!expressionType) error.textContent = "Choose a resolved expression type.";
-    else if (expressionType === "unknown" && !unknownReason) error.textContent = "Choose a reason for the unknown resolution.";
+    else if (expressionType === "unknown" && !isValidUnknownReason(unknownReason)) error.textContent = "Enter a specific unknown resolution reason of at most 512 characters.";
     else if (expressionType !== "unknown" && !selection) error.textContent = "Select an exact user-authored evidence span for a positive expression resolution.";
-    else if (!conceptId && !mappingUnknownReason) error.textContent = "Enter the adjudicated expected concept ID or a reason the mapping is unknown.";
+    else if (!conceptId && !isValidUnknownReason(mappingUnknownReason)) error.textContent = "Enter a specific mapping resolution reason of at most 512 characters.";
     else if (conceptId && !selection) error.textContent = "Select exact user-authored evidence for a positive mapping resolution.";
     if (error.textContent) return;
     const adjudicatorId = byId("adjudicator").value;

@@ -33,7 +33,7 @@ function testOnlyReleaseDescriptor() {
     release_id: "test-only-release",
     manifest_sha256: "a".repeat(64),
     release_key: "",
-    source_id: "test-only-source-id",
+    source_id: "m1-source-record-v1",
     source_sha256: "315534fa557b4a58cdf09fe011db4f6f145c1693c88978f1ec64d711e43a1ce4",
     registry_path: "evals/fixtures/ulm-synthetic-v1.json",
     registry_sha256: "ed0f216d22363e6236888ab6c76484a27a3bd37764fbfce58cfd5cbda8205c64",
@@ -233,7 +233,7 @@ test("review handoffs round-trip locally without source text and reveal only aft
   assert.equal(envelope.binding.release.id, "test-only-release");
   assert.equal(envelope.binding.release.manifest_sha256, "a".repeat(64));
   assert.equal(envelope.binding.release.release_key, testOnlyReleaseDescriptor().release_key);
-  assert.equal(envelope.binding.source.id, "test-only-source-id");
+  assert.equal(envelope.binding.source.id, "m1-source-record-v1");
   assert.equal(envelope.binding.source.record_id, "source-record-v05-walk-001");
   assert.equal(envelope.binding.source.path, "evals/fixtures/v05/sources/m1-source-record-v1.json");
   assert.equal(envelope.binding.source.sha256, createHash("sha256").update(fs.readFileSync(path.join(root, "evals/fixtures/v05/sources/m1-source-record-v1.json"))).digest("hex"));
@@ -311,10 +311,53 @@ test("fails closed for JSON handoff when the host has not supplied the pinned re
   assert.equal(localOnly.api.reviews.get("reviewer-1").envelope, null);
   assert.equal(localOnly.elements["export-review"].classes.has("hidden"), true);
   await assert.rejects(localOnly.api.validateAndImportReview(validEnvelope), /RELEASE_DESCRIPTOR_REQUIRED/);
+  const wrongSourceDescriptor = testOnlyReleaseDescriptor();
+  wrongSourceDescriptor.source_id = "wrong-source";
+  localOnly.window.__EIDOS_V05_RELEASE_DESCRIPTOR__ = wrongSourceDescriptor;
+  assert.equal(await localOnly.api.refreshReleaseBinding(), false);
+  assert.match(localOnly.elements["handoff-status"].textContent, /SOURCE_ID_NOT_ALLOWLISTED/);
   localOnly.window.__EIDOS_V05_RELEASE_DESCRIPTOR__ = testOnlyReleaseDescriptor();
   assert.equal(await localOnly.api.refreshReleaseBinding(), true);
   assert.equal(localOnly.elements["handoff-file"].disabled, false);
   assert.equal(localOnly.elements["export-review"].classes.has("hidden"), false);
   await localOnly.api.validateAndImportReview(validEnvelope);
   assert.equal(localOnly.elements.adjudication.classes.has("hidden"), false);
+});
+
+test("rejects UNKNOWN reasons longer than 512 code points on submit, import, and adjudication", async () => {
+  const oversized = "r".repeat(513);
+  const form = loadDemo();
+  await form.elements.readyPromise;
+  form.elements["reviewer-alias"].value = "moss";
+  form.elements["expression-type"].value = "unknown";
+  form.elements["unknown-reason"].value = oversized;
+  form.elements["mapping-unknown"].value = "No specific mapping is supported.";
+  await form.elements["review-form"].dispatch("submit");
+  assert.match(form.elements["form-error"].textContent, /512/);
+  assert.equal(form.api.reviews.size, 0);
+  form.elements["unknown-reason"].value = "🙂".repeat(512);
+  await form.elements["review-form"].dispatch("submit");
+  assert.equal(form.api.reviews.size, 1);
+  assert.equal(Array.from(form.api.reviews.get("reviewer-1").review.human_annotation.unknown_reason).length, 512);
+
+  const validAuthor = loadDemo();
+  await submitPositive(validAuthor.elements, "fern");
+  const invalidImport = structuredClone(validAuthor.api.reviews.get("reviewer-1").envelope);
+  invalidImport.review.human_annotation.expression_type = "unknown";
+  invalidImport.review.human_annotation.unknown_reason = oversized;
+  invalidImport.review.human_annotation.evidence = null;
+  const recipient = loadDemo();
+  await recipient.elements.readyPromise;
+  await assert.rejects(recipient.api.validateAndImportReview(resignEnvelope(invalidImport)), /UNKNOWN_REASON_INVALID/);
+
+  const adjudicator = loadDemo();
+  await submitPositive(adjudicator.elements, "moss");
+  await submitPositive(adjudicator.elements, "fern", "reviewer-2");
+  adjudicator.elements["resolved-type"].value = "unknown";
+  adjudicator.elements["resolved-unknown"].value = oversized;
+  adjudicator.elements["resolved-concept"].value = "";
+  adjudicator.elements["resolved-mapping-unknown"].value = "No common registry concept.";
+  await adjudicator.elements["adjudication-form"].dispatch("submit");
+  assert.match(adjudicator.elements["adjudication-error"].textContent, /512/);
+  assert.equal(adjudicator.api.adjudication, null);
 });
