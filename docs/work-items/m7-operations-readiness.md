@@ -1,6 +1,6 @@
 # M7 service operations readiness
 
-**Status:** v0.1 isolated synthetic-demo operations are in progress. Production service-operations readiness remains incomplete.
+**Status:** v0.1 isolated synthetic-demo operations are complete. Production service-operations readiness remains incomplete.
 
 ## v0.1 scope boundary
 
@@ -66,4 +66,4 @@ M7 stays open until these controls are deployed and the evidence in the current 
 6. Build the two 200-example mapping gold sets and independent annotation/evaluation workflow; require the 95% Wilson lower bound ≥0.85 before high-confidence automatic display.
 7. Process only the pinned WildChat revision for user-role aggregates. Record exact Korean count and cohort/topic stability; preserve required attribution in released aggregate outputs. Omit raw utterances, quotes, identifiers, IP, geography, and headers. Mark unsupported dimensions exploratory.
 
-M8 remains gated on M7 approval and the approved 4+4 cohort criteria; no M8 data processing starts before deletion proof is available.
+Production and participant M8 data processing remain gated on the production M7 approval and approved cohort criteria; no personal data may be processed before deletion proof is available. This does not gate the separately scoped v0.1 local synthetic M8 screen acceptance, which uses only checked-in fixtures and no participant data.
