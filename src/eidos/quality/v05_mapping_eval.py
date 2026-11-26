@@ -376,12 +376,15 @@ def create_mapping_candidate(
     )
 
 
-def evaluate_mapping_cells(
+def evaluate_explicit_mapping_cells(
     items: Sequence[MappingEvalItem],
     *,
     registry: Mapping[str, Any],
 ) -> tuple[MappingCellResult, ...]:
-    """Compare top-1 IDs to positive adjudications; report display coverage apart."""
+    """Score an explicitly selected sequence without asserting held-out status.
+
+    Use ``evaluate_held_out_mapping_cells`` when the result is a held-out metric.
+    """
     if not isinstance(items, (tuple, list)) or not items:
         raise ValueError("MAPPING_EVAL_ITEMS_REQUIRED")
     registry_version, concept_ids = _registry_concept_ids(registry)
@@ -451,6 +454,38 @@ def evaluate_mapping_cells(
             display_coverage=(len(cell) - abstentions) / len(cell),
         ))
     return tuple(results)
+
+
+def evaluate_held_out_mapping_cells(
+    items: Sequence[MappingEvalItem],
+    split_plan: GroupSplitPlan,
+    *,
+    registry: Mapping[str, Any],
+) -> tuple[MappingCellResult, ...]:
+    """Score only items whose conversation groups are assigned held out."""
+    if not isinstance(split_plan, GroupSplitPlan) or not split_plan.assignments:
+        raise ValueError("MAPPING_EVAL_SPLIT_PLAN_INVALID")
+    group_ids = tuple(item.conversation_group_id for item in split_plan.assignments)
+    if assign_group_splits(
+        group_ids,
+        seed=split_plan.seed,
+        held_out_fraction=split_plan.held_out_fraction,
+    ) != split_plan:
+        raise ValueError("MAPPING_EVAL_SPLIT_PLAN_INVALID")
+    assignments = {
+        assignment.conversation_group_id: assignment.split
+        for assignment in split_plan.assignments
+    }
+    for item in items:
+        if not isinstance(item, MappingEvalItem):
+            raise ValueError("MAPPING_EVAL_ITEM_INVALID")
+        group_id = item.adjudication.source_locator.conversation_group_id
+        split = assignments.get(group_id)
+        if split is None:
+            raise ValueError("MAPPING_EVAL_SPLIT_GROUP_MISSING")
+        if split is not DatasetSplit.HELD_OUT:
+            raise ValueError("MAPPING_EVAL_GROUP_NOT_HELD_OUT")
+    return evaluate_explicit_mapping_cells(items, registry=registry)
 
 
 def _wilson_interval(successes: int, total: int) -> tuple[float | None, float | None]:

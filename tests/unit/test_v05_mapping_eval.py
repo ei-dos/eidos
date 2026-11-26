@@ -28,10 +28,10 @@ from eidos.quality.v05_mapping_eval import (
     MachineMappingCandidate,
     MappingDisposition,
     MappingEvalItem,
-    DatasetSplit,
     assign_group_splits,
     create_mapping_candidate,
-    evaluate_mapping_cells,
+    evaluate_explicit_mapping_cells,
+    evaluate_held_out_mapping_cells,
 )
 
 
@@ -237,7 +237,7 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertEqual(fixture["annotation_schema_version"], "v05-annotation-v3")
         items = tuple(_item(record, fixture) for record in fixture["examples"])
 
-        (cell,) = evaluate_mapping_cells(items, registry=REGISTRY)
+        (cell,) = evaluate_explicit_mapping_cells(items, registry=REGISTRY)
 
         self.assertEqual(cell.example_count, 3)
         self.assertEqual(cell.registry_version, "ulm-synthetic-v1")
@@ -254,10 +254,47 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertEqual(cell.display_abstention_rate, 1.0)
         self.assertEqual(cell.display_coverage, 0.0)
 
+    def test_held_out_evaluator_accepts_held_out_and_rejects_train_or_missing_groups(self) -> None:
+        fixture = json.loads(FIXTURE.read_text())
+        items = tuple(_item(record, fixture) for record in fixture["examples"])
+        group_ids = tuple(
+            item.adjudication.source_locator.conversation_group_id for item in items
+        )
+        plan = assign_group_splits(
+            group_ids,
+            seed="test-seed-0",
+            held_out_fraction=0.5,
+        )
+        assignment_by_group = {
+            item.conversation_group_id: item.split for item in plan.assignments
+        }
+        held_out = tuple(
+            item for item in items
+            if assignment_by_group[item.adjudication.source_locator.conversation_group_id].value == "held_out"
+        )
+        train = next(
+            item for item in items
+            if assignment_by_group[item.adjudication.source_locator.conversation_group_id].value == "train"
+        )
+        result = evaluate_held_out_mapping_cells(held_out, plan, registry=REGISTRY)
+        self.assertEqual(sum(cell.example_count for cell in result), len(held_out))
+
+        with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_GROUP_NOT_HELD_OUT$"):
+            evaluate_held_out_mapping_cells((train,), plan, registry=REGISTRY)
+
+        omitted_group = train.adjudication.source_locator.conversation_group_id
+        incomplete_plan = assign_group_splits(
+            tuple(group_id for group_id in group_ids if group_id != omitted_group),
+            seed="test-seed-0",
+            held_out_fraction=0.5,
+        )
+        with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_SPLIT_GROUP_MISSING$"):
+            evaluate_held_out_mapping_cells((train,), incomplete_plan, registry=REGISTRY)
+
     def test_unknown_only_cell_has_no_precision_denominator(self) -> None:
         fixture = json.loads(FIXTURE.read_text())
         item = _item(fixture["examples"][2], fixture)
-        (cell,) = evaluate_mapping_cells((item,), registry=REGISTRY)
+        (cell,) = evaluate_explicit_mapping_cells((item,), registry=REGISTRY)
 
         self.assertEqual(cell.precision_denominator, 0)
         self.assertIsNone(cell.precision)
@@ -379,18 +416,18 @@ class V05MappingEvalTests(unittest.TestCase):
             adjudication=replace(item.adjudication, expected_concept_id="synthetic:invented"),
         )
         with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_GOLD_CONCEPT_UNKNOWN$"):
-            evaluate_mapping_cells((unknown_gold,), registry=REGISTRY)
+            evaluate_explicit_mapping_cells((unknown_gold,), registry=REGISTRY)
 
         unknown_prediction = replace(
             item,
             candidate=replace(item.candidate, concept_id="synthetic:invented"),
         )
         with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_CANDIDATE_CONCEPT_UNKNOWN$"):
-            evaluate_mapping_cells((unknown_prediction,), registry=REGISTRY)
+            evaluate_explicit_mapping_cells((unknown_prediction,), registry=REGISTRY)
 
         stale_registry = {**REGISTRY, "registry_version": "ulm-synthetic-old"}
         with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_REGISTRY_MISMATCH$"):
-            evaluate_mapping_cells((item,), registry=stale_registry)
+            evaluate_explicit_mapping_cells((item,), registry=stale_registry)
 
     def test_language_stratum_must_match_source_locale(self) -> None:
         fixture = json.loads(FIXTURE.read_text())
@@ -407,7 +444,7 @@ class V05MappingEvalTests(unittest.TestCase):
             candidate=replace(different_example.candidate, mapper_version="different-mapper-v2"),
         )
         with self.assertRaisesRegex(ValueError, "^MAPPING_EVAL_RUN_VERSION_MISMATCH$"):
-            evaluate_mapping_cells((item, mixed), registry=REGISTRY)
+            evaluate_explicit_mapping_cells((item, mixed), registry=REGISTRY)
 
 
 if __name__ == "__main__":
