@@ -13,6 +13,7 @@ on:
       - "scripts/v04/**"
       - "src/eidos/analytics/**"
       - "tests/integration/test_v04_local_analytics.py"
+      - "tests/ui/v04_analytics_dom_test.js"
       - "tests/unit/test_analytics_*.py"
   push:
     branches: [main]
@@ -27,6 +28,7 @@ on:
       - "scripts/v04/**"
       - "src/eidos/analytics/**"
       - "tests/integration/test_v04_local_analytics.py"
+      - "tests/ui/v04_analytics_dom_test.js"
       - "tests/unit/test_analytics_*.py"
 
 jobs:
@@ -41,3 +43,4 @@ jobs:
       - run: python -m pip install --disable-pip-version-check -e ".[analytics]"
       - run: PYTHONPATH=src python -m unittest tests.unit.test_analytics_artifacts tests.unit.test_analytics_release tests.unit.test_analytics_aggregate tests.unit.test_analytics_quality tests.integration.test_v04_local_analytics -v
       - run: node --check prototypes/v04/app.js
+      - run: node --test tests/ui/v04_analytics_dom_test.js
