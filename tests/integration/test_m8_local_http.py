@@ -20,6 +20,15 @@ class LocalDemoHttpAcceptanceTests(unittest.TestCase):
             state_path = Path(temporary_directory) / "demo-state.json"
             server, server_thread, base_url = self._start_server(state_path)
             try:
+                html_content_type, html = self._request_text(base_url, "/")
+                self.assertTrue(html_content_type.startswith("text/html"))
+                self.assertIn('<main id="main"', html)
+                self.assertIn('id="question-form"', html)
+
+                script_content_type, script = self._request_text(base_url, "/app.js")
+                self.assertTrue(script_content_type.startswith("text/javascript"))
+                self.assertIn('document.getElementById("question-form")', script)
+
                 empty_state = self._request_json(base_url, "/api/state")
                 self.assertEqual(empty_state["status"], "empty")
 
@@ -125,6 +134,13 @@ class LocalDemoHttpAcceptanceTests(unittest.TestCase):
         )
         with urlopen(request, timeout=5) as response:
             return json.loads(response.read().decode("utf-8"))
+
+    @staticmethod
+    def _request_text(base_url: str, path: str) -> tuple[str, str]:
+        with urlopen(base_url + path, timeout=5) as response:
+            content_type = response.headers.get("Content-Type", "")
+            content = response.read().decode("utf-8")
+        return content_type, content
 
 
 if __name__ == "__main__":
