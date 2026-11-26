@@ -10,7 +10,7 @@ from psycopg import sql
 from eidos.storage.migrations import apply_migrations
 
 
-def _validate_demo_database_url(database_url: str) -> None:
+def validate_demo_database_url(database_url: str) -> None:
     if not isinstance(database_url, str) or not database_url:
         raise ValueError("DEMO_DATABASE_URL_REQUIRED")
     parsed = urlparse(database_url)
@@ -27,7 +27,7 @@ def _validate_demo_database_url(database_url: str) -> None:
 
 def reset_demo_database(database_url: str) -> dict[str, object]:
     """Clear a dedicated local demo database and apply the current migrations."""
-    _validate_demo_database_url(database_url)
+    validate_demo_database_url(database_url)
     apply_migrations(database_url)
     with psycopg.connect(database_url) as connection:
         with connection.transaction():
