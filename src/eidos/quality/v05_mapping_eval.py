@@ -274,7 +274,7 @@ def create_mapping_candidate(
             rationale="exact_registry_alias",
             matched_alias=alias,
             match_type="exact_alias",
-            display_abstained=False,
+            display_abstained=True,
         )
     if overlap_matches:
         score, concept_id, alias = min(overlap_matches, key=lambda item: (-item[0], item[1], item[2]))

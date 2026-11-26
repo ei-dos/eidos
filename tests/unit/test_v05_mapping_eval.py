@@ -207,9 +207,9 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertEqual(cell.precision, 0.5)
         self.assertLess(cell.wilson_95_lower, cell.precision)
         self.assertGreater(cell.wilson_95_upper, cell.precision)
-        self.assertEqual(cell.display_abstentions, 1)
-        self.assertAlmostEqual(cell.display_abstention_rate, 1 / 3)
-        self.assertAlmostEqual(cell.display_coverage, 2 / 3)
+        self.assertEqual(cell.display_abstentions, 3)
+        self.assertEqual(cell.display_abstention_rate, 1.0)
+        self.assertEqual(cell.display_coverage, 0.0)
 
     def test_unknown_only_cell_has_no_precision_denominator(self) -> None:
         fixture = json.loads(FIXTURE.read_text())
@@ -230,7 +230,7 @@ class V05MappingEvalTests(unittest.TestCase):
         )
         self.assertEqual(candidate.concept_id, "synthetic:morning-walk")
         self.assertIs(candidate.disposition, MappingDisposition.SUPPORTED)
-        self.assertFalse(candidate.display_abstained)
+        self.assertTrue(candidate.display_abstained)
 
     def test_token_overlap_precedes_fallback(self) -> None:
         candidate = create_mapping_candidate(

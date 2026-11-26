@@ -14,7 +14,7 @@
       "expected_concept_id": "synthetic:morning-walk",
       "candidate_concept_id": "synthetic:morning-walk",
       "candidate_disposition": "supported",
-      "display_abstained": false
+      "display_abstained": true
     },
     {
       "example_id": "mapping-eval-synthetic-2",
@@ -25,7 +25,7 @@
       "expected_concept_id": "synthetic:creative-writing",
       "candidate_concept_id": "synthetic:morning-walk",
       "candidate_disposition": "supported",
-      "display_abstained": false
+      "display_abstained": true
     },
     {
       "example_id": "mapping-eval-synthetic-3",
