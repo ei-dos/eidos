@@ -284,9 +284,6 @@ def _fence_ineligible_selection_members(
              AND o.delivered_at IS NULL""",
         (user_id,),
     )
-    connection.execute(
-        "DELETE FROM tenant_import_selection_requests WHERE user_id = %s", (user_id,)
-    )
     version = connection.execute(
         """UPDATE tenant_import_selections SET selection_version = selection_version + 1,
              updated_at = clock_timestamp() WHERE user_id = %s RETURNING selection_version""",

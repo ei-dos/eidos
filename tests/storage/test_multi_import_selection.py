@@ -292,6 +292,11 @@ class MultiImportSelectionPostgresTests(unittest.TestCase):
                 connection.execute("ALTER TABLE source_imports ENABLE TRIGGER source_import_lifecycle_guard")
         after_expiry = self.storage.get_import_selection(self.user_id)
         self.assertEqual(after_expiry["selected_import_ids"], [second])
+        with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            self.storage.replace_import_selection(
+                self.user_id, [second], expected_version=restored["selection_version"],
+                idempotency_key="v02-reinclude-both",
+            )
         self._drain_snapshot_outbox()
         expired_snapshot = self.storage.get_moonphase_snapshot(self.user_id)
         self.assertEqual([item["source_import_id"] for item in expired_snapshot["observations"]], [second])
@@ -308,6 +313,11 @@ class MultiImportSelectionPostgresTests(unittest.TestCase):
         self.assertEqual(deletion_fenced["observations"], [])
         self.assertNotIn(second, deletion_fenced["selected_import_ids"])
         self.assertGreater(deletion_fenced["selection_version"], restored["selection_version"])
+        with self.assertRaisesRegex(RecordConflict, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            self.storage.replace_import_selection(
+                self.user_id, [], expected_version=restored["selection_version"],
+                idempotency_key="v02-reinclude-both",
+            )
 
 
 if __name__ == "__main__":
