@@ -24,9 +24,12 @@ from eidos.dataset.labels import (
 from eidos.dataset.chunking import chunk_source_record
 from eidos.dataset.sources import SourceMessage, SourceRecord
 from eidos.quality.v05_mapping_eval import (
+    GROUP_SPLIT_VERSION,
     MachineMappingCandidate,
     MappingDisposition,
     MappingEvalItem,
+    DatasetSplit,
+    assign_group_splits,
     create_mapping_candidate,
     evaluate_mapping_cells,
 )
@@ -185,6 +188,45 @@ def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalI
 
 
 class V05MappingEvalTests(unittest.TestCase):
+    def test_group_split_is_deterministic_deduplicated_and_versioned(self) -> None:
+        groups = ("synthetic-group-a", "synthetic-group-b", "synthetic-group-a")
+
+        first = assign_group_splits(
+            groups,
+            seed="synthetic-seed-v1",
+            held_out_fraction=0.20,
+        )
+        replay = assign_group_splits(
+            tuple(reversed(groups)),
+            seed="synthetic-seed-v1",
+            held_out_fraction=0.20,
+        )
+
+        self.assertEqual(first, replay)
+        self.assertEqual(first.split_version, "group-hash-sha256-v1")
+        self.assertEqual(first.split_version, GROUP_SPLIT_VERSION)
+        self.assertEqual(first.held_out_fraction, 0.20)
+        self.assertEqual(len(first.assignments), 2)
+        self.assertTrue(all(
+            assignment.split in {DatasetSplit.TRAIN, DatasetSplit.HELD_OUT}
+            and assignment.split_version == GROUP_SPLIT_VERSION
+            for assignment in first.assignments
+        ))
+        self.assertEqual(
+            {assignment.conversation_group_id for assignment in first.assignments},
+            {"synthetic-group-a", "synthetic-group-b"},
+        )
+        with self.assertRaises(TypeError):
+            assign_group_splits(groups)  # type: ignore[call-arg]
+
+    def test_group_split_rejects_missing_seed_fraction_and_bad_ids(self) -> None:
+        with self.assertRaisesRegex(ValueError, "^GROUP_SPLIT_SEED_REQUIRED$"):
+            assign_group_splits(("synthetic-group-a",), seed="", held_out_fraction=0.2)
+        with self.assertRaisesRegex(ValueError, "^GROUP_SPLIT_FRACTION_INVALID$"):
+            assign_group_splits(("synthetic-group-a",), seed="seed", held_out_fraction=1.0)
+        with self.assertRaisesRegex(ValueError, "^GROUP_SPLIT_IDS_INVALID$"):
+            assign_group_splits(("",), seed="seed", held_out_fraction=0.2)
+
     def test_synthetic_mapping_cell_excludes_unknown_and_reports_abstention(self) -> None:
         fixture = json.loads(FIXTURE.read_text())
         self.assertIs(fixture["synthetic_only"], True)

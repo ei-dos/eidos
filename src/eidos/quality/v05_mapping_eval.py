@@ -29,10 +29,85 @@ from eidos.dataset.labels import (
 from eidos.dataset.chunking import ChunkSpan, SourceChunk
 from eidos.dataset.sources import SourceRecord
 
+GROUP_SPLIT_VERSION = "group-hash-sha256-v1"
+
 
 class MappingDisposition(StrEnum):
     SUPPORTED = "supported"
     BROAD_FALLBACK = "broad_fallback"
+
+
+class DatasetSplit(StrEnum):
+    TRAIN = "train"
+    HELD_OUT = "held_out"
+
+
+@dataclass(frozen=True, slots=True)
+class GroupSplitAssignment:
+    conversation_group_id: str
+    split: DatasetSplit
+    split_version: str
+
+
+@dataclass(frozen=True, slots=True)
+class GroupSplitPlan:
+    split_version: str
+    seed: str
+    held_out_fraction: float
+    assignments: tuple[GroupSplitAssignment, ...]
+
+
+def assign_group_splits(
+    conversation_group_ids: Sequence[str],
+    *,
+    seed: str,
+    held_out_fraction: float,
+) -> GroupSplitPlan:
+    """Deterministically assign groups without reading example/source content.
+
+    SHA-256 hashes the caller-provided seed and conversation-group ID. No
+    labels or source text affect assignment. This produces reproducible splits,
+    not a claim that any supplied sample is representative or gold evidence.
+    """
+    if (
+        not isinstance(conversation_group_ids, (tuple, list))
+        or not conversation_group_ids
+        or any(not isinstance(group_id, str) or not group_id for group_id in conversation_group_ids)
+    ):
+        raise ValueError("GROUP_SPLIT_IDS_INVALID")
+    if not isinstance(seed, str) or not seed:
+        raise ValueError("GROUP_SPLIT_SEED_REQUIRED")
+    if (
+        not isinstance(held_out_fraction, (int, float))
+        or isinstance(held_out_fraction, bool)
+        or not math.isfinite(held_out_fraction)
+        or not 0 < held_out_fraction < 1
+    ):
+        raise ValueError("GROUP_SPLIT_FRACTION_INVALID")
+    threshold = int(held_out_fraction * (1 << 256))
+    assignments = tuple(
+        GroupSplitAssignment(
+            conversation_group_id=group_id,
+            split=(
+                DatasetSplit.HELD_OUT
+                if int.from_bytes(
+                    hashlib.sha256(
+                        seed.encode("utf-8") + b"\0" + group_id.encode("utf-8")
+                    ).digest(),
+                    "big",
+                ) < threshold
+                else DatasetSplit.TRAIN
+            ),
+            split_version=GROUP_SPLIT_VERSION,
+        )
+        for group_id in sorted(set(conversation_group_ids))
+    )
+    return GroupSplitPlan(
+        split_version=GROUP_SPLIT_VERSION,
+        seed=seed,
+        held_out_fraction=float(held_out_fraction),
+        assignments=assignments,
+    )
 
 
 @dataclass(frozen=True, slots=True)
