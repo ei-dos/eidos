@@ -132,6 +132,11 @@ def _set_attempt(
 def _on_failure(context: dict[str, Any]) -> None:
     ti = context.get("task_instance")
     task_id = getattr(ti, "task_id", "")
+    dag_run = context.get("dag_run")
+    run_conf = getattr(dag_run, "conf", None)
+    if isinstance(run_conf, dict) and run_conf.get("demo_cancel_after_aggregate") is True:
+        _set_attempt(context, state="cancelled", error="cancelled", stage_state="cancelled")
+        return
     exception = context.get("exception")
     if isinstance(exception, AirflowFailException) and str(exception) == "DEMO_CANCELLED_AFTER_AGGREGATE":
         _set_attempt(context, state="cancelled", error="cancelled", stage_state="cancelled")
