@@ -50,6 +50,10 @@
     if (typeof value === "string") {
       if (fieldName !== "alias" && fieldName !== "unknown_reason") return false;
       const sourceTexts = [sourceText, "Here is a short synthetic acknowledgement."];
+      const exactSourceTerms = new Set(sourceTexts.flatMap((text) => text.match(/[\p{L}\p{N}]+/gu) || [])
+        .map((term) => term.toLocaleLowerCase("en-US")));
+      const compactValue = value.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "").toLocaleLowerCase("en-US");
+      if (compactValue.length === 1 && exactSourceTerms.has(compactValue)) return true;
       const sourceTerms = new Set(sourceTexts.flatMap((text) => text.match(/[\p{L}\p{N}]+/gu) || [])
         .filter((term) => Array.from(term).length >= 3 || /[^\x00-\x7f]/u.test(term))
         .map((term) => term.toLocaleLowerCase("en-US")));
@@ -61,7 +65,6 @@
       const candidateLexemes = value.split(/\s+/u)
         .map((part) => part.replace(/[^\p{L}\p{N}]/gu, "").toLocaleLowerCase("en-US"));
       if (candidateLexemes.some((part) => sourceLexemes.has(part))) return true;
-      const compactValue = value.normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "").toLocaleLowerCase("en-US");
       if ([...sourceLexemes].some((lexeme) => compactValue.includes(lexeme))) return true;
       const sourceSymbols = new Set([
         ...sourceTexts.flatMap((text) => text.match(/[^\p{L}\p{N}\s.,!?;:'"()[\]{}-]+/gu) || []),

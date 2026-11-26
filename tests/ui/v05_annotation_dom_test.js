@@ -311,6 +311,13 @@ test("rejects source excerpts in free-text reasons, aliases, and imported review
   await local.elements["review-form"].dispatch("submit");
   assert.equal(local.elements["form-error"].textContent, "SOURCE_TEXT_FORBIDDEN");
   assert.equal(local.api.reviews.size, 0);
+  local.elements["unknown-reason"].value = "I";
+  await local.elements["review-form"].dispatch("submit");
+  assert.equal(local.elements["form-error"].textContent, "SOURCE_TEXT_FORBIDDEN");
+  local.elements["unknown-reason"].value = "I cannot resolve this from the available context.";
+  await local.elements["review-form"].dispatch("submit");
+  assert.equal(local.elements["form-error"].textContent, "");
+  assert.equal(local.api.reviews.size, 1);
 
   const author = loadDemo({ withReleaseDescriptor: true });
   await submitPositive(author.elements, "moss");
@@ -329,6 +336,15 @@ test("rejects source excerpts in free-text reasons, aliases, and imported review
   quotedAlias.review.mapping_judgment.annotator_id = "산책🙂";
   await assert.rejects(
     author.api.validateAndImportReview(resignEnvelope(quotedAlias)),
+    /SOURCE_TEXT_FORBIDDEN/,
+  );
+
+  const singleLetterAlias = structuredClone(valid);
+  singleLetterAlias.alias = "I";
+  singleLetterAlias.review.human_annotation.annotator_id = "I";
+  singleLetterAlias.review.mapping_judgment.annotator_id = "I";
+  await assert.rejects(
+    author.api.validateAndImportReview(resignEnvelope(singleLetterAlias)),
     /SOURCE_TEXT_FORBIDDEN/,
   );
 
