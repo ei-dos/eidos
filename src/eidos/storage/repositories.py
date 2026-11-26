@@ -2853,16 +2853,28 @@ class CanonicalStorage:
 
     def list_candidate_exploration_records(self, user_id: str) -> list[dict[str, Any]]:
         """Return tenant-owned candidates with their evidence, source messages, times, and annotations."""
+        return self._list_candidate_exploration_records(user_id)
+
+    def list_candidate_exploration_records_for_import(
+        self, user_id: str, source_import_id: str
+    ) -> list[dict[str, Any]]:
+        """Return exploration bundles for one tenant-owned source import."""
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
+        return self._list_candidate_exploration_records(user_id, source_import_id=source_import_id)
+
+    def _list_candidate_exploration_records(
+        self, user_id: str, *, source_import_id: str | None = None
+    ) -> list[dict[str, Any]]:
         _require_user(user_id)
         with self._transaction(user_id) as connection:
-            candidate_ids = connection.execute(
-                """
+            candidate_query = """
                 SELECT observation_candidate_id
                 FROM observation_candidates
-                WHERE user_id = %s
+                WHERE user_id = %s AND (%s::uuid IS NULL OR source_import_id = %s)
                 ORDER BY created_at, observation_candidate_id
-                """,
-                (user_id,),
+                """
+            candidate_ids = connection.execute(
+                candidate_query, (user_id, source_import_id, source_import_id),
             ).fetchall()
             records: list[dict[str, Any]] = []
             for candidate_row in candidate_ids:
