@@ -272,6 +272,15 @@ class ImportApplicationTests(unittest.TestCase):
             import_id, principal=PRINCIPAL, idempotency_key="x" * 257
         ).body, {"error": "input_validation"})
 
+        retry_after_404 = self.app.post_import(
+            archive("retry after 404"), principal=PRINCIPAL, idempotency_key="cancel-after-404-source"
+        )
+        self.assertEqual(self.app.post_cancel_import(
+            retry_after_404.body["source_import_id"],
+            principal=PRINCIPAL,
+            idempotency_key="missing-cancel",
+        ).status_code, 200)
+
     def test_cancel_import_maps_authentication_and_key_conflict_safely(self):
         accepted_a = self.app.post_import(archive("a"), principal=PRINCIPAL, idempotency_key="cancel-a")
         accepted_b = self.app.post_import(archive("b"), principal=PRINCIPAL, idempotency_key="cancel-b")

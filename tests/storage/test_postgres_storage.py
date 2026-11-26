@@ -785,6 +785,57 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
                 idempotency_key="cancel-foreign-133",
             )
 
+        retry_target = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc137",
+            request_key="cancel-after-fence-404",
+            job_key="cancel-after-fence-404-ingest",
+        )
+        retry_after_fence_404 = self.storage.cancel_source_import(
+            self.user_id,
+            retry_target["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-fenced-134",
+        )
+        self.assertEqual(retry_after_fence_404["status"], "cancelled")
+
+        retry_after_missing_404 = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc138",
+            request_key="cancel-after-missing-404",
+            job_key="cancel-after-missing-404-ingest",
+        )
+        with self.assertRaises(RecordNotFound):
+            self.storage.cancel_source_import(
+                self.user_id,
+                "0196f456-789a-7123-8123-456789abc139",
+                route="/v1/imports/{id}/cancel",
+                idempotency_key="cancel-missing-139",
+            )
+        self.assertEqual(self.storage.cancel_source_import(
+            self.user_id,
+            retry_after_missing_404["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-missing-139",
+        )["status"], "cancelled")
+
+        retry_after_foreign_404 = self._accept_import(
+            import_id="0196f456-789a-7123-8123-456789abc140",
+            request_key="cancel-after-foreign-404",
+            job_key="cancel-after-foreign-404-ingest",
+        )
+        with self.assertRaises(RecordNotFound):
+            self.storage.cancel_source_import(
+                self.other_user_id,
+                retry_after_foreign_404["source_import_id"],
+                route="/v1/imports/{id}/cancel",
+                idempotency_key="cancel-foreign-140",
+            )
+        self.assertEqual(self.storage.cancel_source_import(
+            self.user_id,
+            retry_after_foreign_404["source_import_id"],
+            route="/v1/imports/{id}/cancel",
+            idempotency_key="cancel-foreign-140",
+        )["status"], "cancelled")
+
     def test_import_status_updated_at_tracks_progress_lifecycle_and_fences(self):
         accepted = self._accept_import(
             import_id="0196f456-789a-7123-8123-456789abc090",
