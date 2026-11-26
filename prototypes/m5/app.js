@@ -283,7 +283,11 @@ async function refreshSelectionView() {
     imports = Array.isArray(list.items) ? list.items : [];
     nextImportCursor = typeof list.next_cursor === "string" ? list.next_cursor : null;
     selectionVersion = list.selection_version ?? moon.selection_version ?? null;
-    selectedImportIds = new Set(imports.filter((item) => item.included === true).map((item) => item.source_import_id));
+    // The imports endpoint is paginated; Moonphase carries the complete tenant selection.
+    // Seed from it so saving after browsing another page cannot drop off-page selections.
+    selectedImportIds = new Set(Array.isArray(moon.selected_import_ids)
+      ? moon.selected_import_ids
+      : imports.filter((item) => item.included === true).map((item) => item.source_import_id));
     renderImports();
     if (moon.status === "updating") {
       elements["selection-status"].textContent = "월상을 다시 계산하고 있습니다. 완료된 최신 snapshot을 기다리는 중입니다.";
