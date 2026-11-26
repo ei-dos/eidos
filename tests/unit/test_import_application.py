@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from eidos.api.imports import API_IMPORT_ROUTE, ImportApplication
+from eidos.api.imports import API_IMPORT_CANCEL_ROUTE, API_IMPORT_ROUTE, ImportApplication
 from eidos.ingestion.synthetic_import_coordinator import (
     ConsentGrant,
     TrustedPrincipal,
@@ -17,7 +17,7 @@ from eidos.ingestion.synthetic_import_coordinator import (
 from eidos.ingestion.synthetic_export_adapter import SYNTHETIC_EXPORT_MEMBER
 from eidos.ingestion.synthetic import ImportFormatError
 from eidos.ingestion.upload_preflight import UploadPreflightLimits, UploadPreflightRejected
-from eidos.storage.repositories import RecordConflict
+from eidos.storage.repositories import RecordConflict, RecordNotFound
 
 
 USER = "trusted-tenant"
@@ -56,6 +56,8 @@ class Storage:
         self.force_receipt_status = None
         self.expire_receipt = False
         self.hide_receipt = False
+        self.cancel_requests = {}
+        self.last_cancel_route = None
 
     def accept_import_and_enqueue_jobs(self, user_id, record, *, route, request_idempotency_key, jobs):
         self.accept_calls += 1
@@ -116,6 +118,25 @@ class Storage:
             "source_content_hash": "must-not-escape",
             "user_id": "must-not-escape",
         }
+
+    def cancel_source_import(self, user_id, source_import_id, *, idempotency_key, route):
+        if user_id != USER or source_import_id not in self.imports:
+            raise RecordNotFound("SOURCE_IMPORT_NOT_FOUND")
+        self.last_cancel_route = route
+        key = (user_id, route, idempotency_key)
+        prior = self.cancel_requests.get(key)
+        if prior is not None and prior[0] != source_import_id:
+            raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+        stored = self.imports[source_import_id]
+        if stored["status"] in {"created", "validating", "processing"}:
+            stored["status"] = "cancelled"
+        result = {
+            "source_import_id": source_import_id,
+            "status": stored["status"],
+            "updated_at": datetime(2026, 11, 25, 10, 2, 3, tzinfo=timezone.utc),
+        }
+        self.cancel_requests[key] = (source_import_id, result)
+        return result
 
 
 class ImportApplicationTests(unittest.TestCase):
@@ -213,6 +234,63 @@ class ImportApplicationTests(unittest.TestCase):
         self.assertEqual(self.app.get_import("missing", principal=PRINCIPAL).status_code, 404)
         other = TrustedPrincipal("other-tenant", True)
         self.assertEqual(self.app.get_import(accepted.body["source_import_id"], principal=other).status_code, 404)
+
+    def test_cancel_import_is_tenant_scoped_idempotent_and_returns_safe_status(self):
+        accepted = self.app.post_import(archive(), principal=PRINCIPAL, idempotency_key="cancel-source")
+        import_id = accepted.body["source_import_id"]
+
+        cancelled = self.app.post_cancel_import(
+            import_id, principal=PRINCIPAL, idempotency_key="cancel-operation"
+        )
+        self.assertEqual(cancelled.status_code, 200)
+        self.assertEqual(cancelled.body, {
+            "source_import_id": import_id,
+            "status": "cancelled",
+            "updated_at": "2026-11-25T10:02:03Z",
+        })
+        self.assertEqual(self.storage.last_cancel_route, API_IMPORT_CANCEL_ROUTE)
+        self.assertEqual(set(cancelled.body), {"source_import_id", "status", "updated_at"})
+        self.assertNotIn("source_content_hash", repr(cancelled.body))
+        self.assertNotIn("user_id", repr(cancelled.body))
+
+        replay = self.app.post_cancel_import(
+            import_id, principal=PRINCIPAL, idempotency_key="cancel-operation"
+        )
+        self.assertEqual(replay, cancelled)
+
+        other = TrustedPrincipal("other-tenant", True)
+        self.assertEqual(self.app.post_cancel_import(
+            import_id, principal=other, idempotency_key="other-cancel"
+        ).status_code, 404)
+        self.assertEqual(self.app.post_cancel_import(
+            "missing", principal=PRINCIPAL, idempotency_key="missing-cancel"
+        ).body, {"error": "not_found"})
+        self.assertEqual(self.app.post_cancel_import(
+            "not-a-uuid", principal=PRINCIPAL, idempotency_key="malformed-cancel"
+        ).body, {"error": "not_found"})
+        self.assertEqual(self.app.post_cancel_import(
+            import_id, principal=PRINCIPAL, idempotency_key="x" * 257
+        ).body, {"error": "input_validation"})
+
+    def test_cancel_import_maps_authentication_and_key_conflict_safely(self):
+        accepted_a = self.app.post_import(archive("a"), principal=PRINCIPAL, idempotency_key="cancel-a")
+        accepted_b = self.app.post_import(archive("b"), principal=PRINCIPAL, idempotency_key="cancel-b")
+        unauthenticated = self.app.post_cancel_import(
+            accepted_a.body["source_import_id"],
+            principal=TrustedPrincipal(USER, False),
+            idempotency_key="unauth-cancel",
+        )
+        self.assertEqual(unauthenticated.status_code, 401)
+
+        self.app.post_cancel_import(
+            accepted_a.body["source_import_id"], principal=PRINCIPAL, idempotency_key="reused-cancel"
+        )
+        conflict = self.app.post_cancel_import(
+            accepted_b.body["source_import_id"], principal=PRINCIPAL,
+            idempotency_key="reused-cancel",
+        )
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(conflict.body, {"error": "idempotency_conflict"})
 
     def test_only_api_and_legacy_synthetic_routes_are_allowed(self):
         with self.assertRaisesRegex(ValueError, "INVALID_IMPORT_ROUTE"):

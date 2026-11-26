@@ -19,10 +19,11 @@ from eidos.ingestion.synthetic_import_coordinator import (
 )
 from eidos.ingestion.synthetic import ImportFormatError
 from eidos.ingestion.upload_preflight import UploadPreflightLimits, UploadPreflightRejected
-from eidos.storage.repositories import RecordConflict
+from eidos.storage.repositories import RecordConflict, RecordNotFound, StorageValidationError
 
 
 API_IMPORT_ROUTE = "/v1/imports"
+API_IMPORT_CANCEL_ROUTE = "/v1/imports/{id}/cancel"
 LEGACY_SYNTHETIC_ROUTE = "/synthetic-fixture-imports"
 ALLOWED_IMPORT_ROUTES = frozenset({API_IMPORT_ROUTE, LEGACY_SYNTHETIC_ROUTE})
 SAFE_IMPORT_STATUSES = frozenset({
@@ -64,6 +65,10 @@ class ImportStorage(Protocol):
     ) -> dict[str, Any]: ...
 
     def get_import_status(self, user_id: str, source_import_id: str) -> dict[str, Any] | None: ...
+
+    def cancel_source_import(
+        self, user_id: str, source_import_id: str, *, idempotency_key: str, route: str,
+    ) -> dict[str, Any]: ...
 
     def get_import_acceptance_receipt(
         self, user_id: str, source_import_id: str
@@ -141,7 +146,7 @@ class ImportApplication:
         """Return an allowlisted acceptance receipt; never accept tenant from body."""
         if not isinstance(principal, TrustedPrincipal) or not principal.authenticated or not principal.tenant_id:
             return ApplicationResponse(401, {"error": "principal_required"})
-        if not isinstance(idempotency_key, str) or not idempotency_key:
+        if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 256:
             return ApplicationResponse(400, {"error": "input_validation"})
         try:
             accepted = accept_synthetic_upload(
@@ -223,3 +228,44 @@ class ImportApplication:
         if record is None:
             return ApplicationResponse(404, {"error": "not_found"})
         return ApplicationResponse(200, _status_body(record))
+
+    def post_cancel_import(
+        self, source_import_id: str, *, principal: TrustedPrincipal, idempotency_key: str
+    ) -> ApplicationResponse:
+        """Cancel one tenant-owned import without purging its accepted content."""
+        if not isinstance(principal, TrustedPrincipal) or not principal.authenticated or not principal.tenant_id:
+            return ApplicationResponse(401, {"error": "principal_required"})
+        if not isinstance(source_import_id, str) or not source_import_id:
+            return ApplicationResponse(404, {"error": "not_found"})
+        if not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 256:
+            return ApplicationResponse(400, {"error": "input_validation"})
+        try:
+            result = self.storage.cancel_source_import(
+                principal.tenant_id,
+                source_import_id,
+                idempotency_key=idempotency_key,
+                route=API_IMPORT_CANCEL_ROUTE,
+            )
+        except RecordConflict as error:
+            if str(error) == "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST":
+                return ApplicationResponse(409, {"error": "idempotency_conflict"})
+            raise
+        except RecordNotFound:
+            return ApplicationResponse(404, {"error": "not_found"})
+        except StorageValidationError:
+            return ApplicationResponse(404, {"error": "not_found"})
+
+        status = result.get("status")
+        updated_at = result.get("updated_at")
+        if (
+            result.get("source_import_id") != source_import_id
+            or status not in SAFE_IMPORT_STATUSES
+            or not isinstance(updated_at, datetime)
+            or updated_at.tzinfo is None
+        ):
+            return ApplicationResponse(404, {"error": "not_found"})
+        return ApplicationResponse(200, {
+            "source_import_id": source_import_id,
+            "status": status,
+            "updated_at": updated_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+        })
