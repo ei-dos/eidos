@@ -35,3 +35,5 @@ Contributors use isolated worktrees and own only their listed paths. The M2 cont
 ## Validation and honest completion
 
 Run focused checks for changed interfaces and one synthetic end-to-end path. Do not run the full suite by default. Keep operational logs/errors content-free. No personal data or new external corpus is permitted in fixtures. M6 completion requires the actual target example counts, two independent annotation records per example, adjudication, split/leakage report, and reproducible cell-level metrics; do not simulate annotators or report target counts as achieved. If human annotation or source-rights evidence is unavailable, leave that gate explicitly pending while completing independent synthetic tooling.
+
+For the release-bound local review UI, run `PYTHONPATH=src python3 scripts/v05/serve_review.py`. It binds an ephemeral loopback port only, validates the checked-in synthetic release/config before serving, and injects only the content-free release descriptor. Stop with Ctrl-C. Browser handoff files remain local; their checksums provide integrity only, not annotator identity or gold-set evidence.

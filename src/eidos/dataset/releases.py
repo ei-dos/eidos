@@ -54,6 +54,27 @@ class DatasetReleaseError(ValueError):
         super().__init__(code)
 
 
+def browser_release_descriptor(release: DatasetRelease) -> dict[str, str]:
+    """Return the content-free descriptor required by the local review UI."""
+    if not isinstance(release, DatasetRelease):
+        raise ValueError("DATASET_RELEASE_REQUIRED")
+    return {
+        "release_id": release.release_id,
+        "manifest_sha256": release.manifest_sha256,
+        "release_key": release.release_key,
+        "source_id": release.source_id,
+        "source_sha256": release.source_sha256,
+        "registry_path": REGISTRY_RELATIVE_PATH.as_posix(),
+        "registry_sha256": release.registry_sha256,
+        "guideline_version": release.guideline_version,
+        "guideline_path": GUIDELINE_RELATIVE_PATH.as_posix(),
+        "guideline_sha256": release.guideline_sha256,
+        "config_path": CONFIG_RELATIVE_PATH.as_posix(),
+        "config_sha256": release.config_sha256,
+        "annotation_schema_version": release.annotation_schema_version,
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class DatasetRelease:
     """Immutable release identity with no decoded source records or text."""
