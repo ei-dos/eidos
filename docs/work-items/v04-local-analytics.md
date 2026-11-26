@@ -78,6 +78,7 @@ All slices start in isolated worktrees from the contract commit. The aggregate s
 
 - M1/M3/M4: pinned synthetic manifest → deterministic aggregate Parquet → validated, versioned, atomic local artifact; replay is idempotent and source/code/schema/config changes create a new artifact version.
 - M2/M5: documented aggregate question/grain; screen exposes only available aggregate dimensions with denominators and caveats.
+- M5 UI behavior: `node --test tests/ui/v04_analytics_dom_test.js` exercises the screen's available-dimension options, filtered aggregate rows and denominators, lineage/caveat fields, plus empty, stale, and request-error states using a dependency-free DOM harness. This is not rendered-browser visual QA.
 - M6: quality checks run and report safe, reproducible results.
 - M7: local path reproduced; cloud scope remains explicitly deferred/not run absent approvals.
 - M8: one local end-to-end run, repeat, failure/reset behavior, CI checks, exact code/input/config versions, claim-to-evidence map, and limitations.
@@ -95,6 +96,6 @@ python scripts/v04/run_local.py
 python scripts/v04/serve_local.py
 ```
 
-Both successful runs use the same `run_key` and Parquet checksum; an idempotent replay preserves the original publication time. Open `http://127.0.0.1:8768/` to inspect the read-only aggregate view. The focused end-to-end acceptance command is `PYTHONPATH=src python -m unittest tests.integration.test_v04_local_analytics -v`; CI installs the pinned analytics extra before running it.
+Both successful runs use the same `run_key` and Parquet checksum; an idempotent replay preserves the original publication time. Open `http://127.0.0.1:8768/` to inspect the read-only aggregate view. The focused end-to-end acceptance command is `PYTHONPATH=src python -m unittest tests.integration.test_v04_local_analytics -v`; CI installs the pinned analytics extra before running it. The dependency-free UI behavior check is `node --test tests/ui/v04_analytics_dom_test.js`; it verifies DOM updates but does not replace browser rendering/visual review.
 
 To clear failed/cancelled staging only, run `python scripts/v04/reset_local.py`. The reset refuses a running/unknown attempt and leaves successful attempts, immutable publications, and latest-success pointers intact. Re-running the pipeline after reset produces the same artifact for the same identity.
