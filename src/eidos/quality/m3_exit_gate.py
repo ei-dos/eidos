@@ -101,12 +101,8 @@ REQUIRED_M3_CRITERIA = (
         "changed_request_conflict_409",
         "Changed canonical payload under a reused idempotency key returns the approved conflict response.",
         (
-            "Synthetic PostgreSQL conflict evidence only; HTTP 409 is not implemented — PR #19 @ "
-            "488b2e52306068e7926e47c9db04aaaddd68f66e: "
-            "tests/storage/test_postgres_storage.py::test_atomic_import_acceptance_replay_conflict_and_status",
-            "Synthetic safe-outcome evidence only; HTTP 409 is not implemented — PR #19 @ "
-            "488b2e52306068e7926e47c9db04aaaddd68f66e: "
-            "tests/unit/test_synthetic_import_coordinator.py::test_ordering_retry_mismatch_partial_summary_and_non_disclosure",
+            "Synthetic API code evidence only — "
+            "tests/unit/test_import_application.py::test_api_route_replay_mismatch_and_legacy_route_are_separate",
         ),
         "Deployed HTTP/API evidence that changed requests return the approved 409 response.",
     ),
@@ -122,7 +118,10 @@ REQUIRED_M3_CRITERIA = (
     RequiredCriterion(
         "checkpoint_resume_idempotency",
         "Interrupted processing resumes from checkpoints without duplicating completed side effects.",
-        (),
+        (
+            "Synthetic PostgreSQL evidence only — "
+            "tests/storage/test_postgres_storage.py::test_conversation_resume_after_interrupted_commit_has_no_duplicate_outputs",
+        ),
         "Worker interruption/reclaim run evidence proving checkpoint resume and side-effect idempotency.",
     ),
     RequiredCriterion(
