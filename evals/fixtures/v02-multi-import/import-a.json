@@ -1,0 +1,55 @@
+{
+  "fixture_status": "synthetic_only",
+  "fixture_id": "v02-import-a",
+  "tenant_id": "tenant_synthetic_v02",
+  "source_import_id": "019b5a10-0000-7000-8000-000000000001",
+  "request": {
+    "route": "/v1/imports",
+    "idempotency_key": "synthetic-v02-a-key",
+    "request_digest": "sha256:synthetic-v02-request-a"
+  },
+  "replay": {
+    "idempotency_key": "synthetic-v02-a-key",
+    "request_digest": "sha256:synthetic-v02-request-a",
+    "expected_disposition": "replay",
+    "expected_source_import_id": "019b5a10-0000-7000-8000-000000000001"
+  },
+  "same_content_new_intent": {
+    "idempotency_key": "synthetic-v02-a-new-intent",
+    "request_digest": "sha256:synthetic-v02-request-a",
+    "source_content_hash": "sha256:ca20bfeca1bb9cd37a566441eb8aa4b1e756e4c969380e3372bd01c2e5d0d002",
+    "expected_disposition": "new",
+    "expected_source_import_id": "019b5a10-0000-7000-8000-000000000003"
+  },
+  "source": {
+    "conversation_id": "conversation_synthetic_a",
+    "messages": [
+      {
+        "source_message_id": "source-message-a-1",
+        "role": "user",
+        "sequence": 1,
+        "text": "After a short garden walk, I felt calm and want to repeat it tomorrow.",
+        "event_time": {
+          "kind": "date",
+          "start": "2026-02-11",
+          "end": null,
+          "precision": "day",
+          "source_expression": "yesterday"
+        }
+      }
+    ]
+  },
+  "terminal_outcome": {
+    "status": "completed",
+    "eligible_evidence_ids": ["evidence_synthetic_a_1"]
+  },
+  "lineage": [
+    {
+      "evidence_id": "evidence_synthetic_a_1",
+      "source_import_id": "019b5a10-0000-7000-8000-000000000001",
+      "source_message_id": "source-message-a-1",
+      "role": "user",
+      "event_time_source": "source.messages[0].event_time"
+    }
+  ]
+}

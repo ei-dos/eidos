@@ -1,0 +1,43 @@
+{
+  "fixture_status": "synthetic_only",
+  "fixture_id": "v02-import-b",
+  "tenant_id": "tenant_synthetic_v02",
+  "source_import_id": "019b5a10-0000-7000-8000-000000000002",
+  "request": {
+    "route": "/v1/imports",
+    "idempotency_key": "synthetic-v02-b-key",
+    "request_digest": "sha256:synthetic-v02-request-b"
+  },
+  "source": {
+    "conversation_id": "conversation_synthetic_b",
+    "messages": [
+      {
+        "source_message_id": "source-message-b-1",
+        "role": "user",
+        "sequence": 1,
+        "text": "A quiet library visit helped me focus, so I plan another visit next week.",
+        "event_time": {
+          "kind": "date",
+          "start": "2026-02-18",
+          "end": null,
+          "precision": "day",
+          "source_expression": "last Wednesday"
+        }
+      }
+    ]
+  },
+  "terminal_outcome": {
+    "status": "completed_with_errors",
+    "eligible_evidence_ids": ["evidence_synthetic_b_1"],
+    "safe_error_categories": ["unsupported_content"]
+  },
+  "lineage": [
+    {
+      "evidence_id": "evidence_synthetic_b_1",
+      "source_import_id": "019b5a10-0000-7000-8000-000000000002",
+      "source_message_id": "source-message-b-1",
+      "role": "user",
+      "event_time_source": "source.messages[0].event_time"
+    }
+  ]
+}
