@@ -27,6 +27,7 @@ def projected_observation(
     message_id = f"message-{suffix}"
     part_id = f"part-{suffix}"
     return {
+        "user_id": "synthetic-tenant",
         "source_import_id": import_id,
         "observation": {
             "id": candidate_id,
@@ -61,6 +62,27 @@ def projected_observation(
             "attribution_status": "direct_evidence",
             "attribution_reason": "USER_AUTHORED_SPAN",
             "label_verification": "verified",
+        }],
+    }
+
+
+def original_source_message(
+    import_id: str,
+    *,
+    text: str = EVIDENCE_TEXT,
+    record_key: str | None = None,
+) -> dict:
+    message_id = f"message-{record_key or import_id}"
+    return {
+        "user_id": "synthetic-tenant",
+        "source_import_id": import_id,
+        "message_id": message_id,
+        "source_message_id": f"source-{message_id}",
+        "role": "user",
+        "content_parts": [{
+            "content_part_id": f"part-{record_key or import_id}",
+            "type": "text",
+            "text": text,
         }],
     }
 
@@ -155,6 +177,11 @@ class MultiImportRetrievalTests(unittest.TestCase):
             "What do I enjoy about morning walks?",
             context(selected),
             value,
+            [
+                original_source_message("import-a"),
+                original_source_message("import-b", text="I write short stories.", record_key="b-writing"),
+                original_source_message("import-b", record_key="b-walk"),
+            ],
             now=NOW,
         )
 
@@ -222,6 +249,7 @@ class MultiImportRetrievalTests(unittest.TestCase):
             "What do I enjoy about morning walks?",
             context(selected, source_imports=lifecycles),
             value,
+            [original_source_message(import_id) for import_id in selected],
             now=NOW,
         )
 
@@ -234,12 +262,14 @@ class MultiImportRetrievalTests(unittest.TestCase):
         value = snapshot(list(selected), [projected_observation("import-a")])
         current = context(selected)
 
-        unsupported = answer_selected_imports("Tell me about kayaking.", current, value, now=NOW)
-        unknown_time = answer_selected_imports("When do I enjoy morning walks?", current, value, now=NOW)
+        originals = [original_source_message("import-a")]
+        unsupported = answer_selected_imports("Tell me about kayaking.", current, value, originals, now=NOW)
+        unknown_time = answer_selected_imports("When do I enjoy morning walks?", current, value, originals, now=NOW)
         empty = answer_selected_imports(
             "What do I enjoy about morning walks?",
             context(()),
             snapshot([], []),
+            [],
             now=NOW,
         )
 
@@ -265,6 +295,7 @@ class MultiImportRetrievalTests(unittest.TestCase):
             "morning walks",
             context(selected),
             value,
+            [original_source_message(import_id) for import_id in selected],
             now=NOW,
         )
 
@@ -287,18 +318,40 @@ class MultiImportRetrievalTests(unittest.TestCase):
         )
 
         results = [
-            answer_selected_imports("morning walks", outdated, value, now=NOW),
-            answer_selected_imports("morning walks", updating, value, now=NOW),
-            answer_selected_imports("morning walks", failed, value, now=NOW),
-            answer_selected_imports("morning walks", context(selected), mismatched_selection, now=NOW),
-            answer_selected_imports("morning walks", context(selected), old_selection_lineage, now=NOW),
-            answer_selected_imports("morning walks", context(selected), old_snapshot_lineage, now=NOW),
+            answer_selected_imports("morning walks", outdated, value, [original_source_message("import-a")], now=NOW),
+            answer_selected_imports("morning walks", updating, value, [original_source_message("import-a")], now=NOW),
+            answer_selected_imports("morning walks", failed, value, [original_source_message("import-a")], now=NOW),
+            answer_selected_imports("morning walks", context(selected), mismatched_selection, [original_source_message("import-a")], now=NOW),
+            answer_selected_imports("morning walks", context(selected), old_selection_lineage, [original_source_message("import-a")], now=NOW),
+            answer_selected_imports("morning walks", context(selected), old_snapshot_lineage, [original_source_message("import-a")], now=NOW),
         ]
 
         for result in results:
             self.assertEqual((result["status"], result["reason"]), ("abstained", "snapshot_not_current"))
             self.assertIsNone(result["answer"])
             self.assertEqual(result["evidence"], [])
+
+    def test_quarantined_candidate_and_altered_quote_fail_closed(self) -> None:
+        selected = ("import-a",)
+        original = original_source_message("import-a")
+        quarantined = snapshot(list(selected), [projected_observation("import-a")])
+        quarantined["observations"][0]["observation"]["candidate_status"] = "quarantined"
+        altered_quote = snapshot(list(selected), [projected_observation("import-a")])
+        altered_quote["observations"][0]["evidence"][0]["exact_text"] = "I enjoy evening walks."
+
+        for value in (quarantined, altered_quote):
+            with self.subTest(candidate_status=value["observations"][0]["observation"]["candidate_status"],
+                              exact_text=value["observations"][0]["evidence"][0]["exact_text"]):
+                result = answer_selected_imports(
+                    "What do I enjoy about morning walks?",
+                    context(selected),
+                    value,
+                    [original],
+                    now=NOW,
+                )
+                self.assertEqual(result["status"], "abstained")
+                self.assertIsNone(result["answer"])
+                self.assertEqual(result["evidence"], [])
 
 
 if __name__ == "__main__":

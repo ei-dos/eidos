@@ -38,6 +38,7 @@ def answer_selected_imports(
     question: str,
     context: MultiImportSelectionContext,
     snapshot: Mapping[str, Any],
+    source_messages: Sequence[Mapping[str, Any]],
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -47,7 +48,9 @@ def answer_selected_imports(
     :func:`eidos.memory.multi_import.project_multi_import_moonphase`. The
     context is supplied from the tenant-scoped current selection read and must
     carry the current selection version, snapshot status, and per-import
-    lifecycle metadata. A stale, updating, or failed snapshot is never searched.
+    lifecycle metadata. ``source_messages`` must be from a tenant-scoped
+    authoritative read and contain original text parts. A stale, updating, or
+    failed snapshot is never searched.
     """
     if not isinstance(question, str) or not question.strip():
         raise ValueError("QUESTION_REQUIRED")
@@ -72,6 +75,8 @@ def answer_selected_imports(
     observations = snapshot.get("observations")
     if not isinstance(observations, Sequence) or isinstance(observations, (str, bytes)):
         return _unavailable(context)
+    if not isinstance(source_messages, Sequence) or isinstance(source_messages, (str, bytes)):
+        raise ValueError("SOURCE_MESSAGES_REQUIRED")
     if (snapshot.get("status") == "empty") != (len(observations) == 0):
         return _unavailable(context)
 
@@ -82,7 +87,12 @@ def answer_selected_imports(
     for source_import_id in sorted(context.selected_source_import_ids):
         if source_import_id not in eligible_ids or source_import_id not in included_ids:
             continue
-        rows = _candidate_rows_for_import(observations, source_import_id)
+        rows = _candidate_rows_for_import(
+            observations,
+            source_messages,
+            source_import_id,
+            context.tenant_id,
+        )
         if not rows:
             continue
         result = answer_synthetic_fixture(
@@ -254,7 +264,10 @@ def _import_is_eligible(
 
 
 def _candidate_rows_for_import(
-    observations: Sequence[Any], source_import_id: str
+    observations: Sequence[Any],
+    source_messages: Sequence[Mapping[str, Any]],
+    source_import_id: str,
+    tenant_id: str,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for projected in observations:
@@ -268,17 +281,35 @@ def _candidate_rows_for_import(
             or not isinstance(source_message, Mapping)
             or not isinstance(spans, Sequence)
             or isinstance(spans, (str, bytes))
+            or projected.get("user_id") != tenant_id
+            or observation.get("candidate_status") != "evidence_validated"
         ):
             continue
         candidate_id = observation.get("id")
         message_id = source_message.get("message_id")
+        if (
+            not isinstance(candidate_id, str)
+            or not candidate_id
+            or not isinstance(message_id, str)
+            or not message_id
+        ):
+            continue
+        source_record = _find_source_message(
+            source_messages,
+            tenant_id,
+            source_import_id,
+            message_id,
+            source_message.get("source_message_id"),
+        )
+        if source_record is None:
+            continue
         candidate = {
             "observation_candidate_id": candidate_id,
             "source_import_id": source_import_id,
             "dimension_id": observation.get("dimension_id"),
             "claim": observation.get("claim"),
             "confidence": observation.get("confidence"),
-            "candidate_status": "evidence_validated",
+            "candidate_status": observation["candidate_status"],
         }
         source_time = source_message.get("time")
         event_time = _m6_event_time(source_time)
@@ -289,11 +320,9 @@ def _candidate_rows_for_import(
             "role": source_message.get("role"),
             "event_time": event_time,
             "source_message_time": event_time,
-            "content_parts": [],
+            "content_parts": source_record["content_parts"],
         }
         evidence_spans: list[dict[str, Any]] = []
-        part_buffers: dict[str, list[str]] = {}
-        part_written: dict[str, list[bool]] = {}
         for span in spans:
             if not isinstance(span, Mapping):
                 continue
@@ -316,22 +345,26 @@ def _candidate_rows_for_import(
                 or span.get("source_import_id") != source_import_id
                 or span.get("message_id") != message_id
                 or span.get("offset_unit") != "unicode_code_point"
+                or span.get("validation_status") != "valid"
+                or span.get("attribution_status") != "direct_evidence"
                 or span.get("attribution_reason") != "USER_AUTHORED_SPAN"
+                or span.get("label_verification") != "verified"
             ):
                 continue
-            buffer = part_buffers.setdefault(part_id, [])
-            written = part_written.setdefault(part_id, [])
-            if len(buffer) < end:
-                buffer.extend([" "] * (end - len(buffer)))
-                written.extend([False] * (end - len(written)))
-            if any(
-                written[offset] and buffer[offset] != character
-                for offset, character in enumerate(exact_text, start=start)
+            matching_parts = [
+                part for part in source_record["content_parts"]
+                if part.get("content_part_id") == part_id
+            ]
+            if len(matching_parts) != 1:
+                continue
+            part_text = matching_parts[0].get("text")
+            if (
+                matching_parts[0].get("type") != "text"
+                or not isinstance(part_text, str)
+                or end > len(part_text)
+                or part_text[start:end] != exact_text
             ):
                 continue
-            for offset, character in enumerate(exact_text, start=start):
-                buffer[offset] = character
-                written[offset] = True
             evidence_spans.append({
                 "evidence_span_id": span.get("evidence_span_id"),
                 "observation_candidate_id": span.get("observation_candidate_id"),
@@ -344,14 +377,6 @@ def _candidate_rows_for_import(
                 "attribution_status": span.get("attribution_status"),
                 "label_verification": span.get("label_verification"),
             })
-        message["content_parts"] = [
-            {
-                "content_part_id": part_id,
-                "type": "text",
-                "text": "".join(buffer),
-            }
-            for part_id, buffer in part_buffers.items()
-        ]
         if evidence_spans:
             rows.append({
                 "candidate": candidate,
@@ -361,6 +386,30 @@ def _candidate_rows_for_import(
                 "source_time": source_message.get("time"),
             })
     return rows
+
+
+def _find_source_message(
+    source_messages: Sequence[Mapping[str, Any]],
+    tenant_id: str,
+    source_import_id: str,
+    message_id: str,
+    source_message_id: Any,
+) -> Mapping[str, Any] | None:
+    matches = [
+        message for message in source_messages
+        if isinstance(message, Mapping)
+        and message.get("user_id") == tenant_id
+        and message.get("source_import_id") == source_import_id
+        and message.get("message_id") == message_id
+        and message.get("source_message_id") == source_message_id
+        and message.get("role") == "user"
+    ]
+    if len(matches) != 1:
+        return None
+    content_parts = matches[0].get("content_parts")
+    if not isinstance(content_parts, Sequence) or isinstance(content_parts, (str, bytes)):
+        return None
+    return matches[0]
 
 
 def _m6_event_time(source_time: Any) -> dict[str, Any]:
