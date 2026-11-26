@@ -45,11 +45,21 @@ class BatchArtifactTests(unittest.TestCase):
             "release_kind": "synthetic",
         }
 
-    def publish(self, run: str, attempt: str, artifact: dict[str, object] | None = None):
+    def run_key(self, artifact: dict[str, object]) -> str:
+        provenance = self.provenance(artifact)
+        identity = [
+            artifact["release_id"], artifact["source_sha256"],
+            provenance["code_revision"], provenance["transform_version"],
+            artifact["artifact_schema_version"], provenance["config_sha256"],
+        ]
+        canonical = json.dumps(identity, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        return hashlib.sha256(canonical).hexdigest()
+
+    def publish(self, attempt: str, artifact: dict[str, object] | None = None, *, run: str | None = None):
         safe_artifact = artifact or self.artifact()
         return publish_artifact(
             self.root,
-            run_key=run,
+            run_key=run or self.run_key(safe_artifact),
             attempt_id=attempt,
             release_id=str(safe_artifact["release_id"]),
             artifact=safe_artifact,
@@ -61,8 +71,9 @@ class BatchArtifactTests(unittest.TestCase):
         return json.loads(path.read_text(encoding="utf-8"))
 
     def test_publish_writes_content_free_manifest_and_checksum_verified_pointer(self) -> None:
-        run_key = hashlib.sha256(b"run-a").hexdigest()
-        published = self.publish(run_key, "attempt-1")
+        artifact = self.artifact()
+        run_key = self.run_key(artifact)
+        published = self.publish("attempt-1", artifact)
 
         artifact_bytes = published.artifact_path.read_bytes()
         self.assertEqual(hashlib.sha256(artifact_bytes).hexdigest(), published.artifact_sha256)
@@ -80,10 +91,11 @@ class BatchArtifactTests(unittest.TestCase):
         self.assertTrue(published.latest_success_path.is_file())
 
     def test_same_run_key_and_output_is_idempotent_across_attempts(self) -> None:
-        run_key = hashlib.sha256(b"stable-run").hexdigest()
-        first = self.publish(run_key, "attempt-1")
+        artifact = self.artifact()
+        run_key = self.run_key(artifact)
+        first = self.publish("attempt-1", artifact)
         first_pointer = self.pointer()
-        second = self.publish(run_key, "attempt-2")
+        second = self.publish("attempt-2", artifact)
 
         self.assertEqual(first.artifact_path, second.artifact_path)
         self.assertEqual(first.manifest_sha256, second.manifest_sha256)
@@ -91,20 +103,24 @@ class BatchArtifactTests(unittest.TestCase):
         self.assertEqual(list(first.artifact_path.parent.parent.glob(run_key)), [first.artifact_path.parent])
 
     def test_same_attempt_replay_is_idempotent(self) -> None:
-        run_key = hashlib.sha256(b"same-attempt").hexdigest()
-        first = self.publish(run_key, "attempt-1")
-        replay = self.publish(run_key, "attempt-1")
+        first = self.publish("attempt-1")
+        replay = self.publish("attempt-1")
 
         self.assertEqual(first, replay)
 
     def test_conflicting_run_key_does_not_replace_last_success(self) -> None:
-        first_key = hashlib.sha256(b"first").hexdigest()
-        first = self.publish(first_key, "attempt-1")
+        original = self.artifact()
+        first_key = self.run_key(original)
+        first = self.publish("attempt-1", original)
         before = self.pointer()
-        different = self.artifact(source="c" * 64)
+        different = dict(original)
+        different["record_count"] = 3
+        different["messages_by_role"] = {"user": 2, "assistant": 1}
+        different["messages_by_locale"] = {"en": 3}
+        different["messages_by_time_status"] = {"known": 2, "unknown": 1}
 
         with self.assertRaises(ArtifactConflictError):
-            self.publish(first_key, "attempt-2", different)
+            self.publish("attempt-2", different, run=first_key)
         self.assertEqual(self.pointer(), before)
         self.assertTrue(first.artifact_path.is_file())
 
@@ -113,7 +129,7 @@ class BatchArtifactTests(unittest.TestCase):
         invalid = self.artifact()
         invalid["message_ids"] = ["must-not-be-stored"]
         with self.assertRaises(ArtifactValidationError):
-            self.publish(run_key, "invalid-attempt", invalid)
+            self.publish("invalid-attempt", invalid, run=run_key)
         self.assertFalse((self.root / "artifacts" / "v03" / "published").exists())
         state = json.loads((
             self.root / "artifacts" / "v03" / "staging" / run_key
@@ -123,8 +139,8 @@ class BatchArtifactTests(unittest.TestCase):
         self.assertEqual(state["safe_error_category"], "artifact_validation")
 
     def test_failed_and_cancelled_attempts_preserve_last_success(self) -> None:
-        successful_key = hashlib.sha256(b"success").hexdigest()
-        published = self.publish(successful_key, "success-attempt")
+        successful_artifact = self.artifact(source="d" * 64)
+        published = self.publish("success-attempt", successful_artifact)
         before = self.pointer()
         for run_key, attempt_id, state, category in (
             (hashlib.sha256(b"failure").hexdigest(), "failed-attempt", "failed", "storage_error"),
@@ -144,10 +160,11 @@ class BatchArtifactTests(unittest.TestCase):
         self.assertTrue(published.artifact_path.is_file())
 
     def test_later_success_advances_pointer_only_to_complete_publication(self) -> None:
-        first_key = hashlib.sha256(b"first-success").hexdigest()
-        second_key = hashlib.sha256(b"second-success").hexdigest()
-        self.publish(first_key, "attempt-1")
-        second = self.publish(second_key, "attempt-2")
+        first_artifact = self.artifact(source="e" * 64)
+        second_artifact = self.artifact(source="f" * 64)
+        second_key = self.run_key(second_artifact)
+        self.publish("attempt-1", first_artifact)
+        second = self.publish("attempt-2", second_artifact)
 
         pointer = self.pointer()
         self.assertEqual(pointer["run_key"], second_key)
@@ -168,6 +185,15 @@ class BatchArtifactTests(unittest.TestCase):
                 self.root, run_key=hashlib.sha256(b"safe").hexdigest(),
                 attempt_id="../escape", release_id="m4-synthetic-v1",
             )
+
+    def test_run_key_is_derived_from_frozen_identity_fields(self) -> None:
+        artifact = self.artifact()
+        expected_key = self.run_key(artifact)
+        published = self.publish("attempt-1", artifact)
+        self.assertEqual(published.run_key, expected_key)
+
+        with self.assertRaises(ArtifactValidationError):
+            self.publish("mismatched-attempt", artifact, run="0" * 64)
 
 
 if __name__ == "__main__":

@@ -139,6 +139,8 @@ def publish_artifact(
     try:
         safe_artifact = _validate_artifact(artifact, release_id)
         safe_provenance = _validate_provenance(provenance, safe_artifact)
+        if run_key != _derive_run_key(release_id, safe_artifact, safe_provenance):
+            raise ArtifactValidationError("RUN_KEY_MISMATCH")
     except ArtifactValidationError:
         _record_attempt_state(
             attempt_path, run_key=run_key, attempt_id=attempt_id,
@@ -357,6 +359,23 @@ def _validate_provenance(
     ):
         raise ArtifactValidationError("PROVENANCE_MISMATCH")
     return dict(sorted(safe.items()))
+
+
+def _derive_run_key(
+    release_id: str,
+    artifact: Mapping[str, object],
+    provenance: Mapping[str, str],
+) -> str:
+    """Derive the deterministic key from the six frozen run identity fields."""
+    identity = [
+        release_id,
+        artifact["source_sha256"],
+        provenance["code_revision"],
+        provenance["transform_version"],
+        artifact["artifact_schema_version"],
+        provenance["config_sha256"],
+    ]
+    return _sha256(_canonical_json(identity))
 
 
 def _validated_location(
