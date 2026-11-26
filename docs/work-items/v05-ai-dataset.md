@@ -19,6 +19,8 @@ Expression-type labels are stratification metadata, not mapping gold labels. Hum
 
 The pinned v0.5 run configuration is `configs/v05/dataset-config-v1.json`. Release manifests must checksum these exact config bytes; a bare checksum string is not sufficient evidence of configuration identity.
 
+The M5 JSON handoff is limited to the pinned synthetic fixture. Its reason/alias source-fragment check recognizes tokens and symbols from that exact fixture; it is not general data-loss prevention and does not permit real user records. Review IDs are generated UUIDs, aliases are pseudonymous, and payload SHA-256 provides integrity only, not reviewer authentication or gold-set proof.
+
 ## Workstream ownership
 
 | Owner | Milestones and exclusive paths | Dependencies | Completion evidence |
