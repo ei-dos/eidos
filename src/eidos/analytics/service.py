@@ -12,7 +12,6 @@ from urllib.parse import parse_qs, urlsplit
 import duckdb
 
 from eidos.analytics.artifacts import (
-    ArtifactValidationError,
     list_published_artifacts,
     load_latest_attempt,
 )
@@ -115,9 +114,7 @@ def make_handler(repository_root: Path, static_root: Path) -> type[BaseHTTPReque
     """Create a GET-only handler pinned to repository-owned static assets."""
     root = repository_root.resolve(strict=True)
     assets = static_root.resolve(strict=True)
-    try:
-        assets.relative_to(root)
-    except ValueError:
+    if assets != (root / "prototypes" / "v04").resolve(strict=True):
         raise AnalyticsServiceError("STATIC_ROOT_NOT_ALLOWED") from None
 
     class Handler(BaseHTTPRequestHandler):

@@ -4,10 +4,15 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
+from threading import Thread
 import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from http.server import ThreadingHTTPServer
 
 from eidos.analytics.runner import PINNED_DUCKDB_VERSION, run_local_analytics
-from eidos.analytics.service import build_analytics_payload
+from eidos.analytics.service import build_analytics_payload, make_handler
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -15,6 +20,9 @@ _FIXTURE_FILES = (
     "evals/fixtures/m4-synthetic-journey-v1.json",
     "evals/fixtures/v04-analytics-release-v1.json",
     "configs/v04/aggregate-v1.json",
+    "prototypes/v04/index.html",
+    "prototypes/v04/app.js",
+    "prototypes/v04/styles.css",
 )
 
 
@@ -50,6 +58,9 @@ class LocalAnalyticsAcceptanceTests(unittest.TestCase):
             payload = build_analytics_payload(root, first.run_key)
             self.assertEqual(payload["schema_version"], 1)
             self.assertEqual(payload["latest_attempt"]["state"], "succeeded")
+            self.assertEqual(payload["latest_attempt"]["attempt_id"], "acceptance-replay")
+            self.assertIsNotNone(payload["latest_attempt"]["started_at"])
+            self.assertIsNotNone(payload["latest_attempt"]["finished_at"])
             selected = payload["selected_artifact"]
             self.assertIsInstance(selected, dict)
             self.assertEqual(selected["denominator"], 1)
@@ -57,6 +68,27 @@ class LocalAnalyticsAcceptanceTests(unittest.TestCase):
             self.assertNotIn("I enjoy morning walks.", serialized)
             self.assertNotIn("message-synthetic-m4-001", serialized)
             self.assertNotIn("content-synthetic-m4-001", serialized)
+
+            static_root = root / "prototypes/v04"
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(root, static_root))
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base_url = f"http://127.0.0.1:{server.server_port}"
+                with urlopen(f"{base_url}/", timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertIn(b"Local analytics explorer", response.read())
+                with urlopen(f"{base_url}/api/v04/analytics?run_key={first.run_key}", timeout=5) as response:
+                    body = response.read()
+                    self.assertEqual(response.status, 200)
+                    self.assertNotIn(b"I enjoy morning walks.", body)
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(Request(f"{base_url}/api/v04/analytics", method="POST"), timeout=5)
+                self.assertEqual(error.exception.code, 405)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
 
 
 if __name__ == "__main__":
