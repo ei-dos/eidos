@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 import math
-import re
 
 from eidos.dataset.contracts import (
     AdjudicationReviewState,
@@ -24,7 +23,7 @@ class CandidateState(StrEnum):
     ABSTAINED = "abstained"
 
 
-_CANONICAL_CONCEPT_ID = re.compile(r"[a-z][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*\Z")
+_MAX_CONCEPT_ID_LENGTH = 512
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,7 +336,11 @@ def _validate_mapping_outcome(
         if evidence is not None and evidence.evidence.purpose is not EvidencePurpose.CONTEXT_ONLY:
             raise ValueError("MAPPING_UNKNOWN_EVIDENCE_MUST_BE_CONTEXT_ONLY")
         return
-    if not isinstance(expected_concept_id, str) or not _CANONICAL_CONCEPT_ID.fullmatch(expected_concept_id):
+    if (
+        not isinstance(expected_concept_id, str)
+        or not expected_concept_id
+        or len(expected_concept_id) > _MAX_CONCEPT_ID_LENGTH
+    ):
         raise ValueError("MAPPING_CONCEPT_ID_INVALID")
     if unknown_reason is not None:
         raise ValueError("MAPPING_UNKNOWN_REASON_ON_POSITIVE")

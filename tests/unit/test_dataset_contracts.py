@@ -361,14 +361,22 @@ class DatasetContractTests(unittest.TestCase):
         self.assertIsNone(decision.evidence)
         self.assertIs(decision.expression_type, ExpressionType.UNKNOWN)
 
-    def test_mapping_judgments_are_separate_and_positive_targets_are_canonical(self) -> None:
+    def test_mapping_judgments_are_separate_and_preserve_opaque_target_ids(self) -> None:
         judgment = _mapping_judgment("mapping-1", "annotator-1")
         self.assertEqual(judgment.expected_concept_id, "synthetic:morning-walk")
         self.assertNotIsInstance(judgment, HumanAnnotation)
 
+        uri_id = "https://ul.example/concepts/morning-walk?v=1"
+        uri_judgment = _mapping_judgment("mapping-uri", "annotator-1", expected_concept_id=uri_id)
+        self.assertEqual(uri_judgment.expected_concept_id, uri_id)
+
         with self.assertRaisesRegex(ValueError, "MAPPING_CONCEPT_ID_INVALID"):
             _mapping_judgment(
-                "mapping-invalid", "annotator-1", expected_concept_id="not a canonical id",
+                "mapping-empty", "annotator-1", expected_concept_id="",
+            )
+        with self.assertRaisesRegex(ValueError, "MAPPING_CONCEPT_ID_INVALID"):
+            _mapping_judgment(
+                "mapping-too-long", "annotator-1", expected_concept_id="x" * 513,
             )
         with self.assertRaisesRegex(ValueError, "MAPPING_POSITIVE_EVIDENCE_MUST_BE_USER_AUTHORED"):
             _mapping_judgment(
