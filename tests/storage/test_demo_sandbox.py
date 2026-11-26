@@ -18,6 +18,7 @@ class DemoSandboxUrlTests(unittest.TestCase):
             "postgresql:///eidos_demo_remote?host=db.example.com",
             "postgresql:///eidos_demo_remote?service=remote-demo",
             "postgresql:///eidos_demo_remote?hostaddr=203.0.113.8",
+            "postgresql:///eidos_demo_safe?dbname=production",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 reset_demo_database(url)

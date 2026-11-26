@@ -22,6 +22,8 @@ def validate_demo_database_url(database_url: str) -> None:
     query = parse_qs(parsed.query)
     if "service" in query or "servicefile" in query:
         raise ValueError("DEMO_DATABASE_SERVICE_NOT_ALLOWED")
+    if "dbname" in query and any(name != database_name for name in query["dbname"]):
+        raise ValueError("DEMO_DATABASE_NAME_NOT_ALLOWED")
     hosts = query.get("host", []) or ([parsed.hostname] if parsed.hostname else [])
     if any(host not in {"localhost", "127.0.0.1", "::1"} and not host.startswith("/") for host in hosts):
         raise ValueError("DEMO_DATABASE_HOST_NOT_LOCAL")
