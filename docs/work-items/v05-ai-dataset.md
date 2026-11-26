@@ -17,6 +17,8 @@ M2 label semantics: each example represents one atomic expression; separable exp
 
 Expression-type labels are stratification metadata, not mapping gold labels. Human `MappingJudgment` records are separate and independent, pinned to one `registry_version` and `guideline_version`; a positive judgment has one adjudicated `expected_concept_id` and a verified exact user-authored supporting span. If annotators cannot select one nearest common concept under that registry and guideline, record `unknown`/`ambiguous` with a bounded reason and optional context-only span. M6 compares a positive adjudicated target to the machine's top-1 concept candidate per language×expression type, reporting 95% Wilson intervals; unknown/ambiguous gold is excluded from that precision denominator, while interpretation/display abstention and coverage are reported separately. Do not encode an absent prediction as the expected target: the system still persists its mandatory nearest candidate. Machine candidates never become human judgments.
 
+The pinned v0.5 run configuration is `configs/v05/dataset-config-v1.json`. Release manifests must checksum these exact config bytes; a bare checksum string is not sufficient evidence of configuration identity.
+
 ## Workstream ownership
 
 | Owner | Milestones and exclusive paths | Dependencies | Completion evidence |
