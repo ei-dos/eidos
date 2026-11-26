@@ -1,0 +1,16 @@
+{
+  "registry_name": "EIDOS ULM synthetic concept fixture",
+  "registry_version": "ulm-synthetic-v1",
+  "concepts": [
+    {
+      "concept_id": "synthetic:morning-walk",
+      "label": "Morning walk",
+      "aliases": ["Enjoys morning walks"]
+    },
+    {
+      "concept_id": "synthetic:creative-writing",
+      "label": "Creative writing",
+      "aliases": ["Enjoys creative writing"]
+    }
+  ]
+}

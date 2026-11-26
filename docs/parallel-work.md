@@ -14,6 +14,7 @@ The Lead coordinates design and priority, owns shared interfaces and integration
 | Database Engineer (A) | PostgreSQL schema, migrations, repository adapters, row ownership and deletion propagation | `src/eidos/storage/`, migration files (when selected) |
 | Memory Engineer (B: Human Model & Product) | Event/valid time, versions, deduplication, conflicts, temporal queries | `src/eidos/memory/` |
 | AI Engineer (B) | Observation candidates, evidence linking, extraction adapters, retrieval and user-facing interpretation boundaries | `src/eidos/observations/`, `src/eidos/retrieval/` |
+| Synthetic ULM fixture | Version-pinned synthetic concepts and deterministic alias mapping; no user-owned records | `src/eidos/ulm/`, synthetic registry fixtures under `evals/fixtures/` |
 | Reliability Engineer (A) | Evaluation harness, quality metrics, operational signals, regression criteria and failure-state review | `src/eidos/quality/`, `evals/`, shared tests by agreement |
 | Lead / API integrator | API and worker composition, interface integration, security review, decisions and release readiness | `src/eidos/api/`, `src/eidos/worker/`, `src/eidos/security/`, `docs/` |
 
