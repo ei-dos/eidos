@@ -1,8 +1,9 @@
 {
   "fixture_schema": "eidos.v05.mapping-eval.synthetic.v1",
   "synthetic_only": true,
+  "evaluation_scope": "illustrative_synthetic_only_not_human_gate_evidence",
   "registry_version": "ulm-synthetic-v1",
-  "guideline_version": "mapping-guideline-synthetic-v1",
+  "guideline_version": "mapping-guideline-v1",
   "examples": [
     {
       "example_id": "mapping-eval-synthetic-1",

@@ -188,13 +188,17 @@ class V05MappingEvalTests(unittest.TestCase):
     def test_synthetic_mapping_cell_excludes_unknown_and_reports_abstention(self) -> None:
         fixture = json.loads(FIXTURE.read_text())
         self.assertIs(fixture["synthetic_only"], True)
+        self.assertEqual(
+            fixture["evaluation_scope"],
+            "illustrative_synthetic_only_not_human_gate_evidence",
+        )
         items = tuple(_item(record, fixture) for record in fixture["examples"])
 
         (cell,) = evaluate_mapping_cells(items, registry=REGISTRY)
 
         self.assertEqual(cell.example_count, 3)
         self.assertEqual(cell.registry_version, "ulm-synthetic-v1")
-        self.assertEqual(cell.guideline_version, "mapping-guideline-synthetic-v1")
+        self.assertEqual(cell.guideline_version, "mapping-guideline-v1")
         self.assertEqual(cell.mapper_version, "synthetic-fixture-mapper-v1")
         self.assertEqual(cell.source_record_count, 3)
         self.assertEqual(cell.conversation_group_count, 3)
