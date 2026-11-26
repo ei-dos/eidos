@@ -28,6 +28,7 @@ from eidos.quality.v05_mapping_eval import (
     MachineMappingCandidate,
     MappingDisposition,
     MappingEvalItem,
+    DatasetSplit,
     assign_group_splits,
     create_mapping_candidate,
     evaluate_explicit_mapping_cells,
