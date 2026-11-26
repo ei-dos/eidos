@@ -13,7 +13,7 @@ from typing import Any
 
 import airflow
 from airflow.sdk import dag, get_current_context, task
-from airflow.exceptions import AirflowFailException
+from airflow.sdk.exceptions import AirflowFailException
 
 from eidos.batch.aggregate import ARTIFACT_SCHEMA_VERSION, aggregate_release
 from eidos.batch.artifacts import publish_artifact
