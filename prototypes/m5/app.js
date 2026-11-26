@@ -14,6 +14,9 @@ const elements = Object.fromEntries(
     "source-message", "source-part", "source-role", "exact-evidence", "evidence-span",
     "mapping-status", "mapped-concept", "mapping-type", "mapping-version",
     "inspector-placeholder", "placeholder-title", "placeholder-copy",
+    "demo-state-control",
+    "question-form", "question-input", "answer-button", "answer-card", "answer-title",
+    "answer-copy", "answer-evidence", "answer-source",
   ].map((id) => [id, document.getElementById(id)]),
 );
 
@@ -273,6 +276,12 @@ elements["demo-state"].addEventListener("change", (event) => {
 });
 
 elements["reset-button"].addEventListener("click", async () => {
+  show("answer-card", false);
+  setText("answer-title", "");
+  setText("answer-copy", "");
+  show("answer-evidence", false);
+  setText("answer-evidence", "");
+  setText("answer-source", "");
   if (!new URLSearchParams(location.search).has("preview")) {
     setState("loading");
     try { await api("/api/reset", { method: "POST", body: "{}" }); journey = null; selected = false; setState("reset"); }
@@ -301,12 +310,12 @@ document.getElementById("question-form").addEventListener("submit", async (event
   const button = document.getElementById("answer-button");
   const card = document.getElementById("answer-card");
   button.disabled = true; card.hidden = false; setText("answer-title", "답변을 확인하고 있습니다.");
-  setText("answer-copy", ""); show("answer-evidence", false); setText("answer-source", "");
+  setText("answer-copy", ""); show("answer-evidence", false); setText("answer-evidence", ""); setText("answer-source", "");
   try {
     const result = await api("/api/answer", { method: "POST", body: JSON.stringify({ question }) });
     setText("answer-title", result.status === "answered" ? "근거에 연결된 답변" : "답변을 보류했습니다");
     setText("answer-copy", result.answer ?? result.reason ?? "일치하는 근거가 없습니다.");
-    if (result.evidence) {
+    if (result.status === "answered" && result.evidence?.exact_text) {
       show("answer-evidence", true); setText("answer-evidence", `“${result.evidence.exact_text}”`);
       setText("answer-source", `Message ${result.evidence.message_id} · [${result.evidence.start_offset}, ${result.evidence.end_offset}) · time ${JSON.stringify(result.evidence.event_time ?? null)}`);
     }
