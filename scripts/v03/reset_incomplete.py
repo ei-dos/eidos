@@ -23,13 +23,23 @@ def reset_incomplete(root: Path | None = None) -> None:
     if staging.exists():
         if staging.is_symlink() or staging.resolve().parent != artifact_root:
             raise RuntimeError("V03_STAGING_PATH_INVALID")
-        for child in staging.iterdir():
-            if child.is_symlink():
-                child.unlink()
-            elif child.is_dir():
-                shutil.rmtree(child)
-            else:
-                child.unlink()
+        for run_directory in staging.iterdir():
+            if run_directory.is_symlink() or not run_directory.is_dir():
+                run_directory.unlink()
+                continue
+            for attempt_directory in run_directory.iterdir():
+                if attempt_directory.is_symlink() or not attempt_directory.is_dir():
+                    attempt_directory.unlink()
+                    continue
+                attempt_path = attempt_directory / "attempt.json"
+                try:
+                    record = json.loads(attempt_path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeError, json.JSONDecodeError):
+                    record = None
+                if not isinstance(record, dict) or record.get("state") != "succeeded":
+                    shutil.rmtree(attempt_directory)
+            if not any(run_directory.iterdir()):
+                run_directory.rmdir()
     status_directory = artifact_root / "operator-status"
     status_directory.mkdir(parents=True, exist_ok=True)
     status_path = status_directory / "latest-attempt.json"

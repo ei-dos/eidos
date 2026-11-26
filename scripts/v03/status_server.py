@@ -75,20 +75,21 @@ def status_payload() -> dict[str, object]:
     if not isinstance(states, dict):
         states = {}
     safe_states = {
-        stage: states.get(stage, "not_run") if states.get(stage) in STAGE_STATES else "not_run"
+        stage: states.get(stage) if isinstance(states.get(stage), str) and states.get(stage) in STAGE_STATES else "not_run"
         for stage in ("validate_release", "aggregate", "validate_artifact", "publish")
     }
     state = source_attempt.get("state")
+    safe_error = source_attempt.get("safe_error_category")
     attempt: dict[str, object] = {
         "attempt_id": _safe_identifier(source_attempt.get("attempt_id")),
         "run_key": source_attempt.get("run_key") if isinstance(source_attempt.get("run_key"), str) and SAFE_HASH.fullmatch(source_attempt["run_key"]) else None,
         "release_id": source_attempt.get("release_id") if _safe_identifier(source_attempt.get("release_id")) else None,
-        "state": state if state in ATTEMPT_STATES else "not_run",
+        "state": state if isinstance(state, str) and state in ATTEMPT_STATES else "not_run",
         "attempt_number": source_attempt.get("attempt_number") if isinstance(source_attempt.get("attempt_number"), int) and source_attempt["attempt_number"] > 0 else 1,
         "started_at": _timestamp(source_attempt.get("started_at")),
         "finished_at": _timestamp(source_attempt.get("finished_at")),
         "stage_states": safe_states,
-        "safe_error_category": source_attempt.get("safe_error_category") if source_attempt.get("safe_error_category") in ERROR_CATEGORIES else None,
+        "safe_error_category": safe_error if isinstance(safe_error, str) and safe_error in ERROR_CATEGORIES else None,
     }
     counts = _safe_counts(source_attempt.get("aggregate_counts"))
     if counts is not None:

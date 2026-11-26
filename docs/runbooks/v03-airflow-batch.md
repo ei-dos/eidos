@@ -43,7 +43,7 @@ For a deterministic cancellation-state demonstration without a timing race, trig
 
 ## Reset and stop
 
-Reset removes only children of `artifacts/v03/staging/` and returns the operator's latest-attempt view to `not_run`. It preserves the published artifacts, latest-success pointer, and Airflow metadata history.
+Reset removes only failed or incomplete attempt directories under `artifacts/v03/staging/` and returns the operator's latest-attempt view to `not_run`. It preserves successful staging records, published artifacts, the latest-success pointer, and Airflow metadata history.
 
 ```sh
 ./scripts/v03/compose.sh exec operator-status \
