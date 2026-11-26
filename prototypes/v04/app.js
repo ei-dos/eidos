@@ -1,6 +1,7 @@
 "use strict";
 
 const API = "/api/v04/analytics";
+const ALLOWED_DIMENSIONS = ["role", "locale", "time_status"];
 const ids = ["refresh", "notice", "attempt-state", "attempt-id", "attempt-run-key", "attempt-start", "attempt-finish", "attempt-error", "run-select", "artifact-empty", "artifact-content", "release-id", "run-key", "schema-version", "transform-version", "engine-version", "checksum", "row-count", "published-at", "dimension-filter", "unavailable", "aggregate-rows", "caveats"];
 const el = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
 let artifacts = [];
@@ -47,13 +48,18 @@ function renderArtifact(artifact) {
   setText(el["checksum"], artifact.parquet_checksum);
   setText(el["row-count"], artifact.row_count);
   setText(el["published-at"], safeDate(artifact.published_at));
-  const dimensions = Array.isArray(artifact.dimensions) ? artifact.dimensions.filter((item) => typeof item === "string") : [];
+  const dimensions = Array.isArray(artifact.dimensions)
+    ? ALLOWED_DIMENSIONS.filter((dimension) => artifact.dimensions.includes(dimension))
+    : [];
   const filter = el["dimension-filter"];
   const prior = filter.value;
   filter.replaceChildren(new Option("All available dimensions", ""));
   dimensions.forEach((dimension) => filter.append(new Option(dimension, dimension)));
   filter.disabled = dimensions.length === 0;
-  el["unavailable"].textContent = dimensions.length ? "" : "Dimensions unavailable in this artifact";
+  const unavailable = ALLOWED_DIMENSIONS.filter((dimension) => !dimensions.includes(dimension));
+  el["unavailable"].textContent = unavailable.length
+    ? `Unavailable: ${unavailable.join(", ")}`
+    : "";
   filter.value = dimensions.includes(prior) ? prior : "";
   const rows = Array.isArray(artifact.aggregate_rows) ? artifact.aggregate_rows : [];
   const caveats = Array.isArray(artifact.caveats) ? artifact.caveats.filter((value) => typeof value === "string") : [];
