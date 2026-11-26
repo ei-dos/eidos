@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 import re
+import tempfile
 from typing import Any
 
 import airflow
@@ -56,10 +57,28 @@ def _read_status() -> dict[str, Any]:
 
 def _write_status(value: dict[str, Any]) -> None:
     path = _status_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
+    root = ARTIFACT_ROOT.absolute()
+    if not root.is_absolute() or root != root.resolve(strict=False):
+        raise RuntimeError("OPERATOR_STATUS_PATH_INVALID")
+    directories = (root / "artifacts", root / "artifacts" / "v03", path.parent)
+    if root.is_symlink() or any(directory.is_symlink() for directory in directories):
+        raise RuntimeError("OPERATOR_STATUS_PATH_INVALID")
+    for directory in directories:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if directory.is_symlink() or not directory.is_dir():
+            raise RuntimeError("OPERATOR_STATUS_PATH_INVALID")
+    if path.is_symlink():
+        raise RuntimeError("OPERATOR_STATUS_PATH_INVALID")
+    descriptor, temporary_name = tempfile.mkstemp(prefix=".latest-attempt-", suffix=".tmp", dir=path.parent)
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _set_attempt(

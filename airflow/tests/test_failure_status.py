@@ -6,6 +6,7 @@ import importlib
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +17,41 @@ batch_dag = importlib.import_module("eidos_synthetic_release_batch")
 
 
 class FailureStatusTests(unittest.TestCase):
+    def test_status_writer_rejects_symlinked_artifact_root_ancestor(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            target = base / "target"
+            target.mkdir()
+            alias = base / "alias"
+            alias.symlink_to(target, target_is_directory=True)
+            artifact_root = alias / "airflow"
+            status_path = artifact_root / "artifacts" / "v03" / "operator-status" / "latest-attempt.json"
+            with patch.object(batch_dag, "_status_path", return_value=status_path), patch.object(
+                batch_dag, "ARTIFACT_ROOT", artifact_root,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "OPERATOR_STATUS_PATH_INVALID"):
+                    batch_dag._write_status({"schema_version": 1})
+
+            self.assertFalse((target / "airflow").exists())
+
+    def test_status_writer_does_not_follow_predictable_temp_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            artifact_root = Path(directory)
+            status_directory = artifact_root / "artifacts" / "v03" / "operator-status"
+            status_directory.mkdir(parents=True)
+            status_path = status_directory / "latest-attempt.json"
+            published = Path(directory) / "published.json"
+            published.write_text("published", encoding="utf-8")
+            (status_directory / "latest-attempt.tmp").symlink_to(published)
+            with patch.object(batch_dag, "_status_path", return_value=status_path), patch.object(
+                batch_dag, "ARTIFACT_ROOT", artifact_root,
+            ):
+                batch_dag._write_status({"schema_version": 1})
+
+            self.assertEqual(published.read_text(encoding="utf-8"), "published")
+            self.assertTrue((status_directory / "latest-attempt.tmp").is_symlink())
+            self.assertEqual(status_path.read_text(encoding="utf-8"), '{"schema_version":1}\n')
+
     def test_cancel_signal_does_not_hide_failure_before_cancel_point(self) -> None:
         run_id = "manual__v03-test"
         initial = {
