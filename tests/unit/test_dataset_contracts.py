@@ -25,11 +25,11 @@ def _evidence(text: str = "😀 prefers tea") -> SourceEvidence:
     start, end = 2, 9
     span = text[start:end]
     return SourceEvidence(
-        source_release_id="synthetic-release-v1",
         source_record_id="record-1",
         conversation_group_id="conversation-1",
         message_id="message-1",
         content_part_id="content-1",
+        message_ordinal=0,
         role="user",
         source_time=None,
         start_offset=start,
@@ -65,13 +65,22 @@ class DatasetContractTests(unittest.TestCase):
 
         self.assertEqual(evidence.validate_against(text), "prefers")
         self.assertIsNone(evidence.source_time)
+        self.assertEqual(evidence.message_ordinal, 0)
+        self.assertNotIn("source_release_id", {item.name for item in fields(SourceEvidence)})
         with self.assertRaisesRegex(ValueError, "EVIDENCE_SOURCE_MISMATCH"):
             evidence.validate_against("😀 likes tea")
         with self.assertRaisesRegex(ValueError, "EVIDENCE_SPAN_INVALID"):
             SourceEvidence(
-                source_release_id="r", source_record_id="r", conversation_group_id="c",
-                message_id="m", content_part_id="p", role="user", source_time=None,
+                source_record_id="r", conversation_group_id="c", message_id="m",
+                content_part_id="p", message_ordinal=0, role="user", source_time=None,
                 start_offset=0, end_offset=0, source_text_sha256="a" * 64,
+                span_sha256="b" * 64,
+            )
+        with self.assertRaisesRegex(ValueError, "EVIDENCE_MESSAGE_ORDINAL_INVALID"):
+            SourceEvidence(
+                source_record_id="r", conversation_group_id="c", message_id="m",
+                content_part_id="p", message_ordinal=-1, role="user", source_time=None,
+                start_offset=0, end_offset=1, source_text_sha256="a" * 64,
                 span_sha256="b" * 64,
             )
 

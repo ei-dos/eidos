@@ -43,13 +43,17 @@ class AdjudicationReviewState(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class SourceEvidence:
-    """Exact locator into unnormalized text; ``source_time=None`` means unknown."""
+    """Exact source locator; release identity lives in the manifest.
 
-    source_release_id: str
+    ``message_ordinal`` is zero-based, offsets are half-open Unicode code-point
+    positions, and ``source_time=None`` means unknown.
+    """
+
     source_record_id: str
     conversation_group_id: str
     message_id: str
     content_part_id: str
+    message_ordinal: int
     role: str
     source_time: str | None
     start_offset: int
@@ -59,7 +63,6 @@ class SourceEvidence:
 
     def __post_init__(self) -> None:
         for value in (
-            self.source_release_id,
             self.source_record_id,
             self.conversation_group_id,
             self.message_id,
@@ -68,6 +71,8 @@ class SourceEvidence:
         ):
             if not isinstance(value, str) or not value:
                 raise ValueError("EVIDENCE_LOCATOR_INVALID")
+        if not _is_offset(self.message_ordinal):
+            raise ValueError("EVIDENCE_MESSAGE_ORDINAL_INVALID")
         if self.source_time is not None and not isinstance(self.source_time, str):
             raise ValueError("EVIDENCE_TIME_INVALID")
         if (
