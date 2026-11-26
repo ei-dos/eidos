@@ -11,6 +11,7 @@ import re
 from types import MappingProxyType
 from typing import Any
 
+from eidos.dataset.contracts import ANNOTATION_SCHEMA_VERSION
 from eidos.dataset.rights import (
     SYNTHETIC_SOURCE_PATH,
     SourceRights,
@@ -23,7 +24,6 @@ MANIFEST_RELATIVE_PATH = Path("evals/fixtures/v05-dataset-release-v1.json")
 CONFIG_RELATIVE_PATH = Path("configs/v05/dataset-config-v1.json")
 REGISTRY_RELATIVE_PATH = Path("evals/fixtures/ulm-synthetic-v1.json")
 GUIDELINE_RELATIVE_PATH = Path("evals/fixtures/v05/guidelines/mapping-guideline-v1.json")
-_ANNOTATION_SCHEMA_VERSION = "v05-annotation-v3"
 _SOURCE_RELATIVE_PATH = Path(SYNTHETIC_SOURCE_PATH)
 _MANIFEST_FIELDS = frozenset({
     "manifest_version", "source_id", "release_id", "release_kind", "source_path",
@@ -125,7 +125,7 @@ def load_dataset_release(
     config_sha256 = manifest["config_sha256"]
     if not isinstance(config_sha256, str) or not _SHA256_PATTERN.fullmatch(config_sha256):
         raise DatasetReleaseError("CONFIG_CHECKSUM_INVALID")
-    if manifest["annotation_schema_version"] != _ANNOTATION_SCHEMA_VERSION:
+    if manifest["annotation_schema_version"] != ANNOTATION_SCHEMA_VERSION:
         raise DatasetReleaseError("ANNOTATION_SCHEMA_VERSION_NOT_SUPPORTED")
 
     config_path = _resolve_config_path(root, manifest["config_path"])

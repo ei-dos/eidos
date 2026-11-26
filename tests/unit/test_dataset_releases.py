@@ -9,6 +9,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
+from eidos.dataset.contracts import ANNOTATION_SCHEMA_VERSION
 from eidos.dataset.releases import (
     CONFIG_RELATIVE_PATH,
     GUIDELINE_RELATIVE_PATH,
@@ -74,7 +75,7 @@ class DatasetReleaseTests(unittest.TestCase):
             "parser_version": "m1-source-v1",
             "transform_version": "m4-evidence-v1",
             "schema_version": "v05-dataset-v1",
-            "annotation_schema_version": "v05-annotation-v3",
+            "annotation_schema_version": ANNOTATION_SCHEMA_VERSION,
             "config_path": CONFIG_RELATIVE_PATH.as_posix(),
             "config_sha256": hashlib.sha256(self.config_bytes).hexdigest(),
             "registry_path": REGISTRY_RELATIVE_PATH.as_posix(),
