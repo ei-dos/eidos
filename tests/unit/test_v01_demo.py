@@ -94,7 +94,7 @@ class V01DemoTests(unittest.TestCase):
     def test_every_command_uses_the_demo_database_guard(self):
         with (
             patch.dict(os.environ, {"EIDOS_DEMO_DATABASE_URL": "postgresql://remote/eidos_demo_test"}),
-            patch.object(v01_demo, "_validate_demo_database_url", side_effect=ValueError("unsafe URL")) as guard,
+            patch.object(v01_demo, "validate_demo_database_url", side_effect=ValueError("unsafe URL")) as guard,
         ):
             for command in ("inject", "status", "reset"):
                 output = StringIO()

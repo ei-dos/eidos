@@ -11,7 +11,7 @@ from datetime import timedelta
 from typing import Any
 
 from eidos.storage import CanonicalStorage, RetryPolicy
-from eidos.storage.demo_sandbox import _validate_demo_database_url, reset_demo_database
+from eidos.storage.demo_sandbox import reset_demo_database, validate_demo_database_url
 from eidos.storage.migrations import apply_migrations
 from eidos.worker.persisted_synthetic_pipeline import process_and_persist_synthetic_fixture
 
@@ -25,7 +25,7 @@ def _database_url() -> str:
     value = os.environ.get("EIDOS_DEMO_DATABASE_URL")
     if not value:
         raise ValueError("DEMO_DATABASE_URL_REQUIRED")
-    _validate_demo_database_url(value)
+    validate_demo_database_url(value)
     return value
 
 
