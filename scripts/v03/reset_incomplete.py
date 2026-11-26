@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import tempfile
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -13,12 +14,19 @@ ALLOWED_ROOTS = {REPOSITORY_ROOT.resolve(), Path("/opt/airflow").resolve()}
 
 
 def reset_incomplete(root: Path | None = None) -> None:
-    root = (root or Path(os.environ.get("EIDOS_ARTIFACT_ROOT", REPOSITORY_ROOT))).resolve()
+    requested_root = root or Path(os.environ.get("EIDOS_ARTIFACT_ROOT", REPOSITORY_ROOT))
+    if requested_root.is_symlink():
+        raise RuntimeError("V03_ARTIFACT_ROOT_NOT_INITIALIZED")
+    root = requested_root.resolve()
     if root not in ALLOWED_ROOTS:
         raise RuntimeError("V03_ARTIFACT_ROOT_NOT_INITIALIZED")
-    artifact_root = root / "artifacts" / "v03"
+    artifacts_directory = root / "artifacts"
+    artifact_root = artifacts_directory / "v03"
     staging = artifact_root / "staging"
-    if not staging.is_dir() and not (artifact_root / "operator-status").is_dir():
+    status_directory = artifact_root / "operator-status"
+    if artifacts_directory.is_symlink() or artifact_root.is_symlink():
+        raise RuntimeError("V03_ARTIFACT_ROOT_NOT_INITIALIZED")
+    if not staging.is_dir() and not status_directory.is_dir():
         raise RuntimeError("V03_ARTIFACT_ROOT_NOT_INITIALIZED")
     if staging.exists():
         if staging.is_symlink() or staging.resolve().parent != artifact_root:
@@ -40,9 +48,14 @@ def reset_incomplete(root: Path | None = None) -> None:
                     shutil.rmtree(attempt_directory)
             if not any(run_directory.iterdir()):
                 run_directory.rmdir()
-    status_directory = artifact_root / "operator-status"
+    if status_directory.is_symlink():
+        raise RuntimeError("V03_STATUS_PATH_INVALID")
     status_directory.mkdir(parents=True, exist_ok=True)
+    if status_directory.resolve().parent != artifact_root.resolve() or not status_directory.is_dir():
+        raise RuntimeError("V03_STATUS_PATH_INVALID")
     status_path = status_directory / "latest-attempt.json"
+    if status_path.is_symlink():
+        raise RuntimeError("V03_STATUS_PATH_INVALID")
     last_successful = None
     try:
         current = json.loads(status_path.read_text(encoding="utf-8"))
@@ -64,9 +77,16 @@ def reset_incomplete(root: Path | None = None) -> None:
         },
         "last_successful_artifact": last_successful,
     }
-    temporary = status_path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
-    os.replace(temporary, status_path)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=".latest-attempt-", suffix=".tmp", dir=status_directory)
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, status_path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
