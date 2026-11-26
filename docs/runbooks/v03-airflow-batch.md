@@ -2,7 +2,7 @@
 
 ## Scope and runtime
 
-This runbook starts the local synthetic portfolio batch only. It uses the checked-in M4 synthetic fixture; it does not read user imports, external corpora, credentials, or hosted AI. Airflow metadata uses an isolated local SQLite file under `.airflow-v03/`; it does not connect to the product PostgreSQL service. Artifacts live under ignored `artifacts/v03/`. The exact runtime is `apache/airflow:slim-3.4.0-python3.11`.
+This runbook starts the local synthetic portfolio batch only. It uses the checked-in M4 synthetic fixture; it does not read user imports, external corpora, credentials, or hosted AI. Airflow metadata uses an isolated local SQLite file under `.airflow-v03/` and Airflow's local process executor; it does not connect to the product PostgreSQL service or use a distributed worker/queue. Artifacts live under ignored `artifacts/v03/`. The exact runtime is `apache/airflow:slim-3.4.0-python3.11`.
 
 The Docker Compose project is named `eidos-v03-local` and binds Airflow to `127.0.0.1:8080` and the read-only operator page to `127.0.0.1:8767`. Airflow's local-only SimpleAuthManager authentication bypass is enabled for this loopback-bound demo. Do not expose either port on a network interface or reuse this configuration for a shared or production service.
 

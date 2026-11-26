@@ -5,7 +5,7 @@ x-v03-common: &v03-common
   user: "${AIRFLOW_UID:-50000}:0"
   environment: &v03-env
     AIRFLOW_HOME: /opt/airflow
-    AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__LOAD_EXAMPLES: "False"
     AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/airflow/dags
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
