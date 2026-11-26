@@ -1,0 +1,321 @@
+"""Synthetic registry mapping candidates and held-out mapping metrics."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+import hashlib
+import math
+import re
+from typing import Any
+
+from eidos.dataset.contracts import (
+    AdjudicationReviewState,
+    EvidencePurpose,
+    ExpressionType,
+    SourceLocator,
+    VerifiedSourceEvidence,
+)
+from eidos.dataset.labels import MappingAdjudication
+
+
+class MappingDisposition(StrEnum):
+    SUPPORTED = "supported"
+    BROAD_FALLBACK = "broad_fallback"
+
+
+@dataclass(frozen=True, slots=True)
+class MachineMappingCandidate:
+    """Versioned top-1 output, kept distinct from human mapping judgments."""
+
+    candidate_id: str
+    example_id: str
+    concept_id: str
+    source_locator: SourceLocator
+    source_evidence: VerifiedSourceEvidence
+    phrase: str
+    locale: str | None
+    context_evidence: tuple[VerifiedSourceEvidence, ...]
+    registry_version: str
+    mapper_version: str
+    match_type: str
+    disposition: MappingDisposition
+    confidence: float
+    rationale: str
+    matched_alias: str | None
+    display_abstained: bool
+
+    def __post_init__(self) -> None:
+        if any(not isinstance(value, str) or not value for value in (
+            self.candidate_id, self.example_id, self.concept_id,
+            self.registry_version, self.mapper_version, self.rationale,
+        )):
+            raise ValueError("MAPPING_CANDIDATE_METADATA_INVALID")
+        if (
+            not isinstance(self.source_locator, SourceLocator)
+            or not isinstance(self.source_evidence, VerifiedSourceEvidence)
+            or self.source_evidence.evidence.locator != self.source_locator
+            or self.source_evidence.evidence.purpose is not EvidencePurpose.SUPPORTING
+            or self.source_locator.role != "user"
+            or not isinstance(self.phrase, str)
+            or not self.phrase
+            or hashlib.sha256(self.phrase.encode("utf-8")).hexdigest()
+            != self.source_evidence.evidence.span_sha256
+            or (
+                self.locale is not None
+                and (not isinstance(self.locale, str) or not self.locale)
+            )
+            or not isinstance(self.context_evidence, tuple)
+            or any(
+                not isinstance(item, VerifiedSourceEvidence)
+                or item.evidence.purpose is not EvidencePurpose.CONTEXT_ONLY
+                or item.evidence.locator.source_record_id != self.source_locator.source_record_id
+                or item.evidence.locator.conversation_group_id != self.source_locator.conversation_group_id
+                for item in self.context_evidence
+            )
+        ):
+            raise ValueError("MAPPING_CANDIDATE_PROVENANCE_INVALID")
+        if self.match_type not in {"exact_alias", "token_overlap", "broad_fallback"}:
+            raise ValueError("MAPPING_CANDIDATE_MATCH_TYPE_INVALID")
+        if not isinstance(self.disposition, MappingDisposition):
+            raise ValueError("MAPPING_CANDIDATE_DISPOSITION_INVALID")
+        if (
+            not isinstance(self.confidence, (int, float))
+            or isinstance(self.confidence, bool)
+            or not math.isfinite(self.confidence)
+            or not 0 <= self.confidence <= 1
+        ):
+            raise ValueError("MAPPING_CANDIDATE_CONFIDENCE_INVALID")
+        if self.disposition is MappingDisposition.BROAD_FALLBACK and (
+            self.confidence != 0
+            or self.rationale != "no_supported_match"
+            or self.matched_alias is not None
+            or self.match_type != "broad_fallback"
+            or not self.display_abstained
+        ):
+            raise ValueError("MAPPING_FALLBACK_POLICY_INVALID")
+        if self.matched_alias is not None and not isinstance(self.matched_alias, str):
+            raise ValueError("MAPPING_CANDIDATE_ALIAS_INVALID")
+
+
+@dataclass(frozen=True, slots=True)
+class MappingEvalItem:
+    """One held-out example with adjudicated gold and a top-1 machine result."""
+
+    language: str
+    expression_type: ExpressionType
+    adjudication: MappingAdjudication
+    candidate: MachineMappingCandidate
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.language, str) or not self.language:
+            raise ValueError("MAPPING_EVAL_LANGUAGE_INVALID")
+        if not isinstance(self.expression_type, ExpressionType):
+            raise ValueError("MAPPING_EVAL_EXPRESSION_TYPE_INVALID")
+        if not isinstance(self.adjudication, MappingAdjudication):
+            raise ValueError("MAPPING_EVAL_ADJUDICATION_REQUIRED")
+        if not isinstance(self.candidate, MachineMappingCandidate):
+            raise ValueError("MAPPING_EVAL_CANDIDATE_REQUIRED")
+        if self.adjudication.review_state is not AdjudicationReviewState.RESOLVED:
+            raise ValueError("MAPPING_EVAL_ADJUDICATION_UNRESOLVED")
+        if self.adjudication.example_id != self.candidate.example_id:
+            raise ValueError("MAPPING_EVAL_EXAMPLE_MISMATCH")
+        if self.adjudication.source_locator != self.candidate.source_locator:
+            raise ValueError("MAPPING_EVAL_LOCATOR_MISMATCH")
+        if self.adjudication.registry_version != self.candidate.registry_version:
+            raise ValueError("MAPPING_EVAL_REGISTRY_MISMATCH")
+
+
+@dataclass(frozen=True, slots=True)
+class MappingCellResult:
+    language: str
+    expression_type: ExpressionType
+    example_count: int
+    source_record_count: int
+    conversation_group_count: int
+    precision_denominator: int
+    correct_top1: int
+    precision: float | None
+    wilson_95_lower: float | None
+    wilson_95_upper: float | None
+    display_abstentions: int
+    display_abstention_rate: float
+    display_coverage: float
+
+
+def create_mapping_candidate(
+    *,
+    example_id: str,
+    source_text: str,
+    source_evidence: VerifiedSourceEvidence,
+    locale: str | None,
+    registry: Mapping[str, Any],
+    mapper_version: str = "synthetic-registry-mapper-v1",
+    context_evidence: tuple[VerifiedSourceEvidence, ...] = (),
+) -> MachineMappingCandidate:
+    """Return a top-1 candidate from exact alias, token overlap, or fallback."""
+    if not isinstance(registry, Mapping):
+        raise ValueError("INVALID_ULM_REGISTRY")
+    version = registry.get("registry_version")
+    concepts = registry.get("concepts")
+    if not isinstance(version, str) or not version or not isinstance(concepts, list) or not concepts:
+        raise ValueError("INVALID_ULM_REGISTRY")
+    if (
+        not isinstance(example_id, str)
+        or not example_id
+        or not isinstance(mapper_version, str)
+        or not mapper_version
+        or not isinstance(source_evidence, VerifiedSourceEvidence)
+        or not isinstance(source_text, str)
+        or not isinstance(locale, (str, type(None)))
+        or not isinstance(context_evidence, tuple)
+    ):
+        raise ValueError("INVALID_MAPPING_INPUT")
+    evidence = source_evidence.evidence
+    if evidence.purpose is not EvidencePurpose.SUPPORTING or evidence.locator.role != "user":
+        raise ValueError("MAPPING_SOURCE_MUST_BE_USER_SUPPORT")
+    claim = evidence.validate_against(source_text)
+    concept_by_id: dict[str, Mapping[str, Any]] = {}
+    exact_matches: list[tuple[str, str]] = []
+    overlap_matches: list[tuple[float, str, str]] = []
+    claim_tokens = set(_tokens(claim))
+    for concept in concepts:
+        if not isinstance(concept, Mapping):
+            raise ValueError("INVALID_ULM_CONCEPT")
+        concept_id = concept.get("concept_id")
+        aliases = concept.get("aliases")
+        if not isinstance(concept_id, str) or not concept_id or concept_id in concept_by_id:
+            raise ValueError("INVALID_ULM_CONCEPT")
+        if not isinstance(aliases, list) or any(not isinstance(alias, str) or not alias for alias in aliases):
+            raise ValueError("INVALID_ULM_ALIAS")
+        concept_by_id[concept_id] = concept
+        for alias in aliases:
+            if _normalize(claim) == _normalize(alias):
+                exact_matches.append((concept_id, alias))
+            alias_tokens = set(_tokens(alias))
+            if claim_tokens and alias_tokens:
+                score = len(claim_tokens & alias_tokens) / len(claim_tokens | alias_tokens)
+                if score > 0:
+                    overlap_matches.append((score, concept_id, alias))
+    if len(exact_matches) > 1:
+        raise ValueError("AMBIGUOUS_ULM_ALIAS")
+    common = dict(
+        candidate_id=f"{example_id}:{version}:{mapper_version}:top1",
+        example_id=example_id,
+        source_locator=evidence.locator,
+        source_evidence=source_evidence,
+        phrase=claim,
+        locale=locale,
+        context_evidence=context_evidence,
+        registry_version=version,
+        mapper_version=mapper_version,
+    )
+    if exact_matches:
+        concept_id, alias = exact_matches[0]
+        return MachineMappingCandidate(
+            **common,
+            concept_id=concept_id,
+            disposition=MappingDisposition.SUPPORTED,
+            confidence=1.0,
+            rationale="exact_registry_alias",
+            matched_alias=alias,
+            match_type="exact_alias",
+            display_abstained=False,
+        )
+    if overlap_matches:
+        score, concept_id, alias = min(overlap_matches, key=lambda item: (-item[0], item[1], item[2]))
+        return MachineMappingCandidate(
+            **common,
+            concept_id=concept_id,
+            disposition=MappingDisposition.SUPPORTED,
+            confidence=score,
+            rationale="registry_token_overlap",
+            matched_alias=alias,
+            match_type="token_overlap",
+            display_abstained=False,
+        )
+    fallback_id = min(concept_by_id)
+    return MachineMappingCandidate(
+        **common,
+        concept_id=fallback_id,
+        disposition=MappingDisposition.BROAD_FALLBACK,
+        confidence=0.0,
+        rationale="no_supported_match",
+        matched_alias=None,
+        match_type="broad_fallback",
+        display_abstained=True,
+    )
+
+
+def evaluate_mapping_cells(items: Sequence[MappingEvalItem]) -> tuple[MappingCellResult, ...]:
+    """Compare top-1 IDs to positive adjudications; report display coverage apart."""
+    if not isinstance(items, (tuple, list)) or not items:
+        raise ValueError("MAPPING_EVAL_ITEMS_REQUIRED")
+    cells: dict[tuple[str, ExpressionType], list[MappingEvalItem]] = defaultdict(list)
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, MappingEvalItem):
+            raise ValueError("MAPPING_EVAL_ITEM_INVALID")
+        example_id = item.adjudication.example_id
+        if example_id in seen:
+            raise ValueError("MAPPING_EVAL_EXAMPLE_DUPLICATE")
+        seen.add(example_id)
+        cells[(item.language, item.expression_type)].append(item)
+
+    results: list[MappingCellResult] = []
+    for (language, expression_type), cell in sorted(
+        cells.items(), key=lambda key: (key[0][0], key[0][1].value),
+    ):
+        positives = [item for item in cell if item.adjudication.expected_concept_id is not None]
+        correct = sum(
+            item.candidate.concept_id == item.adjudication.expected_concept_id
+            for item in positives
+        )
+        n = len(positives)
+        lower, upper = _wilson_interval(correct, n)
+        abstentions = sum(item.candidate.display_abstained for item in cell)
+        source_record_count = len({
+            item.adjudication.source_locator.source_record_id for item in cell
+        })
+        conversation_group_count = len({
+            item.adjudication.source_locator.conversation_group_id for item in cell
+        })
+        results.append(MappingCellResult(
+            language=language,
+            expression_type=expression_type,
+            example_count=len(cell),
+            source_record_count=source_record_count,
+            conversation_group_count=conversation_group_count,
+            precision_denominator=n,
+            correct_top1=correct,
+            precision=(correct / n if n else None),
+            wilson_95_lower=lower,
+            wilson_95_upper=upper,
+            display_abstentions=abstentions,
+            display_abstention_rate=abstentions / len(cell),
+            display_coverage=(len(cell) - abstentions) / len(cell),
+        ))
+    return tuple(results)
+
+
+def _wilson_interval(successes: int, total: int) -> tuple[float | None, float | None]:
+    if total == 0:
+        return None, None
+    z = 1.959963984540054
+    proportion = successes / total
+    denominator = 1 + z * z / total
+    center = (proportion + z * z / (2 * total)) / denominator
+    margin = z * math.sqrt(
+        proportion * (1 - proportion) / total + z * z / (4 * total * total)
+    ) / denominator
+    return max(0.0, center - margin), min(1.0, center + margin)
+
+
+def _normalize(value: str) -> str:
+    return re.sub(r"\s+", " ", value.strip().casefold())
+
+
+def _tokens(value: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"[^\W_]+", value.casefold(), flags=re.UNICODE))

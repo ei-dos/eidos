@@ -1,0 +1,42 @@
+{
+  "fixture_schema": "eidos.v05.mapping-eval.synthetic.v1",
+  "synthetic_only": true,
+  "registry_version": "ulm-synthetic-v1",
+  "guideline_version": "mapping-guideline-synthetic-v1",
+  "examples": [
+    {
+      "example_id": "mapping-eval-synthetic-1",
+      "language": "en",
+      "expression_type": "preference",
+      "source_text": "I enjoy morning walks.",
+      "role": "user",
+      "expected_concept_id": "synthetic:morning-walk",
+      "candidate_concept_id": "synthetic:morning-walk",
+      "candidate_disposition": "supported",
+      "display_abstained": false
+    },
+    {
+      "example_id": "mapping-eval-synthetic-2",
+      "language": "en",
+      "expression_type": "preference",
+      "source_text": "I enjoy creative writing.",
+      "role": "user",
+      "expected_concept_id": "synthetic:creative-writing",
+      "candidate_concept_id": "synthetic:morning-walk",
+      "candidate_disposition": "supported",
+      "display_abstained": false
+    },
+    {
+      "example_id": "mapping-eval-synthetic-3",
+      "language": "en",
+      "expression_type": "preference",
+      "source_text": "I might enjoy something.",
+      "role": "user",
+      "expected_concept_id": null,
+      "unknown_reason": "ambiguous_expression",
+      "candidate_concept_id": "synthetic:creative-writing",
+      "candidate_disposition": "broad_fallback",
+      "display_abstained": true
+    }
+  ]
+}
