@@ -21,6 +21,11 @@ _FIELDS = frozenset({
     "denominator",
 })
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+_BUCKETS_BY_DIMENSION = {
+    "role": frozenset({"assistant", "developer", "system", "tool", "user"}),
+    "locale": frozenset({"unknown"}),
+    "time_status": frozenset({"known", "unknown"}),
+}
 
 
 def validate_aggregate_rows(rows: Sequence[Mapping[str, Any]], release_count: int) -> None:
@@ -65,8 +70,10 @@ def validate_aggregate_rows(rows: Sequence[Mapping[str, Any]], release_count: in
             raise ValueError("INVALID_AGGREGATE_SCHEMA_VERSION")
         dimension = row["dimension"]
         bucket = row["bucket"]
-        if not isinstance(dimension, str) or not dimension or not isinstance(bucket, str) or not bucket:
+        if not isinstance(dimension, str) or dimension not in _BUCKETS_BY_DIMENSION:
             raise ValueError("INVALID_AGGREGATE_KEY")
+        if not isinstance(bucket, str) or bucket not in _BUCKETS_BY_DIMENSION[dimension]:
+            raise ValueError("INVALID_AGGREGATE_BUCKET")
         key = (row["source_release_id"], dimension, bucket)
         if key in identities:
             raise ValueError("DUPLICATE_AGGREGATE_KEY")

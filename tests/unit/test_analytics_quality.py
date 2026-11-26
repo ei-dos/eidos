@@ -37,6 +37,30 @@ class AnalyticsQualityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "INVALID_AGGREGATE_ROW"):
             validate_aggregate_rows(["not a row"], release_count=3)  # type: ignore[list-item]
 
+    def test_rejects_unapproved_dimensions_and_buckets_without_echoing_values(self) -> None:
+        invalid_dimension = _row("assistant", 3, dimension="private_dimension")
+        with self.assertRaisesRegex(ValueError, "INVALID_AGGREGATE_KEY") as raised:
+            validate_aggregate_rows([invalid_dimension], release_count=3)
+        self.assertNotIn("private_dimension", str(raised.exception))
+
+        invalid_buckets = (
+            ("role", "private-text-value"),
+            ("role", "owner"),
+            ("locale", "en"),
+            ("time_status", "uncertain"),
+        )
+        for dimension, bucket in invalid_buckets:
+            with self.subTest(dimension=dimension, bucket=bucket):
+                invalid_row = _row(bucket, 3, dimension=dimension)
+                with self.assertRaisesRegex(ValueError, "INVALID_AGGREGATE_BUCKET") as raised:
+                    validate_aggregate_rows([invalid_row], release_count=3)
+                self.assertNotIn(bucket, str(raised.exception))
+
+    def test_accepts_all_frozen_fixture_dimension_categories(self) -> None:
+        validate_aggregate_rows([_row("user", 3)], release_count=3)
+        validate_aggregate_rows([_row("unknown", 3, dimension="locale")], release_count=3)
+        validate_aggregate_rows([_row("known", 3, dimension="time_status")], release_count=3)
+
     def test_rejects_missing_or_malformed_provenance(self) -> None:
         missing = _row("assistant", 3)
         missing["run_key"] = None
