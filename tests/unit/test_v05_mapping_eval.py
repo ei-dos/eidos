@@ -113,7 +113,7 @@ def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalI
             annotation_id=f"annotation-{reviewer}-{example_id}",
             example_id=example_id,
             annotator_id=f"synthetic-expression-annotator-{reviewer}",
-            protocol_version="v05-annotation-v2",
+            protocol_version=str(fixture["annotation_schema_version"]),
             review_state=AnnotationReviewState.SUBMITTED,
             source_locator=locator,
             expression_type=expression_type,
@@ -126,7 +126,7 @@ def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalI
         example_id=example_id,
         annotation_ids=(annotations[0].annotation_id, annotations[1].annotation_id),
         adjudicator_id="synthetic-expression-adjudicator",
-        protocol_version="v05-annotation-v2",
+        protocol_version=str(fixture["annotation_schema_version"]),
         review_state=AdjudicationReviewState.RESOLVED,
         source_locator=locator,
         expression_type=expression_type,
@@ -192,6 +192,7 @@ class V05MappingEvalTests(unittest.TestCase):
             fixture["evaluation_scope"],
             "illustrative_synthetic_only_not_human_gate_evidence",
         )
+        self.assertEqual(fixture["annotation_schema_version"], "v05-annotation-v3")
         items = tuple(_item(record, fixture) for record in fixture["examples"])
 
         (cell,) = evaluate_mapping_cells(items, registry=REGISTRY)
