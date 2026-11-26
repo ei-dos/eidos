@@ -3,114 +3,191 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f6f5f0" />
-    <title>EIDOS — 나의 기록 탐색</title>
+    <meta name="theme-color" content="#101216" />
+    <title>EIDOS — 월상 탐색</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div class="prototype-banner" role="note">
-      <span class="prototype-dot" aria-hidden="true"></span>
-      합성 데이터로 보는 프로토타입 · 입력한 내용은 전송되거나 저장되지 않습니다
+    <div class="demo-banner" role="note">
+      <span class="demo-indicator" aria-hidden="true"></span>
+      합성 예시만 표시합니다 <span class="banner-divider">·</span> 입력은 전송되거나 저장되지 않습니다
     </div>
 
     <header class="topbar">
-      <a class="brand" href="#top" aria-label="EIDOS 홈">
-        <span class="brand-mark" aria-hidden="true">e</span>
+      <a class="brand" href="#main" aria-label="EIDOS 월상 탐색">
+        <span class="brand-mark" aria-hidden="true">E</span>
         <span>EIDOS</span>
       </a>
-      <nav aria-label="주요 메뉴">
-        <a class="nav-link active" href="#explore">탐색</a>
-        <a class="nav-link" href="#dimensions">차원</a>
-      </nav>
-      <button class="avatar" type="button" aria-label="데모 사용자">나</button>
+      <span class="topbar-context">UNIVERSAL MODEL <span>/</span> MOONPHASE</span>
+      <button class="reset-button" id="reset-button" type="button">데모 초기화</button>
     </header>
 
-    <main id="top" class="layout">
-      <aside class="sidebar" aria-label="탐색 필터">
-        <div class="side-heading">내 기록</div>
-        <button class="side-item selected" type="button" data-view="all">
-          <span aria-hidden="true">◷</span> 전체 흐름 <span class="side-count">2</span>
-        </button>
-        <button class="side-item" type="button" data-view="review">
-          <span aria-hidden="true">◇</span> 검토할 내용 <span class="side-count" id="review-count">2</span>
-        </button>
-        <div class="side-divider"></div>
-        <div class="side-heading">기록 기간</div>
-        <label class="select-label" for="period">기간</label>
-        <select id="period">
-          <option value="all">전체</option>
-          <option value="known">시점이 있는 기록</option>
-          <option value="unknown">시점을 모르는 기록</option>
-        </select>
-        <div class="side-divider"></div>
-        <div class="privacy-card">
-          <span class="privacy-icon" aria-hidden="true">✳</span>
-          <strong>내가 정하는 해석</strong>
-          <p>제안은 확정된 사실이 아닙니다. 언제든 검토하고 바꿀 수 있어요.</p>
-        </div>
-        <button class="delete-link" id="delete-request" type="button">내 기록 삭제 요청</button>
-      </aside>
-
-      <section class="content" id="explore" aria-labelledby="page-title">
-        <div class="eyebrow">PERSONAL EXPLORATION</div>
-        <div class="page-heading">
+    <main id="main" class="main-content">
+      <section class="intro" aria-labelledby="page-title">
+        <div class="eyebrow">PERSONAL OBSERVATION · SYNTHETIC M4 JOURNEY</div>
+        <div class="intro-row">
           <div>
-            <h1 id="page-title">나의 기록 탐색</h1>
-            <p class="subtitle">기록에서 발견한 작은 단서들을 살펴보세요.</p>
+            <h1 id="page-title">내 기록의 월상 보기</h1>
+            <p>개인 관측을 공통 개념 위에 놓고, 원문 근거와 불확실성을 함께 살펴봅니다.</p>
           </div>
-          <button class="quiet-button" id="all-dimensions" type="button">차원 전체 보기 <span aria-hidden="true">↗</span></button>
+          <label class="state-picker" for="demo-state">
+            <span>데모 상태</span>
+            <select id="demo-state" aria-label="화면 데모 상태 선택">
+              <option value="mapped">매핑된 관측</option>
+              <option value="empty">빈 구체</option>
+              <option value="unmapped">미매핑</option>
+              <option value="unobserved">미관측</option>
+              <option value="loading">로딩</option>
+              <option value="failure">실패</option>
+              <option value="reset">초기화됨</option>
+            </select>
+          </label>
         </div>
-
-        <section class="dimension-section" id="dimensions" aria-labelledby="dimension-title">
-          <div class="section-heading">
-            <div>
-              <h2 id="dimension-title">12가지 관점</h2>
-              <p>기록을 여러 각도에서 살펴봅니다. 빈 관점도 그대로 남겨둡니다.</p>
-            </div>
-            <span class="section-meta">2개에 기록 있음</span>
-          </div>
-          <div class="dimension-grid" id="dimension-grid" aria-label="관점별 필터"></div>
-        </section>
-
-        <section class="timeline-section" aria-labelledby="timeline-title">
-          <div class="section-heading timeline-heading">
-            <div>
-              <h2 id="timeline-title">기록 흐름</h2>
-              <p><span id="visible-count">2</span>개의 관측 후보 · 새 기록이 생기면 이곳에 나타납니다</p>
-            </div>
-            <label class="search-box">
-              <span class="sr-only">기록 검색</span>
-              <span aria-hidden="true">⌕</span>
-              <input id="search" type="search" placeholder="기록에서 찾기" autocomplete="off" />
-              <kbd>/</kbd>
-            </label>
-          </div>
-          <div class="active-filter" id="active-filter" hidden>
-            <span id="filter-label"></span>
-            <button id="clear-filter" type="button" aria-label="필터 지우기">×</button>
-          </div>
-          <div class="timeline" id="timeline" aria-live="polite"></div>
-          <div class="empty-state" id="empty-state" hidden>
-            <span aria-hidden="true">⌕</span>
-            <strong>이 조건에 맞는 기록이 없어요</strong>
-            <p>다른 검색어나 관점을 선택해 보세요.</p>
-          </div>
-        </section>
-
-        <footer class="content-footer">
-          <span>시간과 출처는 원본 기록의 범위 안에서 표시됩니다.</span>
-          <button class="text-button" id="privacy-details" type="button">데이터 사용 안내</button>
-        </footer>
       </section>
+
+      <section class="workspace" aria-label="월상과 근거 탐색">
+        <section class="model-panel" aria-labelledby="model-title">
+          <div class="panel-heading">
+            <div>
+              <div class="panel-kicker">ULM · REFERENCE LAYER</div>
+              <h2 id="model-title">공통 개념 구체</h2>
+            </div>
+            <span class="version-pill" id="registry-version">ULM registry</span>
+          </div>
+
+          <div class="sphere-stage" id="sphere-stage" data-state="loading">
+            <div class="sphere">
+              <svg class="sphere-lines" viewBox="0 0 440 440" aria-hidden="true">
+                <circle cx="220" cy="220" r="196" />
+                <ellipse cx="220" cy="220" rx="196" ry="70" />
+                <ellipse cx="220" cy="220" rx="196" ry="132" />
+                <ellipse cx="220" cy="220" rx="70" ry="196" />
+                <ellipse cx="220" cy="220" rx="132" ry="196" />
+              </svg>
+              <div class="sphere-caption">
+                <span>UNIVERSAL MODEL</span>
+                <strong>공통 참조 개념</strong>
+                <small>개인 관측과 분리된 레이어</small>
+              </div>
+              <button class="concept-node" id="concept-node" type="button" hidden aria-label="매핑된 ULM 개념 상세 보기">
+                <span class="node-pulse" aria-hidden="true"></span>
+                <span class="node-label"><small>ULM CONCEPT</small><strong id="concept-label">—</strong></span>
+              </button>
+              <div class="unmapped-node" id="unmapped-node" hidden>
+                <span class="unmapped-dot" aria-hidden="true"></span>
+                <span>PDM 관측 · 아직 연결되지 않음</span>
+              </div>
+              <div class="sphere-empty-message" id="sphere-empty-message" hidden>
+                <span>아직 구체 위에 표시할 관측이 없습니다.</span>
+                <small>빈 상태는 결핍이나 점수를 뜻하지 않습니다.</small>
+              </div>
+            </div>
+            <div class="sphere-legend" aria-label="모델 범례">
+              <span><i class="legend-personal" aria-hidden="true"></i> PDM 개인 관측</span>
+              <span><i class="legend-universal" aria-hidden="true"></i> ULM 공통 개념</span>
+            </div>
+          </div>
+
+          <div class="state-message" id="state-message" role="status" aria-live="polite"></div>
+          <div class="state-card loading-card" id="loading-card" hidden>
+            <span class="loading-spinner" aria-hidden="true"></span>
+            <div><strong>합성 예시를 불러오는 중</strong><p>M4 source와 ULM registry fixture를 읽고 있습니다.</p></div>
+          </div>
+          <div class="state-card empty-card" id="empty-card" hidden>
+            <strong id="empty-title">연결된 관측이 없습니다</strong>
+            <p id="empty-copy">아직 표시할 항목이 없습니다. 비어 있음은 부족함이나 평가가 아닙니다.</p>
+          </div>
+          <div class="state-card error-card" id="error-card" hidden>
+            <strong>합성 예시를 불러오지 못했습니다</strong>
+            <p>로컬 fixture를 확인한 뒤 다시 시도해 주세요.</p>
+            <button class="subtle-button" id="retry-button" type="button">다시 불러오기</button>
+          </div>
+          <div class="state-card reset-card" id="reset-card" hidden>
+            <strong>데모 화면을 초기화했습니다</strong>
+            <p>브라우저 안의 데모 상태만 초기화했습니다. 실제 기록 삭제를 요청하지 않았습니다.</p>
+            <button class="subtle-button" id="restore-button" type="button">합성 예시 복원</button>
+          </div>
+        </section>
+
+        <aside class="inspector" aria-labelledby="inspector-title">
+          <div class="panel-heading inspector-heading">
+            <div>
+              <div class="panel-kicker">PDM · PERSONAL LAYER</div>
+              <h2 id="inspector-title">관측과 근거</h2>
+            </div>
+            <span class="synthetic-pill">합성</span>
+          </div>
+
+          <div id="observation-details" hidden>
+            <section class="observation-card" aria-labelledby="observation-claim">
+              <div class="observation-label">PDM OBSERVATION <span id="dimension-label">—</span></div>
+              <h3 id="observation-claim">—</h3>
+              <div class="time-row">
+                <span>사건 시점</span>
+                <strong id="event-time">—</strong>
+              </div>
+            </section>
+
+            <section class="uncertainty-panel" aria-labelledby="uncertainty-title">
+              <div class="section-title-row">
+                <h3 id="uncertainty-title">근거와 매핑의 불확실성</h3>
+                <span class="info-mark" aria-hidden="true">i</span>
+              </div>
+              <div class="confidence-row">
+                <span>관측 confidence</span><strong id="observation-confidence">—</strong>
+              </div>
+              <div class="confidence-row">
+                <span>근거 confidence</span><strong id="evidence-confidence">—</strong>
+              </div>
+              <div class="confidence-row">
+                <span>매핑 confidence</span><strong id="mapping-confidence">—</strong>
+              </div>
+              <p class="uncertainty-note" id="mapping-note"></p>
+            </section>
+
+            <details class="evidence-details" open>
+              <summary>원문 source와 exact evidence</summary>
+              <div class="source-facts">
+                <div><span>Source fixture</span><code id="source-fixture">—</code></div>
+                <div><span>Message ID</span><code id="source-message">—</code></div>
+                <div><span>Content part</span><code id="source-part">—</code></div>
+                <div><span>작성 역할</span><code id="source-role">—</code></div>
+              </div>
+              <blockquote class="evidence-quote"><mark id="exact-evidence">—</mark></blockquote>
+              <div class="span-facts">
+                <span>Unicode code point offset</span>
+                <code id="evidence-span">—</code>
+              </div>
+            </details>
+
+            <section class="mapping-details" aria-labelledby="mapping-title">
+              <div class="section-title-row">
+                <h3 id="mapping-title">ULM 연결</h3>
+                <span id="mapping-status" class="mapping-status">—</span>
+              </div>
+              <div class="mapping-facts">
+                <div><span>Concept</span><strong id="mapped-concept">—</strong></div>
+                <div><span>Match type</span><code id="mapping-type">—</code></div>
+                <div><span>Registry version</span><code id="mapping-version">—</code></div>
+              </div>
+              <p class="mapping-caveat">이 합성 exact-alias 결과는 개인의 정체성, 진단, 가치 점수 또는 확정된 의미를 뜻하지 않습니다.</p>
+            </section>
+          </div>
+
+          <div class="inspector-placeholder" id="inspector-placeholder" role="status" aria-live="polite">
+            <span class="placeholder-mark" aria-hidden="true">○</span>
+            <strong id="placeholder-title">월상 항목을 선택하세요</strong>
+            <p id="placeholder-copy">구체 위의 개념을 선택하면 source와 exact evidence를 확인합니다.</p>
+          </div>
+        </aside>
+      </section>
+
+      <footer class="page-footer">
+        <span>M4 합성 수직 경로 · 원본 시각이 없으면 사건 시점은 unknown으로 표시합니다.</span>
+        <span>PDM 개인 기록 <b>≠</b> ULM 공통 참조</span>
+      </footer>
     </main>
 
-    <dialog id="notice-dialog" aria-labelledby="dialog-title">
-      <div class="dialog-mark" aria-hidden="true">✳</div>
-      <h2 id="dialog-title">프로토타입 안내</h2>
-      <p id="dialog-copy"></p>
-      <button class="primary-button" id="dialog-close" type="button">알겠어요</button>
-    </dialog>
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="app.js"></script>
   </body>
 </html>
