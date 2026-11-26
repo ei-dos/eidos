@@ -12,7 +12,7 @@
   <main>
     <section class="intro"><p class="eyebrow">M5 · HUMAN REVIEW</p><h1>Review the source, then make your own judgment.</h1><p>Each reviewer works independently. No expected label or other reviewer’s decision is shown.</p></section>
     <section class="source-card" aria-labelledby="source-title">
-      <div class="section-heading"><div><p class="eyebrow">SOURCE CASE</p><h2 id="source-title">Synthetic conversation · walk-001</h2></div><span class="version">Guideline v1 · Registry v1</span></div>
+      <div class="section-heading"><div><p class="eyebrow">SOURCE CASE</p><h2 id="source-title">Synthetic conversation · walk-001</h2></div><span class="version">Mapping guideline · mapping-guideline-v1 · Registry · ulm-synthetic-v1</span></div>
       <article class="message selected"><div class="message-meta"><span>User · message 1 of 2</span><time>2025-02-03 09:15 +09:00</time></div>
         <label for="source-text">Select the exact span in this source message</label>
         <textarea id="source-text" rows="2" readonly>I enjoy 산책🙂.</textarea>
@@ -33,8 +33,9 @@
           <label class="check hidden" id="context-evidence-wrap"><input id="context-evidence" type="checkbox"> Attach the selected span as context only</label>
         </fieldset>
         <fieldset><legend>Mapping judgment <span class="sublegend">Separate from expression type</span></legend>
-          <label class="field">Expected concept ID (leave empty when unknown)<input id="concept-id" type="text" placeholder="example: preference:outdoor_activity" autocomplete="off"></label>
+          <label class="field">Expected concept ID (leave empty when unknown)<input id="concept-id" type="text" placeholder="synthetic:morning-walk" autocomplete="off"></label>
           <label class="field hidden" id="mapping-unknown-wrap">If no concept is known, why?<select id="mapping-unknown"><option value="">Choose…</option><option value="insufficient_evidence">Insufficient evidence</option><option value="ambiguous_expression">Ambiguous expression</option></select></label>
+          <label class="check hidden" id="mapping-context-wrap"><input id="mapping-context-evidence" type="checkbox"> Attach the selected span as mapping context only</label>
         </fieldset>
         <p id="form-error" class="error" role="alert"></p><button id="submit-review" type="submit">Submit independent review</button>
       </form>
@@ -50,6 +51,7 @@
         <p class="sublegend">Mapping resolution is recorded separately from expression type.</p>
         <label class="field">Resolved expected concept ID<input id="resolved-concept" type="text" autocomplete="off"></label>
         <label class="field" id="resolved-mapping-unknown-wrap">If no concept is known, why?<select id="resolved-mapping-unknown"><option value="">Choose…</option><option value="insufficient_evidence">Insufficient evidence</option><option value="ambiguous_expression">Ambiguous expression</option></select></label>
+        <label class="check"><input id="resolved-mapping-context-evidence" type="checkbox"> Attach selected span to unknown mapping as context only</label>
         <p id="adjudication-error" class="error" role="alert"></p><button type="submit">Save separate adjudication</button></form>
       <div id="adjudication-result" class="submitted hidden" aria-live="polite"></div>
     </section>
