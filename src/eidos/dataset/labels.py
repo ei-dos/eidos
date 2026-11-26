@@ -159,6 +159,8 @@ def validate_independent_adjudication(
         or second.review_state is not AnnotationReviewState.SUBMITTED
         or first.example_id != second.example_id
         or first.example_id != adjudication.example_id
+        or first.source_locator != second.source_locator
+        or first.source_locator != adjudication.source_locator
         or first.annotation_id == second.annotation_id
         or first.annotator_id == second.annotator_id
         or first.protocol_version != second.protocol_version

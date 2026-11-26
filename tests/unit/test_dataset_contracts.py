@@ -25,11 +25,11 @@ from eidos.dataset.labels import (
 )
 
 
-def _locator(role: str = "user") -> SourceLocator:
+def _locator(role: str = "user", message_id: str = "message-1") -> SourceLocator:
     return SourceLocator(
         source_record_id="record-1",
         conversation_group_id="conversation-1",
-        message_id="message-1",
+        message_id=message_id,
         content_part_id="content-1",
         message_ordinal=0,
         role=role,
@@ -64,16 +64,22 @@ def _verified_evidence(
     return _evidence(text, locator=locator, purpose=purpose).verified_against(text)
 
 
-def _annotation(annotation_id: str, annotator_id: str) -> HumanAnnotation:
+def _annotation(
+    annotation_id: str,
+    annotator_id: str,
+    *,
+    source_locator: SourceLocator | None = None,
+) -> HumanAnnotation:
+    locator = source_locator or _locator()
     return HumanAnnotation(
         annotation_id=annotation_id,
         example_id="example-1",
         annotator_id=annotator_id,
         protocol_version="protocol-v1",
         review_state=AnnotationReviewState.SUBMITTED,
-        source_locator=_locator(),
+        source_locator=locator,
         expression_type=ExpressionType.PREFERENCE,
-        evidence=_verified_evidence(),
+        evidence=_verified_evidence(locator=locator),
     )
 
 
@@ -189,6 +195,33 @@ class DatasetContractTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "ADJUDICATION_REVIEW_MISMATCH"):
             validate_independent_adjudication((first, second), decision)
+
+    def test_adjudication_requires_same_exact_source_locator(self) -> None:
+        first = _annotation("annotation-1", "annotator-1")
+        second_locator = _locator(message_id="message-2")
+        second = _annotation("annotation-2", "annotator-2", source_locator=second_locator)
+        decision = Adjudication(
+            adjudication_id="adjudication-1", example_id="example-1",
+            annotation_ids=(first.annotation_id, second.annotation_id),
+            adjudicator_id="adjudicator-1", protocol_version="protocol-v1",
+            review_state=AdjudicationReviewState.PENDING, source_locator=_locator(),
+        )
+
+        with self.assertRaisesRegex(ValueError, "ADJUDICATION_REVIEW_MISMATCH"):
+            validate_independent_adjudication((first, second), decision)
+
+        same_second = _annotation("annotation-2", "annotator-2")
+        same_reviews_different_decision = Adjudication(
+            adjudication_id="adjudication-2", example_id="example-1",
+            annotation_ids=(first.annotation_id, same_second.annotation_id),
+            adjudicator_id="adjudicator-1", protocol_version="protocol-v1",
+            review_state=AdjudicationReviewState.PENDING,
+            source_locator=_locator(message_id="message-3"),
+        )
+        with self.assertRaisesRegex(ValueError, "ADJUDICATION_REVIEW_MISMATCH"):
+            validate_independent_adjudication(
+                (first, same_second), same_reviews_different_decision,
+            )
 
     def test_review_states_require_complete_submitted_or_resolved_labels(self) -> None:
         with self.assertRaisesRegex(ValueError, "SUBMITTED_ANNOTATION_INCOMPLETE"):
