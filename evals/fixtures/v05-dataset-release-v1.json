@@ -11,7 +11,7 @@
   "permitted_purpose": "local_synthetic_dataset_preparation_and_evaluation",
   "retention": "retain_in_project_repository",
   "output_scope": "evidence_preserving_evaluation_data",
-  "code_revision": "66bdb6b5cbb0ce4f9d296878009892687c07b73a",
+  "code_revision": "79861b7228ceb1695231396de7dc46412ca74e33",
   "parser_version": "eidos-v05-source-parser-v1",
   "transform_version": "m4-evidence-v1",
   "schema_version": "v05-dataset-v1",
