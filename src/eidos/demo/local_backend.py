@@ -19,6 +19,18 @@ SOURCE_IMPORT_ID = "synthetic-import-m8-local-demo-v1"
 STATE_PATH_ENV = "EIDOS_M8_DEMO_STATE_PATH"
 MAX_REQUEST_BYTES = 16 * 1024
 _ROOT = Path(__file__).resolve().parents[3]
+_M5_ASSETS = {
+    "/": ("prototypes/m5/index.html", "text/html; charset=utf-8"),
+    "/index.html": ("prototypes/m5/index.html", "text/html; charset=utf-8"),
+    "/app.js": ("prototypes/m5/app.js", "text/javascript; charset=utf-8"),
+    "/styles.css": ("prototypes/m5/styles.css", "text/css; charset=utf-8"),
+    "/evals/fixtures/m4-synthetic-journey-v1.json": (
+        "evals/fixtures/m4-synthetic-journey-v1.json", "application/json; charset=utf-8"
+    ),
+    "/evals/fixtures/ulm-synthetic-v1.json": (
+        "evals/fixtures/ulm-synthetic-v1.json", "application/json; charset=utf-8"
+    ),
+}
 
 
 def _load_fixture(name: str) -> dict[str, Any]:
@@ -245,7 +257,11 @@ def make_server(
         def do_GET(self) -> None:
             if not self._request_is_local():
                 return
-            if self.path != "/api/state":
+            route = urlsplit(self.path).path
+            if route in _M5_ASSETS:
+                self._send_static(route)
+                return
+            if route != "/api/state":
                 self._send_json(404, {"error": "not_found"})
                 return
             try:
@@ -307,6 +323,20 @@ def make_server(
                 self._send_json(403, {"error": "local_origin_required"})
                 return False
             return True
+
+        def _send_static(self, route: str) -> None:
+            relative_path, content_type = _M5_ASSETS[route]
+            try:
+                content = (_ROOT / relative_path).read_bytes()
+            except OSError:
+                self._send_json(500, {"error": "local_demo_asset_unavailable"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(content)
 
         def _send_json(self, status: int, body: dict[str, Any]) -> None:
             encoded = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")

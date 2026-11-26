@@ -36,7 +36,14 @@ class LocalDemoBackendTests(unittest.TestCase):
         response = connection.getresponse()
         payload = response.read()
         connection.close()
-        return response.status, json.loads(payload) if payload else None
+        content_type = response.getheader("Content-Type", "")
+        if not payload:
+            decoded = None
+        elif content_type.startswith("application/json"):
+            decoded = json.loads(payload)
+        else:
+            decoded = payload.decode("utf-8")
+        return response.status, decoded
 
     def test_initialize_persists_expected_shape_and_answer_reset_round_trip(self) -> None:
         status, initialized = self.request("POST", "/api/initialize")
@@ -96,6 +103,23 @@ class LocalDemoBackendTests(unittest.TestCase):
     def test_rejects_non_loopback_bind(self) -> None:
         with self.assertRaisesRegex(ValueError, "LOOPBACK_BIND_REQUIRED"):
             make_server(host="0.0.0.0", port=0, state_path=self.state_path)
+
+    def test_serves_only_allowlisted_m5_assets(self) -> None:
+        status, page = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"<!doctype html>", page.encode("utf-8"))
+
+        status, script = self.request("GET", "/app.js")
+        self.assertEqual(status, 200)
+        self.assertIn("loadFixtures", script)
+
+        status, fixture = self.request("GET", "/evals/fixtures/m4-synthetic-journey-v1.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(fixture["fixture_status"], "synthetic_only")
+
+        status, rejected = self.request("GET", "/../AGENTS.md")
+        self.assertEqual(status, 404)
+        self.assertEqual(rejected, {"error": "not_found"})
 
 
 if __name__ == "__main__":
