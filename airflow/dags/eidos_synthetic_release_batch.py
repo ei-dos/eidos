@@ -7,15 +7,17 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import re
 from typing import Any
 
+import airflow
 from airflow.sdk import dag, get_current_context, task
 from airflow.exceptions import AirflowFailException
 
 from eidos.batch.aggregate import ARTIFACT_SCHEMA_VERSION, aggregate_release
 from eidos.batch.artifacts import publish_artifact
-from eidos.batch.release import MANIFEST_RELATIVE_PATH, load_synthetic_release
+from eidos.batch.release import MANIFEST_RELATIVE_PATH, RECORD_SCHEMA, load_synthetic_release
 
 
 PROJECT_ROOT = Path(os.environ.get("EIDOS_PROJECT_ROOT", "/opt/airflow/project"))
@@ -141,6 +143,8 @@ def _on_failure(context: dict[str, Any]) -> None:
         category = "input_validation"
     elif task_id == "validate_artifact":
         category = "schema_validation"
+    elif exception is not None and type(exception).__name__ == "ArtifactValidationError":
+        category = "schema_validation"
     else:
         category = "permanent_processing"
     _set_attempt(context, state="failed", error=category)
@@ -183,6 +187,8 @@ def eidos_synthetic_release_batch():
         _set_attempt(context, stage_state="running")
         _validate_run_config(context)
         release = load_synthetic_release(RELEASE_MANIFEST, PROJECT_ROOT)
+        if airflow.__version__ != "3.4.0" or sys.version_info[:2] != (3, 11):
+            raise ValueError("RUNTIME_VERSION_NOT_PINNED")
         code_revision = os.environ.get("EIDOS_CODE_REVISION", "").strip()
         if not re.fullmatch(r"[0-9a-f]{7,64}", code_revision):
             raise ValueError("CODE_REVISION_NOT_PINNED")
@@ -193,14 +199,14 @@ def eidos_synthetic_release_batch():
         if config != {"artifact_schema_version": ARTIFACT_SCHEMA_VERSION, "transform_version": release.transform_version}:
             raise ValueError("BATCH_CONFIG_INVALID")
         config_sha256 = hashlib.sha256(CONFIG_PATH.read_bytes()).hexdigest()
-        run_key = _canonical_hash({
-            "release_id": release.release_id,
-            "source_sha256": release.source_sha256,
-            "code_revision": code_revision,
-            "transform_version": release.transform_version,
-            "artifact_schema_version": ARTIFACT_SCHEMA_VERSION,
-            "config_sha256": config_sha256,
-        })
+        run_key = _canonical_hash([
+            release.release_id,
+            release.source_sha256,
+            code_revision,
+            release.transform_version,
+            ARTIFACT_SCHEMA_VERSION,
+            config_sha256,
+        ])
         _set_attempt(context, stage_state="succeeded")
         return {
             "release_id": release.release_id,
@@ -271,6 +277,11 @@ def eidos_synthetic_release_batch():
                 "artifact_schema_version": ARTIFACT_SCHEMA_VERSION,
                 "config_sha256": validated["config_sha256"],
                 "source_sha256": validated["source_sha256"],
+                "airflow_version": airflow.__version__,
+                "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+                "manifest_version": "1",
+                "record_schema": RECORD_SCHEMA,
+                "release_kind": "synthetic",
             },
         )
         _set_attempt(context, stage_state="succeeded")
