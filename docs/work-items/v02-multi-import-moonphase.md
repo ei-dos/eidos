@@ -19,6 +19,7 @@ Implement the v0.2 synthetic-only path for multiple distinct imports contributin
 - `GET /v1/imports`: authenticated tenant scope; opaque cursor; safe fields only (`source_import_id`, `accepted_at`, `retention_due_at`, terminal/current status, counts, safe error categories, included state, selection version). No filename, content, or hash.
 - `PUT /v1/moon/import-selection`: authenticated tenant derived from principal; complete selected ID set (empty set allowed), `expected_selection_version`, and `Idempotency-Key`; atomic replacement; active/unexpired/undeleted same-tenant IDs only. Exclusion immediately fences reads. Same key/body replays the original result; same key/different body and stale version return 409. Unchanged set is a no-op.
 - Selection updates return `202 updating` when a new snapshot is needed. `GET /v1/moon` returns the current selection/snapshot versions and `updating`, `completed`, or `failed`; only a completed snapshot matching the latest selection may be presented as current.
+- `POST /v1/moon/answer` searches only the current completed selected snapshot and returns exact evidence or a stable abstention. Updating/stale snapshots and expired, deleted, or unselected evidence never produce a claim.
 - Import terminal completion and automatic inclusion must update the selection version once and enqueue an idempotent aggregation run atomically with the committed evidence.
 
 ## Work ownership and integration boundaries

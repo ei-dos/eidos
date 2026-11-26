@@ -1,5 +1,8 @@
 "use strict";
 
+const queryParameters = new URLSearchParams(location.search);
+const previewMode = queryParameters.has("preview");
+const multiImportMode = queryParameters.has("v02");
 const SOURCE_FIXTURE_URL = "../../evals/fixtures/m4-synthetic-journey-v1.json";
 const REGISTRY_FIXTURE_URL = "../../evals/fixtures/ulm-synthetic-v1.json";
 
@@ -17,7 +20,8 @@ const elements = Object.fromEntries(
     "demo-state-control",
     "question-form", "question-input", "answer-button", "answer-card", "answer-title",
     "answer-copy", "answer-evidence", "answer-source",
-    "imports-list", "selection-status", "save-selection", "refresh-imports", "observation-select",
+    "imports-panel", "imports-list", "selection-status", "save-selection", "refresh-imports", "observation-select",
+    "load-more-imports",
   ].map((id) => [id, document.getElementById(id)]),
 );
 
@@ -30,6 +34,7 @@ let selectedImportIds = new Set();
 let selectionVersion = null;
 let selectionBusy = false;
 let observations = [];
+let nextImportCursor = null;
 
 function requireString(value, field) {
   if (typeof value !== "string" || value.length === 0) {
@@ -127,7 +132,9 @@ function setState(state, message = "") {
   }
   if (state === "reset") {
     show("reset-card", true);
-    setText("state-message", "데모 화면만 초기화되었습니다. 저장된 기록은 없습니다.");
+    setText("state-message", multiImportMode
+      ? "표시 범위만 초기화했습니다. 저장된 가져오기는 그대로 보존됩니다."
+      : "데모 화면만 초기화되었습니다. 저장된 기록은 없습니다.");
     return;
   }
   if (state === "empty" || state === "unobserved") {
@@ -265,6 +272,8 @@ function renderImports() {
     container.append(row);
   }
   elements["save-selection"].disabled = selectionBusy || selectionVersion === null || !imports.length;
+  elements["load-more-imports"].hidden = !nextImportCursor;
+  elements["load-more-imports"].disabled = selectionBusy;
 }
 
 async function refreshSelectionView() {
@@ -272,6 +281,7 @@ async function refreshSelectionView() {
   try {
     const [list, moon] = await Promise.all([api("/v1/imports"), api("/v1/moon")]);
     imports = Array.isArray(list.items) ? list.items : [];
+    nextImportCursor = typeof list.next_cursor === "string" ? list.next_cursor : null;
     selectionVersion = list.selection_version ?? moon.selection_version ?? null;
     selectedImportIds = new Set(imports.filter((item) => item.included === true).map((item) => item.source_import_id));
     renderImports();
@@ -285,22 +295,50 @@ async function refreshSelectionView() {
       observations = Array.isArray(moon.observations) ? moon.observations : [];
       renderObservationChoices();
       if (observations.length) {
+        apiReady = true;
         journey = observationToJourney(observations[0]);
         elements["selection-status"].textContent = `완료된 최신 snapshot · v${moon.snapshot_version ?? "—"}`;
         setState(journey.mapping.status === "mapped" ? "mapped" : "unmapped", "최신 완료 snapshot의 근거와 시간 정보를 표시합니다.");
       } else {
+        apiReady = false;
         journey = null;
         elements["selection-status"].textContent = "선택된 가져오기에 표시할 관측이 없습니다.";
         setState("empty");
       }
     } else {
+      apiReady = false;
       journey = null;
       elements["selection-status"].textContent = imports.length ? "완료된 최신 snapshot이 없습니다." : "가져오기가 없습니다. 합성 가져오기를 완료하면 여기에 표시됩니다.";
       setState("empty");
     }
   } catch (error) {
+    apiReady = false;
     elements["selection-status"].textContent = `가져오기 상태를 불러오지 못했습니다: ${error.message}`;
     journey = null; setState("failure");
+  }
+}
+
+async function loadMoreImports() {
+  if (!nextImportCursor || selectionBusy) return;
+  selectionBusy = true;
+  renderImports();
+  try {
+    const query = new URLSearchParams({ cursor: nextImportCursor });
+    const page = await api(`/v1/imports?${query.toString()}`);
+    const pageItems = Array.isArray(page.items) ? page.items : [];
+    const seen = new Set(imports.map((item) => item.source_import_id));
+    imports = [...imports, ...pageItems.filter((item) => !seen.has(item.source_import_id))];
+    nextImportCursor = typeof page.next_cursor === "string" ? page.next_cursor : null;
+    if (page.selection_version !== selectionVersion) {
+      await refreshSelectionView();
+      return;
+    }
+    renderImports();
+  } catch (error) {
+    elements["selection-status"].textContent = `가져오기 목록을 더 불러오지 못했습니다: ${error.message}`;
+  } finally {
+    selectionBusy = false;
+    renderImports();
   }
 }
 
@@ -314,7 +352,7 @@ function observationToJourney(item) {
     fixtureId: item.source_import_id, messageId: source.message_id, contentPartId: evidence.content_part_id,
     role: source.role, sourceText: source.text ?? evidence.exact_text, claim: observation.claim,
     codePointLength: evidence.end_offset - evidence.start_offset, registryVersion: mapping.registry_version ?? "—",
-    dimension: observation.dimension_id, eventTime: observation.event_time, evidence,
+    dimension: observation.dimension_id, eventTime: source.time ?? { kind: "unknown", value: null }, evidence,
     mapping: mapping.status === "mapped"
       ? { status: "mapped", conceptId: mapping.concept_id, conceptLabel: mapping.concept_label ?? mapping.concept_id, type: mapping.mapping_type ?? "—", confidence: mapping.mapping_confidence ?? null }
       : { status: "unmapped", conceptId: null, conceptLabel: null, type: null, confidence: null },
@@ -402,7 +440,29 @@ elements["reset-button"].addEventListener("click", async () => {
   show("answer-evidence", false);
   setText("answer-evidence", "");
   setText("answer-source", "");
-  if (!new URLSearchParams(location.search).has("preview")) {
+  if (!previewMode && multiImportMode) {
+    if (selectionVersion === null || selectionBusy) return;
+    selectionBusy = true;
+    try {
+      await api("/v1/moon/import-selection", {
+        method: "PUT",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ selected_import_ids: [], expected_selection_version: selectionVersion }),
+      });
+      selectedImportIds.clear();
+      journey = null;
+      await refreshSelectionView();
+      setState("reset");
+    } catch (error) {
+      elements["selection-status"].textContent = `표시 범위를 초기화하지 못했습니다: ${error.message}`;
+      setState("failure");
+    } finally {
+      selectionBusy = false;
+      renderImports();
+    }
+    return;
+  }
+  if (!previewMode) {
     setState("loading");
     try { await api("/api/reset", { method: "POST", body: "{}" }); journey = null; selected = false; setState("reset"); }
     catch (error) { console.error("Unable to reset local journey.", error); setState("failure"); }
@@ -414,8 +474,8 @@ elements["reset-button"].addEventListener("click", async () => {
   setState("reset");
 });
 
-elements["retry-button"].addEventListener("click", () => new URLSearchParams(location.search).has("preview") ? loadFixtures() : initializeJourney());
-elements["restore-button"].addEventListener("click", () => new URLSearchParams(location.search).has("preview") ? loadFixtures() : initializeJourney());
+elements["retry-button"].addEventListener("click", () => previewMode ? loadFixtures() : multiImportMode ? refreshSelectionView() : initializeJourney());
+elements["restore-button"].addEventListener("click", () => previewMode ? loadFixtures() : multiImportMode ? refreshSelectionView() : initializeJourney());
 elements["concept-node"].addEventListener("click", () => {
   selected = true;
   setState("mapped", "선택한 항목의 개인 관측과 원문 근거를 표시합니다.");
@@ -432,7 +492,7 @@ document.getElementById("question-form").addEventListener("submit", async (event
   button.disabled = true; card.hidden = false; setText("answer-title", "답변을 확인하고 있습니다.");
   setText("answer-copy", ""); show("answer-evidence", false); setText("answer-evidence", ""); setText("answer-source", "");
   try {
-    const result = await api("/api/answer", { method: "POST", body: JSON.stringify({ question }) });
+    const result = await api(multiImportMode ? "/v1/moon/answer" : "/api/answer", { method: "POST", body: JSON.stringify({ question }) });
     setText("answer-title", result.status === "answered" ? "근거에 연결된 답변" : "답변을 보류했습니다");
     setText("answer-copy", result.answer ?? result.reason ?? "일치하는 근거가 없습니다.");
     if (result.status === "answered" && result.evidence?.exact_text) {
@@ -443,14 +503,21 @@ document.getElementById("question-form").addEventListener("submit", async (event
   finally { button.disabled = false; }
 });
 
-if (new URLSearchParams(location.search).has("preview")) {
+if (previewMode) {
+  elements["imports-panel"].hidden = true;
   elements["demo-state-control"].hidden = false;
   loadFixtures();
-} else {
+} else if (multiImportMode) {
+  elements["imports-panel"].hidden = false;
   elements["demo-state-control"].hidden = true;
   refreshSelectionView();
+} else {
+  elements["imports-panel"].hidden = true;
+  elements["demo-state-control"].hidden = true;
+  loadApiState();
 }
 elements["refresh-imports"].addEventListener("click", refreshSelectionView);
+elements["load-more-imports"].addEventListener("click", loadMoreImports);
 elements["save-selection"].addEventListener("click", saveSelection);
 elements["observation-select"].addEventListener("change", (event) => {
   const item = observations[Number(event.target.value)];

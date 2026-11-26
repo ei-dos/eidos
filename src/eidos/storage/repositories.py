@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+import base64
+import binascii
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -207,6 +209,111 @@ def _json_value(value: Any) -> Jsonb[Any] | None:
 
 def _string_id(value: UUID | str) -> str:
     return str(value)
+
+
+def _encode_import_cursor(accepted_at: datetime, source_import_id: UUID) -> str:
+    payload = json.dumps(
+        {"accepted_at": accepted_at.astimezone(timezone.utc).isoformat(), "source_import_id": str(source_import_id)},
+        sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+def _decode_import_cursor(value: str) -> tuple[datetime, UUID]:
+    if not isinstance(value, str) or not value or len(value) > 512:
+        raise StorageValidationError("INVALID_IMPORT_CURSOR")
+    try:
+        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        decoded = json.loads(raw)
+        accepted_at = datetime.fromisoformat(decoded["accepted_at"])
+        source_import_id = UUID(decoded["source_import_id"])
+    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+        raise StorageValidationError("INVALID_IMPORT_CURSOR") from error
+    if (
+        not isinstance(decoded, dict) or set(decoded) != {"accepted_at", "source_import_id"}
+        or accepted_at.tzinfo is None or source_import_id.version != 7
+        or str(source_import_id) != decoded["source_import_id"]
+    ):
+        raise StorageValidationError("INVALID_IMPORT_CURSOR")
+    return accepted_at.astimezone(timezone.utc), source_import_id
+
+
+def _fence_ineligible_selection_members(
+    connection: psycopg.Connection[Any], user_id: str
+) -> tuple[int, int | None]:
+    """Remove expired/deleting members and enqueue a versioned rebuild in-transaction."""
+    connection.execute(
+        "INSERT INTO tenant_import_selections (user_id) VALUES (%s) ON CONFLICT DO NOTHING",
+        (user_id,),
+    )
+    connection.execute(
+        "SELECT selection_version FROM tenant_import_selections WHERE user_id = %s FOR UPDATE",
+        (user_id,),
+    )
+    removed_rows = connection.execute(
+        """DELETE FROM tenant_import_selection_members m USING source_imports i
+           WHERE m.user_id = %s AND i.user_id = m.user_id AND i.source_import_id = m.source_import_id
+             AND (i.status NOT IN ('completed','completed_with_errors')
+                  OR i.consent_status <> 'verified' OR i.retention_due_at <= clock_timestamp())
+           RETURNING m.source_import_id""",
+        (user_id,),
+    ).fetchall()
+    removed_ids = [row[0] for row in removed_rows]
+    if not removed_ids:
+        version = connection.execute(
+            "SELECT selection_version FROM tenant_import_selections WHERE user_id = %s", (user_id,),
+        ).fetchone()[0]
+        return version, None
+    connection.execute(
+        """UPDATE tenant_aggregation_snapshots s
+           SET selected_import_ids = ARRAY(
+                   SELECT selected.source_import_id FROM unnest(s.selected_import_ids) AS selected(source_import_id)
+                   WHERE NOT (selected.source_import_id = ANY(%s::uuid[]))
+               ),
+               state = 'failed'
+           WHERE s.user_id = %s AND s.selected_import_ids && %s::uuid[]""",
+        (removed_ids, user_id, removed_ids),
+    )
+    connection.execute(
+        """UPDATE tenant_aggregation_outbox o
+           SET delivered_at = clock_timestamp(), lease_owner = NULL, lease_token = NULL,
+               lease_expires_at = NULL
+           FROM tenant_aggregation_snapshots s
+           WHERE s.user_id = %s AND s.state = 'failed'
+             AND o.user_id = s.user_id AND o.snapshot_version = s.snapshot_version
+             AND o.delivered_at IS NULL""",
+        (user_id,),
+    )
+    connection.execute(
+        "DELETE FROM tenant_import_selection_requests WHERE user_id = %s", (user_id,)
+    )
+    version = connection.execute(
+        """UPDATE tenant_import_selections SET selection_version = selection_version + 1,
+             updated_at = clock_timestamp() WHERE user_id = %s RETURNING selection_version""",
+        (user_id,),
+    ).fetchone()[0]
+    snapshot_version = connection.execute(
+        """SELECT COALESCE(MAX(snapshot_version), 0) + 1
+           FROM tenant_aggregation_snapshots WHERE user_id = %s""", (user_id,),
+    ).fetchone()[0]
+    selected_ids = connection.execute(
+        """SELECT m.source_import_id FROM tenant_import_selection_members m
+           JOIN source_imports i ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
+           WHERE m.user_id = %s AND i.status IN ('completed','completed_with_errors')
+             AND i.consent_status = 'verified' AND i.retention_due_at > clock_timestamp()
+           ORDER BY m.source_import_id""", (user_id,),
+    ).fetchall()
+    connection.execute(
+        """INSERT INTO tenant_aggregation_snapshots
+           (user_id,snapshot_version,selection_version,selected_import_ids,state)
+           VALUES (%s,%s,%s,%s,'updating')""",
+        (user_id, snapshot_version, version, [row[0] for row in selected_ids]),
+    )
+    connection.execute(
+        """INSERT INTO tenant_aggregation_outbox (user_id,snapshot_version,selection_version)
+           VALUES (%s,%s,%s)""", (user_id, snapshot_version, version),
+    )
+    return version, snapshot_version
 
 
 def _source_time_sidecar_record(
@@ -1744,7 +1851,8 @@ class CanonicalStorage:
             if control is not None and control[1]:
                 return None
             row = connection.execute(
-                """SELECT i.status, i.accepted_at, i.retention_due_at, d.requested_at, d.reason
+                """SELECT i.status, i.accepted_at, i.retention_due_at, i.consent_status,
+                          d.requested_at, d.reason
                    FROM source_imports i LEFT JOIN source_import_deletion_requests d
                      ON d.user_id = i.user_id AND d.source_import_id = i.source_import_id
                    WHERE i.user_id = %s AND i.source_import_id = %s""",
@@ -1754,7 +1862,7 @@ class CanonicalStorage:
                 return None
             return {
                 "status": row[0], "accepted_at": row[1], "retention_due_at": row[2],
-                "deletion_requested_at": row[3], "deletion_reason": row[4],
+                "consent_status": row[3], "deletion_requested_at": row[4], "deletion_reason": row[5],
             }
 
     def mark_expired_imports_pending(self, user_id: str) -> int:
@@ -3842,6 +3950,479 @@ class CanonicalStorage:
                 "job_state_counts": job_state_counts,
                 "safe_error_categories": [row[0] for row in safe_error_rows],
             }
+
+
+    def list_imports(
+        self, user_id: str, *, cursor: str | None = None, limit: int = 50,
+    ) -> dict[str, Any]:
+        """List active tenant imports with content-free metadata and selection state."""
+        _require_user(user_id)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+            raise StorageValidationError("INVALID_IMPORT_PAGE_SIZE")
+        decoded_cursor = _decode_import_cursor(cursor) if cursor is not None else None
+        with self._transaction(user_id) as connection:
+            selection_version, _ = _fence_ineligible_selection_members(connection, user_id)
+            cursor_at, cursor_id = decoded_cursor or (None, None)
+            rows = connection.execute(
+                """SELECT i.source_import_id, i.accepted_at, i.retention_due_at, i.status,
+                          counts.accepted, counts.rejected, counts.unsupported, counts.quarantined,
+                          errors.categories, (m.source_import_id IS NOT NULL)
+                   FROM source_imports i
+                   LEFT JOIN LATERAL (
+                       SELECT COALESCE(sum(o.accepted_count), 0)::bigint AS accepted,
+                              COALESCE(sum(o.rejected_count), 0)::bigint AS rejected,
+                              COALESCE(sum(o.unsupported_count), 0)::bigint AS unsupported,
+                              COALESCE(sum(o.quarantined_count), 0)::bigint AS quarantined
+                       FROM import_job_outcomes o
+                       WHERE o.user_id = i.user_id AND o.source_import_id = i.source_import_id
+                   ) counts ON true
+                   LEFT JOIN LATERAL (
+                       SELECT COALESCE(array_agg(DISTINCT category ORDER BY category), ARRAY[]::text[]) AS categories
+                       FROM import_job_outcomes outcome
+                       CROSS JOIN LATERAL unnest(outcome.safe_error_categories) AS categories(category)
+                       WHERE outcome.user_id = i.user_id AND outcome.source_import_id = i.source_import_id
+                   ) errors ON true
+                   LEFT JOIN tenant_import_selection_members m
+                     ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
+                   WHERE i.user_id = %s
+                     AND i.status NOT IN ('deletion_pending', 'deleted')
+                     AND i.retention_due_at > clock_timestamp()
+                     AND (%s::timestamptz IS NULL OR (i.accepted_at, i.source_import_id) < (%s, %s::uuid))
+                   ORDER BY i.accepted_at DESC, i.source_import_id DESC LIMIT %s""",
+                (user_id, cursor_at, cursor_at, cursor_id, limit + 1),
+            ).fetchall()
+            has_more = len(rows) > limit
+            page = rows[:limit]
+            items = [{
+                "source_import_id": str(row[0]),
+                "accepted_at": row[1],
+                "retention_due_at": row[2],
+                "status": row[3],
+                "counts": dict(zip(("accepted", "rejected", "unsupported", "quarantined"), row[4:8])),
+                "safe_error_categories": list(row[8]),
+                "included": row[9],
+                "selection_version": selection_version,
+            } for row in page]
+            next_cursor = _encode_import_cursor(page[-1][1], page[-1][0]) if has_more and page else None
+            return {"items": items, "next_cursor": next_cursor, "selection_version": selection_version}
+
+    def get_import_selection(self, user_id: str) -> dict[str, Any] | None:
+        """Read the current tenant selection and its monotonically increasing version."""
+        _require_user(user_id)
+        with self._transaction(user_id) as connection:
+            selection_version, _ = _fence_ineligible_selection_members(connection, user_id)
+            row = connection.execute(
+                """SELECT selection_version, updated_at FROM tenant_import_selections
+                   WHERE user_id = %s""", (user_id,),
+            ).fetchone()
+            ids = connection.execute(
+                """SELECT m.source_import_id FROM tenant_import_selection_members m
+                   JOIN source_imports i ON i.user_id = m.user_id AND i.source_import_id = m.source_import_id
+                   WHERE m.user_id = %s AND i.status IN ('completed', 'completed_with_errors')
+                     AND i.consent_status = 'verified' AND i.retention_due_at > clock_timestamp()
+                   ORDER BY m.source_import_id""", (user_id,),
+            ).fetchall()
+            return {
+                "selection_version": selection_version, "updated_at": row[1],
+                "selected_import_ids": [str(item[0]) for item in ids],
+            }
+
+    def replace_import_selection(
+        self,
+        user_id: str,
+        selected_import_ids: Sequence[str],
+        *,
+        expected_version: int,
+        idempotency_key: str,
+        route: str = "/v1/moon/import-selection",
+    ) -> dict[str, Any]:
+        """Atomically replace selected imports, fence exclusions, and enqueue a new view snapshot."""
+        _require_user(user_id)
+        if (
+            not isinstance(selected_import_ids, Sequence)
+            or isinstance(selected_import_ids, (str, bytes))
+            or len(selected_import_ids) > 1000
+            or not isinstance(expected_version, int) or isinstance(expected_version, bool) or expected_version < 0
+            or not isinstance(idempotency_key, str) or not idempotency_key or len(idempotency_key) > 256
+            or not isinstance(route, str) or not route or len(route) > 256
+        ):
+            raise StorageValidationError("INVALID_IMPORT_SELECTION")
+        normalized_ids = sorted(selected_import_ids)
+        if (
+            any(not isinstance(item, str) or not item for item in normalized_ids)
+            or len(set(normalized_ids)) != len(normalized_ids)
+        ):
+            raise StorageValidationError("INVALID_IMPORT_SELECTION")
+        selected_uuids = [_record_id({"source_import_id": item}, "source_import_id") for item in normalized_ids]
+        key_digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+        payload_digest = hashlib.sha256(json.dumps(
+            {"route": route, "selected_import_ids": normalized_ids,
+             "expected_selection_version": expected_version},
+            sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")).hexdigest()
+        with self._transaction(user_id) as connection:
+            _fence_ineligible_selection_members(connection, user_id)
+            selection_row = connection.execute(
+                """SELECT selection_version FROM tenant_import_selections
+                   WHERE user_id = %s FOR UPDATE""", (user_id,),
+            ).fetchone()
+            current_version = selection_row[0]
+            prior = connection.execute(
+                """SELECT payload_digest, result_status, result_selection_version,
+                          result_snapshot_version FROM tenant_import_selection_requests
+                   WHERE user_id = %s AND idempotency_key_digest = %s""",
+                (user_id, key_digest),
+            ).fetchone()
+            if prior is not None:
+                if prior[0] != payload_digest:
+                    raise RecordConflict("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                return {
+                    "status": prior[1], "selection_version": prior[2],
+                    "snapshot_version": prior[3], "replayed": True,
+                }
+            if current_version != expected_version:
+                raise RecordConflict("SELECTION_VERSION_MISMATCH")
+            if selected_uuids:
+                eligible = connection.execute(
+                    """SELECT i.source_import_id FROM source_imports i
+                       WHERE i.user_id = %s AND i.source_import_id = ANY(%s::uuid[])
+                         AND i.status IN ('completed', 'completed_with_errors')
+                         AND i.consent_status = 'verified' AND i.retention_due_at > clock_timestamp()
+                         AND EXISTS (
+                            SELECT 1 FROM observation_candidates c
+                            JOIN evidence_spans e ON e.user_id = c.user_id
+                              AND e.source_import_id = c.source_import_id
+                              AND e.observation_candidate_id = c.observation_candidate_id
+                            JOIN messages msg ON msg.user_id = e.user_id
+                              AND msg.source_import_id = e.source_import_id AND msg.message_id = e.message_id
+                            WHERE c.user_id = i.user_id AND c.source_import_id = i.source_import_id
+                              AND c.candidate_status = 'evidence_validated'
+                              AND e.validation_status = 'valid' AND e.attribution_status = 'direct_evidence'
+                              AND e.label_verification = 'verified' AND msg.role = 'user'
+                         )""",
+                    (user_id, selected_uuids),
+                ).fetchall()
+                if {str(row[0]) for row in eligible} != set(selected_uuids):
+                    raise StorageValidationError("IMPORT_SELECTION_NOT_ELIGIBLE")
+            current_ids = connection.execute(
+                """SELECT source_import_id FROM tenant_import_selection_members
+                   WHERE user_id = %s ORDER BY source_import_id""", (user_id,),
+            ).fetchall()
+            if [str(row[0]) for row in current_ids] == selected_uuids:
+                latest = connection.execute(
+                    """SELECT snapshot_version, state FROM tenant_aggregation_snapshots
+                       WHERE user_id = %s AND selection_version = %s""",
+                    (user_id, current_version),
+                ).fetchone()
+                snapshot_version, state = latest if latest is not None else (0, "completed")
+                connection.execute(
+                    """INSERT INTO tenant_import_selection_requests
+                       (user_id, idempotency_key_digest, payload_digest, result_status,
+                        result_selection_version, result_snapshot_version)
+                       VALUES (%s,%s,%s,%s,%s,%s)""",
+                    (user_id, key_digest, payload_digest, state, current_version, snapshot_version),
+                )
+                return {"status": state, "selection_version": current_version,
+                        "snapshot_version": snapshot_version, "replayed": False}
+
+            connection.execute(
+                "DELETE FROM tenant_import_selection_members WHERE user_id = %s", (user_id,)
+            )
+            if selected_uuids:
+                with connection.cursor() as cursor:
+                    cursor.executemany(
+                        """INSERT INTO tenant_import_selection_members (user_id, source_import_id)
+                           VALUES (%s,%s)""", [(user_id, item) for item in selected_uuids],
+                    )
+            updated = connection.execute(
+                """UPDATE tenant_import_selections SET selection_version = selection_version + 1,
+                     updated_at = clock_timestamp() WHERE user_id = %s RETURNING selection_version""",
+                (user_id,),
+            ).fetchone()
+            new_selection_version = updated[0]
+            snapshot_version = connection.execute(
+                """SELECT COALESCE(MAX(snapshot_version), 0) + 1
+                   FROM tenant_aggregation_snapshots WHERE user_id = %s""", (user_id,),
+            ).fetchone()[0]
+            connection.execute(
+                """INSERT INTO tenant_aggregation_snapshots
+                   (user_id, snapshot_version, selection_version, selected_import_ids, state)
+                   VALUES (%s,%s,%s,%s,'updating')""",
+                (user_id, snapshot_version, new_selection_version, selected_uuids),
+            )
+            connection.execute(
+                """INSERT INTO tenant_aggregation_outbox (user_id, snapshot_version, selection_version)
+                   VALUES (%s,%s,%s)""", (user_id, snapshot_version, new_selection_version),
+            )
+            connection.execute(
+                """INSERT INTO tenant_import_selection_requests
+                   (user_id, idempotency_key_digest, payload_digest, result_status,
+                    result_selection_version, result_snapshot_version)
+                   VALUES (%s,%s,%s,'updating',%s,%s)""",
+                (user_id, key_digest, payload_digest, new_selection_version, snapshot_version),
+            )
+            return {"status": "updating", "selection_version": new_selection_version,
+                    "snapshot_version": snapshot_version, "replayed": False}
+
+    def get_moonphase_snapshot(self, user_id: str) -> dict[str, Any] | None:
+        """Return the current versioned status and rebuildable evidence projection."""
+        selection = self.get_import_selection(user_id)
+        if selection is None:
+            return None
+        selected_ids = selection["selected_import_ids"]
+        current_version = selection["selection_version"]
+        with self._transaction(user_id) as connection:
+            snapshot = connection.execute(
+                """SELECT snapshot_version, selection_version, state
+                   FROM tenant_aggregation_snapshots WHERE user_id = %s
+                   ORDER BY snapshot_version DESC LIMIT 1""", (user_id,),
+            ).fetchone()
+            if snapshot is None and current_version == 0:
+                return {"status": "completed", "selection_version": 0,
+                        "snapshot_version": 0, "snapshot_selection_version": 0,
+                        "selected_import_ids": [], "observations": [], "lineage": {
+                            "selection_version": 0, "snapshot_version": 0,
+                            "selected_source_import_ids": [], "included_source_import_ids": [],
+                        }}
+            if snapshot is None or snapshot[1] != current_version:
+                return {"status": "updating", "selection_version": current_version,
+                        "snapshot_version": snapshot[0] if snapshot else 0,
+                        "snapshot_selection_version": snapshot[1] if snapshot else -1,
+                        "selected_import_ids": selected_ids, "observations": []}
+            if snapshot[2] != "completed":
+                return {"status": snapshot[2], "selection_version": current_version,
+                        "snapshot_version": snapshot[0], "snapshot_selection_version": snapshot[1],
+                        "selected_import_ids": selected_ids, "observations": []}
+
+        projection = self._project_current_moonphase(user_id, selected_ids, current_version, snapshot[0])
+        latest_selection = self.get_import_selection(user_id)
+        if (
+            latest_selection is None
+            or latest_selection["selection_version"] != current_version
+            or latest_selection["selected_import_ids"] != selected_ids
+        ):
+            return {
+                "status": "updating",
+                "selection_version": latest_selection["selection_version"] if latest_selection else -1,
+                "snapshot_version": snapshot[0],
+                "snapshot_selection_version": snapshot[1],
+                "selected_import_ids": latest_selection["selected_import_ids"] if latest_selection else [],
+                "observations": [],
+            }
+        return {
+            "status": "completed", "selection_version": current_version,
+            "snapshot_version": snapshot[0], "snapshot_selection_version": snapshot[1],
+            "selected_import_ids": selected_ids, "observations": projection["observations"],
+            "lineage": projection["lineage"],
+        }
+
+    def claim_next_moonphase_snapshot(
+        self, user_id: str, worker_id: str, *, lease_seconds: int = 60,
+    ) -> dict[str, Any] | None:
+        """Claim one due projection outbox item with a bounded lease and six total attempts."""
+        _require_user(user_id)
+        if not isinstance(worker_id, str) or not worker_id.strip() or len(worker_id) > 128:
+            raise StorageValidationError("INVALID_WORKER_ID")
+        if not isinstance(lease_seconds, int) or isinstance(lease_seconds, bool) or not 1 <= lease_seconds <= 3600:
+            raise StorageValidationError("INVALID_LEASE_SECONDS")
+        with self._transaction(user_id) as connection:
+            exhausted = connection.execute(
+                """UPDATE tenant_aggregation_outbox o SET delivered_at = clock_timestamp(),
+                         lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                   WHERE o.user_id = %s AND o.delivered_at IS NULL AND o.attempts >= 6
+                     AND (o.lease_expires_at IS NULL OR o.lease_expires_at <= clock_timestamp())
+                   RETURNING o.snapshot_version""", (user_id,),
+            ).fetchall()
+            if exhausted:
+                with connection.cursor() as cursor:
+                    cursor.executemany(
+                        """UPDATE tenant_aggregation_snapshots SET state = 'failed'
+                           WHERE user_id = %s AND snapshot_version = %s AND state = 'updating'""",
+                        [(user_id, row[0]) for row in exhausted],
+                    )
+            row = connection.execute(
+                """WITH candidate AS (
+                       SELECT user_id, snapshot_version FROM tenant_aggregation_outbox
+                       WHERE user_id = %s AND delivered_at IS NULL
+                         AND attempts < 6 AND available_at <= clock_timestamp()
+                         AND (lease_expires_at IS NULL OR lease_expires_at <= clock_timestamp())
+                       ORDER BY available_at, snapshot_version
+                       FOR UPDATE SKIP LOCKED LIMIT 1
+                   )
+                   UPDATE tenant_aggregation_outbox o
+                      SET attempts = attempts + 1, lease_owner = %s, lease_token = eidos_uuid_v7(),
+                          lease_expires_at = clock_timestamp() + (%s * interval '1 second')
+                     FROM candidate c
+                    WHERE o.user_id = c.user_id AND o.snapshot_version = c.snapshot_version
+                   RETURNING o.snapshot_version, o.selection_version, o.lease_token, o.lease_expires_at""",
+                (user_id, worker_id, lease_seconds),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "snapshot_version": row[0], "selection_version": row[1],
+                "lease_token": str(row[2]), "lease_expires_at": row[3],
+            }
+
+    def process_pending_moonphase_snapshot(
+        self, user_id: str, snapshot_version: int, lease_token: str,
+    ) -> dict[str, Any]:
+        """Validate and complete one still-current, version-fenced projection outbox item."""
+        _require_user(user_id)
+        if not isinstance(snapshot_version, int) or isinstance(snapshot_version, bool) or snapshot_version < 1:
+            raise StorageValidationError("INVALID_SNAPSHOT_VERSION")
+        _internal_id(lease_token, "lease_token")
+        with self._transaction(user_id) as connection:
+            row = connection.execute(
+                """SELECT s.selection_version, s.selected_import_ids, s.state,
+                          selection_row.selection_version, o.lease_token, o.lease_expires_at, o.delivered_at
+                   FROM tenant_aggregation_snapshots s
+                   JOIN tenant_import_selections selection_row USING (user_id)
+                   JOIN tenant_aggregation_outbox o USING (user_id, snapshot_version)
+                   WHERE s.user_id = %s AND s.snapshot_version = %s FOR UPDATE OF s, selection_row, o""",
+                (user_id, snapshot_version),
+            ).fetchone()
+            if row is None:
+                raise RecordNotFound("MOONPHASE_SNAPSHOT_NOT_FOUND")
+            selection_version, selected_ids, state, current_version, stored_token, lease_expires_at, delivered_at = row
+            if delivered_at is not None or str(stored_token) != lease_token or lease_expires_at <= datetime.now(timezone.utc):
+                raise RecordConflict("MOONPHASE_SNAPSHOT_LEASE_FENCED")
+            if selection_version != current_version:
+                connection.execute(
+                    """UPDATE tenant_aggregation_outbox SET delivered_at = clock_timestamp(),
+                         lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                       WHERE user_id = %s AND snapshot_version = %s AND lease_token = %s""",
+                    (user_id, snapshot_version, lease_token),
+                )
+                return {"status": "stale", "selection_version": current_version,
+                        "snapshot_version": snapshot_version}
+            if state != "updating":
+                connection.execute(
+                    """UPDATE tenant_aggregation_outbox SET delivered_at = clock_timestamp(),
+                         lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                       WHERE user_id = %s AND snapshot_version = %s AND lease_token = %s""",
+                    (user_id, snapshot_version, lease_token),
+                )
+                return {"status": state, "selection_version": current_version,
+                        "snapshot_version": snapshot_version}
+            selected = [str(item) for item in selected_ids]
+
+        try:
+            self._project_current_moonphase(user_id, selected, selection_version, snapshot_version)
+        except (RecordConflict, RecordNotFound):
+            raise
+        except (StorageValidationError, ValueError, TypeError) as error:
+            with self._transaction(user_id) as connection:
+                connection.execute(
+                    """UPDATE tenant_aggregation_snapshots SET state = 'failed'
+                       WHERE user_id = %s AND snapshot_version = %s AND state = 'updating'
+                         AND selection_version = (SELECT selection_version FROM tenant_import_selections WHERE user_id = %s)""",
+                    (user_id, snapshot_version, user_id),
+                )
+                connection.execute(
+                    """UPDATE tenant_aggregation_outbox SET delivered_at = clock_timestamp(),
+                         lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                       WHERE user_id = %s AND snapshot_version = %s AND lease_token = %s
+                         AND delivered_at IS NULL""",
+                    (user_id, snapshot_version, lease_token),
+                )
+            raise StorageValidationError("MOONPHASE_PROJECTION_FAILED") from error
+
+        with self._transaction(user_id) as connection:
+            current = connection.execute(
+                """SELECT selection_row.selection_version, s.selection_version, s.state,
+                          o.lease_token, o.lease_expires_at, o.delivered_at
+                   FROM tenant_import_selections selection_row
+                   JOIN tenant_aggregation_snapshots s ON s.user_id = selection_row.user_id
+                   JOIN tenant_aggregation_outbox o ON o.user_id = s.user_id AND o.snapshot_version = s.snapshot_version
+                   WHERE selection_row.user_id = %s AND s.snapshot_version = %s
+                   FOR UPDATE OF selection_row, s, o""", (user_id, snapshot_version),
+            ).fetchone()
+            if current is None or str(current[3]) != lease_token or current[4] <= datetime.now(timezone.utc) or current[5] is not None:
+                raise RecordConflict("MOONPHASE_SNAPSHOT_LEASE_FENCED")
+            if current[0] != selection_version or current[1] != selection_version:
+                connection.execute(
+                    """UPDATE tenant_aggregation_outbox SET delivered_at = clock_timestamp(),
+                         lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                       WHERE user_id = %s AND snapshot_version = %s AND lease_token = %s""",
+                    (user_id, snapshot_version, lease_token),
+                )
+                return {"status": "stale", "selection_version": current[0] if current else -1,
+                        "snapshot_version": snapshot_version}
+            if current[2] == "updating":
+                connection.execute(
+                    """UPDATE tenant_aggregation_snapshots SET state = 'completed'
+                       WHERE user_id = %s AND snapshot_version = %s AND state = 'updating'""",
+                    (user_id, snapshot_version),
+                )
+                connection.execute(
+                    """UPDATE tenant_aggregation_outbox SET delivered_at = clock_timestamp(),
+                         lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+                       WHERE user_id = %s AND snapshot_version = %s AND lease_token = %s
+                         AND delivered_at IS NULL""",
+                    (user_id, snapshot_version, lease_token),
+                )
+            return {"status": "completed", "selection_version": selection_version,
+                    "snapshot_version": snapshot_version}
+
+    def _project_current_moonphase(
+        self, user_id: str, selected_import_ids: Sequence[str], selection_version: int,
+        snapshot_version: int,
+    ) -> dict[str, Any]:
+        from eidos.memory.multi_import import project_multi_import_moonphase
+
+        bundles: list[dict[str, Any]] = []
+        for source_import_id in selected_import_ids:
+            with self._transaction(user_id) as connection:
+                lifecycle = connection.execute(
+                    """SELECT status, consent_status, retention_due_at FROM source_imports
+                       WHERE user_id = %s AND source_import_id = %s
+                         AND status NOT IN ('deletion_pending','deleted')
+                         AND retention_due_at > clock_timestamp()""",
+                    (user_id, source_import_id),
+                ).fetchone()
+            if lifecycle is None:
+                continue
+            rows = self.list_candidate_exploration_records_for_import(user_id, source_import_id)
+            projected_records: list[dict[str, Any]] = []
+            for row in rows:
+                candidate = row["candidate"]
+                for message in row["source_messages"]:
+                    sidecars = self.list_source_time_sidecars(
+                        user_id, source_import_id, message["message_id"]
+                    )
+                    source_time = next((item["parsed_instant"] for item in sidecars
+                                        if item["status"] == "present" and item["parsed_instant"]), None)
+                    spans = [span for span in row["evidence_spans"]
+                             if span["message_id"] == message["message_id"]]
+                    if not spans:
+                        continue
+                    projected_records.append({
+                        "candidate": candidate,
+                        "source_message": {
+                            "message_id": message["message_id"],
+                            "source_message_id": message.get("source_message_id"),
+                            "source_import_id": source_import_id,
+                            "user_id": user_id,
+                            "role": message["role"],
+                            "source_message_time": source_time,
+                            "content_parts": message["content_parts"],
+                        },
+                        "evidence_spans": spans,
+                        "ulm_mapping": None,
+                    })
+            bundles.append({
+                "source_import": {
+                    "source_import_id": source_import_id, "user_id": user_id,
+                    "status": lifecycle[0], "consent_status": lifecycle[1],
+                    "retention_due_at": lifecycle[2],
+                },
+                "records": projected_records,
+            })
+        return project_multi_import_moonphase(
+            bundles, selected_import_ids, snapshot_at=datetime.now(timezone.utc).isoformat(),
+            selection_version=selection_version, snapshot_version=snapshot_version,
+        )
 
 
     @staticmethod

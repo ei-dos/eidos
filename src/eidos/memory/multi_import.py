@@ -232,6 +232,8 @@ def _validated_span(
         return None
     return {
         "evidence_span_id": span.get("evidence_span_id"),
+        "observation_candidate_id": candidate_id,
+        "source_import_id": source_import_id,
         "message_id": message["message_id"],
         "content_part_id": part["content_part_id"],
         "start_offset": start,

@@ -8,12 +8,14 @@ from typing import Any, Protocol
 
 from eidos.api.imports import ApplicationResponse
 from eidos.ingestion.synthetic_import_coordinator import TrustedPrincipal
+from eidos.retrieval.multi_import import MultiImportSelectionContext, answer_selected_imports
 from eidos.storage.repositories import RecordConflict, RecordNotFound, StorageValidationError
 
 
 IMPORT_LIST_ROUTE = "/v1/imports"
 MOONPHASE_ROUTE = "/v1/moon"
 IMPORT_SELECTION_ROUTE = "/v1/moon/import-selection"
+MOONPHASE_ANSWER_ROUTE = "/v1/moon/answer"
 _IMPORT_STATUSES = frozenset({
     "created", "validating", "processing", "completed", "completed_with_errors",
     "failed", "cancelled", "deletion_pending", "deleted",
@@ -39,6 +41,8 @@ class MoonphaseStorage(Protocol):
     ) -> Mapping[str, Any]: ...
 
     def get_moonphase_snapshot(self, user_id: str) -> Mapping[str, Any] | None: ...
+
+    def get_import_lifecycle(self, user_id: str, source_import_id: str) -> Mapping[str, Any] | None: ...
 
 
 def _principal_ok(principal: TrustedPrincipal) -> bool:
@@ -155,7 +159,7 @@ class MoonphaseApplication:
                 "next_cursor": next_cursor,
                 "selection_version": selection_version,
             })
-        except (RecordNotFound, StorageValidationError):
+        except (RecordConflict, RecordNotFound, StorageValidationError):
             return ApplicationResponse(404, {"error": "not_found"})
         except (ValueError, TypeError):
             return ApplicationResponse(500, {"error": "storage_response_invalid"})
@@ -223,10 +227,15 @@ class MoonphaseApplication:
             if metadata["status"] != "completed":
                 return ApplicationResponse(200, metadata | {"selected_import_ids": selected_ids, "observations": []})
             observations = result.get("observations")
+            lineage = result.get("lineage")
             if (
                 not isinstance(observations, list)
+                or not isinstance(lineage, Mapping)
                 or not _nonnegative_int(result.get("snapshot_selection_version"))
                 or result["snapshot_selection_version"] != metadata["selection_version"]
+                or lineage.get("selection_version") != metadata["selection_version"]
+                or lineage.get("snapshot_version") != metadata["snapshot_version"]
+                or lineage.get("selected_source_import_ids") != selected_ids
             ):
                 return ApplicationResponse(200, {
                     **metadata, "status": "updating", "selected_import_ids": selected_ids, "observations": [],
@@ -235,8 +244,63 @@ class MoonphaseApplication:
                 **metadata,
                 "selected_import_ids": selected_ids,
                 "observations": observations,
+                "lineage": dict(lineage),
             })
-        except (RecordNotFound, StorageValidationError):
+        except (RecordConflict, RecordNotFound, StorageValidationError):
             return ApplicationResponse(404, {"error": "not_found"})
         except (ValueError, TypeError):
             return ApplicationResponse(500, {"error": "storage_response_invalid"})
+
+    def answer(self, body: Mapping[str, Any], *, principal: TrustedPrincipal) -> ApplicationResponse:
+        """Answer only from the latest selected snapshot and its exact evidence."""
+        if not _principal_ok(principal):
+            return ApplicationResponse(401, {"error": "principal_required"})
+        if not isinstance(body, Mapping) or set(body) != {"question"}:
+            return ApplicationResponse(400, {"error": "input_validation"})
+        question = body.get("question")
+        if not isinstance(question, str) or not question.strip() or len(question) > 1000:
+            return ApplicationResponse(400, {"error": "input_validation"})
+        try:
+            stored = self.storage.get_moonphase_snapshot(principal.tenant_id)
+            if not isinstance(stored, Mapping):
+                return ApplicationResponse(404, {"error": "not_found"})
+            metadata = _selection_result(stored)
+            selected_ids = stored.get("selected_import_ids")
+            if (
+                not isinstance(selected_ids, list)
+                or any(not isinstance(value, str) or not value for value in selected_ids)
+                or len(set(selected_ids)) != len(selected_ids)
+            ):
+                return ApplicationResponse(500, {"error": "storage_response_invalid"})
+            lifecycle: dict[str, Mapping[str, Any]] = {}
+            for import_id in selected_ids:
+                item = self.storage.get_import_lifecycle(principal.tenant_id, import_id)
+                if isinstance(item, Mapping):
+                    lifecycle[import_id] = {
+                        "source_import_id": import_id,
+                        "user_id": principal.tenant_id,
+                        **item,
+                    }
+            lineage = stored.get("lineage")
+            if not isinstance(lineage, Mapping):
+                lineage = {}
+            observations = stored.get("observations")
+            snapshot = {
+                "status": "ready" if metadata["status"] == "completed" and observations else "empty",
+                "observations": observations if isinstance(observations, list) else [],
+                "lineage": dict(lineage),
+            }
+            context = MultiImportSelectionContext(
+                tenant_id=principal.tenant_id,
+                selected_source_import_ids=tuple(selected_ids),
+                selection_version=metadata["selection_version"],
+                snapshot_version=metadata["snapshot_version"],
+                snapshot_selection_version=stored.get("snapshot_selection_version", -1),
+                snapshot_status=metadata["status"],
+                source_imports=lifecycle,
+            )
+            return ApplicationResponse(200, answer_selected_imports(question, context, snapshot))
+        except (RecordConflict, RecordNotFound, StorageValidationError):
+            return ApplicationResponse(404, {"error": "not_found"})
+        except (ValueError, TypeError):
+            return ApplicationResponse(400, {"error": "input_validation"})

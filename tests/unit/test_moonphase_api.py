@@ -36,6 +36,25 @@ class Storage:
             "filename": "must-not-escape.json",
             "source_content_hash": "must-not-escape",
         }
+        self.observation = {
+            "source_import_id": "import-a",
+            "observation": {
+                "id": "candidate-a", "dimension_id": "preferences",
+                "claim": "Enjoys morning walks", "confidence": None,
+                "candidate_status": "evidence_validated",
+            },
+            "mapping": {"observation_id": "candidate-a", "status": "mapped",
+                        "concept_id": "synthetic:morning-walk", "mapping_confidence": 1.0},
+            "source_message": {"message_id": "message-a", "source_message_id": "source-a",
+                               "role": "user", "time": {"kind": "unknown", "value": None}},
+            "evidence": [{"evidence_span_id": "evidence-a", "message_id": "message-a",
+                          "content_part_id": "part-a", "start_offset": 0,
+                          "end_offset": len("I enjoy morning walks."),
+                          "offset_unit": "unicode_code_point", "observation_candidate_id": "candidate-a",
+                          "source_import_id": "import-a", "exact_text": "I enjoy morning walks.",
+                          "validation_status": "valid", "attribution_status": "direct_evidence",
+                          "attribution_reason": "USER_AUTHORED_SPAN", "label_verification": "verified"}],
+        }
 
     def list_imports(self, user_id, *, cursor, limit):
         self.last_tenant = user_id
@@ -65,7 +84,22 @@ class Storage:
             "snapshot_version": self.snapshot_version,
             "snapshot_selection_version": self.snapshot_selection_version,
             "selected_import_ids": self.selected,
-            "observations": [{"source_import_id": "import-a", "exact_text": "synthetic evidence"}],
+            "observations": [self.observation],
+            "lineage": {
+                "selection_version": self.version,
+                "snapshot_version": self.snapshot_version,
+                "selected_source_import_ids": self.selected,
+                "included_source_import_ids": self.selected,
+            },
+        }
+
+    def get_import_lifecycle(self, user_id, source_import_id):
+        self.last_tenant = user_id
+        if source_import_id != "import-a":
+            return None
+        return {
+            "status": "completed", "consent_status": "verified",
+            "retention_due_at": datetime(2027, 11, 1, tzinfo=timezone.utc),
         }
 
 
@@ -115,6 +149,29 @@ class MoonphaseApiTests(unittest.TestCase):
         stale = self.app.get_moonphase(principal=PRINCIPAL)
         self.assertEqual(stale.body["status"], "updating")
         self.assertEqual(stale.body["observations"], [])
+
+    def test_answer_uses_only_current_selected_snapshot_and_exact_evidence(self) -> None:
+        answered = self.app.answer(
+            {"question": "What do I enjoy about morning walks?"}, principal=PRINCIPAL
+        )
+        self.assertEqual(answered.status_code, 200)
+        self.assertEqual(answered.body["status"], "answered")
+        self.assertEqual(answered.body["answer"], "Enjoys morning walks")
+        self.assertEqual(answered.body["evidence"][0]["exact_text"], "I enjoy morning walks.")
+        self.assertEqual(answered.body["evidence"][0]["event_time"], {"kind": "unknown", "value": None})
+        self.assertEqual(self.storage.last_tenant, TENANT)
+
+        unsupported = self.app.answer(
+            {"question": "What books do I read?"}, principal=PRINCIPAL
+        )
+        self.assertEqual(unsupported.body["status"], "abstained")
+
+        self.storage.status = "updating"
+        stale = self.app.answer(
+            {"question": "What do I enjoy about morning walks?"}, principal=PRINCIPAL
+        )
+        self.assertEqual(stale.body["status"], "abstained")
+        self.assertEqual(stale.body["evidence"], [])
 
 
 if __name__ == "__main__":
