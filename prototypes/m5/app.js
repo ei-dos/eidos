@@ -219,7 +219,7 @@ function journeyFromApi(payload) {
     claim: requireString(observation.claim, "pdm_observation.claim"), codePointLength: evidence.end_offset - evidence.start_offset,
     registryVersion: requireString(value.registry_version, "registry_version"), dimension: observation.dimension_id,
     eventTime: observation.event_time, evidence, mapping: mapped
-      ? { status: "mapped", conceptId: value.ulm_mapping.concept_id, conceptLabel: value.ulm_mapping.concept_label ?? value.ulm_mapping.concept_id, type: value.ulm_mapping.mapping_type ?? "—", confidence: value.ulm_mapping.confidence ?? null }
+      ? { status: "mapped", conceptId: value.ulm_mapping.concept_id, conceptLabel: value.ulm_mapping.concept_label ?? value.ulm_mapping.concept_id, type: value.ulm_mapping.mapping_type ?? "—", confidence: value.ulm_mapping.mapping_confidence ?? null }
       : { status: "unmapped", conceptId: null, conceptLabel: null, type: null, confidence: null },
   };
 }
