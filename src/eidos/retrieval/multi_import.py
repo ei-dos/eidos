@@ -95,14 +95,14 @@ def answer_selected_imports(
     for source_import_id in sorted(context.selected_source_import_ids):
         if source_import_id not in eligible_ids or source_import_id not in included_ids:
             continue
-        allowed_candidate_ids = _snapshot_candidate_ids(
+        allowed_evidence_ids = _snapshot_evidence_ids(
             observations, source_import_id, context.tenant_id
         )
         rows = _canonical_rows_for_import(
             repository,
             context.tenant_id,
             source_import_id,
-            allowed_candidate_ids,
+            allowed_evidence_ids,
         )
         if not rows:
             continue
@@ -271,46 +271,73 @@ def _import_is_eligible(
     return due is not None and due > now
 
 
-def _snapshot_candidate_ids(
+def _snapshot_evidence_ids(
     observations: Sequence[Any], source_import_id: str, tenant_id: str
-) -> set[str]:
-    candidate_ids: set[str] = set()
+) -> dict[str, set[str]]:
+    evidence_ids_by_candidate: dict[str, set[str]] = {}
     for projected in observations:
         if not isinstance(projected, Mapping) or projected.get("source_import_id") != source_import_id:
             continue
         observation = projected.get("observation")
+        spans = projected.get("evidence")
         if (
             not isinstance(observation, Mapping)
             or projected.get("user_id") != tenant_id
+            or not isinstance(spans, Sequence)
+            or isinstance(spans, (str, bytes))
         ):
             continue
         candidate_id = observation.get("id")
-        if isinstance(candidate_id, str) and candidate_id:
-            candidate_ids.add(candidate_id)
-    return candidate_ids
+        if not isinstance(candidate_id, str) or not candidate_id:
+            continue
+        evidence_ids = evidence_ids_by_candidate.setdefault(candidate_id, set())
+        for span in spans:
+            if not isinstance(span, Mapping):
+                continue
+            evidence_id = span.get("evidence_span_id")
+            if isinstance(evidence_id, str) and evidence_id:
+                evidence_ids.add(evidence_id)
+    return evidence_ids_by_candidate
 
 
 def _canonical_rows_for_import(
     repository: CandidateRepository,
     tenant_id: str,
     source_import_id: str,
-    allowed_candidate_ids: set[str],
+    allowed_evidence_ids: dict[str, set[str]],
 ) -> list[dict[str, Any]]:
-    if not allowed_candidate_ids:
+    if not allowed_evidence_ids:
         return []
     records = repository.list_candidate_exploration_records_for_import(
         tenant_id, source_import_id
     )
     if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
         return []
-    return [
-        row for row in records
-        if isinstance(row, Mapping)
-        and isinstance(row.get("candidate"), Mapping)
-        and row["candidate"].get("user_id") == tenant_id
-        and row["candidate"].get("source_import_id") == source_import_id
-        and row["candidate"].get("observation_candidate_id") in allowed_candidate_ids
-    ]
+    filtered: list[dict[str, Any]] = []
+    for row in records:
+        if not isinstance(row, Mapping) or not isinstance(row.get("candidate"), Mapping):
+            continue
+        candidate = row["candidate"]
+        candidate_id = candidate.get("observation_candidate_id")
+        if (
+            candidate.get("user_id") != tenant_id
+            or candidate.get("source_import_id") != source_import_id
+            or candidate_id not in allowed_evidence_ids
+        ):
+            continue
+        evidence_spans = row.get("evidence_spans")
+        if not isinstance(evidence_spans, Sequence) or isinstance(evidence_spans, (str, bytes)):
+            continue
+        allowed_ids = allowed_evidence_ids[candidate_id]
+        selected_spans = [
+            span for span in evidence_spans
+            if isinstance(span, Mapping)
+            and span.get("evidence_span_id") in allowed_ids
+        ]
+        if not selected_spans:
+            continue
+        filtered.append({**row, "evidence_spans": selected_spans})
+    return filtered
 
 
 def _time_uncertainty(event_time: Any) -> dict[str, Any]:

@@ -441,6 +441,26 @@ class MultiImportRetrievalTests(unittest.TestCase):
         self.assertEqual(result["status"], "answered")
         self.assertEqual(result["answer"], "Enjoys morning walks")
 
+    def test_candidate_or_evidence_absent_from_snapshot_cannot_answer(self) -> None:
+        selected = ("import-a",)
+        value = snapshot(list(selected), [projected_observation("import-a")])
+        repository = candidate_repository(value, [original_source_message("import-a")])
+        candidate_absent = snapshot(list(selected), [])
+        evidence_absent = snapshot(list(selected), [projected_observation("import-a")])
+        evidence_absent["observations"][0]["evidence"] = []
+
+        for current_snapshot in (candidate_absent, evidence_absent):
+            result = answer_selected_imports(
+                "What do I enjoy about morning walks?",
+                context(selected),
+                current_snapshot,
+                repository,
+                now=NOW,
+            )
+            self.assertEqual(result["status"], "abstained")
+            self.assertIsNone(result["answer"])
+            self.assertEqual(result["evidence"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
