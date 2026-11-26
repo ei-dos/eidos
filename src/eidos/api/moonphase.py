@@ -273,7 +273,6 @@ class MoonphaseApplication:
             ):
                 return ApplicationResponse(500, {"error": "storage_response_invalid"})
             lifecycle: dict[str, Mapping[str, Any]] = {}
-            source_messages: list[Mapping[str, Any]] = []
             for import_id in selected_ids:
                 item = self.storage.get_import_lifecycle(principal.tenant_id, import_id)
                 if isinstance(item, Mapping):
@@ -282,10 +281,6 @@ class MoonphaseApplication:
                         "user_id": principal.tenant_id,
                         **item,
                     }
-                messages = self.storage.list_messages(principal.tenant_id, import_id)
-                if not isinstance(messages, list) or any(not isinstance(message, Mapping) for message in messages):
-                    return ApplicationResponse(500, {"error": "storage_response_invalid"})
-                source_messages.extend(messages)
             lineage = stored.get("lineage")
             if not isinstance(lineage, Mapping):
                 lineage = {}
@@ -305,7 +300,7 @@ class MoonphaseApplication:
                 source_imports=lifecycle,
             )
             return ApplicationResponse(
-                200, answer_selected_imports(question, context, snapshot, source_messages)
+                200, answer_selected_imports(question, context, snapshot, self.storage)
             )
         except (RecordConflict, RecordNotFound, StorageValidationError):
             return ApplicationResponse(404, {"error": "not_found"})

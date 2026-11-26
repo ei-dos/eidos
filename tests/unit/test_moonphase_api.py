@@ -103,20 +103,46 @@ class Storage:
             "retention_due_at": datetime(2027, 11, 1, tzinfo=timezone.utc),
         }
 
-    def list_messages(self, user_id, source_import_id):
+    def list_candidate_exploration_records_for_import(self, user_id, source_import_id):
         self.last_tenant = user_id
         if source_import_id != "import-a":
             return []
+        evidence = self.observation["evidence"][0]
         return [{
-            "message_id": "message-a",
-            "user_id": user_id,
-            "source_import_id": source_import_id,
-            "source_message_id": "source-a",
-            "role": "user",
-            "content_parts": [{
-                "content_part_id": "part-a",
-                "type": "text",
-                "text": "I enjoy morning walks.",
+            "candidate": {
+                "observation_candidate_id": "candidate-a",
+                "user_id": user_id,
+                "source_import_id": source_import_id,
+                "dimension_id": "preferences",
+                "claim": "Enjoys morning walks",
+                "confidence": None,
+                "candidate_status": "evidence_validated",
+            },
+            "evidence_spans": [{
+                "evidence_span_id": evidence["evidence_span_id"],
+                "observation_candidate_id": evidence["observation_candidate_id"],
+                "source_import_id": evidence["source_import_id"],
+                "message_id": evidence["message_id"],
+                "content_part_id": evidence["content_part_id"],
+                "start_offset": evidence["start_offset"],
+                "end_offset": evidence["end_offset"],
+                "validation_status": "valid",
+                "attribution_status": "direct_evidence",
+                "attribution_reason": "USER_AUTHORED_SPAN",
+                "label_verification": "verified",
+            }],
+            "source_messages": [{
+                "message_id": "message-a",
+                "user_id": user_id,
+                "source_import_id": source_import_id,
+                "source_message_id": "source-a",
+                "role": "user",
+                "content_parts": [{
+                    "content_part_id": "part-a",
+                    "type": "text",
+                    "text": "I enjoy morning walks.",
+                }],
+                "event_time": {"kind": "unknown", "start": None, "end": None},
             }],
         }]
 
@@ -176,7 +202,9 @@ class MoonphaseApiTests(unittest.TestCase):
         self.assertEqual(answered.body["status"], "answered")
         self.assertEqual(answered.body["answer"], "Enjoys morning walks")
         self.assertEqual(answered.body["evidence"][0]["exact_text"], "I enjoy morning walks.")
-        self.assertEqual(answered.body["evidence"][0]["event_time"], {"kind": "unknown", "value": None})
+        self.assertEqual(answered.body["evidence"][0]["event_time"], {
+            "kind": "unknown", "start": None, "end": None,
+        })
         self.assertEqual(self.storage.last_tenant, TENANT)
 
         unsupported = self.app.answer(
