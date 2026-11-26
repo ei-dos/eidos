@@ -11,7 +11,6 @@ import re
 from types import MappingProxyType
 from typing import Any
 
-from eidos.dataset.contracts import ANNOTATION_SCHEMA_VERSION
 from eidos.dataset.rights import (
     SYNTHETIC_SOURCE_PATH,
     SourceRights,
@@ -22,20 +21,25 @@ from eidos.dataset.rights import (
 
 MANIFEST_RELATIVE_PATH = Path("evals/fixtures/v05-dataset-release-v1.json")
 CONFIG_RELATIVE_PATH = Path("configs/v05/dataset-config-v1.json")
+REGISTRY_RELATIVE_PATH = Path("evals/fixtures/ulm-synthetic-v1.json")
+GUIDELINE_RELATIVE_PATH = Path("evals/fixtures/v05/guidelines/mapping-guideline-v1.json")
+_ANNOTATION_SCHEMA_VERSION = "v05-annotation-v3"
 _SOURCE_RELATIVE_PATH = Path(SYNTHETIC_SOURCE_PATH)
 _MANIFEST_FIELDS = frozenset({
     "manifest_version", "source_id", "release_id", "release_kind", "source_path",
     "source_sha256", "record_schema", "rights_declaration", "attribution",
     "permitted_purpose", "retention", "output_scope", "code_revision",
     "parser_version", "transform_version", "schema_version", "annotation_schema_version",
-    "config_path", "config_sha256",
+    "config_path", "config_sha256", "registry_path", "registry_sha256",
+    "guideline_path", "guideline_sha256",
     "guideline_version", "split_version", "evaluator_version",
 })
 _CORE_FIELDS = frozenset({
     "manifest_version", "source_id", "release_id", "release_kind", "source_path",
     "source_sha256", "record_schema", "code_revision", "parser_version",
-    "transform_version", "schema_version", "config_path", "config_sha256", "guideline_version",
-    "split_version", "evaluator_version", "annotation_schema_version",
+    "transform_version", "schema_version", "config_path", "config_sha256",
+    "registry_path", "registry_sha256", "guideline_path", "guideline_sha256",
+    "guideline_version", "split_version", "evaluator_version", "annotation_schema_version",
 })
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
 _ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\Z")
@@ -68,6 +72,10 @@ class DatasetRelease:
     annotation_schema_version: str
     config_path: Path
     config_sha256: str
+    registry_path: Path
+    registry_sha256: str
+    guideline_path: Path
+    guideline_sha256: str
     guideline_version: str
     split_version: str
     evaluator_version: str
@@ -117,7 +125,7 @@ def load_dataset_release(
     config_sha256 = manifest["config_sha256"]
     if not isinstance(config_sha256, str) or not _SHA256_PATTERN.fullmatch(config_sha256):
         raise DatasetReleaseError("CONFIG_CHECKSUM_INVALID")
-    if manifest["annotation_schema_version"] != ANNOTATION_SCHEMA_VERSION:
+    if manifest["annotation_schema_version"] != _ANNOTATION_SCHEMA_VERSION:
         raise DatasetReleaseError("ANNOTATION_SCHEMA_VERSION_NOT_SUPPORTED")
 
     config_path = _resolve_config_path(root, manifest["config_path"])
@@ -128,6 +136,15 @@ def load_dataset_release(
     actual_config_sha256 = hashlib.sha256(config_bytes).hexdigest()
     if actual_config_sha256 != config_sha256:
         raise DatasetReleaseError("CONFIG_CHECKSUM_MISMATCH")
+
+    registry_path, registry_sha256 = _read_allowlisted_checksummed_file(
+        root, manifest["registry_path"], manifest["registry_sha256"],
+        REGISTRY_RELATIVE_PATH, "REGISTRY",
+    )
+    guideline_path, guideline_sha256 = _read_allowlisted_checksummed_file(
+        root, manifest["guideline_path"], manifest["guideline_sha256"],
+        GUIDELINE_RELATIVE_PATH, "GUIDELINE",
+    )
 
     source_path = _resolve_synthetic_source(root)
     try:
@@ -160,6 +177,10 @@ def load_dataset_release(
         annotation_schema_version=manifest["annotation_schema_version"],
         config_path=config_path,
         config_sha256=actual_config_sha256,
+        registry_path=registry_path,
+        registry_sha256=registry_sha256,
+        guideline_path=guideline_path,
+        guideline_sha256=guideline_sha256,
         guideline_version=manifest["guideline_version"],
         split_version=manifest["split_version"],
         evaluator_version=manifest["evaluator_version"],
@@ -220,6 +241,41 @@ def _resolve_config_path(root: Path, declared_path: object) -> Path:
     except (OSError, RuntimeError, ValueError):
         raise DatasetReleaseError("CONFIG_PATH_UNSAFE") from None
     return resolved
+
+
+def _read_allowlisted_checksummed_file(
+    root: Path,
+    declared_path: object,
+    declared_sha256: object,
+    relative_path: Path,
+    artifact_name: str,
+) -> tuple[Path, str]:
+    code_prefix = artifact_name.upper()
+    if declared_path != relative_path.as_posix():
+        raise DatasetReleaseError(f"{code_prefix}_PATH_NOT_ALLOWLISTED")
+    if not isinstance(declared_sha256, str) or not _SHA256_PATTERN.fullmatch(declared_sha256):
+        raise DatasetReleaseError(f"{code_prefix}_CHECKSUM_INVALID")
+    candidate = root / relative_path
+    try:
+        resolved = candidate.resolve(strict=True)
+        if (
+            candidate.absolute() != resolved
+            or resolved.relative_to(root) != relative_path
+            or not resolved.is_file()
+        ):
+            raise DatasetReleaseError(f"{code_prefix}_PATH_UNSAFE")
+    except DatasetReleaseError:
+        raise
+    except (OSError, RuntimeError, ValueError):
+        raise DatasetReleaseError(f"{code_prefix}_PATH_UNSAFE") from None
+    try:
+        payload = resolved.read_bytes()
+    except OSError:
+        raise DatasetReleaseError(f"{code_prefix}_READ_FAILED") from None
+    actual_sha256 = hashlib.sha256(payload).hexdigest()
+    if actual_sha256 != declared_sha256:
+        raise DatasetReleaseError(f"{code_prefix}_CHECKSUM_MISMATCH")
+    return resolved, actual_sha256
 
 
 def _decode_manifest(data: bytes) -> Any:

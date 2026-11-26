@@ -11,11 +11,12 @@ import unittest
 
 from eidos.dataset.releases import (
     CONFIG_RELATIVE_PATH,
+    GUIDELINE_RELATIVE_PATH,
     MANIFEST_RELATIVE_PATH,
+    REGISTRY_RELATIVE_PATH,
     DatasetReleaseError,
     load_dataset_release,
 )
-from eidos.dataset.contracts import ANNOTATION_SCHEMA_VERSION
 from eidos.dataset.rights import (
     SYNTHETIC_ATTRIBUTION,
     SYNTHETIC_OUTPUT_SCOPE,
@@ -41,6 +42,15 @@ class DatasetReleaseTests(unittest.TestCase):
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
         self.config_bytes = b'{"dataset_config_version":"v05-dataset-config-v1"}'
         self.config_path.write_bytes(self.config_bytes)
+        repository_root = Path(__file__).resolve().parents[2]
+        self.registry_path = self.root / REGISTRY_RELATIVE_PATH
+        self.registry_path.parent.mkdir(parents=True, exist_ok=True)
+        self.registry_bytes = (repository_root / REGISTRY_RELATIVE_PATH).read_bytes()
+        self.registry_path.write_bytes(self.registry_bytes)
+        self.guideline_path = self.root / GUIDELINE_RELATIVE_PATH
+        self.guideline_path.parent.mkdir(parents=True, exist_ok=True)
+        self.guideline_bytes = (repository_root / GUIDELINE_RELATIVE_PATH).read_bytes()
+        self.guideline_path.write_bytes(self.guideline_bytes)
         self.manifest_path = self.root / MANIFEST_RELATIVE_PATH
 
     def tearDown(self) -> None:
@@ -64,9 +74,13 @@ class DatasetReleaseTests(unittest.TestCase):
             "parser_version": "m1-source-v1",
             "transform_version": "m4-evidence-v1",
             "schema_version": "v05-dataset-v1",
-            "annotation_schema_version": ANNOTATION_SCHEMA_VERSION,
+            "annotation_schema_version": "v05-annotation-v3",
             "config_path": CONFIG_RELATIVE_PATH.as_posix(),
             "config_sha256": hashlib.sha256(self.config_bytes).hexdigest(),
+            "registry_path": REGISTRY_RELATIVE_PATH.as_posix(),
+            "registry_sha256": hashlib.sha256(self.registry_bytes).hexdigest(),
+            "guideline_path": GUIDELINE_RELATIVE_PATH.as_posix(),
+            "guideline_sha256": hashlib.sha256(self.guideline_bytes).hexdigest(),
             "guideline_version": "pending-m2-v1",
             "split_version": "pending-m6-v1",
             "evaluator_version": "pending-m6-v1",
@@ -94,6 +108,10 @@ class DatasetReleaseTests(unittest.TestCase):
         self.assertEqual(first.record_schema, "eidos.v05.source-record.v1")
         self.assertEqual(first.config_path, self.config_path)
         self.assertEqual(first.config_sha256, hashlib.sha256(self.config_bytes).hexdigest())
+        self.assertEqual(first.registry_path, self.registry_path)
+        self.assertEqual(first.registry_sha256, hashlib.sha256(self.registry_bytes).hexdigest())
+        self.assertEqual(first.guideline_path, self.guideline_path)
+        self.assertEqual(first.guideline_sha256, hashlib.sha256(self.guideline_bytes).hexdigest())
         self.assertEqual(first.manifest_sha256, hashlib.sha256(self.manifest_path.read_bytes()).hexdigest())
         self.assertEqual(first.rights.retention, SYNTHETIC_RETENTION)
         self.assertFalse(hasattr(first, "records"))
@@ -164,6 +182,63 @@ class DatasetReleaseTests(unittest.TestCase):
             self.load()
         self.assertEqual(error.exception.code, "CONFIG_PATH_UNSAFE")
 
+    def test_registry_and_guideline_paths_and_checksums_are_verified(self) -> None:
+        for field, wrong_path, expected_code in (
+            ("registry_path", "evals/fixtures/other-registry.json", "REGISTRY_PATH_NOT_ALLOWLISTED"),
+            ("guideline_path", "evals/fixtures/v05/guidelines/other.json", "GUIDELINE_PATH_NOT_ALLOWLISTED"),
+        ):
+            with self.subTest(field=field):
+                manifest = self.manifest()
+                manifest[field] = wrong_path
+                self.write_manifest(manifest)
+                with self.assertRaises(DatasetReleaseError) as error:
+                    self.load()
+                self.assertEqual(error.exception.code, expected_code)
+
+        for field, expected_code in (
+            ("registry_sha256", "REGISTRY_CHECKSUM_MISMATCH"),
+            ("guideline_sha256", "GUIDELINE_CHECKSUM_MISMATCH"),
+        ):
+            with self.subTest(field=field):
+                manifest = self.manifest()
+                manifest[field] = "d" * 64
+                self.write_manifest(manifest)
+                with self.assertRaises(DatasetReleaseError) as error:
+                    self.load()
+                self.assertEqual(error.exception.code, expected_code)
+
+    def test_registry_and_guideline_symlinks_are_rejected(self) -> None:
+        registry_outside = self.root / "outside-registry.json"
+        guideline_outside = self.root / "outside-guideline.json"
+        registry_outside.write_bytes(self.registry_bytes)
+        guideline_outside.write_bytes(self.guideline_bytes)
+        self.registry_path.unlink()
+        self.guideline_path.unlink()
+        self.registry_path.symlink_to(registry_outside)
+        self.guideline_path.symlink_to(guideline_outside)
+        self.write_manifest(self.manifest())
+
+        with self.assertRaises(DatasetReleaseError) as registry_error:
+            self.load()
+        self.assertEqual(registry_error.exception.code, "REGISTRY_PATH_UNSAFE")
+
+        self.registry_path.unlink()
+        self.registry_path.write_bytes(self.registry_bytes)
+        with self.assertRaises(DatasetReleaseError) as guideline_error:
+            self.load()
+        self.assertEqual(guideline_error.exception.code, "GUIDELINE_PATH_UNSAFE")
+
+    def test_source_symlink_is_rejected(self) -> None:
+        outside = self.root / "outside-source.json"
+        outside.write_bytes(self.source_bytes)
+        self.source_path.unlink()
+        self.source_path.symlink_to(outside)
+        self.write_manifest(self.manifest())
+
+        with self.assertRaises(DatasetReleaseError) as error:
+            self.load()
+        self.assertEqual(error.exception.code, "SOURCE_PATH_UNSAFE")
+
     def test_missing_rights_metadata_fails_before_source_read(self) -> None:
         manifest = self.manifest()
         del manifest["retention"]
@@ -215,6 +290,14 @@ class DatasetReleaseTests(unittest.TestCase):
         outside_config.write_bytes(self.config_bytes)
         self.config_path.unlink()
         self.config_path.symlink_to(outside_config)
+        outside_registry = self.root / "outside-registry.json"
+        outside_guideline = self.root / "outside-guideline.json"
+        outside_registry.write_bytes(self.registry_bytes)
+        outside_guideline.write_bytes(self.guideline_bytes)
+        self.registry_path.unlink()
+        self.guideline_path.unlink()
+        self.registry_path.symlink_to(outside_registry)
+        self.guideline_path.symlink_to(outside_guideline)
 
         with self.assertRaises(SourceRightsError) as error:
             self.load()
@@ -225,6 +308,10 @@ class DatasetReleaseTests(unittest.TestCase):
         self.source_path.write_bytes(self.source_bytes)
         self.config_path.unlink()
         self.config_path.write_bytes(self.config_bytes)
+        self.registry_path.unlink()
+        self.guideline_path.unlink()
+        self.registry_path.write_bytes(self.registry_bytes)
+        self.guideline_path.write_bytes(self.guideline_bytes)
         self.assertEqual(self.load().source_id, SYNTHETIC_SOURCE_ID)
 
     def test_manifest_checksum_tracks_exact_bytes_and_symlink_is_rejected(self) -> None:
