@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 from threading import Barrier
+import time
 import unittest
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -197,6 +198,16 @@ class V02ImportToMoonphaseAcceptanceTests(unittest.TestCase):
         self, archive: bytes, key: str, candidate_conversation_id: str,
         reviewed_source_message_id: str,
     ) -> str:
+        import_id, terminal_job = self._stage_with_terminal_review(
+            archive, key, candidate_conversation_id, reviewed_source_message_id,
+        )
+        self.worker.process_conversation_job(self.user_id, terminal_job, archive)
+        return import_id
+
+    def _stage_with_terminal_review(
+        self, archive: bytes, key: str, candidate_conversation_id: str,
+        reviewed_source_message_id: str,
+    ) -> tuple[str, dict]:
         response = self.app.post_import(archive, principal=self.principal, idempotency_key=key)
         self.assertEqual(response.status_code, 202)
         import_id = response.body["source_import_id"]
@@ -234,8 +245,22 @@ class V02ImportToMoonphaseAcceptanceTests(unittest.TestCase):
                 "AND c.candidate_status='quarantined'", (self.user_id, import_id),
             ).fetchone()[0], 0)
         self._seed_pre_reviewed_m4_evidence(import_id, reviewed_source_message_id)
-        self.worker.process_conversation_job(self.user_id, other_jobs[-1], archive)
-        return import_id
+        return import_id, other_jobs[-1]
+
+    def _wait_for_tenant_lock_waiters(self, expected: int) -> None:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with psycopg.connect(DATABASE_URL) as connection:
+                count = connection.execute(
+                    """SELECT count(*) FROM pg_stat_activity
+                       WHERE datname=current_database() AND pid<>pg_backend_pid()
+                         AND wait_event_type='Lock'
+                         AND position('FROM tenant_lifecycle_controls' in query)>0"""
+                ).fetchone()[0]
+            if count >= expected:
+                return
+            time.sleep(0.01)
+        self.fail(f"expected {expected} tenant lifecycle lock waiters")
 
     def _seed_pre_reviewed_m4_evidence(self, import_id: str, source_message_id: str) -> None:
         """Bind the approved M4 fixture to an exact canonical imported message."""
@@ -392,6 +417,95 @@ class V02ImportToMoonphaseAcceptanceTests(unittest.TestCase):
             self.assertEqual((span["start_offset"], span["end_offset"]),
                              (trace["start_offset"], trace["end_offset"]))
             self.assertEqual(part["text"][trace["start_offset"] : trace["end_offset"]], expected_quote)
+
+    def test_b_terminal_auto_include_preserves_concurrent_a_exclusion(self):
+        fixture_a = json.loads((FIXTURE_DIR / "import-a.json").read_text())
+        fixture_b = json.loads((FIXTURE_DIR / "import-b.json").read_text())
+        archive_a = _archive(fixture_a)
+        archive_b = _archive(fixture_b, add_unsupported=True)
+        accepted_a = self._accept_with_terminal_review(
+            archive_a, "m8-race-a", fixture_a["source"]["conversation_id"],
+            f"m4-reviewed-{fixture_a['fixture_id']}",
+        )
+        self._drain_snapshots()
+        self.assertEqual(self.storage.get_import_selection(self.user_id)["selected_import_ids"], [accepted_a])
+
+        accepted_b, terminal_job = self._stage_with_terminal_review(
+            archive_b, "m8-race-b", fixture_b["source"]["conversation_id"],
+            f"m4-reviewed-{fixture_b['fixture_id']}",
+        )
+        before_race = self.storage.get_import_selection(self.user_id)
+        self.assertEqual(before_race["selected_import_ids"], [accepted_a])
+        self.assertEqual(self.storage.get_import_status(self.user_id, accepted_b)["status"], "processing")
+
+        # Hold the tenant serialization row. Queue the selection update first,
+        # then B's final worker commit; releasing it deterministically orders
+        # the exclusion before terminal auto-inclusion.
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            with psycopg.connect(DATABASE_URL) as lock_holder:
+                with lock_holder.transaction():
+                    lock_holder.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                    lock_holder.execute(
+                        "SELECT user_id FROM tenant_lifecycle_controls WHERE user_id=%s FOR UPDATE",
+                        (self.user_id,),
+                    )
+                    selection_future = executor.submit(
+                        self.storage.replace_import_selection,
+                        self.user_id, [], expected_version=before_race["selection_version"],
+                        idempotency_key="m8-race-exclude-a",
+                    )
+                    self._wait_for_tenant_lock_waiters(1)
+                    completion_future = executor.submit(
+                        self.worker.process_conversation_job,
+                        self.user_id, terminal_job, archive_b,
+                    )
+                    self._wait_for_tenant_lock_waiters(2)
+            exclusion = selection_future.result(timeout=10)
+            completion = completion_future.result(timeout=10)
+
+        self.assertEqual(exclusion["selection_version"], before_race["selection_version"] + 1)
+        self.assertEqual(completion["job_state"], "succeeded")
+        self.assertEqual(self.storage.get_import_status(self.user_id, accepted_b)["status"], "completed_with_errors")
+        latest_selection = self.storage.get_import_selection(self.user_id)
+        self.assertEqual(latest_selection["selected_import_ids"], [accepted_b])
+        self.assertNotIn(accepted_a, latest_selection["selected_import_ids"])
+
+        self._drain_snapshots()
+        moon = MoonphaseApplication(storage=self.storage)
+        snapshot = moon.get_moonphase(principal=self.principal)
+        stored_snapshot = self.storage.get_moonphase_snapshot(self.user_id)
+        self.assertEqual(snapshot.body["status"], "completed")
+        self.assertEqual(snapshot.body["selected_import_ids"], [accepted_b])
+        self.assertEqual(snapshot.body["selection_version"], latest_selection["selection_version"])
+        self.assertEqual(stored_snapshot["snapshot_selection_version"], latest_selection["selection_version"])
+        self.assertEqual(snapshot.body["lineage"]["selected_source_import_ids"], [accepted_b])
+        self.assertEqual(snapshot.body["lineage"]["included_source_import_ids"], [accepted_b])
+        self.assertEqual(len(snapshot.body["observations"]), 1)
+        self.assertEqual([row["source_import_id"] for row in snapshot.body["observations"]], [accepted_b])
+
+        answer = moon.answer({"question": "morning walks"}, principal=self.principal)
+        self.assertEqual(answer.body["status"], "answered")
+        self.assertEqual(answer.body["source_import_ids"], [accepted_b])
+        self._assert_grounded_evidence(
+            answer, {accepted_b}, "I enjoy morning walks.", {
+                accepted_b: fixture_b["source"]["messages"][0]["event_time"],
+            },
+        )
+
+        # Replaying the same terminal status is a no-op for selection and snapshot versions.
+        before_replay = self.storage.get_moonphase_snapshot(self.user_id)
+        with psycopg.connect(DATABASE_URL) as connection, connection.transaction():
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+            connection.execute(
+                "UPDATE source_imports SET status=status WHERE user_id=%s AND source_import_id=%s",
+                (self.user_id, accepted_b),
+            )
+        self._drain_snapshots()
+        after_replay = self.storage.get_moonphase_snapshot(self.user_id)
+        self.assertEqual(after_replay["selection_version"], before_replay["selection_version"])
+        self.assertEqual(after_replay["snapshot_version"], before_replay["snapshot_version"])
+        self.assertEqual(after_replay["selected_import_ids"], [accepted_b])
+        self.assertEqual(len(after_replay["observations"]), 1)
 
     def test_real_ingestion_to_cumulative_moonphase(self):
         fixture_a = json.loads((FIXTURE_DIR / "import-a.json").read_text())
