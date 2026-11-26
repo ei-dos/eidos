@@ -1,0 +1,74 @@
+name: v0.3 synthetic batch checks
+
+on:
+  push:
+    paths:
+      - ".github/workflows/v03-batch.yml"
+      - "src/eidos/batch/**"
+      - "tests/unit/test_batch_*.py"
+      - "evals/fixtures/v03-batch-release-v1.json"
+      - "evals/fixtures/m4-synthetic-journey-v1.json"
+      - "airflow/**"
+      - "scripts/v03/**"
+      - "pyproject.toml"
+  pull_request:
+    paths:
+      - ".github/workflows/v03-batch.yml"
+      - "src/eidos/batch/**"
+      - "tests/unit/test_batch_*.py"
+      - "evals/fixtures/v03-batch-release-v1.json"
+      - "evals/fixtures/m4-synthetic-journey-v1.json"
+      - "airflow/**"
+      - "scripts/v03/**"
+      - "pyproject.toml"
+
+permissions:
+  contents: read
+
+jobs:
+  python-batch-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run batch unit tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONPATH: src
+        run: >-
+          python -m unittest
+          tests.unit.test_batch_release
+          tests.unit.test_batch_aggregate
+          tests.unit.test_batch_artifacts
+          -v
+      - name: Check changed lines for whitespace errors
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            git diff --check "${GITHUB_SHA}^" "${GITHUB_SHA}"
+          else
+            git diff --check "${BASE_SHA}...${GITHUB_SHA}"
+          fi
+
+  airflow-runtime-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run focused tests in pinned Airflow runtime
+        run: >-
+          docker run --rm
+          --entrypoint python
+          --volume "$GITHUB_WORKSPACE:/opt/airflow/project:ro"
+          --workdir /opt/airflow/project
+          --env PYTHONDONTWRITEBYTECODE=1
+          --env PYTHONPATH=/opt/airflow/project/src
+          apache/airflow:slim-3.4.0-python3.11
+          -m unittest discover
+          -s airflow/tests
+          -p 'test_*.py'
+          -v

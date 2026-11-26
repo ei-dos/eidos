@@ -1,0 +1,9 @@
+{
+  "manifest_version": 1,
+  "release_id": "v03-m4-synthetic-release-v1",
+  "release_kind": "synthetic",
+  "source_path": "evals/fixtures/m4-synthetic-journey-v1.json",
+  "source_sha256": "df9223791648063c6e946d471474dc3f36148b29d0653adab65ff0615c7a0f94",
+  "record_schema": "eidos.batch.message-record.v1",
+  "transform_version": "m4-synthetic-journey-v1"
+}

@@ -17,3 +17,5 @@ data/private/
 data/processed/
 *.sqlite
 *.db
+.airflow-v03/
+artifacts/v03/

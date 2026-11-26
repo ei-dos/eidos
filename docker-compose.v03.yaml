@@ -1,0 +1,46 @@
+name: eidos-v03-local
+
+x-v03-common: &v03-common
+  image: apache/airflow:slim-3.4.0-python3.11
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &v03-env
+    AIRFLOW_HOME: /opt/airflow
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/airflow/dags
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
+    AIRFLOW__API__HOST: 0.0.0.0
+    AIRFLOW__API__PORT: "8080"
+    AIRFLOW__SCHEDULER__SCHEDULER_HEALTH_CHECK_SERVER_HOST: 0.0.0.0
+    PYTHONPATH: /opt/airflow/project/src
+    EIDOS_PROJECT_ROOT: /opt/airflow/project
+    EIDOS_ARTIFACT_ROOT: /opt/airflow
+    EIDOS_CODE_REVISION: ${EIDOS_CODE_REVISION:?Start with scripts/v03/compose.sh so the code revision is pinned}
+    V03_STATUS_HOST: 0.0.0.0
+    V03_STATUS_PORT: "8767"
+  volumes:
+    - ./:/opt/airflow/project:ro
+    - ./artifacts/v03:/opt/airflow/artifacts/v03
+    - ./.airflow-v03:/opt/airflow
+
+services:
+  airflow:
+    <<: *v03-common
+    command: standalone
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob"]
+      interval: 20s
+      timeout: 10s
+      retries: 6
+
+  operator-status:
+    <<: *v03-common
+    entrypoint: ["python"]
+    command: ["/opt/airflow/project/scripts/v03/status_server.py"]
+    ports:
+      - "127.0.0.1:8767:8767"
+    depends_on:
+      airflow:
+        condition: service_started
