@@ -32,7 +32,7 @@ body {
   line-height: 1.5;
 }
 
-button, select { font: inherit; }
+button, select, input { font: inherit; }
 button { color: inherit; }
 [hidden] { display: none !important; }
 
@@ -117,6 +117,18 @@ button { color: inherit; }
 }
 
 .reset-button:hover, .subtle-button:hover { background: #242933; border-color: #555e6b; }
+
+.question-form, .answer-card { margin-top: 18px; padding-top: 15px; border-top: 1px solid var(--border-soft); }
+.question-form label { display: block; margin-bottom: 7px; color: var(--muted); font-size: 11px; }
+.question-row { display: flex; gap: 8px; }
+.question-row input { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid #343a45; border-radius: 7px; background: #12151a; color: var(--text); }
+.question-row button { padding: 7px 11px; }
+.answer-card { border-top: 0; border-radius: 8px; padding: 13px; background: var(--panel-raised); }
+.answer-card strong { color: #e4e6eb; }
+.answer-card p { margin: 7px 0; color: var(--muted); }
+.answer-card blockquote { margin: 10px 0 5px; padding-left: 10px; border-left: 2px solid #9299a5; color: var(--silver); }
+.answer-card small { color: var(--quiet); }
+.question-form:has(:disabled) { opacity: .65; }
 
 .main-content {
   width: min(1440px, 100%);

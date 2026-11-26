@@ -10,7 +10,7 @@
   <body>
     <div class="demo-banner" role="note">
       <span class="demo-indicator" aria-hidden="true"></span>
-      합성 예시만 표시합니다 <span class="banner-divider">·</span> 입력은 전송되거나 저장되지 않습니다
+      합성 예시만 표시합니다 <span class="banner-divider">·</span> 질문은 로컬 합성 API로 전송됩니다
     </div>
 
     <header class="topbar">
@@ -30,7 +30,7 @@
             <h1 id="page-title">내 기록의 월상 보기</h1>
             <p>개인 관측을 공통 개념 위에 놓고, 원문 근거와 불확실성을 함께 살펴봅니다.</p>
           </div>
-          <label class="state-picker" for="demo-state">
+          <label class="state-picker" id="demo-state-control" for="demo-state">
             <span>데모 상태</span>
             <select id="demo-state" aria-label="화면 데모 상태 선택">
               <option value="mapped">매핑된 관측</option>
@@ -107,6 +107,19 @@
             <p>브라우저 안의 데모 상태만 초기화했습니다. 실제 기록 삭제를 요청하지 않았습니다.</p>
             <button class="subtle-button" id="restore-button" type="button">합성 예시 복원</button>
           </div>
+          <form class="question-form" id="question-form">
+            <label for="question-input">이 기록에서 무엇을 살펴볼까요?</label>
+            <div class="question-row">
+              <input id="question-input" name="question" type="text" maxlength="1000" required placeholder="예: 내가 즐긴다고 말한 것은?" />
+              <button class="subtle-button" id="answer-button" type="submit">질문하기</button>
+            </div>
+          </form>
+          <section class="answer-card" id="answer-card" aria-live="polite" hidden>
+            <strong id="answer-title"></strong>
+            <p id="answer-copy"></p>
+            <blockquote id="answer-evidence" hidden></blockquote>
+            <small id="answer-source"></small>
+          </section>
         </section>
 
         <aside class="inspector" aria-labelledby="inspector-title">

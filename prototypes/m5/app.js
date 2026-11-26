@@ -20,6 +20,7 @@ const elements = Object.fromEntries(
 let journey = null;
 let loadGeneration = 0;
 let selected = false;
+let apiReady = false;
 
 function requireString(value, field) {
   if (typeof value !== "string" || value.length === 0) {
@@ -152,9 +153,9 @@ function setState(state, message = "") {
 
 function renderInspector(data) {
   setText("registry-version", data.registryVersion);
-  setText("dimension-label", "preferences");
+  setText("dimension-label", data.dimension ?? "preferences");
   setText("observation-claim", data.claim);
-  setText("event-time", "unknown (source timestamp 없음)");
+  setText("event-time", data.eventTime?.kind === "unknown" ? "unknown" : JSON.stringify(data.eventTime ?? null));
   setText("observation-confidence", "기록되지 않음");
   setText("evidence-confidence", "1.00 · direct user-authored span");
   setText("mapping-confidence", data.mapping.confidence === null ? "산출되지 않음" : "1.00 · synthetic exact alias");
@@ -163,8 +164,8 @@ function renderInspector(data) {
   setText("source-message", data.messageId);
   setText("source-part", data.contentPartId);
   setText("source-role", data.role);
-  setText("exact-evidence", data.sourceText);
-  setText("evidence-span", `[0, ${data.codePointLength})`);
+  setText("exact-evidence", data.evidence?.exact_text ?? data.sourceText);
+  setText("evidence-span", `[${data.evidence?.start_offset ?? 0}, ${data.evidence?.end_offset ?? data.codePointLength})`);
   elements["mapping-status"].classList.toggle("unmapped", data.mapping.status === "unmapped");
   setText("mapping-status", data.mapping.status === "mapped" ? "mapped" : "unmapped");
   setText("mapped-concept", data.mapping.conceptLabel ?? "연결된 개념 없음");
@@ -195,7 +196,69 @@ async function loadFixtures() {
   }
 }
 
+function journeyFromApi(payload) {
+  if (!payload || !["ready", "empty"].includes(payload.status)) throw new Error("Invalid local state response.");
+  if (payload.status === "empty") return null;
+  const value = payload.journey;
+  if (!value || !value.source || !value.pdm_observation || !value.ulm_mapping || !value.moonphase) {
+    throw new Error("Incomplete persisted synthetic journey.");
+  }
+  const source = value.source;
+  const observation = value.pdm_observation;
+  const moonphase = value.moonphase;
+  const evidence = moonphase.evidence;
+  if (!evidence || typeof evidence.exact_text !== "string" || !Number.isInteger(evidence.start_offset) || !Number.isInteger(evidence.end_offset)) {
+    throw new Error("Persisted journey has no exact evidence span.");
+  }
+  const mapped = value.ulm_mapping.status === "mapped";
+  return {
+    fixtureId: requireString(value.fixture_id, "fixture_id"),
+    messageId: requireString(source.message_id, "source.message_id"),
+    contentPartId: requireString(source.content_part_id, "source.content_part_id"),
+    role: requireString(source.role, "source.role"), sourceText: requireString(source.text, "source.text"),
+    claim: requireString(observation.claim, "pdm_observation.claim"), codePointLength: evidence.end_offset - evidence.start_offset,
+    registryVersion: requireString(value.registry_version, "registry_version"), dimension: observation.dimension_id,
+    eventTime: observation.event_time, evidence, mapping: mapped
+      ? { status: "mapped", conceptId: value.ulm_mapping.concept_id, conceptLabel: value.ulm_mapping.concept_label ?? value.ulm_mapping.concept_id, type: value.ulm_mapping.mapping_type ?? "—", confidence: value.ulm_mapping.confidence ?? null }
+      : { status: "unmapped", conceptId: null, conceptLabel: null, type: null, confidence: null },
+  };
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, { ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || `Local API request failed (${response.status}).`);
+  return body;
+}
+
+async function loadApiState() {
+  const generation = ++loadGeneration;
+  journey = null; selected = false; setState("loading");
+  try {
+    const result = journeyFromApi(await api("/api/state"));
+    if (generation !== loadGeneration) return;
+    apiReady = true;
+    if (result) {
+      journey = result;
+      const state = journey.mapping.status === "mapped" ? "mapped" : "unmapped";
+      setState(state, "저장된 합성 여정을 source evidence와 함께 표시합니다.");
+    } else setState("empty");
+  } catch (error) {
+    if (generation !== loadGeneration) return;
+    console.error("Unable to load local EIDOS state.", error);
+    apiReady = false;
+    setState("failure");
+  }
+}
+
+async function initializeJourney() {
+  setState("loading");
+  try { await api("/api/initialize", { method: "POST", body: "{}" }); await loadApiState(); }
+  catch (error) { console.error("Unable to initialize local journey.", error); setState("failure"); }
+}
+
 elements["demo-state"].addEventListener("change", (event) => {
+  if (!new URLSearchParams(location.search).has("preview")) return;
   const state = event.target.value;
   if (state === "loading") {
     loadFixtures();
@@ -209,15 +272,21 @@ elements["demo-state"].addEventListener("change", (event) => {
   setState(state);
 });
 
-elements["reset-button"].addEventListener("click", () => {
+elements["reset-button"].addEventListener("click", async () => {
+  if (!new URLSearchParams(location.search).has("preview")) {
+    setState("loading");
+    try { await api("/api/reset", { method: "POST", body: "{}" }); journey = null; selected = false; setState("reset"); }
+    catch (error) { console.error("Unable to reset local journey.", error); setState("failure"); }
+    return;
+  }
   ++loadGeneration;
   journey = null;
   selected = false;
   setState("reset");
 });
 
-elements["retry-button"].addEventListener("click", loadFixtures);
-elements["restore-button"].addEventListener("click", loadFixtures);
+elements["retry-button"].addEventListener("click", () => new URLSearchParams(location.search).has("preview") ? loadFixtures() : initializeJourney());
+elements["restore-button"].addEventListener("click", () => new URLSearchParams(location.search).has("preview") ? loadFixtures() : initializeJourney());
 elements["concept-node"].addEventListener("click", () => {
   selected = true;
   setState("mapped", "선택한 항목의 개인 관측과 원문 근거를 표시합니다.");
@@ -225,4 +294,30 @@ elements["concept-node"].addEventListener("click", () => {
   document.getElementById("observation-claim").focus?.();
 });
 
-loadFixtures();
+document.getElementById("question-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!apiReady || !journey) return;
+  const question = document.getElementById("question-input").value.trim();
+  const button = document.getElementById("answer-button");
+  const card = document.getElementById("answer-card");
+  button.disabled = true; card.hidden = false; setText("answer-title", "답변을 확인하고 있습니다.");
+  setText("answer-copy", ""); show("answer-evidence", false); setText("answer-source", "");
+  try {
+    const result = await api("/api/answer", { method: "POST", body: JSON.stringify({ question }) });
+    setText("answer-title", result.status === "answered" ? "근거에 연결된 답변" : "답변을 보류했습니다");
+    setText("answer-copy", result.answer ?? result.reason ?? "일치하는 근거가 없습니다.");
+    if (result.evidence) {
+      show("answer-evidence", true); setText("answer-evidence", `“${result.evidence.exact_text}”`);
+      setText("answer-source", `Message ${result.evidence.message_id} · [${result.evidence.start_offset}, ${result.evidence.end_offset}) · time ${JSON.stringify(result.evidence.event_time ?? null)}`);
+    }
+  } catch (error) { setText("answer-title", "질문을 처리하지 못했습니다"); setText("answer-copy", error.message); }
+  finally { button.disabled = false; }
+});
+
+if (new URLSearchParams(location.search).has("preview")) {
+  elements["demo-state-control"].hidden = false;
+  loadFixtures();
+} else {
+  elements["demo-state-control"].hidden = true;
+  loadApiState();
+}
