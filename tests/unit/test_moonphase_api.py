@@ -37,6 +37,7 @@ class Storage:
             "source_content_hash": "must-not-escape",
         }
         self.observation = {
+            "user_id": TENANT,
             "source_import_id": "import-a",
             "observation": {
                 "id": "candidate-a", "dimension_id": "preferences",
@@ -101,6 +102,23 @@ class Storage:
             "status": "completed", "consent_status": "verified",
             "retention_due_at": datetime(2027, 11, 1, tzinfo=timezone.utc),
         }
+
+    def list_messages(self, user_id, source_import_id):
+        self.last_tenant = user_id
+        if source_import_id != "import-a":
+            return []
+        return [{
+            "message_id": "message-a",
+            "user_id": user_id,
+            "source_import_id": source_import_id,
+            "source_message_id": "source-a",
+            "role": "user",
+            "content_parts": [{
+                "content_part_id": "part-a",
+                "type": "text",
+                "text": "I enjoy morning walks.",
+            }],
+        }]
 
 
 class MoonphaseApiTests(unittest.TestCase):
