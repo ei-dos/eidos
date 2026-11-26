@@ -354,7 +354,10 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             jobs=[self._ingest_job_spec(job_key)],
         )
 
-    def _prepare_observation_commit(self, *, import_id: str, lease_seconds: int = 60):
+    def _prepare_observation_commit(
+        self, *, import_id: str, lease_seconds: int = 60,
+        message_id: str | None = None, content_part_id: str | None = None,
+    ):
         accepted = self._accept_import(
             import_id=import_id,
             request_key=f"observation-{import_id}",
@@ -382,7 +385,11 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
         message["user_id"] = self.user_id
         message["source_import_id"] = accepted["source_import_id"]
         message["conversation_id"] = conversation_id
+        if message_id is not None:
+            message["message_id"] = message_id
         message["source_record_locator"]["conversation_id"] = conversation_id
+        if content_part_id is not None:
+            message["content_parts"][0]["content_part_id"] = content_part_id
         message["content_parts"][0]["text"] = (
             "After my morning walk, I felt energized and want to do it again tomorrow."
         )
@@ -443,6 +450,39 @@ class PostgresStorageIntegrationTests(unittest.TestCase):
             extraction_run=run,
             observation_candidates=candidates,
             evidence_spans=spans,
+        )
+
+    def test_candidate_exploration_records_can_be_scoped_to_one_import(self):
+        first = self._prepare_observation_commit(
+            import_id="0196f456-789a-7123-8123-456789abc140"
+        )
+        second = self._prepare_observation_commit(
+            import_id="0196f456-789a-7123-8123-456789abc141",
+            message_id=_uuid7(), content_part_id=_uuid7(),
+        )
+        self._commit_observation_inputs(first)
+        self._commit_observation_inputs(second)
+
+        all_records = self.storage.list_candidate_exploration_records(self.user_id)
+        first_records = self.storage.list_candidate_exploration_records_for_import(
+            self.user_id, first[0]["source_import_id"]
+        )
+        self.assertTrue(all_records)
+        self.assertTrue(first_records)
+        self.assertEqual(
+            first_records,
+            [record for record in all_records
+             if record["candidate"]["source_import_id"] == first[0]["source_import_id"]],
+        )
+        self.assertTrue(all(
+            record["candidate"]["source_import_id"] == first[0]["source_import_id"]
+            for record in first_records
+        ))
+        self.assertEqual(
+            self.storage.list_candidate_exploration_records_for_import(
+                self.other_user_id, first[0]["source_import_id"]
+            ),
+            [],
         )
 
     def _observation_row_counts(self, source_import_id: str) -> tuple[int, int, int, int]:
