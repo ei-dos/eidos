@@ -53,6 +53,7 @@
   }
 
   async function getPinnedBinding() {
+    // The host must inject the validated loader descriptor before this script; there is no local release default.
     const descriptor = window.__EIDOS_V05_RELEASE_DESCRIPTOR__;
     const expectedKeys = ["release_id", "manifest_sha256", "release_key", "source_id", "source_sha256", "registry_path", "registry_sha256", "guideline_version", "guideline_path", "guideline_sha256", "config_path", "config_sha256", "annotation_schema_version"];
     assertKeys(descriptor, expectedKeys, "RELEASE_DESCRIPTOR_REQUIRED");
@@ -229,6 +230,7 @@
 
   async function makeAdjudicationEnvelope() {
     if (!adjudication) throw new Error("ADJUDICATION_NOT_SAVED");
+    if (includesSourceText(adjudication)) throw new Error("SOURCE_TEXT_FORBIDDEN");
     if (!releaseBindingReady) await getPinnedBinding();
     for (const item of allReviewRecords()) {
       if (!item.envelope) item.envelope = await makeReviewEnvelope(item.alias, item.review);
@@ -331,6 +333,7 @@
     const file = event.target.files && event.target.files[0];
     if (!file) return;
     try {
+      if (file.size > 262144) throw new Error("HANDOFF_FILE_TOO_LARGE");
       const envelope = JSON.parse(await file.text());
       const imported = await validateAndImportReview(envelope);
       byId("handoff-status").textContent = `Imported review from alias ${imported.alias}. SHA-256 binds the payload but does not authenticate its author.`;
@@ -363,7 +366,12 @@
     }
   });
   byId("export-adjudication").addEventListener("click", async () => {
-    if (adjudication) downloadJson(await makeAdjudicationEnvelope(), "eidos-v05-adjudication.json");
+    if (!adjudication || !releaseBindingReady) return;
+    try {
+      downloadJson(await makeAdjudicationEnvelope(), "eidos-v05-adjudication.json");
+    } catch (error) {
+      byId("handoff-status").textContent = `Adjudication export unavailable: ${error instanceof Error ? error.message : "HANDOFF_INVALID"}`;
+    }
   });
 
   byId("review-form").addEventListener("submit", async (event) => {

@@ -28,6 +28,7 @@ class Element {
 }
 
 function testOnlyReleaseDescriptor() {
+  // Explicit test fixture only; the prototype ships with no release descriptor default.
   const descriptor = {
     release_id: "test-only-release",
     manifest_sha256: "a".repeat(64),
@@ -73,7 +74,7 @@ function loadDemo({ withReleaseDescriptor = true } = {}) {
   const source = fs.readFileSync(path.join(root, "prototypes/v05/app.js"), "utf8");
   vm.runInNewContext(source, { document, window, Object, Array, Map, Boolean, String, TextEncoder, Uint8Array });
   elements.readyPromise = window.__v05ReviewDemo.readyPromise;
-  return { elements, api: window.__v05ReviewDemo };
+  return { elements, api: window.__v05ReviewDemo, window };
 }
 
 function chooseExactSpan(elements) {
@@ -207,10 +208,12 @@ test("screen contains no expected answer or model candidate leakage", () => {
   const html = fs.readFileSync(path.join(root, "prototypes/v05/index.html"), "utf8");
   const js = fs.readFileSync(path.join(root, "prototypes/v05/app.js"), "utf8");
   const registry = JSON.parse(fs.readFileSync(path.join(root, "evals/fixtures/ulm-synthetic-v1.json"), "utf8"));
+  const guidelineBytes = fs.readFileSync(path.join(root, "evals/fixtures/v05/guidelines/mapping-guideline-v1.json"));
   const registeredConceptIds = registry.concepts.map((concept) => concept.concept_id);
   assert.doesNotMatch(html + js, /gold_label|expected_label|machine_candidate|model_suggestion/i);
   assert.match(html, /2025-02-03T09:15:00\+09:00/);
   assert.match(html, /ulm-synthetic-v1/);
+  assert.equal(createHash("sha256").update(guidelineBytes).digest("hex"), "6ac0e6c5c0e4d1af56cda402d438cbeb7ba565d6672f85b8d2836655957ee9d2");
   assert.deepEqual(loadDemo().elements["concept-id"].options.slice(1), registeredConceptIds);
   assert.deepEqual(loadDemo().elements["resolved-concept"].options.slice(1), registeredConceptIds);
   assert.equal(loadDemo().elements["concept-id"].value, "");
@@ -232,12 +235,16 @@ test("review handoffs round-trip locally without source text and reveal only aft
   assert.equal(envelope.binding.release.release_key, testOnlyReleaseDescriptor().release_key);
   assert.equal(envelope.binding.source.id, "test-only-source-id");
   assert.equal(envelope.binding.source.record_id, "source-record-v05-walk-001");
+  assert.equal(envelope.binding.source.path, "evals/fixtures/v05/sources/m1-source-record-v1.json");
   assert.equal(envelope.binding.source.sha256, createHash("sha256").update(fs.readFileSync(path.join(root, "evals/fixtures/v05/sources/m1-source-record-v1.json"))).digest("hex"));
   assert.equal(envelope.binding.registry.id, "ulm-synthetic-v1");
+  assert.equal(envelope.binding.registry.path, "evals/fixtures/ulm-synthetic-v1.json");
   assert.equal(envelope.binding.registry.sha256, createHash("sha256").update(fs.readFileSync(path.join(root, "evals/fixtures/ulm-synthetic-v1.json"))).digest("hex"));
   assert.equal(envelope.binding.guideline.id, "mapping-guideline-v1");
+  assert.equal(envelope.binding.guideline.path, "evals/fixtures/v05/guidelines/mapping-guideline-v1.json");
   assert.equal(envelope.binding.config.path, "configs/v05/dataset-config-v1.json");
   assert.equal(envelope.binding.config.sha256, "b".repeat(64));
+  assert.equal(envelope.binding.annotation_schema_version, "v05-annotation-v3");
   assert.equal(envelope.binding.guideline.sha256, "6ac0e6c5c0e4d1af56cda402d438cbeb7ba565d6672f85b8d2836655957ee9d2");
   assert.doesNotMatch(json, /I enjoy 산책🙂\.|Here is a short synthetic acknowledgement\./);
   assert.equal(envelope.payload_sha256, resignEnvelope(envelope).payload_sha256);
@@ -304,4 +311,10 @@ test("fails closed for JSON handoff when the host has not supplied the pinned re
   assert.equal(localOnly.api.reviews.get("reviewer-1").envelope, null);
   assert.equal(localOnly.elements["export-review"].classes.has("hidden"), true);
   await assert.rejects(localOnly.api.validateAndImportReview(validEnvelope), /RELEASE_DESCRIPTOR_REQUIRED/);
+  localOnly.window.__EIDOS_V05_RELEASE_DESCRIPTOR__ = testOnlyReleaseDescriptor();
+  assert.equal(await localOnly.api.refreshReleaseBinding(), true);
+  assert.equal(localOnly.elements["handoff-file"].disabled, false);
+  assert.equal(localOnly.elements["export-review"].classes.has("hidden"), false);
+  await localOnly.api.validateAndImportReview(validEnvelope);
+  assert.equal(localOnly.elements.adjudication.classes.has("hidden"), false);
 });
