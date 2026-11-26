@@ -1,203 +1,228 @@
-const dimensions = [
-  ['emotional_responses', '감정 반응', '◌'],
-  ['goals_aspirations', '목표와 바람', '↗'],
-  ['values_beliefs', '가치와 신념', '✳'],
-  ['relationships', '관계', '⌘'],
-  ['habits_routines', '습관과 일상', '↻'],
-  ['interests', '관심사', '✦'],
-  ['strengths', '강점', '⌁'],
-  ['challenges', '어려움', '⌂'],
-  ['preferences', '선호', '♡'],
-  ['communication', '소통 방식', '↔'],
-  ['learning_growth', '배움과 성장', '⌃'],
-  ['identity_context', '삶의 맥락', '◎'],
-];
+"use strict";
 
-const records = [
-  {
-    id: 'synthetic-candidate-1',
-    dimension: 'emotional_responses',
-    claim: '아침 산책 뒤에 활력을 느꼈다고 기록했어요.',
-    quote: 'After my morning walk, I felt energized',
-    source: '합성 대화 예시',
-    eventDate: '2026.01.10',
-    recordedDate: '2026.01.10',
-    timeKnown: true,
-    status: 'review',
-    evidenceLabel: '원문 근거 · 사용자 메시지',
-  },
-  {
-    id: 'synthetic-candidate-2',
-    dimension: 'goals_aspirations',
-    claim: '같은 활동을 다시 하고 싶다는 의사를 표현했어요.',
-    quote: 'morning walk · want to do it again tomorrow',
-    source: '합성 대화 예시',
-    eventDate: null,
-    recordedDate: '2026.01.10',
-    timeKnown: false,
-    status: 'review',
-    evidenceLabel: '원문 근거 · 사용자 메시지',
-  },
-];
+const SOURCE_FIXTURE_URL = "../../evals/fixtures/m4-synthetic-journey-v1.json";
+const REGISTRY_FIXTURE_URL = "../../evals/fixtures/ulm-synthetic-v1.json";
 
-const state = { dimension: null, view: 'all', period: 'all', query: '' };
-const grid = document.querySelector('#dimension-grid');
-const timeline = document.querySelector('#timeline');
-const emptyState = document.querySelector('#empty-state');
-const dialog = document.querySelector('#notice-dialog');
-const toast = document.querySelector('#toast');
-let toastTimer;
+const elements = Object.fromEntries(
+  [
+    "demo-state", "reset-button", "sphere-stage", "registry-version", "concept-node",
+    "concept-label", "unmapped-node", "sphere-empty-message", "state-message",
+    "loading-card", "empty-card", "empty-title", "empty-copy", "error-card",
+    "retry-button", "reset-card", "restore-button", "observation-details",
+    "dimension-label", "observation-claim", "event-time", "observation-confidence",
+    "evidence-confidence", "mapping-confidence", "mapping-note", "source-fixture",
+    "source-message", "source-part", "source-role", "exact-evidence", "evidence-span",
+    "mapping-status", "mapped-concept", "mapping-type", "mapping-version",
+    "inspector-placeholder", "placeholder-title", "placeholder-copy",
+  ].map((id) => [id, document.getElementById(id)]),
+);
 
-function dimensionName(id) {
-  return dimensions.find(([key]) => key === id)?.[1] ?? '분류 전';
+let journey = null;
+let loadGeneration = 0;
+let selected = false;
+
+function requireString(value, field) {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`Invalid synthetic fixture field: ${field}`);
+  }
+  return value;
 }
 
-function renderDimensions() {
-  grid.innerHTML = dimensions.map(([id, label, icon]) => {
-    const count = records.filter((record) => record.dimension === id).length;
-    const active = state.dimension === id ? ' active' : '';
-    const hasRecords = count ? ' has-records' : '';
-    return `<button class="dimension-chip${active}${hasRecords}" type="button" data-dimension="${id}" aria-pressed="${state.dimension === id}">
-      <span class="dimension-icon" aria-hidden="true">${icon}</span><span class="dimension-name">${label}</span>${count ? `<span class="dimension-badge">${count}</span>` : ''}
-    </button>`;
-  }).join('');
+function normalize(value) {
+  return value.trim().toLocaleLowerCase("en-US").replace(/\s+/g, " ");
 }
 
-function visibleRecords() {
-  return records.filter((record) => {
-    if (state.dimension && record.dimension !== state.dimension) return false;
-    if (state.view === 'review' && record.status !== 'review') return false;
-    if (state.period === 'known' && !record.timeKnown) return false;
-    if (state.period === 'unknown' && record.timeKnown) return false;
-    const haystack = `${record.claim} ${record.quote} ${dimensionName(record.dimension)}`.toLocaleLowerCase('ko');
-    return haystack.includes(state.query.toLocaleLowerCase('ko'));
-  });
-}
+function buildJourney(source, registry) {
+  if (source.fixture_status !== "synthetic_only") {
+    throw new Error("Only the approved synthetic fixture can be displayed.");
+  }
+  const message = source.message;
+  if (!message || message.role !== "user") {
+    throw new Error("The synthetic source must be a user-authored message.");
+  }
 
-function statusTag(record) {
-  const labels = {
-    review: ['review', '검토 전'],
-    accepted: ['approved', '내가 확인함'],
-    held: ['held', '보류함'],
-    rejected: ['rejected', '제외함'],
-    edited: ['approved', '내가 수정함'],
+  const messageId = requireString(message.id, "message.id");
+  const contentPartId = requireString(message.content_part_id, "message.content_part_id");
+  const sourceText = requireString(message.text, "message.text");
+  const match = /^I enjoy (.+)\.$/.exec(sourceText);
+  if (!match) throw new Error("The synthetic observation rule did not match the source.");
+
+  const claim = `Enjoys ${match[1]}`;
+  const version = requireString(registry.registry_version, "registry_version");
+  if (!Array.isArray(registry.concepts)) throw new Error("Invalid synthetic registry concepts.");
+  const matches = [];
+  for (const concept of registry.concepts) {
+    if (!concept || typeof concept.concept_id !== "string" || !Array.isArray(concept.aliases)) {
+      throw new Error("Invalid synthetic registry concept.");
+    }
+    for (const alias of concept.aliases) {
+      if (typeof alias !== "string") throw new Error("Invalid synthetic registry alias.");
+      if (normalize(alias) === normalize(claim)) matches.push({ concept, alias });
+    }
+  }
+  if (matches.length > 1) throw new Error("The synthetic alias maps to more than one concept.");
+
+  const codePointLength = Array.from(sourceText).length;
+  const mapped = matches.length === 1;
+  return {
+    fixtureId: requireString(source.fixture_id, "fixture_id"),
+    messageId,
+    contentPartId,
+    role: message.role,
+    sourceText,
+    claim,
+    codePointLength,
+    registryVersion: version,
+    mapping: mapped
+      ? {
+          status: "mapped",
+          conceptId: matches[0].concept.concept_id,
+          conceptLabel: requireString(matches[0].concept.label, "concept.label"),
+          alias: matches[0].alias,
+          type: "synthetic_exact_alias",
+          confidence: 1.0,
+        }
+      : { status: "unmapped", conceptId: null, conceptLabel: null, alias: null, type: null, confidence: null },
   };
-  const [style, label] = labels[record.status];
-  return `<span class="tag ${style}">${label}</span>`;
 }
 
-function renderCard(record) {
-  const date = record.eventDate ?? '시점을 알 수 없음';
-  const nodeClass = record.timeKnown ? '' : ' unknown';
-  const actionButtons = record.status === 'review'
-    ? `<div class="card-actions">
-         <button class="action-button primary" data-action="accepted" data-id="${record.id}" type="button">확인</button>
-         <button class="action-button" data-action="edit" data-id="${record.id}" type="button">수정</button>
-         <button class="action-button" data-action="held" data-id="${record.id}" type="button">보류</button>
-         <button class="action-button danger" data-action="rejected" data-id="${record.id}" type="button">제외</button>
-       </div>`
-    : `<div class="card-actions">
-         <span class="tag ${record.status === 'accepted' || record.status === 'edited' ? 'approved' : record.status}">${record.status === 'accepted' ? '내가 확인함' : record.status === 'edited' ? '내가 수정함' : record.status === 'held' ? '보류함' : '제외함'}</span>
-         <button class="action-button" data-action="undo" data-id="${record.id}" type="button">다시 검토</button>
-       </div>`;
-  const quote = escapeHtml(record.quote).replace('After my morning walk, I felt energized', 'After my morning walk, I felt <span class="quote-highlight">energized</span>');
-  return `<div class="timeline-row">
-    <div class="timeline-date">${date}</div><div class="timeline-node${nodeClass}" aria-hidden="true"></div>
-    <article class="candidate-card" aria-labelledby="claim-${record.id}">
-      <div class="candidate-topline"><span class="tag dimension">${dimensionName(record.dimension)}</span>${statusTag(record)}<span class="card-source"><span class="source-dot"></span>${record.source}</span></div>
-      <h3 class="claim" id="claim-${record.id}">${escapeHtml(record.claim)}</h3>
-      ${record.userEdit ? `<div class="user-note"><span class="evidence-label">내가 수정한 문구 · 원본 관측과 별도</span>${escapeHtml(record.userEdit)}</div>` : ''}
-      <div class="evidence"><span class="evidence-label">${record.evidenceLabel} · 위 원본 관측의 근거</span>“${quote}”</div>
-      <div class="card-meta"><span>◷ ${record.timeKnown ? `기록 시점 ${record.recordedDate}` : '사건 시점 미상'}</span><span class="meta-separator">·</span><span>사용자 메시지</span></div>
-      ${record.editing ? `<label class="sr-only" for="edit-${record.id}">내 수정 문구</label><textarea class="edit-box" id="edit-${record.id}">${escapeHtml(record.userEdit ?? record.claim)}</textarea><div class="card-actions"><button class="action-button primary" data-action="save-edit" data-id="${record.id}" type="button">수정 저장</button><button class="action-button" data-action="cancel-edit" data-id="${record.id}" type="button">취소</button></div>` : actionButtons}
-    </article>
-  </div>`;
+function show(id, visible) {
+  elements[id].hidden = !visible;
 }
 
-function render() {
-  renderDimensions();
-  const filtered = visibleRecords();
-  timeline.innerHTML = filtered.map(renderCard).join('');
-  timeline.hidden = filtered.length === 0;
-  emptyState.hidden = filtered.length !== 0;
-  document.querySelector('#visible-count').textContent = filtered.length;
-  document.querySelector('#review-count').textContent = records.filter((record) => record.status === 'review').length;
-  const activeFilter = document.querySelector('#active-filter');
-  const filterLabel = state.dimension ? dimensionName(state.dimension) : state.view === 'review' ? '검토할 내용' : '';
-  activeFilter.hidden = !filterLabel;
-  document.querySelector('#filter-label').textContent = filterLabel;
+function setText(id, value) {
+  elements[id].textContent = value;
 }
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[character]);
-}
+function setState(state, message = "") {
+  elements["demo-state"].value = state;
+  elements["sphere-stage"].dataset.state = state;
+  setText("state-message", message);
+  for (const id of ["loading-card", "empty-card", "error-card", "reset-card"]) show(id, false);
+  show("concept-node", false);
+  show("unmapped-node", false);
+  show("sphere-empty-message", false);
+  show("observation-details", false);
+  show("inspector-placeholder", true);
 
-function showToast(message) {
-  toast.textContent = message;
-  toast.classList.add('visible');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('visible'), 2400);
-}
-
-function showNotice(title, copy) {
-  document.querySelector('#dialog-title').textContent = title;
-  document.querySelector('#dialog-copy').textContent = copy;
-  dialog.showModal();
-}
-
-grid.addEventListener('click', (event) => {
-  const button = event.target.closest('[data-dimension]');
-  if (!button) return;
-  state.dimension = state.dimension === button.dataset.dimension ? null : button.dataset.dimension;
-  state.view = 'all';
-  document.querySelectorAll('.side-item').forEach((item) => item.classList.toggle('selected', item.dataset.view === 'all'));
-  render();
-});
-
-timeline.addEventListener('click', (event) => {
-  const button = event.target.closest('[data-action]');
-  if (!button) return;
-  const record = records.find((item) => item.id === button.dataset.id);
-  if (!record) return;
-  if (button.dataset.action === 'edit') { record.editing = true; render(); document.querySelector(`#edit-${record.id}`)?.focus(); return; }
-  if (button.dataset.action === 'cancel-edit') { record.editing = false; render(); return; }
-  if (button.dataset.action === 'save-edit') {
-    const editedClaim = document.querySelector(`#edit-${record.id}`).value.trim();
-    if (!editedClaim) { showToast('문구를 입력해 주세요.'); return; }
-    record.userEdit = editedClaim;
-    record.editing = false;
-    record.status = 'edited';
-    render();
-    showToast('이 프로토타입 화면에서만 수정했어요.');
+  if (state === "loading") {
+    show("loading-card", true);
+    setText("state-message", "합성 fixture를 읽고 있습니다.");
     return;
   }
-  record.editing = false;
-  if (button.dataset.action === 'undo') record.status = 'review';
-  else record.status = button.dataset.action;
-  render();
-  showToast('검토 상태를 이 화면에서만 바꿨어요.');
-});
-
-document.querySelectorAll('.side-item').forEach((button) => button.addEventListener('click', () => {
-  state.view = button.dataset.view;
-  state.dimension = null;
-  document.querySelectorAll('.side-item').forEach((item) => item.classList.toggle('selected', item === button));
-  render();
-}));
-
-document.querySelector('#period').addEventListener('change', (event) => { state.period = event.target.value; render(); });
-document.querySelector('#search').addEventListener('input', (event) => { state.query = event.target.value.trim(); render(); });
-document.querySelector('#clear-filter').addEventListener('click', () => { state.dimension = null; state.view = 'all'; render(); });
-document.querySelector('#all-dimensions').addEventListener('click', () => document.querySelector('#dimensions').scrollIntoView({ behavior: 'smooth' }));
-document.querySelector('#delete-request').addEventListener('click', () => showNotice('삭제 요청 흐름', '실제 삭제 요청은 아직 연결되지 않았어요. 운영 버전에서는 확인 절차와 파생 데이터 삭제 상태를 함께 보여줘야 합니다.'));
-document.querySelector('#privacy-details').addEventListener('click', () => showNotice('데이터 사용 안내', '이 화면은 합성 예시만 사용합니다. 검색과 검토 상태 변경은 현재 브라우저 세션에서만 동작하며 외부로 전송되거나 저장되지 않습니다.'));
-document.querySelector('#dialog-close').addEventListener('click', () => dialog.close());
-document.addEventListener('keydown', (event) => {
-  if (event.key === '/' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
-    event.preventDefault(); document.querySelector('#search').focus();
+  if (state === "failure") {
+    show("error-card", true);
+    setText("state-message", "합성 예시를 표시할 수 없습니다.");
+    return;
   }
+  if (state === "reset") {
+    show("reset-card", true);
+    setText("state-message", "데모 화면만 초기화되었습니다. 저장된 기록은 없습니다.");
+    return;
+  }
+  if (state === "empty" || state === "unobserved") {
+    show("empty-card", true);
+    show("sphere-empty-message", true);
+    setText("empty-title", state === "empty" ? "연결된 관측이 없습니다" : "아직 관측이 없습니다");
+    setText("empty-copy", "빈 상태는 부족함이나 평가가 아닙니다.");
+    setText("state-message", "표시할 개인 관측이 없습니다.");
+    return;
+  }
+
+  if (!journey) {
+    setState("loading");
+    return;
+  }
+  show("inspector-placeholder", false);
+  if (state === "unmapped" || journey.mapping.status === "unmapped") {
+    show("unmapped-node", true);
+    show("observation-details", true);
+    show("inspector-placeholder", false);
+  } else {
+    show("concept-node", true);
+    setText("concept-label", journey.mapping.conceptLabel);
+    show("inspector-placeholder", !selected);
+    show("observation-details", selected);
+    setText("placeholder-title", "월상 항목을 선택하세요");
+    setText("placeholder-copy", "구체 위의 개념을 선택하면 source와 exact evidence를 확인합니다.");
+  }
+  renderInspector(state === "unmapped" ? { ...journey, mapping: { status: "unmapped", conceptId: null, conceptLabel: null, alias: null, type: null, confidence: null } } : journey);
+  setText("state-message", state === "unmapped" ? "관측 근거는 유지되며 ULM 개념 연결은 아직 없습니다." : message);
+}
+
+function renderInspector(data) {
+  setText("registry-version", data.registryVersion);
+  setText("dimension-label", "preferences");
+  setText("observation-claim", data.claim);
+  setText("event-time", "unknown (source timestamp 없음)");
+  setText("observation-confidence", "기록되지 않음");
+  setText("evidence-confidence", "1.00 · direct user-authored span");
+  setText("mapping-confidence", data.mapping.confidence === null ? "산출되지 않음" : "1.00 · synthetic exact alias");
+  setText("mapping-note", "근거 confidence는 표시된 source span의 직접 귀속을 뜻합니다. 매핑 confidence는 합성 registry의 문자열 일치만 나타내며, 개인에 대한 확신도가 아닙니다.");
+  setText("source-fixture", data.fixtureId);
+  setText("source-message", data.messageId);
+  setText("source-part", data.contentPartId);
+  setText("source-role", data.role);
+  setText("exact-evidence", data.sourceText);
+  setText("evidence-span", `[0, ${data.codePointLength})`);
+  elements["mapping-status"].classList.toggle("unmapped", data.mapping.status === "unmapped");
+  setText("mapping-status", data.mapping.status === "mapped" ? "mapped" : "unmapped");
+  setText("mapped-concept", data.mapping.conceptLabel ?? "연결된 개념 없음");
+  setText("mapping-type", data.mapping.type ?? "—");
+  setText("mapping-version", data.registryVersion);
+  setText("mapping-confidence", data.mapping.confidence === null ? "산출되지 않음" : "1.00 · synthetic exact alias");
+}
+
+async function loadFixtures() {
+  const generation = ++loadGeneration;
+  journey = null;
+  selected = false;
+  setState("loading");
+  try {
+    const [sourceResponse, registryResponse] = await Promise.all([
+      fetch(SOURCE_FIXTURE_URL),
+      fetch(REGISTRY_FIXTURE_URL),
+    ]);
+    if (!sourceResponse.ok || !registryResponse.ok) throw new Error("Local synthetic fixture request failed.");
+    const [source, registry] = await Promise.all([sourceResponse.json(), registryResponse.json()]);
+    if (generation !== loadGeneration) return;
+    journey = buildJourney(source, registry);
+    setState("mapped", "M4 합성 수직 경로를 source evidence와 함께 표시합니다.");
+  } catch (error) {
+    if (generation !== loadGeneration) return;
+    console.error("Unable to load the local synthetic M5 fixtures.", error);
+    setState("failure");
+  }
+}
+
+elements["demo-state"].addEventListener("change", (event) => {
+  const state = event.target.value;
+  if (state === "loading") {
+    loadFixtures();
+    return;
+  }
+  if (!journey && (state === "mapped" || state === "unmapped")) {
+    loadFixtures();
+    return;
+  }
+  selected = false;
+  setState(state);
 });
 
-render();
+elements["reset-button"].addEventListener("click", () => {
+  ++loadGeneration;
+  journey = null;
+  selected = false;
+  setState("reset");
+});
+
+elements["retry-button"].addEventListener("click", loadFixtures);
+elements["restore-button"].addEventListener("click", loadFixtures);
+elements["concept-node"].addEventListener("click", () => {
+  selected = true;
+  setState("mapped", "선택한 항목의 개인 관측과 원문 근거를 표시합니다.");
+  document.getElementById("observation-claim").scrollIntoView({ behavior: "smooth", block: "center" });
+  document.getElementById("observation-claim").focus?.();
+});
+
+loadFixtures();
