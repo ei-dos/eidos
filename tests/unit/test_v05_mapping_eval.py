@@ -352,6 +352,12 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertTrue(candidate.display_abstained)
         with self.assertRaisesRegex(ValueError, "^MAPPING_CANDIDATE_COVERAGE_GAP_REQUIRED$"):
             replace(candidate, coverage_gap_reason=None)
+        with self.assertRaisesRegex(ValueError, "^MAPPING_CANDIDATE_TOKEN_OVERLAP_NOT_UNVALIDATED$"):
+            replace(
+                candidate,
+                disposition=MappingDisposition.SUPPORTED,
+                coverage_gap_reason=None,
+            )
 
     def test_unmatched_claim_uses_canonical_fallback_and_abstains_from_display(self) -> None:
         candidate = create_mapping_candidate(

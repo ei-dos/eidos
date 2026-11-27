@@ -205,6 +205,17 @@ class MachineMappingCandidate:
         ):
             raise ValueError("MAPPING_CANDIDATE_SUPPORT_GAP_MISMATCH")
         if (
+            self.match_type == "token_overlap"
+            and (
+                self.disposition is not MappingDisposition.UNVALIDATED
+                or self.coverage_gap_reason not in {
+                    "support_unvalidated",
+                    "ambiguous_top_candidate",
+                }
+            )
+        ):
+            raise ValueError("MAPPING_CANDIDATE_TOKEN_OVERLAP_NOT_UNVALIDATED")
+        if (
             self.coverage_gap_reason == "no_lexical_support"
             and self.disposition is not MappingDisposition.BROAD_FALLBACK
         ):
