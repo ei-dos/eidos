@@ -64,6 +64,8 @@ def load_dataset_config(release: DatasetRelease) -> DatasetConfig:
     if not isinstance(value, dict) or set(value) != _FIELDS:
         raise ValueError("CONFIG_SCHEMA_INVALID")
     config_version = value.get("dataset_config_version")
+    if not isinstance(config_version, str):
+        raise ValueError("CONFIG_VERSION_UNSUPPORTED")
     version_spec = _CONFIG_VERSIONS.get(config_version)
     if version_spec is None:
         raise ValueError("CONFIG_VERSION_UNSUPPORTED")

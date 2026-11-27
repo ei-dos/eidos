@@ -279,7 +279,11 @@ def create_mapping_candidate(
     registry: Mapping[str, Any],
     mapper_version: str = MAPPER_VERSION,
 ) -> MachineMappingCandidate:
-    """Return the deterministic v2 lexical top-1 candidate and support gap."""
+    """Return the deterministic v2 lexical top-1 candidate and support gap.
+
+    Confidence is the alias-token Jaccard score, not a calibrated probability
+    or a claim of semantic similarity. Interpretation/display stays abstained.
+    """
     if not isinstance(registry, Mapping):
         raise ValueError("INVALID_ULM_REGISTRY")
     version = registry.get("registry_version")

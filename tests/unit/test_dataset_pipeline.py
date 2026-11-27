@@ -11,8 +11,9 @@ from unittest.mock import patch
 
 from eidos.dataset import pipeline
 from eidos.dataset.releases import (
-    CONFIG_RELATIVE_PATH,
+    LEGACY_CONFIG_RELATIVE_PATH,
     GUIDELINE_RELATIVE_PATH,
+    LEGACY_MANIFEST_RELATIVE_PATH,
     REGISTRY_RELATIVE_PATH,
 )
 from eidos.dataset.rights import (
@@ -36,9 +37,9 @@ class DatasetPipelineTests(unittest.TestCase):
         self.root = Path(self.temporary_directory.name).resolve()
         self.source_path = self.root / SYNTHETIC_SOURCE_PATH
         self.source_path.parent.mkdir(parents=True)
-        self.manifest_path = self.root / "evals/fixtures/v05-dataset-release-v1.json"
+        self.manifest_path = self.root / LEGACY_MANIFEST_RELATIVE_PATH
         self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        self.config_path = self.root / CONFIG_RELATIVE_PATH
+        self.config_path = self.root / LEGACY_CONFIG_RELATIVE_PATH
         self.config_path.parent.mkdir(parents=True, exist_ok=True)
         self.config_bytes = b'{"dataset_config_version":"v05-dataset-config-v1"}'
         self.config_path.write_bytes(self.config_bytes)
@@ -98,7 +99,7 @@ class DatasetPipelineTests(unittest.TestCase):
             "transform_version": "m4-evidence-v1",
             "schema_version": "v05-dataset-v1",
             "annotation_schema_version": ANNOTATION_SCHEMA_VERSION,
-            "config_path": CONFIG_RELATIVE_PATH.as_posix(),
+            "config_path": LEGACY_CONFIG_RELATIVE_PATH.as_posix(),
             "config_sha256": hashlib.sha256(self.config_bytes).hexdigest(),
             "registry_path": REGISTRY_RELATIVE_PATH.as_posix(),
             "registry_sha256": hashlib.sha256(self.registry_bytes).hexdigest(),
