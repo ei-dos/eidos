@@ -24,7 +24,7 @@ _INPUT_FIELDS = {
 sys.path.insert(0, str(REPOSITORY_ROOT / "src"))
 
 from eidos.dataset.config import load_dataset_config
-from eidos.dataset.releases import MANIFEST_RELATIVE_PATH, load_dataset_release
+from eidos.dataset.releases import LEGACY_MANIFEST_RELATIVE_PATH, load_dataset_release
 from eidos.dataset.rights import SYNTHETIC_PURPOSE
 from eidos.quality.v05_mapping_eval import DatasetSplit, assign_group_splits
 
@@ -108,7 +108,7 @@ def build_audit_report(kit_root: Path) -> dict[str, object]:
         raise SplitAuditError("KIT_GROUP_ASSIGNMENT_NOT_ONE_TO_ONE")
 
     release = load_dataset_release(
-        MANIFEST_RELATIVE_PATH,
+        LEGACY_MANIFEST_RELATIVE_PATH,
         REPOSITORY_ROOT,
         requested_purpose=SYNTHETIC_PURPOSE,
     )

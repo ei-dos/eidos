@@ -27,7 +27,7 @@ class Element {
   dispatch(name, event = {}) { return this.listeners[name]?.({ preventDefault() {}, target: this, ...event }); }
 }
 
-function testOnlyReleaseDescriptor() {
+function testOnlyReleaseDescriptor(configPath = "configs/v05/dataset-config-v1.json") {
   // Explicit test fixture only; the prototype ships with no release descriptor default.
   const descriptor = {
     release_id: "test-only-release",
@@ -40,7 +40,7 @@ function testOnlyReleaseDescriptor() {
     guideline_version: "mapping-guideline-v1",
     guideline_path: "evals/fixtures/v05/guidelines/mapping-guideline-v1.json",
     guideline_sha256: "6ac0e6c5c0e4d1af56cda402d438cbeb7ba565d6672f85b8d2836655957ee9d2",
-    config_path: "configs/v05/dataset-config-v1.json",
+    config_path: configPath,
     config_sha256: "b".repeat(64),
     annotation_schema_version: "v05-annotation-v3",
   };
@@ -53,7 +53,7 @@ function testOnlyReleaseDescriptor() {
   return descriptor;
 }
 
-function loadDemo({ withReleaseDescriptor = true } = {}) {
+function loadDemo({ withReleaseDescriptor = true, configPath } = {}) {
   const ids = ["source-text", "selection-info", "expression-type", "unknown-reason-wrap", "context-evidence-wrap", "concept-id", "mapping-unknown-wrap", "mapping-context-wrap", "mapping-context-evidence", "reviewer", "reviewer-alias", "review-status", "review-form", "submitted-review", "export-review", "handoff-file", "handoff-status", "export-adjudication", "adjudication", "adjudication-summary", "adjudication-form", "adjudication-result", "form-error", "unknown-reason", "context-evidence", "mapping-unknown", "resolved-type", "resolved-unknown-wrap", "resolved-concept", "resolved-unknown", "resolved-mapping-unknown", "resolved-context-evidence", "resolved-mapping-context-evidence", "adjudicator", "adjudication-error"];
   const elements = Object.fromEntries(ids.map((id) => [id, new Element(id)]));
   elements.reviewer.value = "reviewer-1";
@@ -70,12 +70,20 @@ function loadDemo({ withReleaseDescriptor = true } = {}) {
   elements["adjudication-form"].classList = elements["adjudication-form"].classList;
   const document = { getElementById: (id) => elements[id] };
   const window = { crypto: webcrypto };
-  if (withReleaseDescriptor) window.__EIDOS_V05_RELEASE_DESCRIPTOR__ = testOnlyReleaseDescriptor();
+  if (withReleaseDescriptor) window.__EIDOS_V05_RELEASE_DESCRIPTOR__ = testOnlyReleaseDescriptor(configPath);
   const source = fs.readFileSync(path.join(root, "prototypes/v05/app.js"), "utf8");
   vm.runInNewContext(source, { document, window, Object, Array, Map, Boolean, String, TextEncoder, Uint8Array });
   elements.readyPromise = window.__v05ReviewDemo.readyPromise;
   return { elements, api: window.__v05ReviewDemo, window };
 }
+
+test("accepts the separately pinned v2 config binding without changing v1 handoffs", async () => {
+  const { elements, api } = loadDemo({ configPath: "configs/v05/dataset-config-v2.json" });
+  await elements.readyPromise;
+
+  assert.equal(elements["handoff-file"].disabled, false);
+  assert.equal((await api.getPinnedBinding()).config.path, "configs/v05/dataset-config-v2.json");
+});
 
 function chooseExactSpan(elements) {
   // UTF-16 [8, 12) is “산책🙂”; its Unicode code-point span is [8, 11).

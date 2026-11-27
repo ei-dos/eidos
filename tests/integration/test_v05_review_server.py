@@ -21,7 +21,7 @@ class V05ReviewServerTests(unittest.TestCase):
             page = response.read().decode("utf-8")
             self.assertEqual(response.status, 200)
             self.assertIn("window.__EIDOS_V05_RELEASE_DESCRIPTOR__=", page)
-            self.assertIn('"release_id":"eidos-v05-project-synthetic-v1"', page)
+            self.assertIn('"release_id":"eidos-v05-project-synthetic-v2"', page)
             descriptor = page.split("window.__EIDOS_V05_RELEASE_DESCRIPTOR__=", 1)[1].split(";</script>", 1)[0]
             self.assertNotIn("I enjoy 산책🙂.", descriptor)
             connection.close()

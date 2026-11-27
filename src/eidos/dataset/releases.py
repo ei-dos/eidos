@@ -22,8 +22,14 @@ from eidos.dataset.rights import (
 )
 
 
-MANIFEST_RELATIVE_PATH = Path("evals/fixtures/v05-dataset-release-v1.json")
-CONFIG_RELATIVE_PATH = Path("configs/v05/dataset-config-v1.json")
+LEGACY_MANIFEST_RELATIVE_PATH = Path("evals/fixtures/v05-dataset-release-v1.json")
+MANIFEST_RELATIVE_PATH = Path("evals/fixtures/v05-dataset-release-v2.json")
+LEGACY_CONFIG_RELATIVE_PATH = Path("configs/v05/dataset-config-v1.json")
+CONFIG_RELATIVE_PATH = Path("configs/v05/dataset-config-v2.json")
+_SUPPORTED_RELEASE_CONFIGS = {
+    LEGACY_MANIFEST_RELATIVE_PATH: LEGACY_CONFIG_RELATIVE_PATH,
+    MANIFEST_RELATIVE_PATH: CONFIG_RELATIVE_PATH,
+}
 REGISTRY_RELATIVE_PATH = Path("evals/fixtures/ulm-synthetic-v1.json")
 GUIDELINE_RELATIVE_PATH = Path("evals/fixtures/v05/guidelines/mapping-guideline-v1.json")
 _SOURCE_RELATIVE_PATH = Path(SYNTHETIC_SOURCE_PATH)
@@ -72,7 +78,7 @@ def browser_release_descriptor(release: DatasetRelease) -> dict[str, str]:
         "guideline_version": release.guideline_version,
         "guideline_path": GUIDELINE_RELATIVE_PATH.as_posix(),
         "guideline_sha256": release.guideline_sha256,
-        "config_path": CONFIG_RELATIVE_PATH.as_posix(),
+        "config_path": release.config_relative_path.as_posix(),
         "config_sha256": release.config_sha256,
         "annotation_schema_version": release.annotation_schema_version,
     }
@@ -95,6 +101,7 @@ class DatasetRelease:
     schema_version: str
     annotation_schema_version: str
     config_path: Path
+    config_relative_path: Path
     config_sha256: str
     registry_path: Path
     registry_sha256: str
@@ -118,7 +125,7 @@ def load_dataset_release(
     Rights checks run before resolving or reading source bytes. External or
     licensed sources remain disabled even when a caller supplies metadata.
     """
-    root, manifest_file = _resolve_manifest_path(manifest_path, repository_root)
+    root, manifest_file, manifest_relative_path = _resolve_manifest_path(manifest_path, repository_root)
     try:
         manifest_bytes = manifest_file.read_bytes()
     except OSError:
@@ -154,7 +161,8 @@ def load_dataset_release(
     if manifest["annotation_schema_version"] != ANNOTATION_SCHEMA_VERSION:
         raise DatasetReleaseError("ANNOTATION_SCHEMA_VERSION_NOT_SUPPORTED")
 
-    config_path = _resolve_config_path(root, manifest["config_path"])
+    config_relative_path = _SUPPORTED_RELEASE_CONFIGS[manifest_relative_path]
+    config_path = _resolve_config_path(root, manifest["config_path"], config_relative_path)
     try:
         config_bytes = config_path.read_bytes()
     except OSError:
@@ -201,6 +209,7 @@ def load_dataset_release(
         schema_version=manifest["schema_version"],
         annotation_schema_version=manifest["annotation_schema_version"],
         config_path=config_path,
+        config_relative_path=config_relative_path,
         config_sha256=actual_config_sha256,
         registry_path=registry_path,
         registry_sha256=registry_sha256,
@@ -277,7 +286,7 @@ def _lstat_mode_or_missing(path: Path) -> int | None:
         return None
 
 
-def _resolve_manifest_path(manifest_path: Path, repository_root: Path) -> tuple[Path, Path]:
+def _resolve_manifest_path(manifest_path: Path, repository_root: Path) -> tuple[Path, Path, Path]:
     if not isinstance(manifest_path, Path) or not isinstance(repository_root, Path):
         raise DatasetReleaseError("RELEASE_PATH_INVALID")
     try:
@@ -288,13 +297,14 @@ def _resolve_manifest_path(manifest_path: Path, repository_root: Path) -> tuple[
         resolved = candidate.resolve(strict=True)
         if candidate.absolute() != resolved or not resolved.is_file():
             raise DatasetReleaseError("MANIFEST_PATH_UNSAFE")
-        if resolved.relative_to(root) != MANIFEST_RELATIVE_PATH:
+        relative_path = resolved.relative_to(root)
+        if relative_path not in _SUPPORTED_RELEASE_CONFIGS:
             raise DatasetReleaseError("MANIFEST_PATH_NOT_ALLOWLISTED")
     except DatasetReleaseError:
         raise
     except (OSError, RuntimeError, ValueError):
         raise DatasetReleaseError("RELEASE_PATH_INVALID") from None
-    return root, resolved
+    return root, resolved, relative_path
 
 
 def _resolve_synthetic_source(root: Path) -> Path:
@@ -312,15 +322,15 @@ def _resolve_synthetic_source(root: Path) -> Path:
     return resolved
 
 
-def _resolve_config_path(root: Path, declared_path: object) -> Path:
-    if declared_path != CONFIG_RELATIVE_PATH.as_posix():
+def _resolve_config_path(root: Path, declared_path: object, expected_path: Path) -> Path:
+    if declared_path != expected_path.as_posix():
         raise DatasetReleaseError("CONFIG_PATH_NOT_ALLOWLISTED")
-    candidate = root / CONFIG_RELATIVE_PATH
+    candidate = root / expected_path
     try:
         resolved = candidate.resolve(strict=True)
         if (
             candidate.absolute() != resolved
-            or resolved.relative_to(root) != CONFIG_RELATIVE_PATH
+            or resolved.relative_to(root) != expected_path
             or not resolved.is_file()
         ):
             raise DatasetReleaseError("CONFIG_PATH_UNSAFE")

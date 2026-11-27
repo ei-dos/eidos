@@ -13,7 +13,20 @@ from eidos.dataset.chunking import MAX_CHUNK_TOKENS
 from eidos.dataset.releases import DatasetRelease
 
 
-CONFIG_SCHEMA = "eidos.v05.dataset-config.v1"
+_CONFIG_VERSIONS = {
+    "v05-dataset-config-v1": {
+        "config_schema": "eidos.v05.dataset-config.v1",
+        "mapper_version": "synthetic-registry-mapper-v1",
+        "transform_version": "m4-evidence-v1",
+        "schema_version": "v05-dataset-v1",
+    },
+    "v05-dataset-config-v2": {
+        "config_schema": "eidos.v05.dataset-config.v2",
+        "mapper_version": "synthetic-registry-mapper-v2",
+        "transform_version": "m4-nearest-mapping-v2",
+        "schema_version": "v05-dataset-v2",
+    },
+}
 _FIELDS = {
     "config_schema", "dataset_config_version", "scope", "source_id", "annotation_schema_version",
     "registry_version", "guideline_version", "parser_version", "transform_version",
@@ -50,7 +63,13 @@ def load_dataset_config(release: DatasetRelease) -> DatasetConfig:
         raise ValueError("CONFIG_JSON_INVALID") from None
     if not isinstance(value, dict) or set(value) != _FIELDS:
         raise ValueError("CONFIG_SCHEMA_INVALID")
-    if value.get("config_schema") != CONFIG_SCHEMA:
+    config_version = value.get("dataset_config_version")
+    if not isinstance(config_version, str):
+        raise ValueError("CONFIG_VERSION_UNSUPPORTED")
+    version_spec = _CONFIG_VERSIONS.get(config_version)
+    if version_spec is None:
+        raise ValueError("CONFIG_VERSION_UNSUPPORTED")
+    if value.get("config_schema") != version_spec["config_schema"]:
         raise ValueError("CONFIG_SCHEMA_UNSUPPORTED")
 
     registry_version = _json_version(
@@ -79,8 +98,11 @@ def load_dataset_config(release: DatasetRelease) -> DatasetConfig:
         if actual_value != expected_value:
             raise ValueError("CONFIG_RELEASE_VERSION_MISMATCH")
 
-    if value.get("dataset_config_version") != "v05-dataset-config-v1":
-        raise ValueError("CONFIG_VERSION_UNSUPPORTED")
+    for key in ("mapper_version", "transform_version", "schema_version"):
+        if value.get(key) != version_spec[key]:
+            raise ValueError("CONFIG_RELEASE_VERSION_MISMATCH")
+    if release.schema_version != version_spec["schema_version"]:
+        raise ValueError("CONFIG_RELEASE_VERSION_MISMATCH")
     if value.get("scope") != "project_owned_synthetic_only":
         raise ValueError("CONFIG_SCOPE_UNSUPPORTED")
     chunking = _mapping(value.get("chunking"), "chunking")
@@ -115,7 +137,7 @@ def load_dataset_config(release: DatasetRelease) -> DatasetConfig:
         raise ValueError("CONFIG_MODEL_UNSELECTED")
 
     return DatasetConfig(
-        version=value["dataset_config_version"],
+        version=config_version,
         max_chunk_tokens=max_chunk_tokens,
         mapper_version=_nonempty(value.get("mapper_version"), "mapper_version"),
         split_version=release.split_version,

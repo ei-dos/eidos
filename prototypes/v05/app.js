@@ -22,7 +22,10 @@
   const sourcePath = "evals/fixtures/v05/sources/m1-source-record-v1.json";
   const registryPath = "evals/fixtures/ulm-synthetic-v1.json";
   const guidelinePath = "evals/fixtures/v05/guidelines/mapping-guideline-v1.json";
-  const configPath = "configs/v05/dataset-config-v1.json";
+  const configPaths = new Set([
+    "configs/v05/dataset-config-v1.json",
+    "configs/v05/dataset-config-v2.json",
+  ]);
   const schemaId = "eidos.v05.review-handoff";
   const schemaVersion = 1;
   const sourceChecksum = "315534fa557b4a58cdf09fe011db4f6f145c1693c88978f1ec64d711e43a1ce4";
@@ -101,7 +104,7 @@
       || descriptor.guideline_version !== guidelineVersion
       || descriptor.guideline_path !== guidelinePath
       || descriptor.guideline_sha256 !== guidelineChecksum
-      || descriptor.config_path !== configPath) throw new Error("RELEASE_DESCRIPTOR_MISMATCH");
+      || !configPaths.has(descriptor.config_path)) throw new Error("RELEASE_DESCRIPTOR_MISMATCH");
     for (const field of ["manifest_sha256", "release_key", "config_sha256"]) {
       if (typeof descriptor[field] !== "string" || !/^[0-9a-f]{64}$/.test(descriptor[field])) throw new Error("RELEASE_DESCRIPTOR_CHECKSUM_INVALID");
     }

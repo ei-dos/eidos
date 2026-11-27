@@ -30,10 +30,12 @@ from eidos.dataset.chunking import ChunkSpan, SourceChunk
 from eidos.dataset.sources import SourceRecord
 
 GROUP_SPLIT_VERSION = "group-hash-sha256-v1"
+MAPPER_VERSION = "synthetic-registry-mapper-v2"
 
 
 class MappingDisposition(StrEnum):
     SUPPORTED = "supported"
+    UNVALIDATED = "unvalidated"
     BROAD_FALLBACK = "broad_fallback"
 
 
@@ -126,8 +128,9 @@ class MachineMappingCandidate:
     mapper_version: str
     match_type: str
     disposition: MappingDisposition
-    confidence: float
+    lexical_overlap_score: float
     rationale: str
+    coverage_gap_reason: str | None
     matched_alias: str | None
     display_abstained: bool
 
@@ -166,17 +169,73 @@ class MachineMappingCandidate:
         if not isinstance(self.disposition, MappingDisposition):
             raise ValueError("MAPPING_CANDIDATE_DISPOSITION_INVALID")
         if (
-            not isinstance(self.confidence, (int, float))
-            or isinstance(self.confidence, bool)
-            or not math.isfinite(self.confidence)
-            or not 0 <= self.confidence <= 1
+            not isinstance(self.lexical_overlap_score, (int, float))
+            or isinstance(self.lexical_overlap_score, bool)
+            or not math.isfinite(self.lexical_overlap_score)
+            or not 0 <= self.lexical_overlap_score <= 1
         ):
-            raise ValueError("MAPPING_CANDIDATE_CONFIDENCE_INVALID")
+            raise ValueError("MAPPING_CANDIDATE_LEXICAL_SCORE_INVALID")
+        if self.coverage_gap_reason is not None and (
+            not isinstance(self.coverage_gap_reason, str)
+            or self.coverage_gap_reason not in {
+                "ambiguous_top_candidate",
+                "no_lexical_support",
+                "support_unvalidated",
+            }
+            or not self.display_abstained
+        ):
+            raise ValueError("MAPPING_CANDIDATE_COVERAGE_GAP_INVALID")
+        if (
+            self.coverage_gap_reason is not None
+            and self.disposition is not MappingDisposition.BROAD_FALLBACK
+            and self.disposition is not MappingDisposition.UNVALIDATED
+        ):
+            raise ValueError("MAPPING_CANDIDATE_SUPPORT_UNVALIDATED")
+        if (
+            self.disposition is MappingDisposition.UNVALIDATED
+            and self.coverage_gap_reason is None
+        ):
+            raise ValueError("MAPPING_CANDIDATE_COVERAGE_GAP_REQUIRED")
+        if (
+            self.coverage_gap_reason == "support_unvalidated"
+            and (
+                self.disposition is not MappingDisposition.UNVALIDATED
+                or self.match_type != "token_overlap"
+            )
+        ):
+            raise ValueError("MAPPING_CANDIDATE_SUPPORT_GAP_MISMATCH")
+        if (
+            self.match_type == "token_overlap"
+            and (
+                self.disposition is not MappingDisposition.UNVALIDATED
+                or self.coverage_gap_reason not in {
+                    "support_unvalidated",
+                    "ambiguous_top_candidate",
+                }
+            )
+        ):
+            raise ValueError("MAPPING_CANDIDATE_TOKEN_OVERLAP_NOT_UNVALIDATED")
+        if (
+            self.coverage_gap_reason == "no_lexical_support"
+            and self.disposition is not MappingDisposition.BROAD_FALLBACK
+        ):
+            raise ValueError("MAPPING_CANDIDATE_UNSUPPORTED_GAP_MISMATCH")
+        if (
+            self.coverage_gap_reason == "ambiguous_top_candidate"
+            and (
+                self.disposition is not MappingDisposition.UNVALIDATED
+                or self.match_type == "broad_fallback"
+            )
+        ):
+            raise ValueError("MAPPING_CANDIDATE_AMBIGUITY_NOT_UNVALIDATED")
+        if not isinstance(self.display_abstained, bool) or not self.display_abstained:
+            raise ValueError("MAPPING_CANDIDATE_DISPLAY_NOT_SUPPORTED")
         if self.disposition is MappingDisposition.BROAD_FALLBACK and (
-            self.confidence != 0
+            self.lexical_overlap_score != 0
             or self.rationale != "no_supported_match"
             or self.matched_alias is not None
             or self.match_type != "broad_fallback"
+            or self.coverage_gap_reason != "no_lexical_support"
             or not self.display_abstained
         ):
             raise ValueError("MAPPING_FALLBACK_POLICY_INVALID")
@@ -265,9 +324,13 @@ def create_mapping_candidate(
     source_record: SourceRecord,
     source_chunk: SourceChunk,
     registry: Mapping[str, Any],
-    mapper_version: str = "synthetic-registry-mapper-v1",
+    mapper_version: str = MAPPER_VERSION,
 ) -> MachineMappingCandidate:
-    """Return a top-1 candidate from exact alias, token overlap, or fallback."""
+    """Return the deterministic v2 lexical top-1 candidate and support gap.
+
+    The alias-token Jaccard score is lexical only, not a calibrated probability
+    or a claim of semantic similarity. Interpretation/display stays abstained.
+    """
     if not isinstance(registry, Mapping):
         raise ValueError("INVALID_ULM_REGISTRY")
     version = registry.get("registry_version")
@@ -278,11 +341,12 @@ def create_mapping_candidate(
         not isinstance(example_id, str)
         or not example_id
         or not isinstance(mapper_version, str)
-        or not mapper_version
         or not isinstance(source_record, SourceRecord)
         or not isinstance(source_chunk, SourceChunk)
     ):
         raise ValueError("INVALID_MAPPING_INPUT")
+    if mapper_version != MAPPER_VERSION:
+        raise ValueError("MAPPER_VERSION_UNSUPPORTED")
     if (
         source_record.source_record_id != source_chunk.source_record_id
         or source_record.conversation_group_id != source_chunk.conversation_group_id
@@ -304,30 +368,53 @@ def create_mapping_candidate(
         span.evidence.verified_against(_source_message_for_span(source_record, span).text)
         for span in source_chunk.context
     )
-    concept_by_id: dict[str, Mapping[str, Any]] = {}
-    exact_matches: list[tuple[str, str]] = []
-    overlap_matches: list[tuple[float, str, str]] = []
+    ranked_aliases: list[tuple[float, bool, str, str]] = []
+    concept_ids: set[str] = set()
     claim_tokens = set(_tokens(claim))
     for concept in concepts:
         if not isinstance(concept, Mapping):
             raise ValueError("INVALID_ULM_CONCEPT")
         concept_id = concept.get("concept_id")
         aliases = concept.get("aliases")
-        if not isinstance(concept_id, str) or not concept_id or concept_id in concept_by_id:
+        if not isinstance(concept_id, str) or not concept_id or concept_id in concept_ids:
             raise ValueError("INVALID_ULM_CONCEPT")
+        concept_ids.add(concept_id)
         if not isinstance(aliases, list) or any(not isinstance(alias, str) or not alias for alias in aliases):
             raise ValueError("INVALID_ULM_ALIAS")
-        concept_by_id[concept_id] = concept
+        if not aliases:
+            ranked_aliases.append((0.0, False, concept_id, ""))
         for alias in aliases:
-            if _normalize(claim) == _normalize(alias):
-                exact_matches.append((concept_id, alias))
             alias_tokens = set(_tokens(alias))
-            if claim_tokens and alias_tokens:
-                score = len(claim_tokens & alias_tokens) / len(claim_tokens | alias_tokens)
-                if score > 0:
-                    overlap_matches.append((score, concept_id, alias))
-    if len(exact_matches) > 1:
-        raise ValueError("AMBIGUOUS_ULM_ALIAS")
+            token_score = _jaccard(claim_tokens, alias_tokens)
+            exact = _normalize(claim) == _normalize(alias)
+            ranked_aliases.append((token_score, exact, concept_id, alias))
+    if not ranked_aliases:
+        raise ValueError("ULM_ALIASES_REQUIRED")
+
+    # Jaccard over normalized word tokens is the complete ranking signal.
+    # Exact normalized aliases win score ties. Concept ID and alias are final
+    # deterministic tie-breaks, not semantic evidence.
+    ranked_aliases.sort(
+        key=lambda item: (-item[0], -int(item[1]), item[2], _normalize(item[3]), item[3]),
+    )
+    token_score, exact, concept_id, alias = ranked_aliases[0]
+    tied_concepts = {
+        candidate_concept_id
+        for candidate_token_score, candidate_exact, candidate_concept_id, _ in ranked_aliases
+        if (candidate_token_score, candidate_exact) == (token_score, exact)
+    }
+    if token_score == 0:
+        coverage_gap_reason = "no_lexical_support"
+        rationale = "no_supported_match"
+    elif len(tied_concepts) > 1:
+        coverage_gap_reason = "ambiguous_top_candidate"
+        rationale = "deterministic_tie_break_after_equal_rank"
+    elif not exact:
+        coverage_gap_reason = "support_unvalidated"
+        rationale = "registry_token_overlap"
+    else:
+        coverage_gap_reason = None
+        rationale = "exact_registry_alias"
     common = dict(
         candidate_id=f"{example_id}:{version}:{mapper_version}:top1",
         example_id=example_id,
@@ -339,39 +426,31 @@ def create_mapping_candidate(
         registry_version=version,
         mapper_version=mapper_version,
     )
-    if exact_matches:
-        concept_id, alias = exact_matches[0]
-        return MachineMappingCandidate(
-            **common,
-            concept_id=concept_id,
-            disposition=MappingDisposition.SUPPORTED,
-            confidence=1.0,
-            rationale="exact_registry_alias",
-            matched_alias=alias,
-            match_type="exact_alias",
-            display_abstained=True,
-        )
-    if overlap_matches:
-        score, concept_id, alias = min(overlap_matches, key=lambda item: (-item[0], item[1], item[2]))
-        return MachineMappingCandidate(
-            **common,
-            concept_id=concept_id,
-            disposition=MappingDisposition.SUPPORTED,
-            confidence=score,
-            rationale="registry_token_overlap",
-            matched_alias=alias,
-            match_type="token_overlap",
-            display_abstained=True,
-        )
-    fallback_id = min(concept_by_id)
+    if token_score == 0:
+        match_type = "broad_fallback"
+        disposition = MappingDisposition.BROAD_FALLBACK
+        matched_alias = None
+    elif coverage_gap_reason is not None:
+        match_type = "exact_alias" if exact else "token_overlap"
+        disposition = MappingDisposition.UNVALIDATED
+        matched_alias = alias
+    elif exact:
+        match_type = "exact_alias"
+        disposition = MappingDisposition.SUPPORTED
+        matched_alias = alias
+    else:
+        match_type = "token_overlap"
+        disposition = MappingDisposition.SUPPORTED
+        matched_alias = alias
     return MachineMappingCandidate(
         **common,
-        concept_id=fallback_id,
-        disposition=MappingDisposition.BROAD_FALLBACK,
-        confidence=0.0,
-        rationale="no_supported_match",
-        matched_alias=None,
-        match_type="broad_fallback",
+        concept_id=concept_id,
+        disposition=disposition,
+        lexical_overlap_score=token_score,
+        rationale=rationale,
+        coverage_gap_reason=coverage_gap_reason,
+        matched_alias=matched_alias,
+        match_type=match_type,
         display_abstained=True,
     )
 
@@ -507,6 +586,12 @@ def _normalize(value: str) -> str:
 
 def _tokens(value: str) -> tuple[str, ...]:
     return tuple(re.findall(r"[^\W_]+", value.casefold(), flags=re.UNICODE))
+
+
+def _jaccard(left: set[str], right: set[str]) -> float:
+    if not left or not right:
+        return 0.0
+    return len(left & right) / len(left | right)
 
 
 def _registry_concept_ids(registry: Mapping[str, Any]) -> tuple[str, set[str]]:
