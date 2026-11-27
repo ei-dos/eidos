@@ -11,7 +11,7 @@
   "permitted_purpose": "local_synthetic_dataset_preparation_and_evaluation",
   "retention": "retain_in_project_repository",
   "output_scope": "evidence_preserving_evaluation_data",
-  "code_revision": "cfa0391c0856f6b1ded807e80f69b46660b7ae0e",
+  "code_revision": "e68cbdf43468820c6aab751868c92b56bd447222",
   "parser_version": "eidos-v05-source-parser-v1",
   "transform_version": "m4-nearest-mapping-v2",
   "schema_version": "v05-dataset-v2",
