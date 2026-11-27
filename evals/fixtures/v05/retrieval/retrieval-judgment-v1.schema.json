@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eidos.invalid/schemas/v05/retrieval-judgment-v1.schema.json",
+  "title": "EIDOS v0.5 single-import retrieval judgment and adjudication",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/review_packet" },
+    { "$ref": "#/$defs/retrieval_judgment" },
+    { "$ref": "#/$defs/retrieval_adjudication" }
+  ],
+  "$defs": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_import_id", "question", "filters"],
+      "properties": {
+        "source_import_id": { "type": "string", "minLength": 1 },
+        "question": { "type": "string", "minLength": 1 },
+        "filters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dimension_id": { "type": "string", "minLength": 1 },
+            "source_message_id": { "type": "string", "minLength": 1 },
+            "time_from": { "type": "string", "format": "date-time" },
+            "time_to": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    },
+    "fixture_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dataset_version", "source_case_sha256", "source_bundle_sha256", "case_set_sha256", "config_sha256", "api_source_sha256", "protocol_sha256", "protocol_version", "request_sha256"],
+      "properties": {
+        "dataset_version": { "const": "retrieval-cases-v1" },
+        "source_case_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "source_bundle_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "case_set_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "config_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "api_source_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "protocol_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "protocol_version": { "type": "string", "minLength": 1 },
+        "request_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "review_packet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_schema", "reviewer_slot", "case_id", "fixture_binding", "request", "source_messages"],
+      "properties": {
+        "artifact_schema": { "const": "eidos.v05.retrieval-review-packet.v1" },
+        "reviewer_slot": { "enum": ["reviewer_a", "reviewer_b"] },
+        "case_id": { "type": "string", "minLength": 1 },
+        "fixture_binding": { "$ref": "#/$defs/fixture_binding" },
+        "request": { "$ref": "#/$defs/request" },
+        "source_messages": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source_record_id", "conversation_group_id", "message_id", "source_message_id", "message_ordinal", "source_import_id", "role", "source_message_time", "content_parts"],
+            "properties": {
+              "source_record_id": { "type": "string", "minLength": 1 },
+              "conversation_group_id": { "type": "string", "minLength": 1 },
+              "message_id": { "type": "string", "minLength": 1 },
+              "source_message_id": { "type": "string", "minLength": 1 },
+              "message_ordinal": { "type": "integer", "minimum": 0 },
+              "source_import_id": { "type": "string", "minLength": 1 },
+              "role": { "const": "user" },
+              "source_message_time": { "type": ["string", "null"] },
+              "content_parts": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["content_part_id", "type", "text"],
+                  "properties": {
+                    "content_part_id": { "type": "string", "minLength": 1 },
+                    "type": { "const": "text" },
+                    "text": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "evidence_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_import_id", "source_record_id", "conversation_group_id", "message_id", "source_message_id", "content_part_id", "message_ordinal", "role", "source_time", "start_offset", "end_offset", "source_text_sha256", "span_sha256"],
+      "properties": {
+        "source_import_id": { "type": "string", "minLength": 1 },
+        "source_record_id": { "type": "string", "minLength": 1 },
+        "conversation_group_id": { "type": "string", "minLength": 1 },
+        "message_id": { "type": "string", "minLength": 1 },
+        "source_message_id": { "type": "string", "minLength": 1 },
+        "content_part_id": { "type": "string", "minLength": 1 },
+        "message_ordinal": { "type": "integer", "minimum": 0 },
+        "role": { "const": "user" },
+        "source_time": { "type": ["string", "null"] },
+        "start_offset": { "type": "integer", "minimum": 0 },
+        "end_offset": { "type": "integer", "minimum": 1 },
+        "source_text_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "span_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expected_status", "expected_reason", "expected_answer", "expected_answer_sha256", "expected_evidence_reference"],
+      "properties": {
+        "expected_status": { "enum": ["answered", "abstained"] },
+        "expected_reason": {
+          "oneOf": [
+            { "enum": ["unsupported_or_no_matching_evidence", "unknown_time", "conflicting_evidence"] },
+            { "type": "null" }
+          ]
+        },
+        "expected_answer": { "type": ["string", "null"] },
+        "expected_answer_sha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+        "expected_evidence_reference": {
+          "oneOf": [
+            { "$ref": "#/$defs/evidence_reference" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "expected_status": { "const": "answered" } }, "required": ["expected_status"] },
+          "then": { "properties": { "expected_reason": { "type": "null" }, "expected_answer": { "type": "string", "minLength": 1 }, "expected_answer_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }, "expected_evidence_reference": { "$ref": "#/$defs/evidence_reference" } } }
+        },
+        {
+          "if": { "properties": { "expected_status": { "const": "abstained" } }, "required": ["expected_status"] },
+          "then": { "properties": { "expected_reason": { "enum": ["unsupported_or_no_matching_evidence", "unknown_time", "conflicting_evidence"] }, "expected_answer": { "type": "null" }, "expected_answer_sha256": { "type": "null" }, "expected_evidence_reference": { "type": "null" } } }
+        }
+      ]
+    },
+    "retrieval_judgment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_schema", "judgment_id", "reviewer_slot", "reviewer_id", "case_id", "fixture_binding", "decision"],
+      "properties": {
+        "artifact_schema": { "const": "eidos.v05.retrieval-judgment.v1" },
+        "judgment_id": { "type": "string", "minLength": 1 },
+        "reviewer_slot": { "enum": ["reviewer_a", "reviewer_b"] },
+        "reviewer_id": { "type": "string", "pattern": "^actor_[A-Za-z0-9_-]{1,32}$" },
+        "case_id": { "type": "string", "minLength": 1 },
+        "fixture_binding": { "$ref": "#/$defs/fixture_binding" },
+        "decision": { "$ref": "#/$defs/decision" }
+      }
+    },
+    "review_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["judgment_id", "reviewer_slot", "request_sha256", "fixture_binding_sha256"],
+      "properties": {
+        "judgment_id": { "type": "string", "minLength": 1 },
+        "reviewer_slot": { "enum": ["reviewer_a", "reviewer_b"] },
+        "request_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "fixture_binding_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "retrieval_adjudication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_schema", "adjudication_id", "adjudicator_id", "case_id", "fixture_binding", "reviews", "decision"],
+      "properties": {
+        "artifact_schema": { "const": "eidos.v05.retrieval-adjudication.v1" },
+        "adjudication_id": { "type": "string", "minLength": 1 },
+        "adjudicator_id": { "type": "string", "pattern": "^actor_[A-Za-z0-9_-]{1,32}$" },
+        "case_id": { "type": "string", "minLength": 1 },
+        "fixture_binding": { "$ref": "#/$defs/fixture_binding" },
+        "reviews": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/review_reference" },
+          "allOf": [
+            { "contains": { "properties": { "reviewer_slot": { "const": "reviewer_a" } }, "required": ["reviewer_slot"] } },
+            { "contains": { "properties": { "reviewer_slot": { "const": "reviewer_b" } }, "required": ["reviewer_slot"] } }
+          ]
+        },
+        "decision": { "$ref": "#/$defs/decision" }
+      }
+    }
+  }
+}
