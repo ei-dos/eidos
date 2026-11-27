@@ -19,7 +19,7 @@ The production authentication, provider purge, backup/restore, SLO, cost, and pi
 
 The owner approved the ADR recommended defaults as final policy on 2026-11-24. These are acceptance criteria, not evidence of implementation:
 
-- Mapping: Korean and English contextual gold sets of 200 examples each, two independent annotators, and held-out precision@1 with the 95% Wilson lower bound at or above 0.85 for high-confidence automatic display. No gold set or mapping implementation/evaluation is present in this repository.
+- Mapping: Korean and English contextual gold sets of 200 examples each, two independent annotators, and held-out precision@1 with the 95% Wilson lower bound at or above 0.85 for high-confidence automatic display. Mapping candidate/evaluator code exists, but there is no qualifying two-annotator human-gold set or empirical mapping-quality result.
 - Retry: at most five transient retries. The lease primitive enforces up to six total attempts (initial attempt plus five retries) and full jitter; production failure classification and orchestration remain absent.
 - Spend: warn at 70% and stop nonessential paid processing at 100% of an approved monthly hard cap. The control is approved, but the cap, vendor quote, metering, warning, and stop mechanism are not present.
 - Pilot: at most eight participants in two cohorts of four; require at least 7/8 to complete the core journey and explain evidence/uncertainty, deletion proof for all eight, and zero critical privacy/security incidents. This is usability evidence only, not population representation. No pilot is authorized before M7 approval and purge/restore evidence.
@@ -33,6 +33,14 @@ Approved source defaults are WordNet 3.0, ConceptNet 5.7.0 allowlisted by edge r
 The current M7 Notion page defines service authentication and tenant isolation/RLS, secret/key handling, sensitive-data logging controls, worker fencing/retry, retention/deletion, backup/restore, incident/support procedures, SLO/SLI, deployment/rollback rehearsal, and operational ownership as the scope. The system design, PostgreSQL model, API contract, privacy/deletion design, and ingestion state machine pages were read on 2026-11-24. Their proposed schemas and runbooks are not treated as implemented evidence.
 
 Before this work, repository inspection found PostgreSQL migrations 001–003, canonical repositories, and a synthetic pipeline. There is no API server, authentication/session implementation, deployment environment, secret manager, or configured monitoring. The owner confirmed the backup provider/configuration meets immediate physical purge requirements and closed provider selection; actual provider/service/resource identity and configuration are not recorded here. `DATABASE_URL` is not configured in this workspace. Migration 003 has lease tokens and owner/token/expiry checks, but no worker orchestration or configured retry policy. There is no retention worker or purge evidence ledger.
+
+## v0.5 synthetic-only M7 evidence
+
+- The local access inventory and reproduction/revocation steps are in [the v0.5 synthetic dataset runbook](../runbooks/v05-synthetic-dataset-operations.md). It separates verified repository, Downloads-kit, and loopback paths from unverified OS ACL, Git-host, backup/sync, and cloud controls.
+- [The versioned split audit](../../evals/fixtures/v05/split-audits/synthetic-kit-split-audit-v1.json) binds the supplied wholly synthetic kit's exact manifest/input checksums to the EIDOS release manifest, source, config, registry, and guideline checksums. It reapplies the configured group-hash split without emitting IDs, labels, or text and reports zero train/held-out group overlap.
+- This artifact is split-mechanics evidence only. It does not crosswalk the kit taxonomy to M2/ULM and does not satisfy the human-gold, mapping-quality, population-coverage, external-corpus-rights, or product-value gates.
+- The release loader checks a content-addressed, append-only tombstone bound to `release_id` and exact manifest SHA-256 after rights validation and before config, registry, guideline, or source reads. Focused tests verify revoked and malformed tombstones fail closed; the revoked test asserts none of those files is read.
+- Revocation is a repository-level fence, not proof of deletion from backups, sync services, Git history, or other copies. Production authentication, access control, backup/restore, provider purge, and cloud controls remain unverified.
 
 ## Implemented in this work
 
