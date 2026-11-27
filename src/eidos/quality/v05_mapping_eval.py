@@ -35,6 +35,7 @@ MAPPER_VERSION = "synthetic-registry-mapper-v2"
 
 class MappingDisposition(StrEnum):
     SUPPORTED = "supported"
+    UNVALIDATED = "unvalidated"
     BROAD_FALLBACK = "broad_fallback"
 
 
@@ -127,7 +128,7 @@ class MachineMappingCandidate:
     mapper_version: str
     match_type: str
     disposition: MappingDisposition
-    confidence: float
+    lexical_overlap_score: float
     rationale: str
     coverage_gap_reason: str | None
     matched_alias: str | None
@@ -168,25 +169,32 @@ class MachineMappingCandidate:
         if not isinstance(self.disposition, MappingDisposition):
             raise ValueError("MAPPING_CANDIDATE_DISPOSITION_INVALID")
         if (
-            not isinstance(self.confidence, (int, float))
-            or isinstance(self.confidence, bool)
-            or not math.isfinite(self.confidence)
-            or not 0 <= self.confidence <= 1
+            not isinstance(self.lexical_overlap_score, (int, float))
+            or isinstance(self.lexical_overlap_score, bool)
+            or not math.isfinite(self.lexical_overlap_score)
+            or not 0 <= self.lexical_overlap_score <= 1
         ):
-            raise ValueError("MAPPING_CANDIDATE_CONFIDENCE_INVALID")
+            raise ValueError("MAPPING_CANDIDATE_LEXICAL_SCORE_INVALID")
         if self.coverage_gap_reason is not None and (
             not isinstance(self.coverage_gap_reason, str)
             or self.coverage_gap_reason not in {
                 "ambiguous_top_candidate",
                 "no_lexical_support",
+                "support_unvalidated",
             }
             or not self.display_abstained
         ):
             raise ValueError("MAPPING_CANDIDATE_COVERAGE_GAP_INVALID")
+        if (
+            self.coverage_gap_reason is not None
+            and self.disposition is not MappingDisposition.BROAD_FALLBACK
+            and self.disposition is not MappingDisposition.UNVALIDATED
+        ):
+            raise ValueError("MAPPING_CANDIDATE_SUPPORT_UNVALIDATED")
         if not isinstance(self.display_abstained, bool) or not self.display_abstained:
             raise ValueError("MAPPING_CANDIDATE_DISPLAY_NOT_SUPPORTED")
         if self.disposition is MappingDisposition.BROAD_FALLBACK and (
-            self.confidence != 0
+            self.lexical_overlap_score != 0
             or self.rationale != "no_supported_match"
             or self.matched_alias is not None
             or self.match_type != "broad_fallback"
@@ -283,7 +291,7 @@ def create_mapping_candidate(
 ) -> MachineMappingCandidate:
     """Return the deterministic v2 lexical top-1 candidate and support gap.
 
-    Confidence is the alias-token Jaccard score, not a calibrated probability
+    The alias-token Jaccard score is lexical only, not a calibrated probability
     or a claim of semantic similarity. Interpretation/display stays abstained.
     """
     if not isinstance(registry, Mapping):
@@ -365,7 +373,7 @@ def create_mapping_candidate(
         coverage_gap_reason = "ambiguous_top_candidate"
         rationale = "deterministic_tie_break_after_equal_rank"
     elif not exact:
-        coverage_gap_reason = None
+        coverage_gap_reason = "support_unvalidated"
         rationale = "registry_token_overlap"
     else:
         coverage_gap_reason = None
@@ -385,6 +393,10 @@ def create_mapping_candidate(
         match_type = "broad_fallback"
         disposition = MappingDisposition.BROAD_FALLBACK
         matched_alias = None
+    elif coverage_gap_reason is not None:
+        match_type = "exact_alias" if exact else "token_overlap"
+        disposition = MappingDisposition.UNVALIDATED
+        matched_alias = alias
     elif exact:
         match_type = "exact_alias"
         disposition = MappingDisposition.SUPPORTED
@@ -397,7 +409,7 @@ def create_mapping_candidate(
         **common,
         concept_id=concept_id,
         disposition=disposition,
-        confidence=token_score,
+        lexical_overlap_score=token_score,
         rationale=rationale,
         coverage_gap_reason=coverage_gap_reason,
         matched_alias=matched_alias,

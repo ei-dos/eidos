@@ -173,7 +173,7 @@ def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalI
         mapper_version="synthetic-fixture-mapper-v1",
         match_type="broad_fallback" if record["candidate_disposition"] == "broad_fallback" else "exact_alias",
         disposition=MappingDisposition(str(record["candidate_disposition"])),
-        confidence=0.0 if record["candidate_disposition"] == "broad_fallback" else 1.0,
+        lexical_overlap_score=0.0 if record["candidate_disposition"] == "broad_fallback" else 1.0,
         rationale="no_supported_match" if record["candidate_disposition"] == "broad_fallback" else "exact_registry_alias",
         coverage_gap_reason="no_lexical_support" if record["candidate_disposition"] == "broad_fallback" else None,
         matched_alias=None if record["candidate_disposition"] == "broad_fallback" else "synthetic exact alias",
@@ -346,8 +346,10 @@ class V05MappingEvalTests(unittest.TestCase):
 
         self.assertEqual(candidate.concept_id, "synthetic:morning-walk")
         self.assertEqual(candidate.match_type, "token_overlap")
-        self.assertGreater(candidate.confidence, 0)
-        self.assertIsNone(candidate.coverage_gap_reason)
+        self.assertGreater(candidate.lexical_overlap_score, 0)
+        self.assertEqual(candidate.coverage_gap_reason, "support_unvalidated")
+        self.assertIs(candidate.disposition, MappingDisposition.UNVALIDATED)
+        self.assertIs(candidate.disposition, MappingDisposition.UNVALIDATED)
         self.assertTrue(candidate.display_abstained)
 
     def test_unmatched_claim_uses_canonical_fallback_and_abstains_from_display(self) -> None:
@@ -360,7 +362,7 @@ class V05MappingEvalTests(unittest.TestCase):
 
         self.assertEqual(candidate.concept_id, "synthetic:creative-writing")
         self.assertIs(candidate.disposition, MappingDisposition.BROAD_FALLBACK)
-        self.assertEqual(candidate.confidence, 0.0)
+        self.assertEqual(candidate.lexical_overlap_score, 0.0)
         self.assertEqual(candidate.rationale, "no_supported_match")
         self.assertEqual(candidate.coverage_gap_reason, "no_lexical_support")
         self.assertTrue(candidate.display_abstained)
@@ -400,6 +402,8 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertEqual(first, replay)
         self.assertEqual(first.concept_id, "synthetic:alpha")
         self.assertEqual(first.coverage_gap_reason, "ambiguous_top_candidate")
+        self.assertIs(first.disposition, MappingDisposition.UNVALIDATED)
+        self.assertIs(first.disposition, MappingDisposition.UNVALIDATED)
         self.assertEqual(first.rationale, "deterministic_tie_break_after_equal_rank")
         self.assertTrue(first.display_abstained)
 
@@ -472,7 +476,7 @@ class V05MappingEvalTests(unittest.TestCase):
             match_type=item.candidate.match_type,
             registry_version="old-registry-v0",
             disposition=item.candidate.disposition,
-            confidence=item.candidate.confidence,
+            lexical_overlap_score=item.candidate.lexical_overlap_score,
             rationale=item.candidate.rationale,
             coverage_gap_reason=item.candidate.coverage_gap_reason,
             matched_alias=item.candidate.matched_alias,
