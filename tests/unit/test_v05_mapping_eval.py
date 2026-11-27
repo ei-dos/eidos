@@ -314,6 +314,27 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertEqual(candidate.concept_id, "synthetic:morning-walk")
         self.assertIs(candidate.disposition, MappingDisposition.SUPPORTED)
         self.assertTrue(candidate.display_abstained)
+        with self.assertRaisesRegex(ValueError, "^MAPPING_CANDIDATE_DISPLAY_NOT_SUPPORTED$"):
+            replace(candidate, display_abstained=False)
+
+    def test_exact_alias_wins_equal_token_score(self) -> None:
+        registry = {
+            "registry_version": "test-registry-v1",
+            "concepts": [
+                {"concept_id": "synthetic:reordered", "aliases": ["walks morning enjoys"]},
+                {"concept_id": "synthetic:exact", "aliases": ["Enjoys morning walks"]},
+            ],
+        }
+        record, chunk = _source_input("Enjoys morning walks", "exact-priority-1")
+        candidate = create_mapping_candidate(
+            example_id="exact-priority-1", source_record=record,
+            source_chunk=chunk, registry=registry,
+        )
+
+        self.assertEqual(candidate.concept_id, "synthetic:exact")
+        self.assertEqual(candidate.match_type, "exact_alias")
+        self.assertIsNone(candidate.coverage_gap_reason)
+        self.assertTrue(candidate.display_abstained)
 
     def test_token_overlap_precedes_fallback(self) -> None:
         candidate = create_mapping_candidate(

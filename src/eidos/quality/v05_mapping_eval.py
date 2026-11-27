@@ -183,6 +183,8 @@ class MachineMappingCandidate:
             or not self.display_abstained
         ):
             raise ValueError("MAPPING_CANDIDATE_COVERAGE_GAP_INVALID")
+        if not isinstance(self.display_abstained, bool) or not self.display_abstained:
+            raise ValueError("MAPPING_CANDIDATE_DISPLAY_NOT_SUPPORTED")
         if self.disposition is MappingDisposition.BROAD_FALLBACK and (
             self.confidence != 0
             or self.rationale != "no_supported_match"
@@ -321,7 +323,7 @@ def create_mapping_candidate(
         span.evidence.verified_against(_source_message_for_span(source_record, span).text)
         for span in source_chunk.context
     )
-    ranked_aliases: list[tuple[float, str, str, bool]] = []
+    ranked_aliases: list[tuple[float, bool, str, str]] = []
     concept_ids: set[str] = set()
     claim_tokens = set(_tokens(claim))
     for concept in concepts:
@@ -335,25 +337,26 @@ def create_mapping_candidate(
         if not isinstance(aliases, list) or any(not isinstance(alias, str) or not alias for alias in aliases):
             raise ValueError("INVALID_ULM_ALIAS")
         if not aliases:
-            ranked_aliases.append((0.0, concept_id, "", False))
+            ranked_aliases.append((0.0, False, concept_id, ""))
         for alias in aliases:
             alias_tokens = set(_tokens(alias))
             token_score = _jaccard(claim_tokens, alias_tokens)
             exact = _normalize(claim) == _normalize(alias)
-            ranked_aliases.append((token_score, concept_id, alias, exact))
+            ranked_aliases.append((token_score, exact, concept_id, alias))
     if not ranked_aliases:
         raise ValueError("ULM_ALIASES_REQUIRED")
 
     # Jaccard over normalized word tokens is the complete ranking signal.
-    # Concept ID and alias are deterministic tie-breaks, not semantic evidence.
+    # Exact normalized aliases win score ties. Concept ID and alias are final
+    # deterministic tie-breaks, not semantic evidence.
     ranked_aliases.sort(
-        key=lambda item: (-item[0], item[1], _normalize(item[2]), item[2]),
+        key=lambda item: (-item[0], -int(item[1]), item[2], _normalize(item[3]), item[3]),
     )
-    token_score, concept_id, alias, exact = ranked_aliases[0]
+    token_score, exact, concept_id, alias = ranked_aliases[0]
     tied_concepts = {
         candidate_concept_id
-        for candidate_token_score, candidate_concept_id, _, _ in ranked_aliases
-        if candidate_token_score == token_score
+        for candidate_token_score, candidate_exact, candidate_concept_id, _ in ranked_aliases
+        if (candidate_token_score, candidate_exact) == (token_score, exact)
     }
     if token_score == 0:
         coverage_gap_reason = "no_lexical_support"
