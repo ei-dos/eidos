@@ -24,7 +24,7 @@ def create_server() -> HTTPServer:
         requested_purpose=SYNTHETIC_PURPOSE,
     )
     config = load_dataset_config(loaded.release)
-    if config.version != "v05-dataset-config-v1":
+    if config.version not in {"v05-dataset-config-v1", "v05-dataset-config-v2"}:
         raise ValueError("CONFIG_VERSION_UNSUPPORTED")
     descriptor = json.dumps(
         browser_release_descriptor(loaded.release),

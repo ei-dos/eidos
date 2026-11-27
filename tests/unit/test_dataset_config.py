@@ -8,7 +8,12 @@ import tempfile
 import unittest
 
 from eidos.dataset.config import load_dataset_config
-from eidos.dataset.releases import MANIFEST_RELATIVE_PATH, browser_release_descriptor, load_dataset_release
+from eidos.dataset.releases import (
+    LEGACY_MANIFEST_RELATIVE_PATH,
+    MANIFEST_RELATIVE_PATH,
+    browser_release_descriptor,
+    load_dataset_release,
+)
 from eidos.dataset.rights import SYNTHETIC_PURPOSE
 
 
@@ -26,7 +31,8 @@ class DatasetConfigTests(unittest.TestCase):
     def test_loads_checksum_bound_config_and_safe_ui_descriptor(self) -> None:
         config = load_dataset_config(self.release)
 
-        self.assertEqual(config.version, "v05-dataset-config-v1")
+        self.assertEqual(config.version, "v05-dataset-config-v2")
+        self.assertEqual(config.mapper_version, "synthetic-registry-mapper-v2")
         self.assertEqual(config.max_chunk_tokens, 4096)
         self.assertEqual(config.split_version, self.release.split_version)
         self.assertEqual(config.held_out_fraction, 0.2)
@@ -38,6 +44,22 @@ class DatasetConfigTests(unittest.TestCase):
             "guideline_sha256", "config_path", "config_sha256", "annotation_schema_version",
         })
         self.assertNotIn("I enjoy 산책🙂.", repr(descriptor))
+        self.assertEqual(descriptor["config_path"], "configs/v05/dataset-config-v2.json")
+
+    def test_legacy_release_keeps_its_original_pinned_config(self) -> None:
+        release = load_dataset_release(
+            LEGACY_MANIFEST_RELATIVE_PATH,
+            REPOSITORY_ROOT,
+            requested_purpose=SYNTHETIC_PURPOSE,
+        )
+        config = load_dataset_config(release)
+
+        self.assertEqual(config.version, "v05-dataset-config-v1")
+        self.assertEqual(config.mapper_version, "synthetic-registry-mapper-v1")
+        self.assertEqual(
+            browser_release_descriptor(release)["config_path"],
+            "configs/v05/dataset-config-v1.json",
+        )
 
     def test_rejects_config_bytes_changed_after_release_validation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

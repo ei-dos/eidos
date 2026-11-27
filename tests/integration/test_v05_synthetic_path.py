@@ -53,10 +53,13 @@ class V05SyntheticPathTests(unittest.TestCase):
         )
         self.assertEqual(candidate.source_evidence.evidence.locator.message_id, message.message_id)
         self.assertEqual(candidate.registry_version, "ulm-synthetic-v1")
-        self.assertEqual(candidate.mapper_version, config.mapper_version)
+        self.assertEqual(candidate.mapper_version, "synthetic-registry-mapper-v2")
+        self.assertEqual(candidate.source_locator.role, message.role)
+        self.assertEqual(candidate.source_locator.source_time, message.source_time)
         self.assertTrue(candidate.display_abstained)
         self.assertEqual(candidate.confidence, 0.0)
         self.assertEqual(candidate.rationale, "no_supported_match")
+        self.assertEqual(candidate.coverage_gap_reason, "no_lexical_support")
         self.assertIn(candidate.concept_id, {item["concept_id"] for item in registry["concepts"]})
 
         split = assign_group_splits(

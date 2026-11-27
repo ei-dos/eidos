@@ -28,6 +28,7 @@ from eidos.quality.v05_mapping_eval import (
     MachineMappingCandidate,
     MappingDisposition,
     MappingEvalItem,
+    MAPPER_VERSION,
     DatasetSplit,
     assign_group_splits,
     create_mapping_candidate,
@@ -174,6 +175,7 @@ def _item(record: dict[str, object], fixture: dict[str, object]) -> MappingEvalI
         disposition=MappingDisposition(str(record["candidate_disposition"])),
         confidence=0.0 if record["candidate_disposition"] == "broad_fallback" else 1.0,
         rationale="no_supported_match" if record["candidate_disposition"] == "broad_fallback" else "exact_registry_alias",
+        coverage_gap_reason="no_lexical_support" if record["candidate_disposition"] == "broad_fallback" else None,
         matched_alias=None if record["candidate_disposition"] == "broad_fallback" else "synthetic exact alias",
         display_abstained=bool(record["display_abstained"]),
     )
@@ -324,6 +326,7 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertEqual(candidate.concept_id, "synthetic:morning-walk")
         self.assertEqual(candidate.match_type, "token_overlap")
         self.assertGreater(candidate.confidence, 0)
+        self.assertIsNone(candidate.coverage_gap_reason)
         self.assertTrue(candidate.display_abstained)
 
     def test_unmatched_claim_uses_canonical_fallback_and_abstains_from_display(self) -> None:
@@ -338,7 +341,72 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertIs(candidate.disposition, MappingDisposition.BROAD_FALLBACK)
         self.assertEqual(candidate.confidence, 0.0)
         self.assertEqual(candidate.rationale, "no_supported_match")
+        self.assertEqual(candidate.coverage_gap_reason, "no_lexical_support")
         self.assertTrue(candidate.display_abstained)
+
+    def test_mapping_version_is_checked_against_the_implemented_ranker(self) -> None:
+        record, chunk = _source_input("Enjoys morning walks", "versioned-mapper-1")
+        candidate = create_mapping_candidate(
+            example_id="versioned-mapper-1", source_record=record,
+            source_chunk=chunk, registry=REGISTRY,
+        )
+        self.assertEqual(candidate.mapper_version, MAPPER_VERSION)
+        with self.assertRaisesRegex(ValueError, "^MAPPER_VERSION_UNSUPPORTED$"):
+            create_mapping_candidate(
+                example_id="versioned-mapper-1", source_record=record,
+                source_chunk=chunk, registry=REGISTRY,
+                mapper_version="synthetic-registry-mapper-v1",
+            )
+
+    def test_equal_top_candidates_use_stable_tie_break_and_record_gap(self) -> None:
+        registry = {
+            "registry_version": "test-registry-v1",
+            "concepts": [
+                {"concept_id": "synthetic:zeta", "aliases": ["enjoy walks"]},
+                {"concept_id": "synthetic:alpha", "aliases": ["enjoy walks"]},
+            ],
+        }
+        source_record, source_chunk = _source_input("enjoy walks", "tie-1")
+        first = create_mapping_candidate(
+            example_id="tie-1", source_record=source_record, source_chunk=source_chunk,
+            registry=registry,
+        )
+        replay = create_mapping_candidate(
+            example_id="tie-1", source_record=source_record, source_chunk=source_chunk,
+            registry={**registry, "concepts": list(reversed(registry["concepts"]))},
+        )
+
+        self.assertEqual(first, replay)
+        self.assertEqual(first.concept_id, "synthetic:alpha")
+        self.assertEqual(first.coverage_gap_reason, "ambiguous_top_candidate")
+        self.assertEqual(first.rationale, "deterministic_tie_break_after_equal_rank")
+        self.assertTrue(first.display_abstained)
+
+    def test_candidate_preserves_speaker_and_known_or_unknown_source_time(self) -> None:
+        for source_time in ("2026-11-27T09:30:00+09:00", None):
+            with self.subTest(source_time=source_time):
+                message = SourceMessage(
+                    message_id="time-message", content_part_id="time-part",
+                    message_ordinal=0, role="user", locale="en",
+                    source_time=source_time, text="Enjoys morning walks",
+                )
+                record = SourceRecord(
+                    source_record_id=f"time-record-{source_time}",
+                    conversation_group_id=f"time-group-{source_time}",
+                    messages=(message,),
+                )
+                chunk = chunk_source_record(record, len)[0]
+                candidate = create_mapping_candidate(
+                    example_id=f"time-example-{source_time}", source_record=record,
+                    source_chunk=chunk, registry=REGISTRY,
+                )
+
+                self.assertEqual(candidate.source_locator.role, "user")
+                self.assertEqual(candidate.source_locator.source_time, source_time)
+                self.assertEqual(
+                    candidate.source_evidence.evidence.locator,
+                    candidate.source_locator,
+                )
 
     def test_mapping_output_is_not_a_human_judgment(self) -> None:
         candidate = create_mapping_candidate(
@@ -385,6 +453,7 @@ class V05MappingEvalTests(unittest.TestCase):
             disposition=item.candidate.disposition,
             confidence=item.candidate.confidence,
             rationale=item.candidate.rationale,
+            coverage_gap_reason=item.candidate.coverage_gap_reason,
             matched_alias=item.candidate.matched_alias,
             display_abstained=item.candidate.display_abstained,
         )
