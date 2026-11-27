@@ -191,6 +191,32 @@ class MachineMappingCandidate:
             and self.disposition is not MappingDisposition.UNVALIDATED
         ):
             raise ValueError("MAPPING_CANDIDATE_SUPPORT_UNVALIDATED")
+        if (
+            self.disposition is MappingDisposition.UNVALIDATED
+            and self.coverage_gap_reason is None
+        ):
+            raise ValueError("MAPPING_CANDIDATE_COVERAGE_GAP_REQUIRED")
+        if (
+            self.coverage_gap_reason == "support_unvalidated"
+            and (
+                self.disposition is not MappingDisposition.UNVALIDATED
+                or self.match_type != "token_overlap"
+            )
+        ):
+            raise ValueError("MAPPING_CANDIDATE_SUPPORT_GAP_MISMATCH")
+        if (
+            self.coverage_gap_reason == "no_lexical_support"
+            and self.disposition is not MappingDisposition.BROAD_FALLBACK
+        ):
+            raise ValueError("MAPPING_CANDIDATE_UNSUPPORTED_GAP_MISMATCH")
+        if (
+            self.coverage_gap_reason == "ambiguous_top_candidate"
+            and (
+                self.disposition is not MappingDisposition.UNVALIDATED
+                or self.match_type == "broad_fallback"
+            )
+        ):
+            raise ValueError("MAPPING_CANDIDATE_AMBIGUITY_NOT_UNVALIDATED")
         if not isinstance(self.display_abstained, bool) or not self.display_abstained:
             raise ValueError("MAPPING_CANDIDATE_DISPLAY_NOT_SUPPORTED")
         if self.disposition is MappingDisposition.BROAD_FALLBACK and (
