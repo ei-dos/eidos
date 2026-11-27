@@ -9,11 +9,11 @@
   "files": {
     "runtime_cases": {
       "path": "retrieval-runtime-cases-v1.json",
-      "sha256": "b30b915dddb6e0543ca8460b6c0dbc344810ea30177c8b26c090dc132c504a0f"
+      "sha256": "4572d2238d9fd5c777cccafe5f7f2eb681997d434291e56be4393d1af35f1697"
     },
     "oracle": {
       "path": "retrieval-oracle-v1.json",
-      "sha256": "4ecd7e9240f124e9d6f078b1d9af0fa71499df6a9dd8cf8967a876cc8323a6f4"
+      "sha256": "3f4ac63e46f96e4be19cb836b71a4a80b4e3e7401a146e767f5c8f8553f258ce"
     },
     "judgment_schema": {
       "path": "retrieval-judgment-v1.schema.json",
@@ -25,27 +25,27 @@
     }
   },
   "bindings": {
-    "source_bundle_sha256": "f69e456d297c61a5fc67a05ea30bc1c11e6ba1ebb2f3b8607424f53ddfe732d1",
-    "case_set_sha256": "b30b915dddb6e0543ca8460b6c0dbc344810ea30177c8b26c090dc132c504a0f",
+    "source_bundle_sha256": "577edd078cb1602626db0c5bd9890b6c01b116b82e2a3e458dc35b823d91b31a",
+    "case_set_sha256": "4572d2238d9fd5c777cccafe5f7f2eb681997d434291e56be4393d1af35f1697",
     "config_sha256": "bf0612fc0d21d991d4aa4c455ca18e977b4cd604b37dded99bc85f76db741f0c",
     "api_source_sha256": "a5c3fcf1f26af5b2a3a38411d71971f551b1b1187ae27c88ba8136e8a1180376",
     "conformance_module_sha256": "8144349b2ba62f9eb8fa88d8248a37cdf7e8f855cbcc203caefbf444888f4149",
     "runner_sha256": "ea11ae46202870570f9b8170ed263f2f8681821d91b7785a8ab8ba7d1bdee953",
     "protocol_sha256": "971020aa9e3361beceec370ff8a3c072cf163733fb94bc9ff68eabb28b064c88",
-    "oracle_sha256": "4ecd7e9240f124e9d6f078b1d9af0fa71499df6a9dd8cf8967a876cc8323a6f4"
+    "oracle_sha256": "3f4ac63e46f96e4be19cb836b71a4a80b4e3e7401a146e767f5c8f8553f258ce"
   },
   "evaluation_split": {
     "version": "retrieval-evaluation-only-v1",
     "assignment_unit": "conversation_group_id",
     "evaluation_only_case_ids": [
-      "supported-001",
-      "unsupported-001",
-      "unknown-time-001",
-      "negation-001",
-      "quote-only-001",
-      "explicit-adoption-001",
-      "conflicting-001",
-      "ambiguity-001"
+      "retrieval-001",
+      "retrieval-002",
+      "retrieval-003",
+      "retrieval-004",
+      "retrieval-005",
+      "retrieval-006",
+      "retrieval-007",
+      "retrieval-008"
     ],
     "training_or_tuning_cases": [],
     "statistical_claim": false

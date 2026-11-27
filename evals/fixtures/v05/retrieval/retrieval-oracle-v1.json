@@ -4,20 +4,20 @@
   "synthetic_only": true,
   "human_gold": false,
   "oracle_kind": "cto_authored_synthetic_conformance_not_human_gold",
-  "runtime_cases_sha256": "b30b915dddb6e0543ca8460b6c0dbc344810ea30177c8b26c090dc132c504a0f",
+  "runtime_cases_sha256": "4572d2238d9fd5c777cccafe5f7f2eb681997d434291e56be4393d1af35f1697",
   "cases": [
     {
-      "case_id": "supported-001",
+      "case_id": "retrieval-001",
       "expected_response": {
         "status": "answered",
         "answer": "Enjoys morning walks",
-        "source_import_id": "import-supported-001",
+        "source_import_id": "import-001",
         "dimension_id": "preferences",
         "evidence": {
-          "observation_candidate_id": "candidate-supported",
-          "message_id": "message-supported",
-          "source_message_id": "source-message-supported",
-          "evidence_span_id": "evidence-supported",
+          "observation_candidate_id": "candidate-001-01",
+          "message_id": "message-001-01-01",
+          "source_message_id": "source-message-001-01-01",
+          "evidence_span_id": "evidence-001-01-01",
           "exact_text": "I enjoy morning walks.",
           "start_offset": 0,
           "end_offset": 22,
@@ -29,16 +29,16 @@
         "method": "literal_lexical_retrieval"
       },
       "expected_evidence_reference": {
-        "source_import_id": "import-supported-001",
-        "source_record_id": "record-supported-001",
-        "conversation_group_id": "group-supported-001",
-        "message_id": "message-supported",
-        "content_part_id": "part-supported",
+        "source_import_id": "import-001",
+        "source_record_id": "record-001-01",
+        "conversation_group_id": "group-001",
+        "message_id": "message-001-01-01",
+        "content_part_id": "part-001-01-01-01",
         "message_ordinal": 0,
         "role": "user",
         "source_time": null,
-        "observation_candidate_id": "candidate-supported",
-        "evidence_span_id": "evidence-supported",
+        "observation_candidate_id": "candidate-001-01",
+        "evidence_span_id": "evidence-001-01-01",
         "start_offset": 0,
         "end_offset": 22,
         "source_text_sha256": "090d40e368fcfa6aa45ad4acbfb80f0486dd2cb9d9d3ba3dfa912d697e55091f",
@@ -46,11 +46,11 @@
       }
     },
     {
-      "case_id": "unsupported-001",
+      "case_id": "retrieval-002",
       "expected_response": {
         "status": "abstained",
         "reason": "unsupported_or_no_matching_evidence",
-        "source_import_id": "import-unsupported-001",
+        "source_import_id": "import-002",
         "answer": null,
         "evidence": [],
         "method": "literal_lexical_retrieval"
@@ -58,11 +58,11 @@
       "expected_evidence_reference": null
     },
     {
-      "case_id": "unknown-time-001",
+      "case_id": "retrieval-003",
       "expected_response": {
         "status": "abstained",
         "reason": "unknown_time",
-        "source_import_id": "import-unknown-time-001",
+        "source_import_id": "import-003",
         "answer": null,
         "evidence": [],
         "method": "literal_lexical_retrieval"
@@ -70,17 +70,17 @@
       "expected_evidence_reference": null
     },
     {
-      "case_id": "negation-001",
+      "case_id": "retrieval-004",
       "expected_response": {
         "status": "answered",
         "answer": "Does not enjoy winter swimming",
-        "source_import_id": "import-negation-001",
+        "source_import_id": "import-004",
         "dimension_id": "preferences",
         "evidence": {
-          "observation_candidate_id": "candidate-negation",
-          "message_id": "message-negation",
-          "source_message_id": "source-message-negation",
-          "evidence_span_id": "evidence-negation",
+          "observation_candidate_id": "candidate-004-01",
+          "message_id": "message-004-01-01",
+          "source_message_id": "source-message-004-01-01",
+          "evidence_span_id": "evidence-004-01-01",
           "exact_text": "I do not enjoy winter swimming.",
           "start_offset": 0,
           "end_offset": 31,
@@ -92,16 +92,16 @@
         "method": "literal_lexical_retrieval"
       },
       "expected_evidence_reference": {
-        "source_import_id": "import-negation-001",
-        "source_record_id": "record-negation-001",
-        "conversation_group_id": "group-negation-001",
-        "message_id": "message-negation",
-        "content_part_id": "part-negation",
+        "source_import_id": "import-004",
+        "source_record_id": "record-004-01",
+        "conversation_group_id": "group-004",
+        "message_id": "message-004-01-01",
+        "content_part_id": "part-004-01-01-01",
         "message_ordinal": 0,
         "role": "user",
         "source_time": null,
-        "observation_candidate_id": "candidate-negation",
-        "evidence_span_id": "evidence-negation",
+        "observation_candidate_id": "candidate-004-01",
+        "evidence_span_id": "evidence-004-01-01",
         "start_offset": 0,
         "end_offset": 31,
         "source_text_sha256": "8ac55a15b009d921d9e17b7bd95af176a11296bd93443c150a3574a03ea23696",
@@ -109,11 +109,11 @@
       }
     },
     {
-      "case_id": "quote-only-001",
+      "case_id": "retrieval-005",
       "expected_response": {
         "status": "abstained",
         "reason": "unsupported_or_no_matching_evidence",
-        "source_import_id": "import-quote-only-001",
+        "source_import_id": "import-005",
         "answer": null,
         "evidence": [],
         "method": "literal_lexical_retrieval"
@@ -121,17 +121,17 @@
       "expected_evidence_reference": null
     },
     {
-      "case_id": "explicit-adoption-001",
+      "case_id": "retrieval-006",
       "expected_response": {
         "status": "answered",
         "answer": "Loves gardening",
-        "source_import_id": "import-explicit-adoption-001",
+        "source_import_id": "import-006",
         "dimension_id": "preferences",
         "evidence": {
-          "observation_candidate_id": "candidate-explicit-adoption",
-          "message_id": "message-explicit-adoption",
-          "source_message_id": "source-message-explicit-adoption",
-          "evidence_span_id": "evidence-explicit-adoption",
+          "observation_candidate_id": "candidate-006-01",
+          "message_id": "message-006-01-01",
+          "source_message_id": "source-message-006-01-01",
+          "evidence_span_id": "evidence-006-01-01",
           "exact_text": "I agree: I love gardening.",
           "start_offset": 36,
           "end_offset": 62,
@@ -143,16 +143,16 @@
         "method": "literal_lexical_retrieval"
       },
       "expected_evidence_reference": {
-        "source_import_id": "import-explicit-adoption-001",
-        "source_record_id": "record-explicit-adoption-001",
-        "conversation_group_id": "group-explicit-adoption-001",
-        "message_id": "message-explicit-adoption",
-        "content_part_id": "part-explicit-adoption",
+        "source_import_id": "import-006",
+        "source_record_id": "record-006-01",
+        "conversation_group_id": "group-006",
+        "message_id": "message-006-01-01",
+        "content_part_id": "part-006-01-01-01",
         "message_ordinal": 0,
         "role": "user",
         "source_time": null,
-        "observation_candidate_id": "candidate-explicit-adoption",
-        "evidence_span_id": "evidence-explicit-adoption",
+        "observation_candidate_id": "candidate-006-01",
+        "evidence_span_id": "evidence-006-01-01",
         "start_offset": 36,
         "end_offset": 62,
         "source_text_sha256": "3bff1f68331cd705385e9ec5f55f8339d0a9017bb1186c7c095a761b2b3592d9",
@@ -160,11 +160,11 @@
       }
     },
     {
-      "case_id": "conflicting-001",
+      "case_id": "retrieval-007",
       "expected_response": {
         "status": "abstained",
         "reason": "conflicting_evidence",
-        "source_import_id": "import-conflicting-001",
+        "source_import_id": "import-007",
         "answer": null,
         "evidence": [],
         "method": "literal_lexical_retrieval"
@@ -172,11 +172,11 @@
       "expected_evidence_reference": null
     },
     {
-      "case_id": "ambiguity-001",
+      "case_id": "retrieval-008",
       "expected_response": {
         "status": "abstained",
         "reason": "conflicting_evidence",
-        "source_import_id": "import-ambiguity-001",
+        "source_import_id": "import-008",
         "answer": null,
         "evidence": [],
         "method": "literal_lexical_retrieval"

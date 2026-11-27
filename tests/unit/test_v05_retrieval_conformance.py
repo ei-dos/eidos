@@ -84,6 +84,23 @@ class V05RetrievalConformanceTests(unittest.TestCase):
             self.assertNotIn("evidence_spans", serialized)
             self.assertNotIn("expected_response", serialized)
             self.assertNotIn("model_output", serialized)
+            self.assertEqual(
+                set(packet),
+                {"artifact_schema", "reviewer_slot", "case_id", "fixture_binding", "request", "source_messages"},
+            )
+            forbidden_identifier_tokens = (
+                "supported", "unsupported", "unknown-time", "negation", "quote-only",
+                "explicit-adoption", "conflicting", "ambiguity",
+            )
+            identifiers = [packet["case_id"], packet["request"]["source_import_id"]]
+            for message in packet["source_messages"]:
+                identifiers.extend(message[key] for key in (
+                    "source_record_id", "conversation_group_id", "message_id", "source_message_id", "source_import_id",
+                ))
+                identifiers.extend(part["content_part_id"] for part in message["content_parts"])
+            self.assertFalse(
+                any(token in identifier.casefold() for identifier in identifiers for token in forbidden_identifier_tokens)
+            )
         packets[0]["source_messages"][0]["content_parts"][0]["text"] = "local mutation"
         self.assertNotEqual(
             packets[0]["source_messages"][0]["content_parts"][0]["text"],
@@ -93,7 +110,7 @@ class V05RetrievalConformanceTests(unittest.TestCase):
     def test_adjudication_requires_distinct_reviews_with_identical_bindings(self) -> None:
         packet = next(
             item for item in build_retrieval_review_packets(FIXTURE_ROOT)
-            if item["case_id"] == "unknown-time-001" and item["reviewer_slot"] == "reviewer_a"
+            if item["case_id"] == "retrieval-003" and item["reviewer_slot"] == "reviewer_a"
         )
         binding = packet["fixture_binding"]
         abstain = {
@@ -108,7 +125,7 @@ class V05RetrievalConformanceTests(unittest.TestCase):
             "judgment_id": "judgment-a",
             "reviewer_slot": "reviewer_a",
             "reviewer_id": "actor_a",
-            "case_id": "unknown-time-001",
+            "case_id": packet["case_id"],
             "fixture_binding": binding,
             "decision": abstain,
         }
@@ -163,7 +180,7 @@ class V05RetrievalConformanceTests(unittest.TestCase):
     def test_answered_adjudication_binds_evidence_and_answer_to_packet(self) -> None:
         packet = next(
             item for item in build_retrieval_review_packets(FIXTURE_ROOT)
-            if item["case_id"] == "supported-001" and item["reviewer_slot"] == "reviewer_a"
+            if item["case_id"] == "retrieval-001" and item["reviewer_slot"] == "reviewer_a"
         )
         message = packet["source_messages"][0]
         part = message["content_parts"][0]
