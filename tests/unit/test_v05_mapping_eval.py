@@ -349,7 +349,6 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertGreater(candidate.lexical_overlap_score, 0)
         self.assertEqual(candidate.coverage_gap_reason, "support_unvalidated")
         self.assertIs(candidate.disposition, MappingDisposition.UNVALIDATED)
-        self.assertIs(candidate.disposition, MappingDisposition.UNVALIDATED)
         self.assertTrue(candidate.display_abstained)
 
     def test_unmatched_claim_uses_canonical_fallback_and_abstains_from_display(self) -> None:
@@ -402,7 +401,6 @@ class V05MappingEvalTests(unittest.TestCase):
         self.assertEqual(first, replay)
         self.assertEqual(first.concept_id, "synthetic:alpha")
         self.assertEqual(first.coverage_gap_reason, "ambiguous_top_candidate")
-        self.assertIs(first.disposition, MappingDisposition.UNVALIDATED)
         self.assertIs(first.disposition, MappingDisposition.UNVALIDATED)
         self.assertEqual(first.rationale, "deterministic_tie_break_after_equal_rank")
         self.assertTrue(first.display_abstained)
