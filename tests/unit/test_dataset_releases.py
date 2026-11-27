@@ -8,12 +8,14 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from eidos.dataset.contracts import ANNOTATION_SCHEMA_VERSION
 from eidos.dataset.releases import (
     CONFIG_RELATIVE_PATH,
     GUIDELINE_RELATIVE_PATH,
     MANIFEST_RELATIVE_PATH,
+    REVOCATION_DIRECTORY,
     REGISTRY_RELATIVE_PATH,
     DatasetReleaseError,
     load_dataset_release,
@@ -133,6 +135,64 @@ class DatasetReleaseTests(unittest.TestCase):
         with self.assertRaises(DatasetReleaseError) as error:
             self.load()
         self.assertEqual(error.exception.code, "SOURCE_CHECKSUM_MISMATCH")
+
+    def test_matching_revocation_tombstone_blocks_before_source_read(self) -> None:
+        self.write_manifest(self.manifest())
+        manifest_sha256 = hashlib.sha256(self.manifest_path.read_bytes()).hexdigest()
+        release_id = str(self.manifest()["release_id"])
+        revocation_path = self.root / REVOCATION_DIRECTORY / (
+            f"{release_id}-{manifest_sha256}.json"
+        )
+        revocation_path.parent.mkdir(parents=True)
+        revocation_path.write_text(json.dumps({
+            "tombstone_version": 1,
+            "release_id": self.manifest()["release_id"],
+            "manifest_sha256": manifest_sha256,
+            "revoked_at": "2026-11-27T00:00:00Z",
+            "reason_code": "rights_withdrawn",
+        }), encoding="utf-8")
+
+        original_read_bytes = Path.read_bytes
+        bytes_read: list[Path] = []
+
+        def track_read(path: Path) -> bytes:
+            bytes_read.append(path)
+            return original_read_bytes(path)
+
+        with patch.object(Path, "read_bytes", track_read):
+            with self.assertRaises(DatasetReleaseError) as error:
+                self.load()
+        self.assertEqual(error.exception.code, "RELEASE_REVOKED")
+        self.assertNotIn(self.source_path, bytes_read)
+        self.assertNotIn(self.config_path, bytes_read)
+        self.assertNotIn(self.registry_path, bytes_read)
+        self.assertNotIn(self.guideline_path, bytes_read)
+
+    def test_invalid_matching_revocation_tombstone_fails_closed(self) -> None:
+        self.write_manifest(self.manifest())
+        manifest_sha256 = hashlib.sha256(self.manifest_path.read_bytes()).hexdigest()
+        release_id = str(self.manifest()["release_id"])
+        revocation_path = self.root / REVOCATION_DIRECTORY / (
+            f"{release_id}-{manifest_sha256}.json"
+        )
+        revocation_path.parent.mkdir(parents=True)
+        revocation_path.write_text("{}", encoding="utf-8")
+
+        with self.assertRaises(DatasetReleaseError) as error:
+            self.load()
+        self.assertEqual(error.exception.code, "REVOCATION_TOMBSTONE_INVALID")
+
+    def test_symlinked_revocation_directory_fails_closed(self) -> None:
+        self.write_manifest(self.manifest())
+        outside = self.root / "outside-revocations"
+        outside.mkdir()
+        revocation_path = self.root / REVOCATION_DIRECTORY
+        revocation_path.parent.mkdir(parents=True, exist_ok=True)
+        revocation_path.symlink_to(outside, target_is_directory=True)
+
+        with self.assertRaises(DatasetReleaseError) as error:
+            self.load()
+        self.assertEqual(error.exception.code, "REVOCATION_PATH_UNSAFE")
 
     def test_rejects_legacy_m4_source_path_or_schema(self) -> None:
         manifest = self.manifest()

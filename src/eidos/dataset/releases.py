@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
 import re
+import stat
 from types import MappingProxyType
 from typing import Any
 
@@ -44,6 +46,7 @@ _CORE_FIELDS = frozenset({
 _SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
 _ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\Z")
 _CODE_REVISION_PATTERN = re.compile(r"[0-9a-f]{7,64}\Z")
+REVOCATION_DIRECTORY = Path("evals/fixtures/v05/revocations")
 
 
 class DatasetReleaseError(ValueError):
@@ -125,6 +128,8 @@ def load_dataset_release(
         raise DatasetReleaseError("MANIFEST_SCHEMA_INVALID")
 
     rights = validate_source_rights(manifest, requested_purpose=requested_purpose)
+    manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+    _reject_revoked_release(root, rights.release_id, manifest_sha256)
     if not _CORE_FIELDS.issubset(manifest) or set(manifest) != _MANIFEST_FIELDS:
         raise DatasetReleaseError("MANIFEST_SCHEMA_INVALID")
     if manifest["manifest_version"] != 1 or isinstance(manifest["manifest_version"], bool):
@@ -176,7 +181,6 @@ def load_dataset_release(
     if actual_source_sha256 != rights.source_sha256:
         raise DatasetReleaseError("SOURCE_CHECKSUM_MISMATCH")
 
-    manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
     release_key = hashlib.sha256(_canonical_json({
         "release_id": rights.release_id,
         "source_id": rights.source_id,
@@ -208,6 +212,69 @@ def load_dataset_release(
         rights=rights,
         manifest=MappingProxyType(dict(manifest)),
     )
+
+
+def _reject_revoked_release(root: Path, release_id: str, manifest_sha256: str) -> None:
+    """Fail closed on the immutable tombstone for this exact manifest."""
+    filename = f"{release_id}-{manifest_sha256}.json"
+    relative_path = REVOCATION_DIRECTORY / filename
+    candidate = root / relative_path
+    try:
+        parent = root
+        for component in REVOCATION_DIRECTORY.parts:
+            parent = parent / component
+            parent_mode = _lstat_mode_or_missing(parent)
+            if parent_mode is None:
+                return
+            if stat.S_ISLNK(parent_mode) or not stat.S_ISDIR(parent_mode):
+                raise DatasetReleaseError("REVOCATION_PATH_UNSAFE")
+        candidate_mode = _lstat_mode_or_missing(candidate)
+        if candidate_mode is None:
+            return
+        if stat.S_ISLNK(candidate_mode) or not stat.S_ISREG(candidate_mode):
+            raise DatasetReleaseError("REVOCATION_PATH_UNSAFE")
+        if candidate.resolve(strict=True) != candidate.absolute():
+            raise DatasetReleaseError("REVOCATION_PATH_UNSAFE")
+        if candidate.resolve(strict=True).relative_to(root) != relative_path:
+            raise DatasetReleaseError("REVOCATION_PATH_UNSAFE")
+        tombstone_bytes = candidate.read_bytes()
+    except DatasetReleaseError:
+        raise
+    except (OSError, RuntimeError, ValueError):
+        raise DatasetReleaseError("REVOCATION_TOMBSTONE_INVALID") from None
+    try:
+        tombstone = _decode_manifest(tombstone_bytes)
+    except DatasetReleaseError:
+        raise DatasetReleaseError("REVOCATION_TOMBSTONE_INVALID") from None
+    expected_fields = {
+        "tombstone_version", "release_id", "manifest_sha256", "revoked_at", "reason_code",
+    }
+    if (
+        not isinstance(tombstone, dict)
+        or set(tombstone) != expected_fields
+        or not isinstance(tombstone.get("tombstone_version"), int)
+        or tombstone.get("tombstone_version") != 1
+        or isinstance(tombstone.get("tombstone_version"), bool)
+        or tombstone.get("release_id") != release_id
+        or tombstone.get("manifest_sha256") != manifest_sha256
+        or not isinstance(tombstone.get("revoked_at"), str)
+        or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", tombstone["revoked_at"])
+        or not isinstance(tombstone.get("reason_code"), str)
+        or not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", tombstone["reason_code"])
+    ):
+        raise DatasetReleaseError("REVOCATION_TOMBSTONE_INVALID")
+    try:
+        datetime.strptime(tombstone["revoked_at"], "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        raise DatasetReleaseError("REVOCATION_TOMBSTONE_INVALID") from None
+    raise DatasetReleaseError("RELEASE_REVOKED")
+
+
+def _lstat_mode_or_missing(path: Path) -> int | None:
+    try:
+        return path.lstat().st_mode
+    except FileNotFoundError:
+        return None
 
 
 def _resolve_manifest_path(manifest_path: Path, repository_root: Path) -> tuple[Path, Path]:
