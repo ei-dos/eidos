@@ -8,9 +8,11 @@ import hashlib
 import json
 from typing import Literal
 
+from eidos.dataset.contracts import SourceLocator
 from eidos.retrieval.v06_corpus import (
     CORPUS_RECORD_SCHEMA_VERSION,
     CorpusRecord,
+    CorpusSourceSpan,
 )
 
 
@@ -70,13 +72,43 @@ class CorpusManifestRebuild:
 def _entry(record: CorpusRecord) -> CorpusManifestEntry:
     if not isinstance(record, CorpusRecord):
         raise CorpusManifestError("CORPUS_RECORD_REQUIRED")
+    if not _nonempty_utf8(record.corpus_record_id):
+        raise CorpusManifestError("CORPUS_RECORD_ID_INVALID")
     if (
         record.schema_version != CORPUS_RECORD_SCHEMA_VERSION
         or record.candidate_status != "synthetic_conditional"
+        or not isinstance(record.source_time_status, str)
         or record.source_time_status not in {"provided", "unknown"}
-        or (record.source_time_status == "unknown") != (record.source_locator.source_time is None)
     ):
         raise CorpusManifestError("CORPUS_RECORD_NOT_CONDITIONAL_SYNTHETIC")
+    if not isinstance(record.source_locator, SourceLocator):
+        raise CorpusManifestError("CORPUS_LOCATOR_INVALID")
+
+    locator = record.source_locator
+    if any(
+        not _nonempty_utf8(value)
+        for value in (
+            locator.source_record_id,
+            locator.conversation_group_id,
+            locator.message_id,
+            locator.content_part_id,
+            locator.role,
+        )
+    ):
+        raise CorpusManifestError("CORPUS_LOCATOR_INVALID")
+    if (
+        not isinstance(locator.message_ordinal, int)
+        or isinstance(locator.message_ordinal, bool)
+        or locator.message_ordinal < 0
+        or (locator.source_time is not None and not _utf8_string(locator.source_time))
+    ):
+        raise CorpusManifestError("CORPUS_LOCATOR_INVALID")
+    if (record.source_time_status == "unknown") != (locator.source_time is None):
+        raise CorpusManifestError("CORPUS_RECORD_NOT_CONDITIONAL_SYNTHETIC")
+    if not _utf8_string(record.text):
+        raise CorpusManifestError("CORPUS_SOURCE_TEXT_INVALID")
+    if not isinstance(record.source_span, CorpusSourceSpan):
+        raise CorpusManifestError("CORPUS_SOURCE_SPAN_INVALID")
 
     source_text_bytes = record.text.encode("utf-8")
     source_text_sha256 = hashlib.sha256(source_text_bytes).hexdigest()
@@ -94,7 +126,6 @@ def _entry(record: CorpusRecord) -> CorpusManifestEntry:
         raise CorpusManifestError("CORPUS_SOURCE_SPAN_INVALID")
     span_text = record.text[span.start_offset:span.end_offset]
     source_span_sha256 = hashlib.sha256(span_text.encode("utf-8")).hexdigest()
-    locator = record.source_locator
     return CorpusManifestEntry(
         corpus_record_id=record.corpus_record_id,
         corpus_record_schema_version=record.schema_version,
@@ -112,6 +143,20 @@ def _entry(record: CorpusRecord) -> CorpusManifestEntry:
         source_text_sha256=source_text_sha256,
         source_span_sha256=source_span_sha256,
     )
+
+
+def _utf8_string(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _nonempty_utf8(value: object) -> bool:
+    return _utf8_string(value) and bool(value)
 
 
 def _entry_payload(entry: CorpusManifestEntry) -> dict[str, object]:
@@ -147,7 +192,9 @@ def build_synthetic_corpus_manifest(
     """
     try:
         entries = tuple(_entry(record) for record in records)
-    except TypeError:
+    except CorpusManifestError:
+        raise
+    except (AttributeError, TypeError, UnicodeError):
         raise CorpusManifestError("CORPUS_RECORDS_INVALID") from None
     if not entries:
         raise CorpusManifestError("CORPUS_RECORDS_REQUIRED")
