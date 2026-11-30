@@ -6,6 +6,38 @@
   "use strict";
 
   const SCENARIOS = new Set(["answered", "unsupported", "unknown_time", "conflict", "ambiguity"]);
+  const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+  const CANDIDATE_FIELDS = new Set([
+    "corpus_record_id",
+    "source_record_id",
+    "conversation_group_id",
+    "message_id",
+    "content_part_id",
+    "role",
+    "message_ordinal",
+    "start_offset",
+    "end_offset",
+    "exact_text",
+    "source_time",
+    "source_time_status",
+    "source_binding",
+    "corpus_record_provenance_status",
+    "semantic_support",
+  ]);
+
+  function hasExactFields(value, expected) {
+    return value && typeof value === "object" && !Array.isArray(value)
+      && Object.keys(value).length === expected.size
+      && Object.keys(value).every((key) => expected.has(key));
+  }
+
+  function isNonEmptyString(value) {
+    return typeof value === "string" && value.trim().length > 0;
+  }
+
+  function isSha256(value) {
+    return typeof value === "string" && SHA256_PATTERN.test(value);
+  }
 
   function validatePreviewData(data) {
     if (
@@ -21,36 +53,91 @@
     ) {
       throw new Error("SYNTHETIC_PREVIEW_PROVENANCE_INVALID");
     }
+    const sourceOrigin = data.source_origin;
+    const indexOrigin = data.index_origin;
+    if (
+      !isNonEmptyString(sourceOrigin.fixture_id)
+      || !isSha256(sourceOrigin.fixture_sha256)
+      || sourceOrigin.locator_derivation !== "fixture_id_used_for_source_and_single_conversation_group"
+      || sourceOrigin.source_time_status !== "unknown"
+      || !isNonEmptyString(indexOrigin.source_release_ref_id)
+      || indexOrigin.source_release_ref_id !== sourceOrigin.fixture_id
+      || !isNonEmptyString(indexOrigin.index_ref_id)
+      || !isNonEmptyString(indexOrigin.index_config_ref_id)
+      || !isSha256(indexOrigin.index_config_sha256)
+      || !isSha256(indexOrigin.corpus_manifest_sha256)
+      || !isSha256(indexOrigin.lineage_manifest_sha256)
+      || !isSha256(indexOrigin.manifest_sha256)
+      || !isNonEmptyString(indexOrigin.index_identity_id)
+    ) {
+      throw new Error("PREVIEW_ORIGIN_IDENTITY_INVALID");
+    }
     const candidateEnvelope = data.candidate_envelope;
     if (
-      candidateEnvelope?.status !== "candidate_evidence"
+      candidateEnvelope?.schema_version !== "eidos.v06.exact-term-candidate-envelope.v1"
+      || candidateEnvelope?.status !== "candidate_evidence"
+      || candidateEnvelope.lookup_scope !== "LOCAL_SYNTHETIC_BASELINE"
       || candidateEnvelope.semantic_support !== "NOT_EVALUATED"
       || candidateEnvelope.evaluation_status !== "NOT_EVALUATED"
       || candidateEnvelope.final_answer_produced !== false
       || !Array.isArray(candidateEnvelope.candidates)
       || candidateEnvelope.candidates.length !== 1
+      || candidateEnvelope.source_release_ref_id !== sourceOrigin.fixture_id
+      || candidateEnvelope.corpus_manifest_sha256 !== indexOrigin.corpus_manifest_sha256
+      || candidateEnvelope.lineage_manifest_sha256 !== indexOrigin.lineage_manifest_sha256
+      || candidateEnvelope.index_identity_id !== indexOrigin.index_identity_id
+      || candidateEnvelope.manifest_sha256 !== indexOrigin.manifest_sha256
     ) {
-      throw new Error("CANDIDATE_ENVELOPE_INVALID");
+      throw new Error("CANDIDATE_ENVELOPE_PROVENANCE_INVALID");
     }
     const candidate = candidateEnvelope.candidates[0];
+    if (!hasExactFields(candidate, CANDIDATE_FIELDS)) {
+      throw new Error("CANDIDATE_FIELDS_INVALID");
+    }
+    for (const field of [
+      "corpus_record_id",
+      "source_record_id",
+      "conversation_group_id",
+      "message_id",
+      "content_part_id",
+    ]) {
+      if (!isNonEmptyString(candidate[field])) {
+        throw new Error("CANDIDATE_LOCATOR_INVALID");
+      }
+    }
+    if (typeof candidate.exact_text !== "string" || typeof data.exact_phrase !== "string") {
+      throw new Error("CANDIDATE_SOURCE_TEXT_INVALID");
+    }
     const codePointLength = Array.from(candidate.exact_text).length;
     if (
-      candidate.source_binding !== "VERIFIED_AGAINST_PROVIDED_CORPUS_RECORD_BYTES"
+      candidate.source_record_id !== sourceOrigin.fixture_id
+      || candidate.conversation_group_id !== sourceOrigin.fixture_id
+      || !Number.isSafeInteger(candidate.message_ordinal)
+      || candidate.message_ordinal < 0
+      || candidate.source_binding !== "VERIFIED_AGAINST_PROVIDED_CORPUS_RECORD_BYTES"
       || candidate.corpus_record_provenance_status !== "CALLER_SUPPLIED_NOT_AUTHENTICATED"
       || candidate.role !== "user"
+      || candidate.semantic_support !== "NOT_EVALUATED"
       || candidate.source_time !== null
       || candidate.source_time_status !== "unknown"
       || candidate.exact_text !== data.exact_phrase
+      || !Number.isSafeInteger(candidate.start_offset)
+      || !Number.isSafeInteger(candidate.end_offset)
       || candidate.start_offset !== 0
       || candidate.end_offset !== codePointLength
     ) {
-      throw new Error("CANDIDATE_SOURCE_BOUNDARY_INVALID");
+      throw new Error("CANDIDATE_SOURCE_BINDING_INVALID");
     }
     if (
-      data.miss_envelope?.status !== "abstained"
+      data.miss_envelope?.schema_version !== "eidos.v06.exact-term-candidate-envelope.v1"
+      || data.miss_envelope?.status !== "abstained"
+      || data.miss_envelope.lookup_scope !== "LOCAL_SYNTHETIC_BASELINE"
       || data.miss_envelope.abstention_reason !== "NO_EXACT_HIT"
-      || data.miss_envelope.candidates.length !== 0
       || data.miss_envelope.semantic_support !== "NOT_EVALUATED"
+      || data.miss_envelope.evaluation_status !== "NOT_EVALUATED"
+      || data.miss_envelope.final_answer_produced !== false
+      || !Array.isArray(data.miss_envelope.candidates)
+      || data.miss_envelope.candidates.length !== 0
     ) {
       throw new Error("MISS_ENVELOPE_INVALID");
     }

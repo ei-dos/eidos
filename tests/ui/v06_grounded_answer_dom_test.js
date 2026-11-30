@@ -57,6 +57,27 @@ test("preview consumes adapter candidate evidence, not an M2 answer", () => {
   assert.deepEqual(Array.from(SCENARIOS), ["answered", "unsupported", "unknown_time", "conflict", "ambiguity"]);
 });
 
+test("preview rejects source locators that do not bind to the displayed fixture", () => {
+  const data = structuredClone(previewData);
+  data.candidate_envelope.candidates[0].source_record_id = "different-source";
+
+  assert.throws(() => validatePreviewData(data), /CANDIDATE_SOURCE_BINDING_INVALID/);
+});
+
+test("preview rejects candidate provenance that disagrees with index provenance", () => {
+  const data = structuredClone(previewData);
+  data.candidate_envelope.corpus_manifest_sha256 = "0".repeat(64);
+
+  assert.throws(() => validatePreviewData(data), /CANDIDATE_ENVELOPE_PROVENANCE_INVALID/);
+});
+
+test("preview rejects undeclared candidate fields before disclosure", () => {
+  const data = structuredClone(previewData);
+  data.candidate_envelope.candidates[0].raw_query = "unexpected content";
+
+  assert.throws(() => validatePreviewData(data), /CANDIDATE_FIELDS_INVALID/);
+});
+
 test("exact phrase candidate discloses exact source only after explicit open", () => {
   const document = createDocument();
   mount(document, {}, previewData);
