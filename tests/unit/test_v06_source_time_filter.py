@@ -13,6 +13,7 @@ from tests.unit.test_v06_synthetic_index import _record
 class StubStorage:
     def __init__(self, record: Any) -> None:
         self.record = record
+        self.source_import_ids: list[str] = []
         self.source_time_filters: list[str | None] = []
         self.filtered_overrides: dict[str, Any] = {}
         self.unfiltered_overrides: dict[str, Any] = {}
@@ -24,10 +25,12 @@ class StubStorage:
         _records: object,
         query: str,
         *,
+        source_import_id: str,
         source_record_id: str | None,
         message_id: str | None,
         source_time: str | None,
     ) -> dict[str, Any]:
+        self.source_import_ids.append(source_import_id)
         self.source_time_filters.append(source_time)
         record = self.record
         matches = []
@@ -105,6 +108,7 @@ class ExplicitSourceTimeFilterTests(unittest.TestCase):
             (record,),
             query=query,
             query_ref_id="synthetic-query",
+            source_import_id="0196f456-789a-7123-8123-456789abc001",
             filters={"source_time": source_time},
         )
         return result, storage
@@ -118,6 +122,23 @@ class ExplicitSourceTimeFilterTests(unittest.TestCase):
         self.assertEqual(result["candidates"], [])
         self.assertEqual(result["evaluation_status"], "NOT_EVALUATED")
         self.assertEqual(result["index_preparation_status"], "PREPARATION_ONLY")
+
+    def test_missing_import_id_fails_closed_without_storage_access(self) -> None:
+        class NoStorageAccess:
+            def __getattr__(self, _name: str) -> Any:
+                raise AssertionError("STORAGE_MUST_NOT_BE_ACCESSED")
+
+        result = retrieve_postgres_lexical_candidates(
+            NoStorageAccess(),
+            "synthetic-user",
+            "synthetic-index",
+            (_record(source_time=None),),
+            query="exact-term",
+            query_ref_id="synthetic-query",
+        )
+        self.assertEqual(result["status"], "abstained")
+        self.assertEqual(result["abstention_reason"], "SOURCE_IMPORT_BINDING_REQUIRED")
+        self.assertIsNone(result["identity"]["source_import_id"])
 
     def test_known_time_matching_explicit_filter_returns_candidate(self) -> None:
         source_time = "2026-03-01T12:00:00Z"

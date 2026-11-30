@@ -4171,14 +4171,16 @@ class CanonicalStorage:
         records: Sequence[Any],
         lineage_spec: Any,
         *,
+        source_import_bindings: Mapping[str, str] | None = None,
         delete_source_record_ids: Sequence[str] = (),
     ) -> dict[str, Any]:
         """Persist a conditional synthetic index snapshot and explicit source tombstones.
 
         This local storage primitive accepts only `CorpusRecord` inputs and
         persists hashes/locators, never source text or term strings. Deletion
-        tombstones are explicit inputs; this method is not wired to canonical
-        source-import deletion events and does not authorize retrieval.
+        tombstones are explicit inputs. Import bindings are never inferred from
+        locators or backfilled for legacy rows; callers must provide a complete
+        corpus-record-to-import mapping to make entries queryable.
         """
         from eidos.retrieval.v06_corpus import CorpusRecord
         from eidos.retrieval.v06_index_lifecycle import (
@@ -4198,6 +4200,14 @@ class CanonicalStorage:
             for source_id in delete_source_record_ids
         ):
             raise StorageValidationError("SYNTHETIC_INDEX_DELETE_IDS_INVALID")
+        record_ids = [record.corpus_record_id for record in records]
+        if not isinstance(source_import_bindings, Mapping):
+            raise StorageValidationError("SYNTHETIC_INDEX_IMPORT_BINDINGS_REQUIRED")
+        if set(source_import_bindings) != set(record_ids) or len(record_ids) != len(set(record_ids)):
+            raise StorageValidationError("SYNTHETIC_INDEX_IMPORT_BINDINGS_INCOMPLETE")
+        for source_import_id in source_import_bindings.values():
+            _record_id({"source_import_id": source_import_id}, "source_import_id")
+
 
         with self._transaction(user_id) as connection:
             new_tombstone_count = 0
@@ -4355,6 +4365,82 @@ class CanonicalStorage:
                        ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                     expected_entries,
                 )
+            if source_import_bindings is not None:
+                import_ids = sorted(set(source_import_bindings.values()))
+                for source_import_id in import_ids:
+                    import_row = connection.execute(
+                        """SELECT status, consent_status, retention_due_at > statement_timestamp()
+                           FROM source_imports WHERE user_id = %s AND source_import_id = %s
+                           FOR UPDATE""",
+                        (user_id, source_import_id),
+                    ).fetchone()
+                    if (
+                        import_row is None
+                        or import_row[0] not in {"completed", "completed_with_errors"}
+                        or import_row[1] != "verified"
+                        or not import_row[2]
+                    ):
+                        raise RecordNotFound("SYNTHETIC_INDEX_SOURCE_IMPORT_NOT_ELIGIBLE")
+                stored_record_ids = {entry[3] for entry in expected_entries}
+                for record in records:
+                    if record.corpus_record_id not in stored_record_ids:
+                        continue
+                    locator = record.source_locator
+                    source_import_id = source_import_bindings[record.corpus_record_id]
+                    canonical_match = connection.execute(
+                        """SELECT EXISTS (
+                             SELECT 1 FROM messages m
+                             JOIN message_content_parts p
+                               ON p.user_id = m.user_id AND p.message_id = m.message_id
+                             WHERE m.user_id = %s AND m.source_import_id = %s
+                               AND m.source_message_id = %s AND m.role = %s
+                               AND p.content_part_id::text = %s AND p.part_type = 'text'
+                               AND p.payload ->> 'text' = %s
+                           )""",
+                        (user_id, source_import_id, locator.message_id, locator.role,
+                         locator.content_part_id, record.text),
+                    ).fetchone()[0]
+                    if not canonical_match:
+                        raise RecordConflict("SYNTHETIC_INDEX_CANONICAL_MESSAGE_BINDING_MISMATCH")
+
+                    sidecars = connection.execute(
+                        """SELECT status, raw_timestamp FROM message_source_time_sidecars
+                           WHERE user_id = %s AND source_import_id = %s
+                             AND message_id = (
+                               SELECT message_id FROM messages
+                               WHERE user_id = %s AND source_import_id = %s
+                                 AND source_message_id = %s AND role = %s
+                             )""",
+                        (user_id, source_import_id, user_id, source_import_id,
+                         locator.message_id, locator.role),
+                    ).fetchall()
+                    if record.source_time_status == "unknown":
+                        if locator.source_time is not None or any(row[0] == "present" for row in sidecars):
+                            raise RecordConflict("SYNTHETIC_INDEX_SOURCE_TIME_BINDING_MISMATCH")
+                    elif (
+                        locator.source_time is None
+                        or not sidecars
+                        or any(row[0] != "present" or row[1] != locator.source_time for row in sidecars)
+                    ):
+                        raise RecordConflict("SYNTHETIC_INDEX_SOURCE_TIME_BINDING_MISMATCH")
+
+                    connection.execute(
+                        """INSERT INTO v06_synthetic_index_import_bindings
+                           (user_id, source_import_id, index_identity_id, corpus_record_id,
+                            source_record_id, binding_version)
+                           VALUES (%s,%s,%s,%s,%s,1) ON CONFLICT DO NOTHING""",
+                        (user_id, source_import_id, identity, record.corpus_record_id,
+                         locator.source_record_id),
+                    )
+                    stored_binding = connection.execute(
+                        """SELECT source_record_id, binding_version
+                           FROM v06_synthetic_index_import_bindings
+                           WHERE user_id = %s AND source_import_id = %s
+                             AND index_identity_id = %s AND corpus_record_id = %s""",
+                        (user_id, source_import_id, identity, record.corpus_record_id),
+                    ).fetchone()
+                    if stored_binding != (locator.source_record_id, 1):
+                        raise RecordConflict("SYNTHETIC_INDEX_IMPORT_BINDING_CONFLICT")
             return {
                 "state": "stored",
                 "active_index_identity_id": identity,
@@ -4366,12 +4452,14 @@ class CanonicalStorage:
             }
 
     def get_v06_synthetic_index_snapshot(
-        self, user_id: str, index_ref_id: str
+        self, user_id: str, index_ref_id: str, *, source_import_id: str | None = None
     ) -> dict[str, Any] | None:
-        """Read active synthetic index metadata and exact source locators only."""
+        """Read active index metadata and entries bound to one eligible import."""
         _require_user(user_id)
         if not isinstance(index_ref_id, str) or not index_ref_id:
             raise StorageValidationError("SYNTHETIC_INDEX_REF_REQUIRED")
+        if source_import_id is not None:
+            _record_id({"source_import_id": source_import_id}, "source_import_id")
         with self._transaction(user_id) as connection:
             generation = connection.execute(
                 """SELECT index_identity_id, index_identity_sha256, manifest_sha256,
@@ -4384,15 +4472,34 @@ class CanonicalStorage:
             ).fetchone()
             if generation is None:
                 return None
-            rows = connection.execute(
-                """SELECT term_sha256, corpus_record_id, source_record_id,
-                          conversation_group_id, message_id, content_part_id, role,
-                          message_ordinal, start_offset, end_offset, source_text_sha256,
-                          span_sha256, source_time, source_time_status
-                   FROM v06_synthetic_index_entries
-                   WHERE user_id = %s AND index_identity_id = %s
-                   ORDER BY corpus_record_id""",
-                (user_id, generation[0]),
+            rows = [] if source_import_id is None else connection.execute(
+                """SELECT e.term_sha256, e.corpus_record_id, e.source_record_id,
+                          e.conversation_group_id, e.message_id, e.content_part_id, e.role,
+                          e.message_ordinal, e.start_offset, e.end_offset, e.source_text_sha256,
+                          e.span_sha256, e.source_time, e.source_time_status
+                   FROM v06_synthetic_index_entries e
+                   JOIN v06_synthetic_index_import_bindings b
+                     ON b.user_id = e.user_id AND b.index_identity_id = e.index_identity_id
+                    AND b.corpus_record_id = e.corpus_record_id AND b.source_record_id = e.source_record_id
+                    AND b.source_import_id = %s
+                   JOIN source_imports i
+                     ON i.user_id = b.user_id AND i.source_import_id = b.source_import_id
+                   JOIN messages m
+                     ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
+                    AND m.source_message_id = e.message_id AND m.role = e.role
+                   JOIN message_content_parts p
+                     ON p.user_id = m.user_id AND p.message_id = m.message_id
+                    AND p.content_part_id::text = e.content_part_id AND p.part_type = 'text'
+                   WHERE e.user_id = %s AND e.index_identity_id = %s
+                     AND i.status IN ('completed', 'completed_with_errors')
+                     AND i.consent_status = 'verified'
+                     AND i.retention_due_at > statement_timestamp()
+                     AND NOT EXISTS (
+                       SELECT 1 FROM v06_synthetic_index_source_tombstones t
+                       WHERE t.user_id = e.user_id AND t.source_record_id = e.source_record_id
+                     )
+                   ORDER BY e.corpus_record_id""",
+                (source_import_id, user_id, generation[0]),
             ).fetchall()
             return {
                 "index_identity_id": generation[0],
@@ -4432,6 +4539,8 @@ class CanonicalStorage:
         user_id: str,
         index_ref_id: str,
         exact_term: str,
+        *,
+        source_import_id: str | None = None,
     ) -> dict[str, Any]:
         """Return every active synthetic posting for one exact supplied subspan.
 
@@ -4444,6 +4553,18 @@ class CanonicalStorage:
             raise StorageValidationError("SYNTHETIC_INDEX_REF_REQUIRED")
         if not isinstance(exact_term, str):
             raise StorageValidationError("SYNTHETIC_INDEX_EXACT_TERM_REQUIRED")
+        if source_import_id is None:
+            return {
+                "lookup_status": "ABSTAIN",
+                "abstention_reason": "SOURCE_IMPORT_BINDING_REQUIRED",
+                "index_identity_id": None,
+                "index_preparation_status": "PREPARATION_ONLY",
+                "lookup_scope": "LOCAL_SYNTHETIC_BASELINE",
+                "evaluation_status": "NOT_EVALUATED",
+                "source_release_ref_id": None,
+                "matches": [],
+            }
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
         term_sha256 = hashlib.sha256(exact_term.encode("utf-8")).hexdigest()
         with self._transaction(user_id) as connection:
             generation = connection.execute(
@@ -4476,9 +4597,28 @@ class CanonicalStorage:
                           e.source_text_sha256, e.span_sha256,
                           e.source_time, e.source_time_status
                    FROM v06_synthetic_index_entries e
+                   JOIN v06_synthetic_index_import_bindings b
+                     ON b.user_id = e.user_id
+                    AND b.index_identity_id = e.index_identity_id
+                    AND b.corpus_record_id = e.corpus_record_id
+                    AND b.source_import_id = %s
+                    AND b.source_record_id = e.source_record_id
+                   JOIN source_imports i
+                     ON i.user_id = b.user_id AND i.source_import_id = b.source_import_id
+                   JOIN messages m
+                     ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
+                    AND m.source_message_id = e.message_id AND m.role = e.role
+                   JOIN message_content_parts p
+                     ON p.user_id = m.user_id AND p.message_id = m.message_id
+                    AND p.content_part_id::text = e.content_part_id AND p.part_type = 'text'
                    WHERE e.user_id = %s AND e.index_identity_id = %s
                      AND e.term_sha256 = %s
                      AND e.span_sha256 = %s
+                     AND substring(p.payload ->> 'text' FROM e.start_offset + 1
+                                   FOR e.end_offset - e.start_offset) = %s
+                     AND i.status IN ('completed', 'completed_with_errors')
+                     AND i.consent_status = 'verified'
+                     AND i.retention_due_at > statement_timestamp()
                      AND NOT EXISTS (
                          SELECT 1 FROM v06_synthetic_index_source_tombstones t
                          WHERE t.user_id = e.user_id
@@ -4487,7 +4627,7 @@ class CanonicalStorage:
                    ORDER BY e.source_record_id, e.conversation_group_id,
                             e.message_ordinal, e.start_offset, e.end_offset,
                             e.corpus_record_id""",
-                (user_id, generation[0], term_sha256, term_sha256),
+                (source_import_id, user_id, generation[0], term_sha256, term_sha256, exact_term),
             ).fetchall()
             matches = [
                 {
@@ -4529,6 +4669,7 @@ class CanonicalStorage:
         records: Sequence[Any],
         query: str,
         *,
+        source_import_id: str | None = None,
         source_record_id: str | None = None,
         message_id: str | None = None,
         source_time: str | None = None,
@@ -4551,6 +4692,19 @@ class CanonicalStorage:
             raise StorageValidationError("SYNTHETIC_INDEX_REF_REQUIRED")
         if not isinstance(query, str):
             raise StorageValidationError("SYNTHETIC_LEXICAL_QUERY_REQUIRED")
+        if source_import_id is None:
+            return {
+                "lookup_status": "ABSTAIN",
+                "abstention_reason": "SOURCE_IMPORT_BINDING_REQUIRED",
+                "index_identity_id": None,
+                "index_preparation_status": "PREPARATION_ONLY",
+                "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
+                "evaluation_status": "NOT_EVALUATED",
+                "source_release_ref_id": None,
+                "matches": [],
+                "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+            }
+        _record_id({"source_import_id": source_import_id}, "source_import_id")
         for value, code in (
             (source_record_id, "SYNTHETIC_SOURCE_FILTER_INVALID"),
             (message_id, "SYNTHETIC_MESSAGE_FILTER_INVALID"),
@@ -4569,23 +4723,6 @@ class CanonicalStorage:
             corpus_manifest = build_synthetic_corpus_manifest(records)
         except CorpusManifestError:
             raise StorageValidationError("SYNTHETIC_INDEX_CORPUS_RECORDS_INVALID") from None
-        source_record_ids = {
-            record.source_locator.source_record_id for record in records
-        }
-        if len(source_record_ids) != 1:
-            return {
-                "lookup_status": "ABSTAIN",
-                "abstention_reason": "MULTIPLE_SOURCE_IMPORTS",
-                "index_identity_id": None,
-                "index_preparation_status": "PREPARATION_ONLY",
-                "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
-                "evaluation_status": "NOT_EVALUATED",
-                "source_release_ref_id": None,
-                "corpus_manifest_sha256": corpus_manifest.sha256,
-                "matches": [],
-                "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
-            }
-
         with self._transaction(user_id) as connection:
             generation = connection.execute(
                 """SELECT index_identity_id, preparation_status,
@@ -4706,6 +4843,20 @@ class CanonicalStorage:
                  AND e.span_sha256 = s.span_sha256
                  AND e.source_time IS NOT DISTINCT FROM s.source_time
                  AND e.source_time_status = s.source_time_status
+                JOIN v06_synthetic_index_import_bindings b
+                  ON b.user_id = e.user_id
+                 AND b.index_identity_id = e.index_identity_id
+                 AND b.corpus_record_id = e.corpus_record_id
+                 AND b.source_record_id = e.source_record_id
+                 AND b.source_import_id = %s
+                JOIN source_imports i
+                  ON i.user_id = b.user_id AND i.source_import_id = b.source_import_id
+                JOIN messages m
+                  ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
+                 AND m.source_message_id = e.message_id AND m.role = e.role
+                JOIN message_content_parts p
+                  ON p.user_id = m.user_id AND p.message_id = m.message_id
+                 AND p.content_part_id::text = e.content_part_id AND p.part_type = 'text'
                 JOIN v06_synthetic_index_generations g
                   ON g.user_id = e.user_id
                  AND g.index_identity_id = e.index_identity_id
@@ -4715,6 +4866,10 @@ class CanonicalStorage:
                  AND g.preparation_status = 'PREPARATION_ONLY'
                  AND g.runnable = false
                 WHERE s.role = 'user'
+                  AND i.status IN ('completed', 'completed_with_errors')
+                  AND i.consent_status = 'verified'
+                  AND i.retention_due_at > statement_timestamp()
+                  AND p.payload ->> 'text' = s.source_text
                   AND to_tsvector(
                       'simple',
                       substring(s.source_text FROM s.start_offset + 1 FOR s.end_offset - s.start_offset)
@@ -4733,6 +4888,7 @@ class CanonicalStorage:
             params = [
                 *rows,
                 user_id,
+                source_import_id,
                 index_ref_id,
                 query,
                 source_record_id,

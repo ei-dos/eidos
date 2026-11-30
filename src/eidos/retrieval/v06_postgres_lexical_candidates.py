@@ -44,6 +44,7 @@ def retrieve_postgres_lexical_candidates(
     *,
     query: str,
     query_ref_id: str,
+    source_import_id: str | None = None,
     filters: Mapping[str, str] | None = None,
     requires_source_time: bool = False,
 ) -> dict[str, Any]:
@@ -58,6 +59,13 @@ def retrieve_postgres_lexical_candidates(
         raise TypeError("LEXICAL_QUERY_MUST_BE_STRING")
     if not isinstance(query_ref_id, str) or not query_ref_id.strip():
         raise ValueError("LEXICAL_QUERY_REFERENCE_REQUIRED")
+    if source_import_id is None:
+        return _abstained(
+            "SOURCE_IMPORT_BINDING_REQUIRED", query, query_ref_id, index_ref_id,
+            {}, None,
+        )
+    if not isinstance(source_import_id, str) or not source_import_id.strip():
+        raise ValueError("SOURCE_IMPORT_ID_INVALID")
     if not isinstance(requires_source_time, bool):
         raise TypeError("SOURCE_TIME_REQUIREMENT_MUST_BE_BOOLEAN")
     if not isinstance(records, Sequence) or isinstance(records, (str, bytes, bytearray)):
@@ -70,19 +78,11 @@ def retrieve_postgres_lexical_candidates(
         raise TypeError("LEXICAL_FILTERS_MUST_BE_MAPPING")
     if set(filters) - _SUPPORTED_FILTERS:
         return _abstained(
-            "UNSUPPORTED_FILTER", query, query_ref_id, index_ref_id, filters, None
+            "UNSUPPORTED_FILTER", query, query_ref_id, index_ref_id, filters, None,
+            source_import_id=source_import_id,
         )
     if any(not isinstance(value, str) or not value for value in filters.values()):
         raise ValueError("LEXICAL_FILTER_VALUE_INVALID")
-    source_record_ids = {
-        record.source_locator.source_record_id for record in records
-    }
-    if len(source_record_ids) != 1:
-        return _abstained(
-            "MULTIPLE_SOURCE_IMPORTS", query, query_ref_id, index_ref_id,
-            filters, None,
-        )
-
     query_sha256 = hashlib.sha256(query.encode("utf-8")).hexdigest()
     filter_payload = dict(sorted(filters.items()))
     filter_sha256 = _sha256_json(filter_payload)
@@ -91,6 +91,7 @@ def retrieve_postgres_lexical_candidates(
         index_ref_id,
         records,
         query,
+        source_import_id=source_import_id,
         source_record_id=filters.get("source_record_id"),
         message_id=filters.get("message_id"),
         source_time=filters.get("source_time"),
@@ -99,6 +100,7 @@ def retrieve_postgres_lexical_candidates(
         query_ref_id=query_ref_id,
         query_sha256=query_sha256,
         index_ref_id=index_ref_id,
+        source_import_id=source_import_id,
         index_identity_id=lookup.get("index_identity_id"),
         index_config_ref_id=lookup.get("index_config_ref_id"),
         index_manifest_sha256=lookup.get("manifest_sha256"),
@@ -118,6 +120,7 @@ def retrieve_postgres_lexical_candidates(
                 user_id,
                 index_ref_id,
                 records,
+                source_import_id,
                 query,
                 filters,
                 lookup,
@@ -133,6 +136,7 @@ def retrieve_postgres_lexical_candidates(
                 lookup,
                 identity=identity,
                 requires_source_time=requires_source_time,
+                source_import_id=source_import_id,
             )
         return _abstained(
             lookup.get("abstention_reason", "SOURCE_BINDING_FAILED"),
@@ -143,6 +147,7 @@ def retrieve_postgres_lexical_candidates(
             lookup,
             identity=identity,
             requires_source_time=requires_source_time,
+            source_import_id=source_import_id,
         )
     if (
         lookup.get("lookup_status") != "LEXICAL_HIT"
@@ -156,6 +161,7 @@ def retrieve_postgres_lexical_candidates(
         return _abstained(
             "SOURCE_BINDING_FAILED", query, query_ref_id, index_ref_id, filters,
             lookup, identity=identity, requires_source_time=requires_source_time,
+            source_import_id=source_import_id,
         )
 
     bound = _bind_matches(lookup["matches"], records)
@@ -163,6 +169,7 @@ def retrieve_postgres_lexical_candidates(
         return _abstained(
             "SOURCE_BINDING_FAILED", query, query_ref_id, index_ref_id, filters,
             lookup, identity=identity, requires_source_time=requires_source_time,
+            source_import_id=source_import_id,
         )
     if requires_source_time and any(
         candidate["source_time_status"] == "unknown" for candidate in bound
@@ -170,6 +177,7 @@ def retrieve_postgres_lexical_candidates(
         return _abstained(
             "UNKNOWN_SOURCE_TIME", query, query_ref_id, index_ref_id, filters,
             lookup, identity=identity, requires_source_time=requires_source_time,
+            source_import_id=source_import_id,
         )
 
     return {
@@ -198,6 +206,7 @@ def _has_unknown_time_candidate(
     user_id: str,
     index_ref_id: str,
     records: Sequence[CorpusRecord],
+    source_import_id: str,
     query: str,
     filters: Mapping[str, str],
     filtered_lookup: Mapping[str, Any],
@@ -219,6 +228,7 @@ def _has_unknown_time_candidate(
         index_ref_id,
         records,
         query,
+        source_import_id=source_import_id,
         source_record_id=filters.get("source_record_id"),
         message_id=filters.get("message_id"),
         source_time=None,
@@ -349,6 +359,7 @@ def _abstained(
     *,
     identity: dict[str, Any] | None = None,
     requires_source_time: bool = False,
+    source_import_id: str | None = None,
 ) -> dict[str, Any]:
     query_sha256 = hashlib.sha256(query.encode("utf-8")).hexdigest()
     filter_sha256 = _sha256_json({str(key): value for key, value in sorted(filters.items())})
@@ -357,6 +368,7 @@ def _abstained(
             query_ref_id=query_ref_id,
             query_sha256=query_sha256,
             index_ref_id=index_ref_id,
+            source_import_id=source_import_id,
             index_identity_id=None if lookup is None else lookup.get("index_identity_id"),
             index_config_ref_id=None if lookup is None else lookup.get("index_config_ref_id"),
             index_manifest_sha256=None if lookup is None else lookup.get("manifest_sha256"),
@@ -393,6 +405,7 @@ def _identity(
     query_ref_id: str,
     query_sha256: str,
     index_ref_id: str,
+    source_import_id: str | None,
     index_identity_id: Any,
     index_config_ref_id: Any,
     index_manifest_sha256: Any,
@@ -413,6 +426,7 @@ def _identity(
         "index_identity_id": index_identity_id,
         "index_manifest_sha256": index_manifest_sha256,
         "index_ref_id": index_ref_id,
+        "source_import_id": source_import_id,
         "lineage_manifest_sha256": lineage_manifest_sha256,
         "query_ref_id": query_ref_id,
         "query_sha256": query_sha256,

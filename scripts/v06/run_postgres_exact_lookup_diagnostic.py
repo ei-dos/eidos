@@ -39,6 +39,7 @@ from eidos.retrieval.v06_index_lineage import IndexLineageSpec
 from eidos.retrieval.v06_run_manifest import RunManifestSpec, build_run_manifest
 from eidos.storage import CanonicalStorage
 from eidos.storage.migrations import apply_migrations
+from eidos.ingestion.synthetic_import_coordinator import _uuid7
 from scripts.v06.build_grounded_answer_preview_data import INDEX_CONFIG, SOURCE_PATH
 
 
@@ -183,10 +184,12 @@ def run_diagnostic(database_url: str, cluster_postmaster_pid: int) -> dict[str, 
     storage = CanonicalStorage(database_url)
     ephemeral_tenant_id = "v06-diagnostic-" + os.urandom(16).hex()
     try:
+        source_import_id = _seed_checked_in_import(database_url, ephemeral_tenant_id, records)
         store_result = storage.replace_v06_synthetic_index_snapshot(
             ephemeral_tenant_id,
             records,
             lineage_spec,
+            source_import_bindings={record.corpus_record_id: source_import_id for record in records},
         )
         if (
             store_result.get("state") != "stored"
@@ -214,6 +217,7 @@ def run_diagnostic(database_url: str, cluster_postmaster_pid: int) -> dict[str, 
                 ephemeral_tenant_id,
                 INDEX_REF_ID,
                 term,
+                source_import_id=source_import_id,
             )
             elapsed_ns = perf_counter_ns() - started_ns
             envelope = adapt_exact_term_lookup(term, lookup_result, records)
@@ -427,10 +431,64 @@ def _delete_ephemeral_tenant(database_url: str, tenant_id: str) -> None:
     with psycopg.connect(database_url) as connection:
         with connection.transaction():
             connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (tenant_id,))
+            connection.execute("DELETE FROM message_source_time_sidecars WHERE user_id = %s", (tenant_id,))
+            connection.execute("DELETE FROM message_content_parts WHERE user_id = %s", (tenant_id,))
+            connection.execute("DELETE FROM messages WHERE user_id = %s", (tenant_id,))
+            connection.execute("DELETE FROM source_imports WHERE user_id = %s", (tenant_id,))
             connection.execute(
                 "DELETE FROM tenant_lifecycle_controls WHERE user_id = %s",
                 (tenant_id,),
             )
+
+
+def _seed_checked_in_import(database_url: str, tenant_id: str, records: tuple[Any, ...]) -> str:
+    """Persist canonical rows for the checked-in synthetic fixture only."""
+    source_import_id = _uuid7()
+    consent_record_id = _uuid7()
+    with psycopg.connect(database_url) as connection:
+        with connection.transaction():
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (tenant_id,))
+            connection.execute(
+                "INSERT INTO tenant_lifecycle_controls (user_id) VALUES (%s) ON CONFLICT DO NOTHING",
+                (tenant_id,),
+            )
+            connection.execute(
+                """INSERT INTO source_imports (
+                     user_id, source_import_id, source_type, source_content_hash,
+                     consent_record_id, consent_version, consent_scope_ids, consent_status,
+                     status, observed_at, recorded_at, source_locator, parser_name,
+                     parser_version, failure_code, failure_code_present, schema_version
+                   ) VALUES (%s,%s,'synthetic_test',%s,%s,'test-v1','[]'::jsonb,'verified',
+                             'completed','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',
+                             'checked-in-synthetic-fixture','synthetic-test','1',NULL,true,'1')""",
+                (tenant_id, source_import_id, "sha256:raw-v1:" + "a" * 64, consent_record_id),
+            )
+            for record in records:
+                locator = record.source_locator
+                message_id = _uuid7()
+                connection.execute(
+                    """INSERT INTO messages (
+                         user_id, message_id, source_import_id, conversation_id,
+                         source_message_id, source_record_index, locator_parser_version,
+                         role, original_role, sequence, event_time, observed_at, recorded_at,
+                         parser_version, content_digest, provenance, schema_version
+                       ) VALUES (%s,%s,%s,%s,%s,%s,'synthetic-v1',%s,%s,%s,NULL,
+                                 '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',
+                                 'synthetic-v1',%s,'{}'::jsonb,'1')""",
+                    (tenant_id, message_id, source_import_id, locator.conversation_group_id,
+                     locator.message_id, locator.message_ordinal, locator.role, locator.role,
+                     locator.message_ordinal,
+                     "sha256:jcs-rfc8785-message-v1:" + hashlib.sha256(record.text.encode()).hexdigest()),
+                )
+                connection.execute(
+                    """INSERT INTO message_content_parts
+                       (user_id, message_id, content_part_id, ordinal, part_type, payload)
+                       VALUES (%s,%s,%s,0,'text',%s::jsonb)""",
+                    (tenant_id, message_id, locator.content_part_id, json.dumps({
+                        "content_part_id": locator.content_part_id, "type": "text", "text": record.text,
+                    })),
+                )
+    return source_import_id
 
 
 def _repository_commit() -> str:
