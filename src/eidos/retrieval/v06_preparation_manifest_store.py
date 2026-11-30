@@ -28,7 +28,12 @@ class V06PreparationManifestStoreError(ValueError):
 
 
 def write_preparation_manifest_artifact(path: PathLike, manifest: RunManifest) -> None:
-    """Atomically replace ``path`` with canonical preparation metadata bytes."""
+    """Create a canonical artifact, or accept exact-byte replay at ``path``.
+
+    Existing destinations are never overwritten. A differing, corrupt, or
+    noncanonical destination returns a conflict and must be resolved by the
+    caller; this API does not repair or remove existing files.
+    """
     try:
         payload = encode_run_manifest_artifact(manifest)
     except V06ManifestArtifactError:
@@ -40,13 +45,6 @@ def write_preparation_manifest_artifact(path: PathLike, manifest: RunManifest) -
     try:
         if not stat.S_ISDIR(parent.stat().st_mode):
             raise OSError("PARENT_NOT_DIRECTORY")
-        try:
-            existing_mode = target.lstat().st_mode
-        except FileNotFoundError:
-            existing_mode = None
-        if existing_mode is not None and not stat.S_ISREG(existing_mode):
-            raise OSError("TARGET_NOT_REGULAR_FILE")
-
         descriptor, temporary_path = tempfile.mkstemp(
             prefix=".v06-preparation-manifest-",
             suffix=".tmp",
@@ -56,15 +54,21 @@ def write_preparation_manifest_artifact(path: PathLike, manifest: RunManifest) -
             temporary_file.write(payload)
             temporary_file.flush()
             os.fsync(temporary_file.fileno())
-        os.replace(temporary_path, target)
-        temporary_path = None
-
-        directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
-        directory_descriptor = os.open(parent, directory_flags)
         try:
-            os.fsync(directory_descriptor)
-        finally:
-            os.close(directory_descriptor)
+            os.link(temporary_path, target)
+        except FileExistsError:
+            try:
+                existing_manifest = read_preparation_manifest_artifact(target)
+            except V06PreparationManifestStoreError:
+                raise V06PreparationManifestStoreError(
+                    "PREPARATION_MANIFEST_CONFLICT"
+                ) from None
+            if existing_manifest.canonical_bytes != payload:
+                raise V06PreparationManifestStoreError("PREPARATION_MANIFEST_CONFLICT")
+        else:
+            _fsync_directory(parent)
+    except V06PreparationManifestStoreError:
+        raise
     except (OSError, ValueError, TypeError):
         raise V06PreparationManifestStoreError("PREPARATION_MANIFEST_WRITE_FAILED") from None
     finally:
@@ -75,6 +79,15 @@ def write_preparation_manifest_artifact(path: PathLike, manifest: RunManifest) -
                 pass
             except OSError:
                 pass
+
+
+def _fsync_directory(directory: Path) -> None:
+    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    directory_descriptor = os.open(directory, directory_flags)
+    try:
+        os.fsync(directory_descriptor)
+    finally:
+        os.close(directory_descriptor)
 
 
 def read_preparation_manifest_artifact(path: PathLike) -> RunManifest:
