@@ -425,6 +425,17 @@ def _validate_parquet_content(
         if "connection" in locals():
             connection.close()
 
+    _validate_parquet_rows(rows, manifest, run_key, release_id, expected_types)
+
+
+def _validate_parquet_rows(
+    rows: list[tuple[object, ...]],
+    manifest: Mapping[str, object],
+    run_key: str,
+    release_id: str,
+    expected_types: Mapping[str, str],
+) -> None:
+    """Validate decoded rows against the pinned aggregate contract."""
     if len(rows) != manifest["row_count"]:
         raise ArtifactValidationError("PARQUET_ROW_COUNT_MISMATCH")
     keys: set[tuple[str, str, str]] = set()
