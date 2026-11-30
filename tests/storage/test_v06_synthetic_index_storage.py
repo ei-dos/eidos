@@ -250,6 +250,7 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
                 for record in records:
                     locator = record.source_locator
                     canonical_message_id = _uuid7()
+                    canonical_content_part_id = _uuid7()
                     connection.execute(
                         """INSERT INTO messages (
                              user_id, message_id, source_import_id, conversation_id,
@@ -268,9 +269,9 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
                         """INSERT INTO message_content_parts
                            (user_id, message_id, content_part_id, ordinal, part_type, payload)
                            VALUES (%s,%s,%s,0,'text',%s::jsonb)""",
-                        (user_id, canonical_message_id, locator.content_part_id,
+                        (user_id, canonical_message_id, canonical_content_part_id,
                          json.dumps({
-                             "content_part_id": locator.content_part_id,
+                             "content_part_id": canonical_content_part_id,
                              "type": "text", "text": record.text,
                          })),
                     )
@@ -611,13 +612,20 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
 
     def test_same_locator_reimport_is_distinct_and_deletion_fences_only_one_import(self) -> None:
         record_a = _record("stable-source-locator", "cooking")
+        record_a = replace(
+            record_a,
+            source_locator=replace(
+                record_a.source_locator,
+                content_part_id="content-v05-walk-source-part-a",
+            ),
+        )
         record_b = replace(
             record_a,
             corpus_record_id=f"{record_a.corpus_record_id}-reimport",
             source_locator=replace(
                 record_a.source_locator,
                 message_id=_uuid7(),
-                content_part_id=_uuid7(),
+                content_part_id="content-v05-walk-source-part-b",
             ),
         )
         bindings_a = self._seed_import_bindings((record_a,))
@@ -626,9 +634,44 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
         import_b = bindings_b[record_b.corpus_record_id]
         bindings = bindings_a | bindings_b
         records = (record_a, record_b)
-        self.storage.replace_v06_synthetic_index_snapshot(
+        stored = self.storage.replace_v06_synthetic_index_snapshot(
             self.user_id, records, _spec(), source_import_bindings=bindings
         )
+        replay = self.storage.replace_v06_synthetic_index_snapshot(
+            self.user_id, records, _spec(), source_import_bindings=bindings
+        )
+        self.assertTrue(stored["changed"])
+        self.assertFalse(replay["changed"])
+
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                bridge_rows = connection.execute(
+                    """SELECT b.source_content_part_id, b.canonical_message_id,
+                              b.canonical_content_part_id, m.source_message_id,
+                              m.conversation_id, m.role, p.payload ->> 'text'
+                       FROM v06_synthetic_index_import_bindings b
+                       JOIN messages m ON m.user_id=b.user_id
+                         AND m.message_id=b.canonical_message_id
+                         AND m.source_import_id=b.source_import_id
+                       JOIN message_content_parts p ON p.user_id=b.user_id
+                         AND p.message_id=b.canonical_message_id
+                         AND p.content_part_id=b.canonical_content_part_id
+                       WHERE b.user_id=%s AND b.index_identity_id=%s
+                         AND b.corpus_record_id IN (%s,%s)
+                       ORDER BY b.corpus_record_id""",
+                    (self.user_id, stored["active_index_identity_id"],
+                     record_a.corpus_record_id, record_b.corpus_record_id),
+                ).fetchall()
+        self.assertEqual(len(bridge_rows), 2)
+        self.assertEqual(bridge_rows[0][0], record_a.source_locator.content_part_id)
+        self.assertEqual(bridge_rows[1][0], record_b.source_locator.content_part_id)
+        for bridge, record in zip(bridge_rows, records):
+            self.assertNotEqual(bridge[0], str(bridge[2]))
+            self.assertEqual(bridge[3], record.source_locator.message_id)
+            self.assertEqual(bridge[4], record.source_locator.conversation_group_id)
+            self.assertEqual(bridge[5], record.source_locator.role)
+            self.assertEqual(bridge[6], record.text)
 
         result_a = self.storage.lookup_v06_synthetic_index_exact_term(
             self.user_id, "synthetic-index-ref", "cooking", source_import_id=import_a
@@ -640,6 +683,12 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
         self.assertEqual(result_b["lookup_status"], "EXACT_HIT")
         self.assertEqual(result_a["matches"][0]["source_record_id"], "stable-source-locator")
         self.assertEqual(result_b["matches"][0]["source_record_id"], "stable-source-locator")
+        self.assertEqual(
+            result_a["matches"][0]["content_part_id"], record_a.source_locator.content_part_id
+        )
+        self.assertEqual(
+            result_b["matches"][0]["content_part_id"], record_b.source_locator.content_part_id
+        )
         self.assertNotEqual(
             result_a["matches"][0]["message_id"], result_b["matches"][0]["message_id"]
         )

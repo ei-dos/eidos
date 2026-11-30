@@ -6,12 +6,19 @@ CREATE TABLE v06_synthetic_index_import_bindings (
     index_identity_id text NOT NULL,
     corpus_record_id text NOT NULL,
     source_record_id text NOT NULL,
+    source_content_part_id text NOT NULL,
+    canonical_message_id uuid NOT NULL,
+    canonical_content_part_id uuid NOT NULL,
     binding_version smallint NOT NULL CHECK (binding_version = 1),
     bound_at timestamptz NOT NULL DEFAULT transaction_timestamp(),
     PRIMARY KEY (user_id, source_import_id, index_identity_id, corpus_record_id),
     UNIQUE (user_id, index_identity_id, corpus_record_id),
     FOREIGN KEY (user_id, source_import_id)
         REFERENCES source_imports (user_id, source_import_id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id, canonical_message_id, source_import_id)
+        REFERENCES messages (user_id, message_id, source_import_id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id, canonical_message_id, canonical_content_part_id)
+        REFERENCES message_content_parts (user_id, message_id, content_part_id) ON DELETE CASCADE,
     FOREIGN KEY (user_id, index_identity_id, corpus_record_id)
         REFERENCES v06_synthetic_index_entries (user_id, index_identity_id, corpus_record_id)
         ON DELETE CASCADE

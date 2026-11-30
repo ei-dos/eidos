@@ -99,6 +99,7 @@ def _seed_canonical_import(database_url: str, user_id: str, source_import_id: st
             for canonical_sequence, record in enumerate(records):
                 locator = record.source_locator
                 canonical_message_id = _uuid7()
+                canonical_content_part_id = _uuid7()
                 connection.execute(
                     """INSERT INTO messages (
                          user_id, message_id, source_import_id, conversation_id,
@@ -117,8 +118,8 @@ def _seed_canonical_import(database_url: str, user_id: str, source_import_id: st
                     """INSERT INTO message_content_parts
                        (user_id, message_id, content_part_id, ordinal, part_type, payload)
                        VALUES (%s,%s,%s,0,'text',%s::jsonb)""",
-                    (user_id, canonical_message_id, locator.content_part_id, json.dumps({
-                        "content_part_id": locator.content_part_id,
+                    (user_id, canonical_message_id, canonical_content_part_id, json.dumps({
+                        "content_part_id": canonical_content_part_id,
                         "type": "text", "text": record.text,
                     })),
                 )

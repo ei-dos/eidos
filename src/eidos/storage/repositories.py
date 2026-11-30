@@ -4387,22 +4387,23 @@ class CanonicalStorage:
                         continue
                     locator = record.source_locator
                     source_import_id = source_import_bindings[record.corpus_record_id]
-                    canonical_match = connection.execute(
-                        """SELECT EXISTS (
-                             SELECT 1 FROM messages m
+                    canonical_rows = connection.execute(
+                        """SELECT m.message_id, p.content_part_id
+                           FROM messages m
                              JOIN message_content_parts p
                                ON p.user_id = m.user_id AND p.message_id = m.message_id
                              WHERE m.user_id = %s AND m.source_import_id = %s
                                AND m.source_message_id = %s AND m.role = %s
                                AND m.conversation_id = %s
-                               AND p.content_part_id::text = %s AND p.part_type = 'text'
+                               AND p.part_type = 'text'
                                AND p.payload ->> 'text' = %s
-                           )""",
+                           ORDER BY p.content_part_id""",
                         (user_id, source_import_id, locator.message_id, locator.role,
-                         locator.conversation_group_id, locator.content_part_id, record.text),
-                    ).fetchone()[0]
-                    if not canonical_match:
+                         locator.conversation_group_id, record.text),
+                    ).fetchall()
+                    if len(canonical_rows) != 1:
                         raise RecordConflict("SYNTHETIC_INDEX_CANONICAL_MESSAGE_BINDING_MISMATCH")
+                    canonical_message_id, canonical_content_part_id = canonical_rows[0]
 
                     sidecars = connection.execute(
                         """SELECT status, raw_timestamp FROM message_source_time_sidecars
@@ -4428,19 +4429,29 @@ class CanonicalStorage:
                     connection.execute(
                         """INSERT INTO v06_synthetic_index_import_bindings
                            (user_id, source_import_id, index_identity_id, corpus_record_id,
-                            source_record_id, binding_version)
-                           VALUES (%s,%s,%s,%s,%s,1) ON CONFLICT DO NOTHING""",
+                            source_record_id, source_content_part_id, canonical_message_id,
+                            canonical_content_part_id, binding_version)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,1) ON CONFLICT DO NOTHING""",
                         (user_id, source_import_id, identity, record.corpus_record_id,
-                         locator.source_record_id),
+                         locator.source_record_id, locator.content_part_id,
+                         canonical_message_id, canonical_content_part_id),
                     )
                     stored_binding = connection.execute(
-                        """SELECT source_record_id, binding_version
+                        """SELECT source_record_id, source_content_part_id,
+                                  canonical_message_id, canonical_content_part_id,
+                                  binding_version
                            FROM v06_synthetic_index_import_bindings
                            WHERE user_id = %s AND source_import_id = %s
                              AND index_identity_id = %s AND corpus_record_id = %s""",
                         (user_id, source_import_id, identity, record.corpus_record_id),
                     ).fetchone()
-                    if stored_binding != (locator.source_record_id, 1):
+                    if stored_binding != (
+                        locator.source_record_id,
+                        locator.content_part_id,
+                        canonical_message_id,
+                        canonical_content_part_id,
+                        1,
+                    ):
                         raise RecordConflict("SYNTHETIC_INDEX_IMPORT_BINDING_CONFLICT")
             return {
                 "state": "stored",
@@ -4482,16 +4493,18 @@ class CanonicalStorage:
                    JOIN v06_synthetic_index_import_bindings b
                      ON b.user_id = e.user_id AND b.index_identity_id = e.index_identity_id
                     AND b.corpus_record_id = e.corpus_record_id AND b.source_record_id = e.source_record_id
+                    AND b.source_content_part_id = e.content_part_id
                     AND b.source_import_id = %s
                    JOIN source_imports i
                      ON i.user_id = b.user_id AND i.source_import_id = b.source_import_id
                    JOIN messages m
                      ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
+                    AND m.message_id = b.canonical_message_id
                     AND m.source_message_id = e.message_id AND m.role = e.role
                     AND m.conversation_id = e.conversation_group_id
                    JOIN message_content_parts p
-                     ON p.user_id = m.user_id AND p.message_id = m.message_id
-                    AND p.content_part_id::text = e.content_part_id AND p.part_type = 'text'
+                     ON p.user_id = b.user_id AND p.message_id = b.canonical_message_id
+                    AND p.content_part_id = b.canonical_content_part_id AND p.part_type = 'text'
                    WHERE e.user_id = %s AND e.index_identity_id = %s
                      AND i.status IN ('completed', 'completed_with_errors')
                      AND i.consent_status = 'verified'
@@ -4605,15 +4618,17 @@ class CanonicalStorage:
                     AND b.corpus_record_id = e.corpus_record_id
                     AND b.source_import_id = %s
                     AND b.source_record_id = e.source_record_id
+                    AND b.source_content_part_id = e.content_part_id
                    JOIN source_imports i
                      ON i.user_id = b.user_id AND i.source_import_id = b.source_import_id
                    JOIN messages m
                      ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
+                    AND m.message_id = b.canonical_message_id
                     AND m.source_message_id = e.message_id AND m.role = e.role
                     AND m.conversation_id = e.conversation_group_id
                    JOIN message_content_parts p
-                     ON p.user_id = m.user_id AND p.message_id = m.message_id
-                    AND p.content_part_id::text = e.content_part_id AND p.part_type = 'text'
+                     ON p.user_id = b.user_id AND p.message_id = b.canonical_message_id
+                    AND p.content_part_id = b.canonical_content_part_id AND p.part_type = 'text'
                    WHERE e.user_id = %s AND e.index_identity_id = %s
                      AND e.term_sha256 = %s
                      AND e.span_sha256 = %s
@@ -4851,16 +4866,18 @@ class CanonicalStorage:
                  AND b.index_identity_id = e.index_identity_id
                  AND b.corpus_record_id = e.corpus_record_id
                  AND b.source_record_id = e.source_record_id
+                 AND b.source_content_part_id = e.content_part_id
                  AND b.source_import_id = %s
                 JOIN source_imports i
                   ON i.user_id = b.user_id AND i.source_import_id = b.source_import_id
                 JOIN messages m
                   ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
+                    AND m.message_id = b.canonical_message_id
                     AND m.source_message_id = e.message_id AND m.role = e.role
                     AND m.conversation_id = e.conversation_group_id
                 JOIN message_content_parts p
-                  ON p.user_id = m.user_id AND p.message_id = m.message_id
-                 AND p.content_part_id::text = e.content_part_id AND p.part_type = 'text'
+                  ON p.user_id = b.user_id AND p.message_id = b.canonical_message_id
+                 AND p.content_part_id = b.canonical_content_part_id AND p.part_type = 'text'
                 JOIN v06_synthetic_index_generations g
                   ON g.user_id = e.user_id
                  AND g.index_identity_id = e.index_identity_id

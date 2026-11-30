@@ -493,6 +493,7 @@ def _seed_checked_in_import(database_url: str, tenant_id: str, records: tuple[An
             for record in records:
                 locator = record.source_locator
                 message_id = _uuid7()
+                canonical_content_part_id = _uuid7()
                 connection.execute(
                     """INSERT INTO messages (
                          user_id, message_id, source_import_id, conversation_id,
@@ -511,8 +512,9 @@ def _seed_checked_in_import(database_url: str, tenant_id: str, records: tuple[An
                     """INSERT INTO message_content_parts
                        (user_id, message_id, content_part_id, ordinal, part_type, payload)
                        VALUES (%s,%s,%s,0,'text',%s::jsonb)""",
-                    (tenant_id, message_id, locator.content_part_id, json.dumps({
-                        "content_part_id": locator.content_part_id, "type": "text", "text": record.text,
+                    (tenant_id, message_id, canonical_content_part_id, json.dumps({
+                        "content_part_id": canonical_content_part_id,
+                        "type": "text", "text": record.text,
                     })),
                 )
     return source_import_id
