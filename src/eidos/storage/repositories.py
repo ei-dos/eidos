@@ -4165,6 +4165,268 @@ class CanonicalStorage:
             return {"status": "updating", "selection_version": new_selection_version,
                     "snapshot_version": snapshot_version, "replayed": False}
 
+    def replace_v06_synthetic_index_snapshot(
+        self,
+        user_id: str,
+        records: Sequence[Any],
+        lineage_spec: Any,
+        *,
+        delete_source_record_ids: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """Persist a conditional synthetic index snapshot and explicit source tombstones.
+
+        This local storage primitive accepts only `CorpusRecord` inputs and
+        persists hashes/locators, never source text or term strings. Deletion
+        tombstones are explicit inputs; this method is not wired to canonical
+        source-import deletion events and does not authorize retrieval.
+        """
+        from eidos.retrieval.v06_corpus import CorpusRecord
+        from eidos.retrieval.v06_index_lifecycle import (
+            advance_synthetic_index_lifecycle,
+        )
+        from eidos.retrieval.v06_index_lineage import IndexLineageSpec
+
+        _require_user(user_id)
+        if not isinstance(lineage_spec, IndexLineageSpec):
+            raise StorageValidationError("SYNTHETIC_INDEX_LINEAGE_SPEC_REQUIRED")
+        if not isinstance(records, Sequence) or any(
+            not isinstance(record, CorpusRecord) for record in records
+        ):
+            raise StorageValidationError("SYNTHETIC_INDEX_CORPUS_RECORDS_REQUIRED")
+        if not isinstance(delete_source_record_ids, Sequence) or any(
+            not isinstance(source_id, str) or not source_id
+            for source_id in delete_source_record_ids
+        ):
+            raise StorageValidationError("SYNTHETIC_INDEX_DELETE_IDS_INVALID")
+
+        with self._transaction(user_id) as connection:
+            new_tombstone_count = 0
+            for source_record_id in sorted(set(delete_source_record_ids)):
+                inserted = connection.execute(
+                    """INSERT INTO v06_synthetic_index_source_tombstones
+                       (user_id, source_record_id) VALUES (%s,%s)
+                       ON CONFLICT DO NOTHING""",
+                    (user_id, source_record_id),
+                )
+                new_tombstone_count += inserted.rowcount
+            tombstones = tuple(
+                row[0]
+                for row in connection.execute(
+                    """SELECT source_record_id
+                       FROM v06_synthetic_index_source_tombstones
+                       WHERE user_id = %s ORDER BY source_record_id""",
+                    (user_id,),
+                ).fetchall()
+            )
+            lifecycle = advance_synthetic_index_lifecycle(
+                None,
+                tuple(records),
+                lineage_spec,
+                delete_source_record_ids=tombstones,
+            )
+            index = lifecycle.state.active_index
+            deleted_entry_count = 0
+            if tombstones:
+                deleted_entry_count = connection.execute(
+                    """DELETE FROM v06_synthetic_index_entries
+                       WHERE user_id = %s AND source_record_id = ANY(%s)""",
+                    (user_id, list(tombstones)),
+                ).rowcount
+
+            index_ref_id = lineage_spec.index_ref_id
+            current = connection.execute(
+                """SELECT index_identity_id FROM v06_synthetic_index_generations
+                   WHERE user_id = %s AND index_ref_id = %s AND active
+                   FOR UPDATE""",
+                (user_id, index_ref_id),
+            ).fetchone()
+            current_identity_id = str(current[0]) if current is not None else None
+            if index is None:
+                if current_identity_id is not None:
+                    connection.execute(
+                        """UPDATE v06_synthetic_index_generations SET active = false
+                           WHERE user_id = %s AND index_identity_id = %s""",
+                        (user_id, current_identity_id),
+                    )
+                return {
+                    "state": "empty",
+                    "active_index_identity_id": None,
+                    "changed": bool(new_tombstone_count or deleted_entry_count or current_identity_id),
+                    "runnable": False,
+                    "preparation_status": "PREPARATION_ONLY",
+                    "deleted_entry_count": deleted_entry_count,
+                }
+
+            identity = index.index_identity_id
+            same_active = current_identity_id == identity
+            if current_identity_id is not None and not same_active:
+                connection.execute(
+                    """UPDATE v06_synthetic_index_generations SET active = false
+                       WHERE user_id = %s AND index_identity_id = %s""",
+                    (user_id, current_identity_id),
+                )
+
+            expected_generation = (
+                identity,
+                index.index_identity_sha256,
+                index.manifest_sha256,
+                index.source_release_ref_id,
+                index.corpus_manifest_sha256,
+                index.lineage_manifest_sha256,
+                index.index_ref_id,
+                index.index_config_ref_id,
+                index.index_config_sha256,
+                index.candidate_status,
+                index.preparation_status,
+                index.runnable,
+            )
+            generation_row = connection.execute(
+                """SELECT index_identity_id, index_identity_sha256, manifest_sha256,
+                          source_release_ref_id, corpus_manifest_sha256,
+                          lineage_manifest_sha256, index_ref_id, index_config_ref_id,
+                          index_config_sha256, candidate_status, preparation_status,
+                          runnable
+                   FROM v06_synthetic_index_generations
+                   WHERE user_id = %s AND index_identity_id = %s FOR UPDATE""",
+                (user_id, identity),
+            ).fetchone()
+            if generation_row is not None and tuple(generation_row) != expected_generation:
+                raise RecordConflict("SYNTHETIC_INDEX_GENERATION_IDENTITY_CONFLICT")
+
+            if generation_row is None:
+                connection.execute(
+                    """INSERT INTO v06_synthetic_index_generations (
+                       user_id, index_identity_id, index_identity_sha256, manifest_sha256,
+                       source_release_ref_id, corpus_manifest_sha256, lineage_manifest_sha256,
+                       index_ref_id, index_config_ref_id, index_config_sha256,
+                       candidate_status, preparation_status, runnable, active
+                       ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,true)""",
+                    (user_id, *expected_generation),
+                )
+            elif not same_active:
+                connection.execute(
+                    """UPDATE v06_synthetic_index_generations SET active = true
+                       WHERE user_id = %s AND index_identity_id = %s""",
+                    (user_id, identity),
+                )
+
+            expected_entries = [
+                (
+                    user_id,
+                    identity,
+                    posting.term_sha256,
+                    source.corpus_record_id,
+                    source.source_record_id,
+                    source.conversation_group_id,
+                    source.message_id,
+                    source.content_part_id,
+                    source.role,
+                    source.message_ordinal,
+                    source.start_offset,
+                    source.end_offset,
+                    source.source_text_sha256,
+                    source.span_sha256,
+                    source.source_time,
+                    source.source_time_status,
+                )
+                for posting in index.postings
+                for source in posting.sources
+            ]
+            stored_entries = connection.execute(
+                """SELECT user_id, index_identity_id, term_sha256, corpus_record_id,
+                          source_record_id, conversation_group_id, message_id,
+                          content_part_id, role, message_ordinal, start_offset, end_offset,
+                          source_text_sha256, span_sha256, source_time, source_time_status
+                   FROM v06_synthetic_index_entries
+                   WHERE user_id = %s AND index_identity_id = %s
+                   ORDER BY corpus_record_id""",
+                (user_id, identity),
+            ).fetchall()
+            expected_entries.sort(key=lambda row: row[3])
+            if generation_row is not None and tuple(map(tuple, stored_entries)) != tuple(expected_entries):
+                raise RecordConflict("SYNTHETIC_INDEX_ENTRY_SET_MISMATCH")
+            if generation_row is None:
+                connection.cursor().executemany(
+                    """INSERT INTO v06_synthetic_index_entries (
+                       user_id, index_identity_id, term_sha256, corpus_record_id,
+                       source_record_id, conversation_group_id, message_id, content_part_id,
+                       role, message_ordinal, start_offset, end_offset, source_text_sha256,
+                       span_sha256, source_time, source_time_status
+                       ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    expected_entries,
+                )
+            return {
+                "state": "stored",
+                "active_index_identity_id": identity,
+                "changed": bool(not same_active or new_tombstone_count or deleted_entry_count),
+                "runnable": False,
+                "preparation_status": "PREPARATION_ONLY",
+                "entry_count": len(expected_entries),
+                "deleted_entry_count": deleted_entry_count,
+            }
+
+    def get_v06_synthetic_index_snapshot(
+        self, user_id: str, index_ref_id: str
+    ) -> dict[str, Any] | None:
+        """Read active synthetic index metadata and exact source locators only."""
+        _require_user(user_id)
+        if not isinstance(index_ref_id, str) or not index_ref_id:
+            raise StorageValidationError("SYNTHETIC_INDEX_REF_REQUIRED")
+        with self._transaction(user_id) as connection:
+            generation = connection.execute(
+                """SELECT index_identity_id, index_identity_sha256, manifest_sha256,
+                          source_release_ref_id, corpus_manifest_sha256,
+                          lineage_manifest_sha256, index_config_ref_id, index_config_sha256,
+                          candidate_status, preparation_status, runnable
+                   FROM v06_synthetic_index_generations
+                   WHERE user_id = %s AND index_ref_id = %s AND active""",
+                (user_id, index_ref_id),
+            ).fetchone()
+            if generation is None:
+                return None
+            rows = connection.execute(
+                """SELECT term_sha256, corpus_record_id, source_record_id,
+                          conversation_group_id, message_id, content_part_id, role,
+                          message_ordinal, start_offset, end_offset, source_text_sha256,
+                          span_sha256, source_time, source_time_status
+                   FROM v06_synthetic_index_entries
+                   WHERE user_id = %s AND index_identity_id = %s
+                   ORDER BY corpus_record_id""",
+                (user_id, generation[0]),
+            ).fetchall()
+            return {
+                "index_identity_id": generation[0],
+                "index_identity_sha256": generation[1],
+                "manifest_sha256": generation[2],
+                "source_release_ref_id": generation[3],
+                "corpus_manifest_sha256": generation[4],
+                "lineage_manifest_sha256": generation[5],
+                "index_config_ref_id": generation[6],
+                "index_config_sha256": generation[7],
+                "candidate_status": generation[8],
+                "preparation_status": generation[9],
+                "runnable": generation[10],
+                "entries": [
+                    {
+                        "term_sha256": row[0],
+                        "corpus_record_id": row[1],
+                        "source_record_id": row[2],
+                        "conversation_group_id": row[3],
+                        "message_id": row[4],
+                        "content_part_id": row[5],
+                        "role": row[6],
+                        "message_ordinal": row[7],
+                        "start_offset": row[8],
+                        "end_offset": row[9],
+                        "source_text_sha256": row[10],
+                        "span_sha256": row[11],
+                        "source_time": row[12],
+                        "source_time_status": row[13],
+                    }
+                    for row in rows
+                ],
+            }
+
     def get_moonphase_snapshot(self, user_id: str) -> dict[str, Any] | None:
         """Return the current versioned status and rebuildable evidence projection."""
         selection = self.get_import_selection(user_id)
