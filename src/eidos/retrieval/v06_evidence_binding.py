@@ -1,0 +1,80 @@
+"""Bind conditional v0.6 response evidence to an exact synthetic corpus span.
+
+This adapter verifies source identity, role, offsets, text, and source time. It
+does not establish semantic support or verify import, candidate, or span IDs.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from eidos.retrieval.v06_corpus import CorpusRecord
+from eidos.retrieval.v06_response_contract import (
+    ResponseContractError,
+    validate_response_envelope,
+)
+
+
+class EvidenceBindingError(ValueError):
+    """Raised when an answered response cannot be bound to one corpus span."""
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceBindingResult:
+    """Validated envelope plus explicit limits of the local binding check."""
+
+    response: dict[str, Any]
+    source_binding: Literal["verified", "not_applicable"]
+    semantic_support: Literal["not_evaluated"] = "not_evaluated"
+    source_import_id_verification: Literal["unverified"] = "unverified"
+    observation_candidate_id_verification: Literal["unverified"] = "unverified"
+    evidence_span_id_verification: Literal["unverified"] = "unverified"
+
+
+def bind_response_evidence(
+    response: Mapping[str, Any], records: Sequence[CorpusRecord]
+) -> EvidenceBindingResult:
+    """Validate a response and bind answered evidence to one user source span.
+
+    The envelope's ``source_message_id`` is matched to the corpus locator's
+    ``source_record_id``; message and content-part IDs further identify the
+    source message. Nullable source time is compared exactly and never inferred.
+    """
+    try:
+        validated = validate_response_envelope(response)
+    except ResponseContractError as exc:
+        raise EvidenceBindingError(str(exc)) from exc
+
+    if validated["status"] == "abstained":
+        return EvidenceBindingResult(response=validated, source_binding="not_applicable")
+    if not isinstance(records, Sequence) or isinstance(records, (str, bytes)):
+        raise EvidenceBindingError("CORPUS_RECORDS_INVALID")
+    if any(not isinstance(record, CorpusRecord) for record in records):
+        raise EvidenceBindingError("CORPUS_RECORD_INVALID")
+
+    evidence = validated["evidence"]
+    matches = [
+        record
+        for record in records
+        if record.source_locator.source_record_id == evidence["source_message_id"]
+        and record.source_locator.message_id == evidence["message_id"]
+        and record.source_locator.content_part_id == evidence["content_part_id"]
+    ]
+    if len(matches) != 1:
+        raise EvidenceBindingError("SOURCE_LOCATOR_NOT_UNIQUE")
+
+    record = matches[0]
+    if record.source_locator.role != "user":
+        raise EvidenceBindingError("SOURCE_ROLE_NOT_USER")
+    if evidence["source_time"] != record.source_locator.source_time:
+        raise EvidenceBindingError("SOURCE_TIME_MISMATCH")
+
+    start, end = evidence["start_offset"], evidence["end_offset"]
+    if end > len(record.text):
+        raise EvidenceBindingError("SOURCE_SPAN_OUT_OF_BOUNDS")
+    if record.text[start:end] != evidence["exact_text"]:
+        raise EvidenceBindingError("SOURCE_SPAN_TEXT_MISMATCH")
+
+    return EvidenceBindingResult(response=validated, source_binding="verified")
