@@ -2,7 +2,8 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { mount, SCENARIOS, SOURCE_TEXT, validatePreview } = require("../../prototypes/v06/app.js");
+const previewData = require("../../prototypes/v06/preview-data.js");
+const { mount, SCENARIOS, validatePreviewData } = require("../../prototypes/v06/app.js");
 
 class Element {
   constructor(tag = "div") {
@@ -22,7 +23,12 @@ class Element {
 }
 
 function createDocument() {
-  const ids = ["response-panel", "response-status", "question-preview", "answered-content", "claims-list", "abstained-content", "abstention-reason", "reset-preview"];
+  const ids = [
+    "response-panel", "response-status", "question-preview", "answered-content", "claims-list",
+    "abstained-content", "abstention-reason", "abstention-boundary", "provenance-origin",
+    "provenance-fixture-hash", "provenance-index-status", "provenance-release",
+    "provenance-corpus-hash", "provenance-lineage-hash", "provenance-index-hash", "reset-preview",
+  ];
   const elements = Object.fromEntries(ids.map((id) => [id, new Element(id === "reset-preview" ? "button" : "div")]));
   const buttons = ["answered", "unsupported", "unknown_time", "conflict", "ambiguity"].map((name) => {
     const button = new Element("button");
@@ -38,56 +44,85 @@ function createDocument() {
   };
 }
 
-test("answered preview discloses exact synthetic source only when opened", () => {
+test("preview consumes adapter candidate evidence, not an M2 answer", () => {
+  const validated = validatePreviewData(previewData);
+  const candidate = validated.candidate_envelope.candidates[0];
+  assert.equal(validated.candidate_envelope.status, "candidate_evidence");
+  assert.equal(validated.candidate_envelope.semantic_support, "NOT_EVALUATED");
+  assert.equal(validated.candidate_envelope.final_answer_produced, false);
+  assert.equal(candidate.source_time, null);
+  assert.equal(candidate.source_time_status, "unknown");
+  assert.equal(validated.source_origin.provenance_status, "NOT_INDEPENDENTLY_VERIFIED");
+  assert.equal(validated.index_origin.provenance_status, "NOT_INDEPENDENTLY_VERIFIED");
+  assert.deepEqual(Array.from(SCENARIOS), ["answered", "unsupported", "unknown_time", "conflict", "ambiguity"]);
+});
+
+test("exact phrase candidate discloses exact source only after explicit open", () => {
   const document = createDocument();
-  mount(document, {});
+  mount(document, {}, previewData);
   document.buttons[0].click();
 
-  assert.equal(document.elements["response-panel"].hidden, false);
-  assert.equal(document.elements["response-status"].textContent, "answered");
+  assert.equal(document.elements["response-status"].textContent, "Exact phrase hit");
+  assert.match(document.elements["question-preview"].textContent, /not a semantic answer/);
   assert.equal(document.elements["answered-content"].hidden, false);
-  assert.equal(document.elements["abstained-content"].hidden, true);
   const card = document.elements["claims-list"].children[0];
-  assert.equal(card.children[0].textContent, SOURCE_TEXT);
-  const details = card.children[1];
-  assert.equal(details.tagName, "details");
-  assert.equal(details.open, undefined);
-  assert.equal(details.children[0].textContent, "Show exact source and evidence");
-  const evidenceRows = details.children[1].children;
-  assert.equal(evidenceRows.at(-1).textContent, SOURCE_TEXT);
-  assert.equal(evidenceRows[17].textContent, "Unknown");
-  assert.equal(evidenceRows[5].textContent, "synthetic-v06-candidate");
+  const disclosure = card.children[1];
+  assert.equal(disclosure.tagName, "details");
+  assert.equal(disclosure.open, undefined);
+  assert.equal(disclosure.children[0].textContent, "Open exact source span");
+  const evidenceRows = disclosure.children[1].children;
+  assert.equal(evidenceRows.some((node) => node.textContent === "Unknown"), true);
+  assert.equal(evidenceRows.some((node) => node.textContent === "CALLER_SUPPLIED_NOT_AUTHENTICATED"), true);
+  assert.equal(evidenceRows.some((node) => node.textContent === candidateText()), true);
 });
-test("each abstention clears prior claim evidence and shows only its reason", () => {
+
+test("miss and unknown-time abstentions clear candidate evidence", () => {
   const document = createDocument();
-  mount(document, {});
+  mount(document, {}, previewData);
   document.buttons[0].click();
-  for (const name of ["unsupported", "unknown_time", "conflict", "ambiguity"]) {
+
+  document.buttons.find((button) => button.dataset.scenario === "unsupported").click();
+  assert.equal(document.elements["response-status"].textContent, "No exact phrase hit");
+  assert.equal(document.elements["claims-list"].children.length, 0);
+  assert.equal(document.elements["abstention-reason"].textContent, "NO_EXACT_HIT");
+
+  document.buttons[0].click();
+  document.buttons.find((button) => button.dataset.scenario === "unknown_time").click();
+  assert.equal(document.elements["response-status"].textContent, "Preview time gate abstained");
+  assert.match(document.elements["question-preview"].textContent, /source time is unknown/);
+  assert.equal(document.elements["claims-list"].children.length, 0);
+  assert.equal(document.elements["abstention-reason"].textContent, "UNKNOWN_TIME");
+  assert.equal(document.elements["abstention-boundary"].textContent.includes("adapter itself does not infer"), true);
+});
+
+test("conflict and ambiguity retain conditional UI states without claiming adapter results", () => {
+  const document = createDocument();
+  mount(document, {}, previewData);
+  document.buttons[0].click();
+  for (const name of ["conflict", "ambiguity"]) {
     document.buttons.find((button) => button.dataset.scenario === name).click();
-    assert.equal(document.elements["response-status"].textContent, "abstained");
-    assert.equal(document.elements["answered-content"].hidden, true);
+    assert.equal(document.elements["response-status"].textContent, "Conditional UI-only abstention");
     assert.equal(document.elements["claims-list"].children.length, 0);
-    assert.equal(document.elements["abstention-reason"].textContent, name.replaceAll("_", " "));
+    assert.equal(document.elements["abstention-reason"].textContent, name);
+    assert.match(document.elements["abstention-boundary"].textContent, /not an evaluated lookup or M2 response/);
   }
 });
 
-test("reset clears answer, evidence, reason, and question preview", () => {
+test("reset clears prior candidate, source disclosure, and abstention state", () => {
   const document = createDocument();
-  mount(document, {});
+  mount(document, {}, previewData);
+  document.buttons[0].click();
+  document.buttons.find((button) => button.dataset.scenario === "unknown_time").click();
   document.buttons[0].click();
   document.elements["reset-preview"].click();
+
   assert.equal(document.elements["response-panel"].hidden, true);
   assert.equal(document.elements["claims-list"].children.length, 0);
   assert.equal(document.elements["question-preview"].textContent, "");
   assert.equal(document.elements["response-status"].textContent, "");
+  assert.equal(document.elements["abstention-reason"].textContent, "");
 });
 
-test("scenario envelopes preserve time-unknown and abstention-without-evidence constraints", () => {
-  assert.equal(SCENARIOS.answered.response.claims[0].evidence.source_time, null);
-  assert.equal(SCENARIOS.answered.response.requires_source_time, false);
-  for (const reason of ["unsupported", "unknown_time", "conflict", "ambiguity"]) {
-    assert.equal(SCENARIOS[reason].response.status, "abstained");
-    assert.deepEqual(SCENARIOS[reason].response.evidence, []);
-    assert.equal(validatePreview(SCENARIOS[reason]).reason, reason);
-  }
-});
+function candidateText() {
+  return previewData.candidate_envelope.candidates[0].exact_text;
+}

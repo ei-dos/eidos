@@ -1,138 +1,218 @@
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
-  if (root && root.document) api.mount(root.document, root);
+  if (root && root.document) api.mount(root.document, root, root.__V06_PREVIEW_DATA__);
 })(typeof window === "object" ? window : globalThis, function () {
   "use strict";
 
-  const SOURCE_TEXT = "I enjoy morning walks.";
-  const EVIDENCE = Object.freeze({
-    source_import_id: "synthetic-v06-import",
-    observation_candidate_id: "synthetic-v06-candidate",
-    message_id: "synthetic-v06-message",
-    source_record_id: "synthetic-v06-record",
-    content_part_id: "synthetic-v06-text-part",
-    evidence_span_id: "synthetic-v06-span",
-    start_offset: 0,
-    end_offset: SOURCE_TEXT.length,
-    exact_text: SOURCE_TEXT,
-    source_time: null,
-  });
+  const SCENARIOS = new Set(["answered", "unsupported", "unknown_time", "conflict", "ambiguity"]);
 
-  const SCENARIOS = Object.freeze({
-    answered: {
-      question: "Synthetic preview question — not submitted",
-      response: {
-        status: "answered",
-        requires_source_time: false,
-        claims: [{ claim: SOURCE_TEXT, evidence: EVIDENCE }],
-      },
-    },
-    unsupported: { question: "Unsupported preview — not submitted", response: abstention("unsupported") },
-    unknown_time: { question: "Time-constrained preview — not submitted", response: abstention("unknown_time", true) },
-    conflict: { question: "Conflict preview — not submitted", response: abstention("conflict") },
-    ambiguity: { question: "Ambiguous preview — not submitted", response: abstention("ambiguity") },
-  });
-
-  function abstention(reason, requiresSourceTime = false) {
-    return { status: "abstained", reason, evidence: [], requires_source_time: requiresSourceTime };
+  function validatePreviewData(data) {
+    if (
+      !data
+      || data.schema_version !== "eidos.v06.m5-preview-data.v1"
+      || data.preview_only !== true
+      || data.not_evaluation_data !== true
+      || data.source_origin?.fixture_status !== "synthetic_only"
+      || data.source_origin?.provenance_status !== "NOT_INDEPENDENTLY_VERIFIED"
+      || data.index_origin?.provenance_status !== "NOT_INDEPENDENTLY_VERIFIED"
+      || data.index_origin?.preparation_status !== "PREPARATION_ONLY"
+      || data.index_origin?.runnable !== false
+    ) {
+      throw new Error("SYNTHETIC_PREVIEW_PROVENANCE_INVALID");
+    }
+    const candidateEnvelope = data.candidate_envelope;
+    if (
+      candidateEnvelope?.status !== "candidate_evidence"
+      || candidateEnvelope.semantic_support !== "NOT_EVALUATED"
+      || candidateEnvelope.evaluation_status !== "NOT_EVALUATED"
+      || candidateEnvelope.final_answer_produced !== false
+      || !Array.isArray(candidateEnvelope.candidates)
+      || candidateEnvelope.candidates.length !== 1
+    ) {
+      throw new Error("CANDIDATE_ENVELOPE_INVALID");
+    }
+    const candidate = candidateEnvelope.candidates[0];
+    const codePointLength = Array.from(candidate.exact_text).length;
+    if (
+      candidate.source_binding !== "VERIFIED_AGAINST_PROVIDED_CORPUS_RECORD_BYTES"
+      || candidate.corpus_record_provenance_status !== "CALLER_SUPPLIED_NOT_AUTHENTICATED"
+      || candidate.role !== "user"
+      || candidate.source_time !== null
+      || candidate.source_time_status !== "unknown"
+      || candidate.exact_text !== data.exact_phrase
+      || candidate.start_offset !== 0
+      || candidate.end_offset !== codePointLength
+    ) {
+      throw new Error("CANDIDATE_SOURCE_BOUNDARY_INVALID");
+    }
+    if (
+      data.miss_envelope?.status !== "abstained"
+      || data.miss_envelope.abstention_reason !== "NO_EXACT_HIT"
+      || data.miss_envelope.candidates.length !== 0
+      || data.miss_envelope.semantic_support !== "NOT_EVALUATED"
+    ) {
+      throw new Error("MISS_ENVELOPE_INVALID");
+    }
+    return data;
   }
 
-  function validatePreview(scenario) {
-    if (!scenario || typeof scenario !== "object" || !scenario.response) throw new Error("PREVIEW_INVALID");
-    const response = scenario.response;
-    if (response.requires_source_time !== false && response.requires_source_time !== true) throw new Error("SOURCE_TIME_REQUIREMENT_INVALID");
-    if (response.status === "abstained") {
-      if (!new Set(["unsupported", "unknown_time", "conflict", "ambiguity"]).has(response.reason) || !Array.isArray(response.evidence) || response.evidence.length !== 0) throw new Error("ABSTENTION_INVALID");
-      return response;
+  function deriveTimeGate(envelope) {
+    const candidates = envelope?.candidates;
+    if (!Array.isArray(candidates) || candidates.length === 0) return null;
+    if (candidates.some((candidate) => candidate.source_time === null)) {
+      return {
+        status: "preview_abstention",
+        reason: "UNKNOWN_TIME",
+        message: "Preview gate: a source time was required, but the matched source time is unknown. No M2 response was generated.",
+      };
     }
-    if (response.status !== "answered" || !Array.isArray(response.claims) || response.claims.length === 0) throw new Error("ANSWER_INVALID");
-    for (const item of response.claims) {
-      const evidence = item && item.evidence;
-      if (typeof item.claim !== "string" || !item.claim.trim() || !evidence || typeof evidence !== "object") throw new Error("CLAIM_INVALID");
-      if (evidence.source_record_id !== "synthetic-v06-record" || evidence.message_id !== "synthetic-v06-message" || evidence.content_part_id !== "synthetic-v06-text-part") throw new Error("SOURCE_LOCATOR_INVALID");
-      if (evidence.source_time !== null || response.requires_source_time) throw new Error("SOURCE_TIME_UNAVAILABLE");
-      if (evidence.start_offset !== 0 || evidence.end_offset !== SOURCE_TEXT.length || evidence.exact_text !== SOURCE_TEXT || SOURCE_TEXT.slice(evidence.start_offset, evidence.end_offset) !== evidence.exact_text) throw new Error("SOURCE_SPAN_INVALID");
-    }
-    return response;
+    return { status: "candidate_evidence", reason: null };
   }
 
-  function mount(document, windowObject) {
-    const ids = ["response-panel", "response-status", "question-preview", "answered-content", "claims-list", "abstained-content", "abstention-reason", "reset-preview"];
+  function mount(document, windowObject, previewData) {
+    const data = validatePreviewData(previewData);
+    const ids = [
+      "response-panel",
+      "response-status",
+      "question-preview",
+      "answered-content",
+      "claims-list",
+      "abstained-content",
+      "abstention-reason",
+      "abstention-boundary",
+      "provenance-origin",
+      "provenance-fixture-hash",
+      "provenance-index-status",
+      "provenance-release",
+      "provenance-corpus-hash",
+      "provenance-lineage-hash",
+      "provenance-index-hash",
+      "reset-preview",
+    ];
     const elements = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
     const scenarioButtons = Array.from(document.querySelectorAll("[data-scenario]"));
 
-    function clear() {
+    function clearResult() {
       elements["response-panel"].hidden = true;
       elements["answered-content"].hidden = true;
       elements["abstained-content"].hidden = true;
       elements["response-status"].textContent = "";
       elements["question-preview"].textContent = "";
       elements["abstention-reason"].textContent = "";
+      elements["abstention-boundary"].textContent = "";
       elements["claims-list"].replaceChildren();
     }
 
-    function show(name) {
-      const scenario = SCENARIOS[name];
-      const response = validatePreview(scenario);
-      clear();
+    function showCandidate(envelope) {
+      clearResult();
       elements["response-panel"].hidden = false;
-      elements["question-preview"].textContent = scenario.question;
-      elements["response-status"].textContent = response.status;
-      if (response.status === "abstained") {
-        elements["abstained-content"].hidden = false;
-        elements["abstention-reason"].textContent = response.reason.replaceAll("_", " ");
-        return;
-      }
       elements["answered-content"].hidden = false;
-      for (const claim of response.claims) elements["claims-list"].appendChild(renderClaim(document, claim));
+      elements["response-status"].textContent = "Exact phrase hit";
+      elements["question-preview"].textContent = "One exact supplied phrase matched. This is a candidate source match, not a semantic answer.";
+      for (const candidate of envelope.candidates) {
+        elements["claims-list"].appendChild(renderCandidate(document, candidate));
+      }
     }
 
-    for (const button of scenarioButtons) button.addEventListener("click", () => show(button.dataset.scenario));
-    elements["reset-preview"].addEventListener("click", clear);
-    clear();
-    if (windowObject) windowObject.__v06GroundedAnswerPreview = Object.freeze({ clear, show, validatePreview });
+    function showMiss(envelope) {
+      clearResult();
+      elements["response-panel"].hidden = false;
+      elements["abstained-content"].hidden = false;
+      elements["response-status"].textContent = "No exact phrase hit";
+      elements["question-preview"].textContent = "The exact-term adapter returned no candidate evidence.";
+      elements["abstention-reason"].textContent = envelope.abstention_reason;
+    }
+
+    function showUnknownTime() {
+      const timeGate = deriveTimeGate(data.candidate_envelope);
+      clearResult();
+      elements["response-panel"].hidden = false;
+      elements["abstained-content"].hidden = false;
+      elements["response-status"].textContent = "Preview time gate abstained";
+      elements["question-preview"].textContent = timeGate.message;
+      elements["abstention-reason"].textContent = timeGate.reason;
+      elements["abstention-boundary"].textContent = "This is a preview time gate applied to the candidate envelope; the adapter itself does not infer time eligibility.";
+    }
+
+    function showConditionalAbstention(reason) {
+      clearResult();
+      elements["response-panel"].hidden = false;
+      elements["abstained-content"].hidden = false;
+      elements["response-status"].textContent = "Conditional UI-only abstention";
+      elements["question-preview"].textContent = "No exact-term adapter decision was made for this state.";
+      elements["abstention-reason"].textContent = reason;
+      elements["abstention-boundary"].textContent = "Display-only state carried forward from the previous five-state preview; it is not an evaluated lookup or M2 response.";
+    }
+
+    function show(name) {
+      if (name === "answered") showCandidate(data.candidate_envelope);
+      else if (name === "unsupported") showMiss(data.miss_envelope);
+      else if (name === "unknown_time") showUnknownTime();
+      else if (name === "conflict" || name === "ambiguity") showConditionalAbstention(name);
+      else throw new Error("PREVIEW_SCENARIO_INVALID");
+    }
+
+    for (const button of scenarioButtons) {
+      button.addEventListener("click", () => {
+        const scenario = button.dataset.scenario;
+        if (!SCENARIOS.has(scenario)) throw new Error("PREVIEW_SCENARIO_INVALID");
+        show(scenario);
+      });
+    }
+    elements["reset-preview"].addEventListener("click", clearResult);
+
+    elements["provenance-origin"].textContent = data.source_origin.path;
+    elements["provenance-fixture-hash"].textContent = data.source_origin.fixture_sha256;
+    elements["provenance-index-status"].textContent = `${data.index_origin.preparation_status}; runnable=${data.index_origin.runnable}; provenance ${data.index_origin.provenance_status.toLowerCase()}`;
+    elements["provenance-release"].textContent = data.index_origin.source_release_ref_id;
+    elements["provenance-corpus-hash"].textContent = data.index_origin.corpus_manifest_sha256;
+    elements["provenance-lineage-hash"].textContent = data.index_origin.lineage_manifest_sha256;
+    elements["provenance-index-hash"].textContent = data.index_origin.manifest_sha256;
+
+    clearResult();
+    if (windowObject) windowObject.__v06GroundedAnswerPreview = Object.freeze({ clearResult, show, validatePreviewData, scenarios: SCENARIOS });
   }
 
-  function renderClaim(document, item) {
-    const evidence = item.evidence;
-    const listItem = document.createElement("li");
-    listItem.className = "claim-card";
-    const claim = document.createElement("p");
-    claim.className = "claim-text";
-    claim.textContent = item.claim;
-    const details = document.createElement("details");
-    details.className = "evidence-disclosure";
+  function renderCandidate(document, candidate) {
+    const item = document.createElement("li");
+    item.className = "candidate-card";
+    const heading = document.createElement("p");
+    heading.className = "candidate-heading";
+    heading.textContent = "Candidate source match · semantic meaning not assessed";
+    const disclosure = document.createElement("details");
+    disclosure.className = "evidence-disclosure";
     const summary = document.createElement("summary");
-    summary.textContent = "Show exact source and evidence";
-    const dl = document.createElement("dl");
-    dl.className = "evidence-grid";
-    const fields = [
-      ["Source role", "user"],
-      ["Import", evidence.source_import_id],
-      ["Observation candidate", evidence.observation_candidate_id],
-      ["Source record", evidence.source_record_id],
-      ["Message", evidence.message_id],
-      ["Content part", evidence.content_part_id],
-      ["Evidence span", evidence.evidence_span_id],
-      ["Code-point span", `[${evidence.start_offset}, ${evidence.end_offset})`],
-      ["Source time", evidence.source_time === null ? "Unknown" : evidence.source_time],
-      ["Exact source text", evidence.exact_text],
+    summary.textContent = "Open exact source span";
+    const details = document.createElement("dl");
+    details.className = "evidence-grid";
+    const rows = [
+      ["Source role", candidate.role],
+      ["Corpus record", candidate.corpus_record_id],
+      ["Source record", candidate.source_record_id],
+      ["Conversation group", candidate.conversation_group_id],
+      ["Message", candidate.message_id],
+      ["Content part", candidate.content_part_id],
+      ["Code-point span", `[${candidate.start_offset}, ${candidate.end_offset})`],
+      ["Source time", candidate.source_time === null ? "Unknown" : candidate.source_time],
+      ["Exact source text", candidate.exact_text],
+      ["Source byte binding", candidate.source_binding],
+      ["Record origin", candidate.corpus_record_provenance_status],
     ];
-    for (const [label, value] of fields) {
+    for (const [label, value] of rows) {
       const term = document.createElement("dt");
       term.textContent = label;
       const description = document.createElement("dd");
       description.textContent = value;
-      dl.appendChild(term);
-      dl.appendChild(description);
+      details.appendChild(term);
+      details.appendChild(description);
     }
-    details.appendChild(summary);
-    details.appendChild(dl);
-    listItem.appendChild(claim);
-    listItem.appendChild(details);
-    return listItem;
+    disclosure.appendChild(summary);
+    disclosure.appendChild(details);
+    item.appendChild(heading);
+    item.appendChild(disclosure);
+    return item;
   }
 
-  return Object.freeze({ SCENARIOS, SOURCE_TEXT, mount, validatePreview });
+  return Object.freeze({ deriveTimeGate, mount, validatePreviewData, SCENARIOS });
 });

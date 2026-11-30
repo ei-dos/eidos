@@ -3,59 +3,75 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>EIDOS v0.6 — Grounded answer interaction preview</title>
+    <title>EIDOS v0.6 — Exact candidate preview</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <header class="banner" role="note">
-      Synthetic contract preview · no retrieval request is sent · semantic support is not evaluated · M6 remains unmet
+      Local synthetic preview · no live API · exact phrase hit is not a semantic answer · provenance and semantic quality unverified · M6 remains unmet
     </header>
     <main>
       <header class="page-heading">
-        <p class="eyebrow">V0.6 · M5 GROUNDED ANSWER / ABSTENTION</p>
-        <h1>Answer and evidence</h1>
-        <p>This prototype presents conditional response envelopes. It does not run search or establish answer quality.</p>
+        <p class="eyebrow">V0.6 · M5 GROUNDED ANSWER / ABSTENTION PREVIEW</p>
+        <h1>Candidate evidence, not an answer</h1>
+        <p>The adapter checks an exact supplied phrase against one checked-in synthetic source/index. It does not interpret meaning, rank quality, or generate an answer.</p>
       </header>
 
       <section class="scenario-panel" aria-labelledby="scenario-title">
         <div class="section-heading">
           <div>
-            <p class="eyebrow">SYNTHETIC ENVELOPES</p>
-            <h2 id="scenario-title">Choose a response state</h2>
+            <p class="eyebrow">FIVE PREVIEW STATES</p>
+            <h2 id="scenario-title">Choose a state</h2>
           </div>
           <button id="reset-preview" type="button" class="quiet-button">Reset preview</button>
         </div>
-        <p class="notice">These controls load fixed display examples. The question is not submitted to an API. Sample locator IDs are not verified against canonical import or PDM records.</p>
-        <div class="scenario-list" aria-label="Synthetic response states">
-          <button type="button" data-scenario="answered">Answered envelope</button>
-          <button type="button" data-scenario="unsupported">Unsupported</button>
-          <button type="button" data-scenario="unknown_time">Unknown time</button>
-          <button type="button" data-scenario="conflict">Conflict</button>
-          <button type="button" data-scenario="ambiguity">Ambiguity</button>
+        <p class="notice">The source span appears only after opening its disclosure. No live query or M2 answer is used. Conflict and ambiguity are conditional UI-only abstention states; neither is evaluated by the exact-term adapter.</p>
+        <div class="scenario-list" aria-label="Synthetic preview states">
+          <button type="button" data-scenario="answered">Exact phrase candidate</button>
+          <button type="button" data-scenario="unsupported">No exact hit</button>
+          <button type="button" data-scenario="unknown_time">Unknown time required</button>
+          <button type="button" data-scenario="conflict">Conflict abstention UI</button>
+          <button type="button" data-scenario="ambiguity">Ambiguity abstention UI</button>
         </div>
       </section>
 
       <section id="response-panel" class="response-panel" aria-live="polite" aria-labelledby="response-title" hidden>
         <div class="section-heading">
           <div>
-            <p class="eyebrow">RESPONSE PREVIEW</p>
-            <h2 id="response-title">Response</h2>
+            <p class="eyebrow">PREVIEW STATE</p>
+            <h2 id="response-title">Candidate / abstention</h2>
           </div>
           <span id="response-status" class="status-pill"></span>
         </div>
         <p id="question-preview" class="question-preview"></p>
         <div id="answered-content" hidden>
-          <p class="qualification">Candidate answer · sample quote and locator · semantic support and canonical ID binding not evaluated</p>
+          <p class="qualification">Exact phrase candidate from the local adapter; semantic support is NOT_EVALUATED. This is not an M2 answer.</p>
           <ol id="claims-list" class="claims-list"></ol>
         </div>
         <div id="abstained-content" hidden>
-          <p class="qualification">No answer or evidence is displayed.</p>
-          <p class="reason-row">Reason <strong id="abstention-reason"></strong></p>
+          <p class="qualification">No candidate answer or source text is displayed.</p>
+          <p class="reason-row">Preview reason <strong id="abstention-reason"></strong></p>
+          <p id="abstention-boundary" class="qualification"></p>
         </div>
       </section>
 
-      <footer>Local synthetic UI prototype · not an M6 run, user evaluation, or v0.6 acceptance result.</footer>
+      <section class="provenance-panel" aria-labelledby="provenance-title">
+        <p class="eyebrow">SYNTHETIC ORIGIN</p>
+        <h2 id="provenance-title">Fixture and index provenance</h2>
+        <dl class="evidence-grid">
+          <dt>Fixture</dt><dd id="provenance-origin"></dd>
+          <dt>Fixture SHA-256</dt><dd id="provenance-fixture-hash"></dd>
+          <dt>Index state</dt><dd id="provenance-index-status"></dd>
+          <dt>Source release ref</dt><dd id="provenance-release"></dd>
+          <dt>Corpus manifest SHA-256</dt><dd id="provenance-corpus-hash"></dd>
+          <dt>Lineage manifest SHA-256</dt><dd id="provenance-lineage-hash"></dd>
+          <dt>Index manifest SHA-256</dt><dd id="provenance-index-hash"></dd>
+        </dl>
+      </section>
+
+      <footer>Local synthetic preview only · no M6 judgment, evaluation, user/source claim, product default, or v0.6 acceptance.</footer>
     </main>
+    <script src="preview-data.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
