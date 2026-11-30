@@ -224,6 +224,20 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
         self.assertEqual(entry["source_record_id"], "source-b")
         self.assertEqual(entry["source_time"], "2026-11-30T01:02:03Z")
         self.assertEqual(entry["source_time_status"], "provided")
+        self.assertEqual(
+            self.storage.lookup_v06_synthetic_index_exact_term(
+                self.user_id, "synthetic-index-ref", "cooking"
+            )["abstention_reason"],
+            "NO_EXACT_HIT",
+        )
+        surviving_lookup = self.storage.lookup_v06_synthetic_index_exact_term(
+            self.user_id, "synthetic-index-ref", "baking"
+        )
+        self.assertEqual(surviving_lookup["lookup_status"], "EXACT_HIT")
+        self.assertEqual(
+            [match["source_record_id"] for match in surviving_lookup["matches"]],
+            ["source-b"],
+        )
         with psycopg.connect(DATABASE_URL) as connection:
             with connection.transaction():
                 connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
@@ -237,6 +251,74 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
                        WHERE user_id=%s AND source_record_id='source-a'""",
                     (self.user_id,),
                 ).fetchone()[0], 1)
+
+    def test_lookup_uses_exact_bytes_returns_all_hits_and_abstains_on_miss(self) -> None:
+        records = (
+            _record("source-a", "cooking"),
+            _record("source-b", "cooking", source_time="2026-11-30T01:02:03Z"),
+            _record("source-c", "Cooking"),
+        )
+        self.storage.replace_v06_synthetic_index_snapshot(self.user_id, records, _spec())
+
+        exact = self.storage.lookup_v06_synthetic_index_exact_term(
+            self.user_id,
+            "synthetic-index-ref",
+            "cooking",
+        )
+        self.assertEqual(exact["lookup_status"], "EXACT_HIT")
+        self.assertIsNone(exact["abstention_reason"])
+        self.assertEqual(exact["index_preparation_status"], "PREPARATION_ONLY")
+        self.assertEqual(exact["lookup_scope"], "LOCAL_SYNTHETIC_BASELINE")
+        self.assertEqual(exact["evaluation_status"], "NOT_EVALUATED")
+        self.assertEqual(exact["source_release_ref_id"], "synthetic-release-ref")
+        self.assertEqual(len(exact["manifest_sha256"]), 64)
+        self.assertEqual(
+            [match["source_record_id"] for match in exact["matches"]],
+            ["source-a", "source-b"],
+        )
+        self.assertEqual(
+            (exact["matches"][0]["start_offset"], exact["matches"][0]["end_offset"]),
+            (10, 17),
+        )
+        self.assertEqual(exact["matches"][0]["source_time"], None)
+        self.assertEqual(exact["matches"][0]["source_time_status"], "unknown")
+        self.assertEqual(
+            (exact["matches"][1]["message_id"], exact["matches"][1]["content_part_id"]),
+            ("message-source-b", "part-source-b"),
+        )
+        self.assertNotIn("cooking", repr(exact))
+
+        case_exact = self.storage.lookup_v06_synthetic_index_exact_term(
+            self.user_id,
+            "synthetic-index-ref",
+            "Cooking",
+        )
+        self.assertEqual(
+            [match["source_record_id"] for match in case_exact["matches"]],
+            ["source-c"],
+        )
+
+        for miss in ("cook", "cooking ", ""):
+            with self.subTest(miss=miss):
+                abstained = self.storage.lookup_v06_synthetic_index_exact_term(
+                    self.user_id,
+                    "synthetic-index-ref",
+                    miss,
+                )
+                self.assertEqual(abstained["lookup_status"], "ABSTAIN")
+                self.assertEqual(abstained["abstention_reason"], "NO_EXACT_HIT")
+                self.assertEqual(abstained["matches"], [])
+
+    def test_lookup_without_active_snapshot_abstains(self) -> None:
+        result = self.storage.lookup_v06_synthetic_index_exact_term(
+            self.user_id,
+            "missing-index-ref",
+            "cooking",
+        )
+
+        self.assertEqual(result["lookup_status"], "ABSTAIN")
+        self.assertEqual(result["abstention_reason"], "NO_ACTIVE_INDEX")
+        self.assertEqual(result["matches"], [])
 
     def test_delete_all_leaves_no_active_generation(self) -> None:
         record = _record("source-a", "cooking")

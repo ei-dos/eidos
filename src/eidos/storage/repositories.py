@@ -4427,6 +4427,101 @@ class CanonicalStorage:
                 ],
             }
 
+    def lookup_v06_synthetic_index_exact_term(
+        self,
+        user_id: str,
+        index_ref_id: str,
+        exact_term: str,
+    ) -> dict[str, Any]:
+        """Return every active synthetic posting for one exact supplied subspan.
+
+        The query is SHA-256 over the exact UTF-8 input bytes; no trimming,
+        tokenization, case folding, language inference, filtering, ranking, or
+        answer generation occurs. Results remain local diagnostic evidence.
+        """
+        _require_user(user_id)
+        if not isinstance(index_ref_id, str) or not index_ref_id:
+            raise StorageValidationError("SYNTHETIC_INDEX_REF_REQUIRED")
+        if not isinstance(exact_term, str):
+            raise StorageValidationError("SYNTHETIC_INDEX_EXACT_TERM_REQUIRED")
+        term_sha256 = hashlib.sha256(exact_term.encode("utf-8")).hexdigest()
+        with self._transaction(user_id) as connection:
+            generation = connection.execute(
+                """SELECT index_identity_id, preparation_status,
+                          source_release_ref_id, corpus_manifest_sha256,
+                          lineage_manifest_sha256, manifest_sha256
+                   FROM v06_synthetic_index_generations
+                   WHERE user_id = %s AND index_ref_id = %s AND active
+                     AND candidate_status = 'synthetic_conditional'
+                     AND preparation_status = 'PREPARATION_ONLY'
+                     AND runnable = false""",
+                (user_id, index_ref_id),
+            ).fetchone()
+            if generation is None:
+                return {
+                    "lookup_status": "ABSTAIN",
+                    "abstention_reason": "NO_ACTIVE_INDEX",
+                    "index_identity_id": None,
+                    "index_preparation_status": "PREPARATION_ONLY",
+                    "lookup_scope": "LOCAL_SYNTHETIC_BASELINE",
+                    "evaluation_status": "NOT_EVALUATED",
+                    "source_release_ref_id": None,
+                    "matches": [],
+                }
+
+            rows = connection.execute(
+                """SELECT e.corpus_record_id, e.source_record_id,
+                          e.conversation_group_id, e.message_id, e.content_part_id,
+                          e.role, e.message_ordinal, e.start_offset, e.end_offset,
+                          e.source_text_sha256, e.span_sha256,
+                          e.source_time, e.source_time_status
+                   FROM v06_synthetic_index_entries e
+                   WHERE e.user_id = %s AND e.index_identity_id = %s
+                     AND e.term_sha256 = %s
+                     AND e.span_sha256 = %s
+                     AND NOT EXISTS (
+                         SELECT 1 FROM v06_synthetic_index_source_tombstones t
+                         WHERE t.user_id = e.user_id
+                           AND t.source_record_id = e.source_record_id
+                     )
+                   ORDER BY e.source_record_id, e.conversation_group_id,
+                            e.message_ordinal, e.start_offset, e.end_offset,
+                            e.corpus_record_id""",
+                (user_id, generation[0], term_sha256, term_sha256),
+            ).fetchall()
+            matches = [
+                {
+                    "corpus_record_id": row[0],
+                    "source_record_id": row[1],
+                    "conversation_group_id": row[2],
+                    "message_id": row[3],
+                    "content_part_id": row[4],
+                    "role": row[5],
+                    "message_ordinal": row[6],
+                    "start_offset": row[7],
+                    "end_offset": row[8],
+                    "source_text_sha256": row[9],
+                    "span_sha256": row[10],
+                    "source_time": row[11],
+                    "source_time_status": row[12],
+                }
+                for row in rows
+            ]
+            return {
+                "lookup_status": "EXACT_HIT" if matches else "ABSTAIN",
+                "abstention_reason": None if matches else "NO_EXACT_HIT",
+                "index_identity_id": generation[0],
+                "index_preparation_status": generation[1],
+                "lookup_scope": "LOCAL_SYNTHETIC_BASELINE",
+                "evaluation_status": "NOT_EVALUATED",
+                "source_release_ref_id": generation[2],
+                "corpus_manifest_sha256": generation[3],
+                "lineage_manifest_sha256": generation[4],
+                "manifest_sha256": generation[5],
+                "term_sha256": term_sha256,
+                "matches": matches,
+            }
+
     def get_moonphase_snapshot(self, user_id: str) -> dict[str, Any] | None:
         """Return the current versioned status and rebuildable evidence projection."""
         selection = self.get_import_selection(user_id)
