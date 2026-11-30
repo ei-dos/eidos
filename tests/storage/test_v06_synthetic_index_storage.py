@@ -5,17 +5,22 @@ from __future__ import annotations
 import hashlib
 import os
 import unittest
+from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import psycopg
 
 from eidos.dataset.contracts import SourceLocator
+from eidos.dataset.sources import parse_synthetic_source_record
 from eidos.retrieval.v06_corpus import (
     CORPUS_RECORD_SCHEMA_VERSION,
     CorpusRecord,
     CorpusSourceSpan,
+    map_synthetic_source_record,
 )
+from eidos.retrieval.v06_corpus_manifest import build_synthetic_corpus_manifest
+from eidos.retrieval.v06_exact_term_response import adapt_exact_term_lookup
 from eidos.retrieval.v06_index_lineage import IndexLineageSpec
 from eidos.storage import CanonicalStorage
 from eidos.storage.migrations import apply_migrations
@@ -65,10 +70,13 @@ def _record(source_record_id: str, term: str, *, source_time: str | None = None)
     )
 
 
-def _spec(config_sha256: str = "b" * 64) -> IndexLineageSpec:
+def _spec(
+    config_sha256: str = "b" * 64,
+    corpus_manifest_sha256: str = "0" * 64,
+) -> IndexLineageSpec:
     return IndexLineageSpec(
         source_release_ref_id="synthetic-release-ref",
-        corpus_manifest_sha256="0" * 64,
+        corpus_manifest_sha256=corpus_manifest_sha256,
         index_ref_id="synthetic-index-ref",
         index_config_ref_id="synthetic-config-ref",
         index_config_sha256=config_sha256,
@@ -319,6 +327,52 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
         self.assertEqual(result["lookup_status"], "ABSTAIN")
         self.assertEqual(result["abstention_reason"], "NO_ACTIVE_INDEX")
         self.assertEqual(result["matches"], [])
+
+    def test_repository_lookup_adapts_against_checked_in_synthetic_source(self) -> None:
+        fixture_path = (
+            Path(__file__).resolve().parents[2]
+            / "evals/fixtures/v05/sources/m1-source-record-v1.json"
+        )
+        source_bytes = fixture_path.read_bytes()
+        source_record = parse_synthetic_source_record(
+            source_bytes,
+            expected_sha256=hashlib.sha256(source_bytes).hexdigest(),
+        )
+        corpus_records = map_synthetic_source_record(source_record)
+        user_record = next(record for record in corpus_records if record.source_locator.role == "user")
+        corpus_manifest = build_synthetic_corpus_manifest(corpus_records)
+        self.storage.replace_v06_synthetic_index_snapshot(
+            self.user_id,
+            corpus_records,
+            _spec(corpus_manifest_sha256=corpus_manifest.sha256),
+        )
+
+        lookup_result = self.storage.lookup_v06_synthetic_index_exact_term(
+            self.user_id,
+            "synthetic-index-ref",
+            user_record.text,
+        )
+        candidate_response = adapt_exact_term_lookup(
+            user_record.text,
+            lookup_result,
+            corpus_records,
+        )
+
+        self.assertEqual(lookup_result["lookup_scope"], "LOCAL_SYNTHETIC_BASELINE")
+        self.assertEqual(lookup_result["evaluation_status"], "NOT_EVALUATED")
+        self.assertEqual(candidate_response["status"], "candidate_evidence")
+        self.assertEqual(candidate_response["evaluation_status"], "NOT_EVALUATED")
+        self.assertEqual(candidate_response["semantic_support"], "NOT_EVALUATED")
+        self.assertFalse(candidate_response["final_answer_produced"])
+        self.assertEqual(len(candidate_response["candidates"]), 1)
+        candidate = candidate_response["candidates"][0]
+        self.assertEqual(candidate["corpus_record_id"], user_record.corpus_record_id)
+        self.assertEqual(candidate["source_record_id"], user_record.source_locator.source_record_id)
+        self.assertEqual(candidate["message_id"], user_record.source_locator.message_id)
+        self.assertEqual(candidate["content_part_id"], user_record.source_locator.content_part_id)
+        self.assertEqual(candidate["exact_text"], user_record.text)
+        self.assertEqual(candidate["source_time"], user_record.source_locator.source_time)
+        self.assertEqual(candidate["source_time_status"], "provided")
 
     def test_delete_all_leaves_no_active_generation(self) -> None:
         record = _record("source-a", "cooking")
