@@ -92,6 +92,52 @@ class V06EvidenceBindingTests(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceBindingError, "SOURCE_ROLE_NOT_USER"):
             bind_response_evidence(_response(), (_record(role="assistant"),))
 
+    def test_noncanonical_or_nonconditional_record_is_rejected(self) -> None:
+        for record in (
+            replace(_record(), schema_version="other-schema"),
+            replace(_record(), candidate_status="reviewed"),
+        ):
+            with self.subTest(record=record), self.assertRaisesRegex(
+                EvidenceBindingError, "CORPUS_RECORD_STATUS_INVALID"
+            ):
+                bind_response_evidence(_response(), (record,))
+
+    def test_source_time_status_must_match_nullable_locator_time(self) -> None:
+        record = replace(_record(source_time=None), source_time_status="provided")
+        with self.assertRaisesRegex(
+            EvidenceBindingError, "CORPUS_SOURCE_TIME_STATUS_MISMATCH"
+        ):
+            bind_response_evidence(_response(source_time=None), (record,))
+
+    def test_corpus_source_span_bounds_and_digest_are_verified(self) -> None:
+        record = _record()
+        invalid_bounds = replace(
+            record,
+            source_span=replace(record.source_span, end_offset=len(SOURCE_TEXT) + 1),
+        )
+        invalid_digest = replace(
+            record,
+            source_span=replace(record.source_span, text_sha256="0" * 64),
+        )
+        for malformed in (invalid_bounds, invalid_digest):
+            with self.subTest(record=malformed), self.assertRaisesRegex(
+                EvidenceBindingError, "CORPUS_SOURCE_SPAN_INVALID"
+            ):
+                bind_response_evidence(_response(), (malformed,))
+
+    def test_evidence_span_must_be_within_declared_corpus_source_span(self) -> None:
+        record = _record()
+        bounded_record = replace(
+            record,
+            source_span=replace(
+                record.source_span,
+                start_offset=1,
+                end_offset=len(SOURCE_TEXT),
+            ),
+        )
+        with self.assertRaisesRegex(EvidenceBindingError, "SOURCE_SPAN_OUT_OF_BOUNDS"):
+            bind_response_evidence(_response(), (bounded_record,))
+
     def test_source_message_and_content_part_must_match(self) -> None:
         for response in (
             _response(source_message_id="other-source"),
