@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 import json
 import os
@@ -10,15 +11,22 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import psycopg
-from eidos.ingestion.synthetic_import_coordinator import _uuid7
-
 from eidos.dataset.contracts import SourceLocator
 from eidos.dataset.sources import parse_synthetic_source_record
+from eidos.ingestion.synthetic_export_adapter import (
+    SYNTHETIC_EXPORT_FORMAT,
+    SYNTHETIC_EXPORT_MEMBER,
+    SyntheticZipExportAdapter,
+)
+from eidos.ingestion.synthetic_import_coordinator import _uuid7
+from eidos.ingestion.upload_preflight import UploadPreflightLimits
 from eidos.retrieval.v06_corpus import (
     CORPUS_RECORD_SCHEMA_VERSION,
     CorpusRecord,
@@ -222,6 +230,7 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
         *,
         user_id: str | None = None,
         source_import_id: str | None = None,
+        adapted_records: tuple[Mapping[str, Any], ...] | None = None,
     ) -> dict[str, str]:
         user_id = user_id or self.user_id
         source_import_id = source_import_id or _uuid7()
@@ -244,11 +253,33 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
                                  'synthetic-local','synthetic-test','1',NULL,true,'1')""",
                     (user_id, source_import_id, "sha256:raw-v1:" + "a" * 64, consent_record_id),
                 )
-                ordinals = [record.source_locator.message_ordinal for record in records]
-                if len(ordinals) != len(set(ordinals)):
-                    raise ValueError("synthetic fixture message ordinals must be unique per import")
-                for record in records:
+                adapted_by_source_identity = {
+                    (item.get("conversation_id"), item.get("source_message_id")): item
+                    for item in (adapted_records or ())
+                }
+                for global_sequence, record in enumerate(records):
                     locator = record.source_locator
+                    adapted = adapted_by_source_identity.get(
+                        (locator.conversation_group_id, locator.message_id)
+                    )
+                    if adapted_records is not None and adapted is None:
+                        raise ValueError("adapted import record missing corpus source message")
+                    source_locator = (
+                        adapted.get("source_record_locator", {}) if adapted is not None else {}
+                    )
+                    canonical_sequence = (
+                        adapted["sequence"] if adapted is not None else global_sequence
+                    )
+                    canonical_record_index = (
+                        source_locator["record_index"]
+                        if adapted is not None
+                        else locator.message_ordinal
+                    )
+                    parser_version = (
+                        source_locator["parser_version"]
+                        if adapted is not None
+                        else "synthetic-v1"
+                    )
                     canonical_message_id = _uuid7()
                     canonical_content_part_id = _uuid7()
                     connection.execute(
@@ -257,12 +288,13 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
                              source_message_id, source_record_index, locator_parser_version,
                              role, original_role, sequence, event_time, observed_at, recorded_at,
                              parser_version, content_digest, provenance, schema_version
-                           ) VALUES (%s,%s,%s,%s,%s,%s,'synthetic-v1',%s,%s,%s,NULL,
+                           ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,
                                      '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',
                                      'synthetic-v1',%s,'{}'::jsonb,'1')""",
                         (user_id, canonical_message_id, source_import_id,
                          locator.conversation_group_id, locator.message_id,
-                         locator.message_ordinal, locator.role, locator.role, locator.message_ordinal,
+                         canonical_record_index, parser_version, locator.role, locator.role,
+                         canonical_sequence,
                          "sha256:jcs-rfc8785-message-v1:" + hashlib.sha256(record.text.encode()).hexdigest()),
                     )
                     connection.execute(
@@ -341,6 +373,104 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
                     "SELECT count(*) FROM v06_synthetic_index_entries WHERE user_id=%s",
                     (self.user_id,),
                 ).fetchone()[0], 1)
+
+    def test_binding_uses_source_identity_not_local_ordinal_as_global_sequence(self) -> None:
+        def corpus_record(source_record_id: str, text: str) -> CorpusRecord:
+            source_payload = {
+                "record_schema": "eidos.v05.source-record.v1",
+                "synthetic_only": True,
+                "source_record_id": source_record_id,
+                "conversation_group_id": f"group-{source_record_id}",
+                "messages": [{
+                    "message_id": f"message-{source_record_id}",
+                    "content_part_id": f"content-part-{source_record_id}",
+                    "message_ordinal": 0,
+                    "role": "user",
+                    "locale": "en",
+                    "source_time": None,
+                    "text": text,
+                }],
+            }
+            source_bytes = json.dumps(source_payload).encode("utf-8")
+            source = parse_synthetic_source_record(
+                source_bytes,
+                expected_sha256=hashlib.sha256(source_bytes).hexdigest(),
+            )
+            return map_synthetic_source_record(source)[0]
+
+        record_a = corpus_record("source-a", "synthetic cooking example")
+        record_b = corpus_record("source-b", "synthetic baking example")
+        records = (record_a, record_b)
+        self.assertEqual(
+            [record.source_locator.message_ordinal for record in records],
+            [0, 0],
+        )
+
+        payload = {
+            "format": SYNTHETIC_EXPORT_FORMAT,
+            "conversations": [
+                {
+                    "conversation_id": record.source_locator.conversation_group_id,
+                    "messages": [{
+                        "role": record.source_locator.role,
+                        "source_message_id": record.source_locator.message_id,
+                        "content_parts": [{"type": "text", "text": record.text}],
+                    }],
+                }
+                for record in records
+            ],
+        }
+        archive_bytes = BytesIO()
+        with ZipFile(archive_bytes, "w", ZIP_DEFLATED) as archive:
+            archive.writestr(
+                SYNTHETIC_EXPORT_MEMBER,
+                json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            )
+        adapted = SyntheticZipExportAdapter(
+            UploadPreflightLimits(20_000, 8, 8_000, 12_000, 100)
+        ).adapt(archive_bytes.getvalue())
+        self.assertEqual([item["sequence"] for item in adapted.accepted_records], [0, 1])
+        self.assertEqual(
+            [item["source_record_locator"]["record_index"] for item in adapted.accepted_records],
+            [0, 0],
+        )
+        for item, record in zip(adapted.accepted_records, records):
+            self.assertEqual(item["conversation_id"], record.source_locator.conversation_group_id)
+            self.assertEqual(item["source_message_id"], record.source_locator.message_id)
+            self.assertEqual(item["role"], record.source_locator.role)
+            self.assertEqual(item["content_parts"], [{"type": "text", "text": record.text}])
+
+        bindings = self._seed_import_bindings(records, adapted_records=adapted.accepted_records)
+        source_import_id = bindings[record_a.corpus_record_id]
+        stored = self.storage.replace_v06_synthetic_index_snapshot(
+            self.user_id,
+            records,
+            _spec(),
+            source_import_bindings=bindings,
+        )
+        self.assertEqual(stored["state"], "stored")
+
+        with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+            actual_ordering = connection.execute(
+                """SELECT sequence, source_record_index
+                   FROM messages
+                   WHERE user_id=%s AND source_import_id=%s
+                   ORDER BY sequence""",
+                (self.user_id, source_import_id),
+            ).fetchall()
+        self.assertEqual(actual_ordering, [(0, 0), (1, 0)])
+
+        for record in records:
+            result = self.storage.lookup_v06_synthetic_index_exact_term(
+                self.user_id,
+                "synthetic-index-ref",
+                record.text,
+                source_import_id=source_import_id,
+            )
+            self.assertEqual(result["lookup_status"], "EXACT_HIT")
+            self.assertEqual(result["matches"][0]["message_id"], record.source_locator.message_id)
+            self.assertIsNone(result["matches"][0]["source_time"])
 
     def test_corpus_record_cannot_be_rebound_to_another_import(self) -> None:
         record = _record("stable-source-locator", "cooking")

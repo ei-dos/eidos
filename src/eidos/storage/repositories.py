@@ -4387,6 +4387,10 @@ class CanonicalStorage:
                         continue
                     locator = record.source_locator
                     source_import_id = source_import_bindings[record.corpus_record_id]
+                    # SourceLocator.message_ordinal is local to its source record;
+                    # messages.sequence is global within the import. Bind by the
+                    # explicit source message/conversation/role and exact part text,
+                    # never by equating those different ordinal domains.
                     canonical_rows = connection.execute(
                         """SELECT m.message_id, p.content_part_id
                            FROM messages m
