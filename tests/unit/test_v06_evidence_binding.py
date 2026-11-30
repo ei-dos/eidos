@@ -45,7 +45,7 @@ def _record(*, role: str = "user", source_time: str | None = SOURCE_TIME) -> Cor
 
 def _response(
     *,
-    source_message_id: str = "source-record-1",
+    source_record_id: str = "source-record-1",
     message_id: str = "message-1",
     content_part_id: str = "part-1",
     start: int = 0,
@@ -56,20 +56,22 @@ def _response(
 ) -> dict[str, object]:
     return {
         "status": "answered",
-        "answer": "Synthetic answer",
-        "requires_source_time": requires_source_time,
-        "evidence": {
+        "claims": [{
+            "claim": "Synthetic claim",
+            "evidence": {
             "source_import_id": "import-unverified",
             "observation_candidate_id": "candidate-unverified",
             "message_id": message_id,
-            "source_message_id": source_message_id,
+            "source_record_id": source_record_id,
             "content_part_id": content_part_id,
             "evidence_span_id": "span-unverified",
             "start_offset": start,
             "end_offset": end,
             "exact_text": exact_text,
             "source_time": source_time,
-        },
+            },
+        }],
+        "requires_source_time": requires_source_time,
     }
 
 
@@ -78,7 +80,9 @@ class V06EvidenceBindingTests(unittest.TestCase):
         result = bind_response_evidence(_response(), (_record(),))
 
         self.assertEqual(result.source_binding, "verified")
-        self.assertEqual(result.response["evidence"]["exact_text"], SOURCE_TEXT)
+        self.assertEqual(result.response["claims"][0]["evidence"]["exact_text"], SOURCE_TEXT)
+        self.assertEqual(result.claim_bindings, ("verified",))
+        self.assertEqual(result.claim_atomicity, "not_evaluated")
         self.assertEqual(result.semantic_support, "not_evaluated")
         self.assertEqual(result.source_import_id_verification, "unverified")
         self.assertEqual(result.observation_candidate_id_verification, "unverified")
@@ -140,7 +144,7 @@ class V06EvidenceBindingTests(unittest.TestCase):
 
     def test_source_message_and_content_part_must_match(self) -> None:
         for response in (
-            _response(source_message_id="other-source"),
+            _response(source_record_id="other-source"),
             _response(message_id="other-message"),
             _response(content_part_id="other-part"),
         ):
@@ -168,7 +172,7 @@ class V06EvidenceBindingTests(unittest.TestCase):
         response = _response(source_time=None)
         result = bind_response_evidence(response, (record,))
         self.assertEqual(result.source_binding, "verified")
-        self.assertIsNone(result.response["evidence"]["source_time"])
+        self.assertIsNone(result.response["claims"][0]["evidence"]["source_time"])
 
         with self.assertRaisesRegex(EvidenceBindingError, "SOURCE_TIME_MISMATCH"):
             bind_response_evidence(_response(source_time=SOURCE_TIME), (record,))
@@ -199,6 +203,36 @@ class V06EvidenceBindingTests(unittest.TestCase):
         self.assertEqual(result.source_binding, "not_applicable")
         self.assertEqual(result.response["evidence"], [])
         self.assertEqual(result.semantic_support, "not_evaluated")
+
+    def test_each_claim_is_bound_to_its_own_exact_span(self) -> None:
+        first_start = SOURCE_TEXT.index("I enjoy")
+        first_end = first_start + len("I enjoy")
+        second_start = SOURCE_TEXT.index("산책")
+        second_end = second_start + len("산책")
+        response = _response(
+            start=first_start,
+            end=first_end,
+            exact_text=SOURCE_TEXT[first_start:first_end],
+        )
+        first_evidence = response["claims"][0]["evidence"]
+        second_evidence = {
+            **first_evidence,
+            "start_offset": second_start,
+            "end_offset": second_end,
+            "exact_text": SOURCE_TEXT[second_start:second_end],
+            "evidence_span_id": "span-second-unverified",
+        }
+        response["claims"].append(
+            {"claim": "A second synthetic claim", "evidence": second_evidence}
+        )
+
+        result = bind_response_evidence(response, (_record(),))
+
+        self.assertEqual(result.claim_bindings, ("verified", "verified"))
+        self.assertEqual(
+            [item["evidence"]["exact_text"] for item in result.response["claims"]],
+            ["I enjoy", "산책"],
+        )
 
     def test_rejects_non_corpus_inputs(self) -> None:
         with self.assertRaisesRegex(EvidenceBindingError, "CORPUS_RECORD_INVALID"):

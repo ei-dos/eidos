@@ -19,14 +19,14 @@ ABSTENTION_REASONS = frozenset(
     }
 )
 
-_ANSWER_KEYS = frozenset({"status", "answer", "evidence", "requires_source_time"})
+_ANSWER_KEYS = frozenset({"status", "claims", "requires_source_time"})
 _ABSTAIN_KEYS = frozenset({"status", "reason", "evidence", "requires_source_time"})
 _EVIDENCE_KEYS = frozenset(
     {
         "source_import_id",
         "observation_candidate_id",
         "message_id",
-        "source_message_id",
+        "source_record_id",
         "content_part_id",
         "evidence_span_id",
         "start_offset",
@@ -44,9 +44,11 @@ class ResponseContractError(ValueError):
 def validate_response_envelope(response: Mapping[str, Any]) -> dict[str, Any]:
     """Validate and return a shallow copy of an answered or abstained envelope.
 
-    Answered responses require one exact evidence reference. Abstained
+    Each answered claim carries its own exact evidence reference. Abstained
     responses carry no evidence. ``source_time`` may be null; event time and
     import processing time are intentionally not accepted as substitutes.
+    This metadata check does not assess whether claim text is semantically
+    atomic; each item is contractually intended to contain one claim.
     """
     if not isinstance(response, Mapping):
         raise ResponseContractError("RESPONSE_MUST_BE_MAPPING")
@@ -58,19 +60,26 @@ def validate_response_envelope(response: Mapping[str, Any]) -> dict[str, Any]:
     if status == "answered":
         if set(response) != _ANSWER_KEYS:
             raise ResponseContractError("ANSWERED_ENVELOPE_KEYS_INVALID")
-        answer = response.get("answer")
-        if not isinstance(answer, str) or not answer.strip():
-            raise ResponseContractError("ANSWER_REQUIRED")
-        evidence = response.get("evidence")
-        if not isinstance(evidence, Mapping):
-            raise ResponseContractError("EXACT_EVIDENCE_REFERENCE_REQUIRED")
-        _validate_evidence(evidence)
-        if requires_source_time and evidence.get("source_time") is None:
-            raise ResponseContractError("REQUIRED_SOURCE_TIME_UNKNOWN")
+        claims = response.get("claims")
+        if not isinstance(claims, list) or not claims:
+            raise ResponseContractError("CLAIMS_REQUIRED")
+        validated_claims: list[dict[str, Any]] = []
+        for claim in claims:
+            if not isinstance(claim, Mapping) or set(claim) != {"claim", "evidence"}:
+                raise ResponseContractError("CLAIM_ENVELOPE_INVALID")
+            claim_text = claim.get("claim")
+            if not isinstance(claim_text, str) or not claim_text.strip():
+                raise ResponseContractError("CLAIM_REQUIRED")
+            evidence = claim.get("evidence")
+            if not isinstance(evidence, Mapping):
+                raise ResponseContractError("EXACT_EVIDENCE_REFERENCE_REQUIRED")
+            _validate_evidence(evidence)
+            if requires_source_time and evidence.get("source_time") is None:
+                raise ResponseContractError("REQUIRED_SOURCE_TIME_UNKNOWN")
+            validated_claims.append({"claim": claim_text, "evidence": dict(evidence)})
         return {
             "status": status,
-            "answer": answer,
-            "evidence": dict(evidence),
+            "claims": validated_claims,
             "requires_source_time": requires_source_time,
         }
 
