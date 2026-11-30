@@ -9,6 +9,7 @@ CREATE TABLE v06_synthetic_index_import_bindings (
     binding_version smallint NOT NULL CHECK (binding_version = 1),
     bound_at timestamptz NOT NULL DEFAULT transaction_timestamp(),
     PRIMARY KEY (user_id, source_import_id, index_identity_id, corpus_record_id),
+    UNIQUE (user_id, index_identity_id, corpus_record_id),
     FOREIGN KEY (user_id, source_import_id)
         REFERENCES source_imports (user_id, source_import_id) ON DELETE CASCADE,
     FOREIGN KEY (user_id, index_identity_id, corpus_record_id)

@@ -4394,11 +4394,12 @@ class CanonicalStorage:
                                ON p.user_id = m.user_id AND p.message_id = m.message_id
                              WHERE m.user_id = %s AND m.source_import_id = %s
                                AND m.source_message_id = %s AND m.role = %s
+                               AND m.conversation_id = %s
                                AND p.content_part_id::text = %s AND p.part_type = 'text'
                                AND p.payload ->> 'text' = %s
                            )""",
                         (user_id, source_import_id, locator.message_id, locator.role,
-                         locator.content_part_id, record.text),
+                         locator.conversation_group_id, locator.content_part_id, record.text),
                     ).fetchone()[0]
                     if not canonical_match:
                         raise RecordConflict("SYNTHETIC_INDEX_CANONICAL_MESSAGE_BINDING_MISMATCH")
@@ -4487,6 +4488,7 @@ class CanonicalStorage:
                    JOIN messages m
                      ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
                     AND m.source_message_id = e.message_id AND m.role = e.role
+                    AND m.conversation_id = e.conversation_group_id
                    JOIN message_content_parts p
                      ON p.user_id = m.user_id AND p.message_id = m.message_id
                     AND p.content_part_id::text = e.content_part_id AND p.part_type = 'text'
@@ -4608,6 +4610,7 @@ class CanonicalStorage:
                    JOIN messages m
                      ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
                     AND m.source_message_id = e.message_id AND m.role = e.role
+                    AND m.conversation_id = e.conversation_group_id
                    JOIN message_content_parts p
                      ON p.user_id = m.user_id AND p.message_id = m.message_id
                     AND p.content_part_id::text = e.content_part_id AND p.part_type = 'text'
@@ -4853,7 +4856,8 @@ class CanonicalStorage:
                   ON i.user_id = b.user_id AND i.source_import_id = b.source_import_id
                 JOIN messages m
                   ON m.user_id = i.user_id AND m.source_import_id = i.source_import_id
-                 AND m.source_message_id = e.message_id AND m.role = e.role
+                    AND m.source_message_id = e.message_id AND m.role = e.role
+                    AND m.conversation_id = e.conversation_group_id
                 JOIN message_content_parts p
                   ON p.user_id = m.user_id AND p.message_id = m.message_id
                  AND p.content_part_id::text = e.content_part_id AND p.part_type = 'text'

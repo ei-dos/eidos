@@ -28,7 +28,7 @@ from eidos.retrieval.v06_corpus import (
 from eidos.retrieval.v06_corpus_manifest import build_synthetic_corpus_manifest
 from eidos.retrieval.v06_exact_term_response import adapt_exact_term_lookup
 from eidos.retrieval.v06_index_lineage import IndexLineageSpec
-from eidos.storage import CanonicalStorage, RecordNotFound, StorageValidationError
+from eidos.storage import CanonicalStorage, RecordConflict, RecordNotFound, StorageValidationError
 from eidos.storage.migrations import apply_migrations
 
 
@@ -340,6 +340,54 @@ class V06SyntheticIndexPostgresTests(unittest.TestCase):
                     "SELECT count(*) FROM v06_synthetic_index_entries WHERE user_id=%s",
                     (self.user_id,),
                 ).fetchone()[0], 1)
+
+    def test_corpus_record_cannot_be_rebound_to_another_import(self) -> None:
+        record = _record("stable-source-locator", "cooking")
+        bindings_a = self._seed_import_bindings((record,))
+        bindings_b = self._seed_import_bindings((record,))
+        self.storage.replace_v06_synthetic_index_snapshot(
+            self.user_id, (record,), _spec(), source_import_bindings=bindings_a
+        )
+
+        with self.assertRaisesRegex(RecordConflict, "SYNTHETIC_INDEX_IMPORT_BINDING_CONFLICT"):
+            self.storage.replace_v06_synthetic_index_snapshot(
+                self.user_id, (record,), _spec(), source_import_bindings=bindings_b
+            )
+
+        self.assertEqual(len(self._active(bindings_a[record.corpus_record_id])["entries"]), 1)
+        self.assertEqual(self._active(bindings_b[record.corpus_record_id])["entries"], [])
+
+    def test_conversation_locator_must_match_canonical_message_on_write_and_read(self) -> None:
+        record = _record("source-a", "cooking")
+        bindings = self._seed_import_bindings((record,))
+        import_id = bindings[record.corpus_record_id]
+        mismatched = replace(
+            record,
+            source_locator=replace(record.source_locator, conversation_group_id="other-conversation"),
+        )
+        with self.assertRaisesRegex(RecordConflict, "SYNTHETIC_INDEX_CANONICAL_MESSAGE_BINDING_MISMATCH"):
+            self.storage.replace_v06_synthetic_index_snapshot(
+                self.user_id, (mismatched,), _spec(), source_import_bindings=bindings
+            )
+
+        self.storage.replace_v06_synthetic_index_snapshot(
+            self.user_id, (record,), _spec(), source_import_bindings=bindings
+        )
+        with psycopg.connect(DATABASE_URL) as connection:
+            with connection.transaction():
+                connection.execute("SELECT set_config('eidos.tenant_id', %s, true)", (self.user_id,))
+                connection.execute(
+                    """UPDATE messages SET conversation_id = 'changed-conversation'
+                       WHERE user_id = %s AND source_import_id = %s AND source_message_id = %s""",
+                    (self.user_id, import_id, record.source_locator.message_id),
+                )
+
+        result = self.storage.lookup_v06_synthetic_index_exact_term(
+            self.user_id, "synthetic-index-ref", "cooking", source_import_id=import_id
+        )
+        self.assertEqual(result["lookup_status"], "ABSTAIN")
+        self.assertEqual(result["abstention_reason"], "NO_EXACT_HIT")
+        self.assertEqual(self._active(import_id)["entries"], [])
 
     def test_changed_input_or_config_replaces_active_generation(self) -> None:
         original = _record("source-a", "cooking")
