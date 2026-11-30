@@ -143,6 +143,39 @@ class CandidateTelemetrySummaryTests(unittest.TestCase):
         self.assertEqual(summary["duplicate_event_count"], 2)
         self.assertEqual(summary["outcome_counts"], {"HIT": 1, "ABSTENTION": 1})
 
+    def test_event_run_corpus_and_index_identities_match_report(self) -> None:
+        identity_fields = (
+            "corpus_manifest_sha256",
+            "index_identity_id",
+            "index_manifest_sha256",
+            "index_config_sha256",
+        )
+        for field in identity_fields:
+            with self.subTest(field=field):
+                report = _report([_event("HIT", field)])
+                report["identities"][field] = "mismatched-report-identity"
+
+                with self.assertRaisesRegex(
+                    TelemetrySummaryError, "REPORT_IDENTITY_MISMATCH"
+                ):
+                    summarize_lexical_telemetry_reports([report])
+
+        report = _report([_event("HIT", "run-identity")])
+        report["identities"]["run_identity_sha256s"][0] = "0" * 64
+        with self.assertRaisesRegex(TelemetrySummaryError, "REPORT_IDENTITY_MISMATCH"):
+            summarize_lexical_telemetry_reports([report])
+
+    def test_lookup_query_refs_and_digests_match_report_arrays_in_order(self) -> None:
+        for identity_field in ("query_refs", "query_sha256s"):
+            with self.subTest(identity_field=identity_field):
+                report = _report([_event("HIT", "one"), _event("ABSTENTION", "two")])
+                report["identities"][identity_field].reverse()
+
+                with self.assertRaisesRegex(
+                    TelemetrySummaryError, "REPORT_IDENTITY_MISMATCH"
+                ):
+                    summarize_lexical_telemetry_reports([report])
+
     def test_summary_is_order_independent_and_reproducible(self) -> None:
         first = _report([_event("HIT", "one")])
         second = _report([_event("ABSTENTION", "two")])

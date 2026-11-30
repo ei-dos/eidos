@@ -126,7 +126,40 @@ def _validated_report_lookups(report: Mapping[str, Any]) -> list[Mapping[str, An
         ):
             raise TelemetrySummaryError("REPORT_EVENT_MISMATCH")
         validated.append(lookup)
+    _validate_report_identity_alignment(report, validated)
     return validated
+
+
+def _validate_report_identity_alignment(
+    report: Mapping[str, Any],
+    lookups: Sequence[Mapping[str, Any]],
+) -> None:
+    identities = report.get("identities")
+    if not isinstance(identities, Mapping):
+        raise TelemetrySummaryError("REPORT_IDENTITY_MISMATCH")
+
+    event_identity_fields = (
+        "corpus_manifest_sha256",
+        "index_identity_id",
+        "index_manifest_sha256",
+        "index_config_sha256",
+    )
+    events = [lookup["telemetry_event"] for lookup in lookups]
+    for event in events:
+        if any(event[field] != identities.get(field) for field in event_identity_fields):
+            raise TelemetrySummaryError("REPORT_IDENTITY_MISMATCH")
+
+    expected_report_arrays = {
+        "run_identity_sha256s": [event["run_identity_sha256"] for event in events],
+        "query_refs": [lookup.get("query_ref_id") for lookup in lookups],
+        "query_sha256s": [lookup.get("query_sha256") for lookup in lookups],
+    }
+    if any(
+        not isinstance(identities.get(field), list)
+        or identities[field] != expected_values
+        for field, expected_values in expected_report_arrays.items()
+    ):
+        raise TelemetrySummaryError("REPORT_IDENTITY_MISMATCH")
 
 
 def _canonical_bytes(value: object) -> bytes:
