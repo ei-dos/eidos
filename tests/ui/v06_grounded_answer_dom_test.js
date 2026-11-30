@@ -16,7 +16,10 @@ class Element {
     this.className = "";
     this.value = "";
     this.checked = false;
+    this.attributes = {};
   }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   dispatch(name, event = {}) {
     return this.listeners[name]?.({ target: this, preventDefault() {}, ...event });
@@ -28,7 +31,7 @@ class Element {
 
 function createDocument() {
   const ids = [
-    "response-panel", "response-status", "question-preview", "answered-content", "claims-list",
+    "response-panel", "response-status", "question-preview", "lookup-loading", "answered-content", "claims-list",
     "abstained-content", "abstention-reason", "abstention-boundary", "provenance-origin",
     "provenance-fixture-hash", "provenance-index-status", "provenance-release",
     "provenance-corpus-hash", "provenance-lineage-hash", "provenance-index-hash",
@@ -37,6 +40,7 @@ function createDocument() {
   const elements = Object.fromEntries(ids.map((id) => [id, new Element(
     id === "reset-preview" ? "button" : (id === "question-form" ? "form" : (id === "question-input" ? "input" : "div")),
   )]));
+  elements["lookup-loading"].textContent = "Checking the exact phrase against the local synthetic index…";
   const buttons = ["answered", "unsupported", "unknown_time", "conflict", "ambiguity"].map((name) => {
     const button = new Element("button");
     button.dataset.scenario = name;
@@ -197,13 +201,19 @@ test("submitted exact phrase uses loopback API and displays validated candidate 
   mount(document, windowObject, previewData);
   document.elements["question-input"].value = previewData.exact_phrase;
 
-  await document.elements["question-form"].dispatch("submit");
+  const pending = document.elements["question-form"].dispatch("submit");
+  assert.equal(document.elements["lookup-loading"].hidden, false);
+  assert.equal(document.elements["lookup-loading"].textContent, "Checking the exact phrase against the local synthetic index…");
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "true");
+  await pending;
 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, "/api/lookup");
   assert.equal(calls[0].options.method, "POST");
   assert.deepEqual(JSON.parse(calls[0].options.body), { query: previewData.exact_phrase });
   assert.equal(document.elements["response-status"].textContent, "Exact phrase hit");
+  assert.equal(document.elements["lookup-loading"].hidden, true);
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "false");
   assert.equal(document.elements["claims-list"].children.length, 1);
   assert.equal(document.elements["abstained-content"].hidden, true);
 });
@@ -235,6 +245,8 @@ test("hit then miss and reset clear stale evidence; replay is deterministic", as
   document.elements["question-input"].value = "not an exact phrase";
   await document.elements["question-form"].dispatch("submit");
   assert.equal(document.elements["response-status"].textContent, "No exact phrase hit");
+  assert.equal(document.elements["lookup-loading"].hidden, true);
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "false");
   assert.equal(document.elements["claims-list"].children.length, 0);
   assert.equal(document.elements["abstention-reason"].textContent, "NO_EXACT_HIT");
 
@@ -248,6 +260,8 @@ test("hit then miss and reset clear stale evidence; replay is deterministic", as
   assert.equal(document.elements["question-input"].value, "");
   assert.equal(document.elements["claims-list"].children.length, 0);
   assert.equal(document.elements["response-panel"].hidden, true);
+  assert.equal(document.elements["lookup-loading"].hidden, true);
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "false");
 });
 
 test("required known time abstains on unknown candidate time", async () => {
@@ -268,6 +282,8 @@ test("required known time abstains on unknown candidate time", async () => {
   await document.elements["question-form"].dispatch("submit");
 
   assert.equal(document.elements["response-status"].textContent, "Preview time gate abstained");
+  assert.equal(document.elements["lookup-loading"].hidden, true);
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "false");
   assert.equal(document.elements["claims-list"].children.length, 0);
   assert.equal(document.elements["abstention-reason"].textContent, "UNKNOWN_TIME");
   assert.match(document.elements["question-preview"].textContent, /source time is unknown/);
@@ -282,7 +298,12 @@ test("reset invalidates an in-flight lookup response", async () => {
   }, previewData);
   document.elements["question-input"].value = previewData.exact_phrase;
   const pending = document.elements["question-form"].dispatch("submit");
+  assert.equal(document.elements["lookup-loading"].hidden, false);
+  assert.equal(document.elements["lookup-loading"].textContent, "Checking the exact phrase against the local synthetic index…");
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "true");
   document.elements["reset-preview"].click();
+  assert.equal(document.elements["lookup-loading"].hidden, true);
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "false");
   finishRequest({
     ok: true,
     json: async () => localLookupResponse(previewData.candidate_envelope, previewData.exact_phrase),
@@ -313,6 +334,8 @@ test("a later exact hit replaces a failed lookup state", async () => {
   document.elements["question-input"].value = "temporary unavailable query";
   await document.elements["question-form"].dispatch("submit");
   assert.equal(document.elements["response-status"].textContent, "Local preview unavailable");
+  assert.equal(document.elements["lookup-loading"].hidden, true);
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "false");
   assert.equal(document.elements["claims-list"].children.length, 0);
 
   document.elements["question-input"].value = previewData.exact_phrase;
@@ -320,6 +343,40 @@ test("a later exact hit replaces a failed lookup state", async () => {
   assert.equal(document.elements["response-status"].textContent, "Exact phrase hit");
   assert.equal(document.elements["claims-list"].children.length, 1);
   assert.equal(document.elements["abstention-reason"].textContent, "");
+});
+
+test("late lookup results cannot replace a newer pending request", async () => {
+  const document = createDocument();
+  const pendingResponses = [];
+  const windowObject = {
+    crypto: globalThis.crypto,
+    fetch: () => new Promise((resolve) => pendingResponses.push(resolve)),
+  };
+  mount(document, windowObject, previewData);
+
+  document.elements["question-input"].value = previewData.exact_phrase;
+  const olderRequest = document.elements["question-form"].dispatch("submit");
+  document.elements["question-input"].value = "newer query";
+  const newerRequest = document.elements["question-form"].dispatch("submit");
+  assert.equal(document.elements["lookup-loading"].hidden, false);
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "true");
+
+  pendingResponses[0]({
+    ok: true,
+    json: async () => localLookupResponse(previewData.candidate_envelope, previewData.exact_phrase),
+  });
+  await olderRequest;
+  assert.equal(document.elements["lookup-loading"].hidden, false);
+  assert.equal(document.elements["response-status"].textContent, "Checking exact phrase…");
+
+  pendingResponses[1]({
+    ok: true,
+    json: async () => localLookupResponse(previewData.miss_envelope, "newer query"),
+  });
+  await newerRequest;
+  assert.equal(document.elements["response-status"].textContent, "No exact phrase hit");
+  assert.equal(document.elements["lookup-loading"].hidden, true);
+  assert.equal(document.elements["response-panel"].getAttribute("aria-busy"), "false");
 });
 
 test("a response for a different query digest is rejected", async () => {

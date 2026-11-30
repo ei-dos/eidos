@@ -279,6 +279,7 @@
       "response-panel",
       "response-status",
       "question-preview",
+      "lookup-loading",
       "answered-content",
       "claims-list",
       "abstained-content",
@@ -303,6 +304,8 @@
     function clearResult() {
       requestGeneration += 1;
       elements["response-panel"].hidden = true;
+      elements["response-panel"].setAttribute("aria-busy", "false");
+      elements["lookup-loading"].hidden = true;
       elements["answered-content"].hidden = true;
       elements["abstained-content"].hidden = true;
       elements["response-status"].textContent = "";
@@ -373,6 +376,10 @@
       const query = elements["question-input"].value;
       clearResult();
       const activeGeneration = requestGeneration;
+      elements["response-panel"].hidden = false;
+      elements["response-panel"].setAttribute("aria-busy", "true");
+      elements["lookup-loading"].hidden = false;
+      elements["response-status"].textContent = "Checking exact phrase…";
       if (!windowObject || typeof windowObject.fetch !== "function") {
         showPreviewError();
         return;

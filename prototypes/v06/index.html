@@ -35,6 +35,7 @@
           </label>
           <button type="submit" class="submit-button">Check exact phrase</button>
         </form>
+        <p id="lookup-loading" class="notice" role="status" aria-live="polite" hidden>Checking the exact phrase against the local synthetic index…</p>
         <p class="notice">These five buttons display fixed preview examples; they do not submit a query or represent live lookup outcomes.</p>
         <div class="scenario-list" aria-label="Legacy display-only preview examples">
           <button type="button" data-scenario="answered">Exact phrase candidate</button>
@@ -45,7 +46,7 @@
         </div>
       </section>
 
-      <section id="response-panel" class="response-panel" aria-live="polite" aria-labelledby="response-title" hidden>
+      <section id="response-panel" class="response-panel" aria-live="polite" aria-busy="false" aria-labelledby="response-title" hidden>
         <div class="section-heading">
           <div>
             <p class="eyebrow">PREVIEW STATE</p>
