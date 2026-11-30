@@ -4,6 +4,9 @@ import hashlib
 import unittest
 from typing import Any
 
+from eidos.retrieval.v06_candidate_telemetry import (
+    build_postgres_lexical_candidate_telemetry_event,
+)
 from eidos.retrieval.v06_postgres_lexical_candidates import (
     retrieve_postgres_lexical_candidates,
 )
@@ -138,7 +141,20 @@ class ExplicitSourceTimeFilterTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "abstained")
         self.assertEqual(result["abstention_reason"], "SOURCE_IMPORT_BINDING_REQUIRED")
-        self.assertIsNone(result["identity"]["source_import_id"])
+        self.assertNotIn("source_import_id", result["identity"])
+
+    def test_explicit_import_scope_remains_internal_and_telemetry_accepts_envelope(self) -> None:
+        record = _record(source_time="2026-03-01T12:00:00Z")
+        result, _storage = self._retrieve(record, "2026-03-01T12:00:00Z")
+        result["identity"]["index_identity_id"] = "v06si_" + "1" * 64
+
+        self.assertEqual(result["status"], "candidate_evidence")
+        self.assertNotIn("source_import_id", result["identity"])
+        event = build_postgres_lexical_candidate_telemetry_event({
+            "adapter_envelope": result,
+            "retrieval_duration_ms": 0,
+        })
+        self.assertEqual(event["retrieval_outcome"], "HIT")
 
     def test_known_time_matching_explicit_filter_returns_candidate(self) -> None:
         source_time = "2026-03-01T12:00:00Z"

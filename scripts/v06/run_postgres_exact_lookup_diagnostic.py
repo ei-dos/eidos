@@ -141,7 +141,9 @@ def run_diagnostic(database_url: str, cluster_postmaster_pid: int) -> dict[str, 
         conversation_group_id=fixture_id,
         messages=(SourceMessage(
             message_id=message["id"],
-            content_part_id=message["content_part_id"],
+            # Canonical storage IDs are UUIDs; this checked-in fixture's part
+            # locator is a descriptive string, so assign a diagnostic-local ID.
+            content_part_id=_uuid7(),
             message_ordinal=0,
             role=message["role"],
             locale=None,
@@ -197,13 +199,22 @@ def run_diagnostic(database_url: str, cluster_postmaster_pid: int) -> dict[str, 
             or store_result.get("runnable") is not False
         ):
             raise DiagnosticError("SYNTHETIC_INDEX_PREPARATION_FAILED")
-        snapshot = storage.get_v06_synthetic_index_snapshot(ephemeral_tenant_id, INDEX_REF_ID)
+        snapshot = storage.get_v06_synthetic_index_snapshot(
+            ephemeral_tenant_id,
+            INDEX_REF_ID,
+            source_import_id=source_import_id,
+        )
         if (
             not isinstance(snapshot, dict)
             or snapshot.get("preparation_status") != "PREPARATION_ONLY"
             or snapshot.get("runnable") is not False
             or snapshot.get("corpus_manifest_sha256") != corpus_manifest.sha256
             or snapshot.get("index_config_sha256") != index_config_sha256
+            or not isinstance(snapshot.get("entries"), list)
+            or len(snapshot["entries"]) != len(records)
+            or any(not isinstance(entry, dict) for entry in snapshot["entries"])
+            or {entry.get("corpus_record_id") for entry in snapshot["entries"]}
+            != {record.corpus_record_id for record in records}
         ):
             raise DiagnosticError("SYNTHETIC_INDEX_SNAPSHOT_INVALID")
 

@@ -426,7 +426,6 @@ def _identity(
         "index_identity_id": index_identity_id,
         "index_manifest_sha256": index_manifest_sha256,
         "index_ref_id": index_ref_id,
-        "source_import_id": source_import_id,
         "lineage_manifest_sha256": lineage_manifest_sha256,
         "query_ref_id": query_ref_id,
         "query_sha256": query_sha256,
@@ -434,7 +433,12 @@ def _identity(
         "schema_version": LEXICAL_CANDIDATE_SCHEMA_VERSION,
         "source_release_ref_id": source_release_ref_id,
     }
-    return {**payload, "run_identity_sha256": _sha256_json(payload)}
+    digest_payload = dict(payload)
+    if source_import_id is not None:
+        digest_payload["source_import_scope_sha256"] = hashlib.sha256(
+            source_import_id.encode("utf-8")
+        ).hexdigest()
+    return {**payload, "run_identity_sha256": _sha256_json(digest_payload)}
 
 
 def _sha256_json(value: Any) -> str:
