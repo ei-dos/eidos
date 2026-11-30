@@ -57,11 +57,25 @@ test("preview consumes adapter candidate evidence, not an M2 answer", () => {
   assert.deepEqual(Array.from(SCENARIOS), ["answered", "unsupported", "unknown_time", "conflict", "ambiguity"]);
 });
 
-test("preview rejects source locators that do not bind to the displayed fixture", () => {
-  const data = structuredClone(previewData);
-  data.candidate_envelope.candidates[0].source_record_id = "different-source";
+test("preview rejects every candidate locator or ordinal mismatch", () => {
+  const mutations = [
+    ["corpus_record_id", "different-corpus-record"],
+    ["source_record_id", "different-source"],
+    ["conversation_group_id", "different-conversation"],
+    ["message_id", "different-message"],
+    ["content_part_id", "different-content-part"],
+    ["message_ordinal", 1],
+  ];
 
-  assert.throws(() => validatePreviewData(data), /CANDIDATE_SOURCE_BINDING_INVALID/);
+  for (const [field, value] of mutations) {
+    const data = structuredClone(previewData);
+    data.candidate_envelope.candidates[0][field] = value;
+    assert.throws(
+      () => validatePreviewData(data),
+      /CANDIDATE_LOCATOR_INVALID/,
+      `${field} mismatch should be rejected`,
+    );
+  }
 });
 
 test("preview rejects candidate provenance that disagrees with index provenance", () => {

@@ -38,6 +38,23 @@ class GroundedAnswerPreviewDataTests(unittest.TestCase):
         self.assertFalse(data["index_origin"]["runnable"])
         self.assertEqual(data["index_origin"]["provenance_status"], "NOT_INDEPENDENTLY_VERIFIED")
 
+    def test_candidate_locators_match_fixture_derived_expectations(self) -> None:
+        data = build_preview_data()
+        expected = data["source_origin"]["locator_expectations"]
+        candidate = data["candidate_envelope"]["candidates"][0]
+
+        self.assertEqual(
+            expected,
+            {
+                "corpus_record_id": candidate["corpus_record_id"],
+                "source_record_id": candidate["source_record_id"],
+                "conversation_group_id": candidate["conversation_group_id"],
+                "message_id": candidate["message_id"],
+                "content_part_id": candidate["content_part_id"],
+                "message_ordinal": candidate["message_ordinal"],
+            },
+        )
+
     def test_checked_in_javascript_matches_deterministic_generation(self) -> None:
         self.assertEqual(OUTPUT_PATH.read_text(encoding="utf-8"), render_preview_javascript(build_preview_data()))
 

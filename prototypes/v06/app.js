@@ -24,6 +24,14 @@
     "corpus_record_provenance_status",
     "semantic_support",
   ]);
+  const LOCATOR_EXPECTATION_FIELDS = new Set([
+    "corpus_record_id",
+    "source_record_id",
+    "conversation_group_id",
+    "message_id",
+    "content_part_id",
+    "message_ordinal",
+  ]);
 
   function hasExactFields(value, expected) {
     return value && typeof value === "object" && !Array.isArray(value)
@@ -55,11 +63,20 @@
     }
     const sourceOrigin = data.source_origin;
     const indexOrigin = data.index_origin;
+    const locatorExpectations = sourceOrigin.locator_expectations;
     if (
       !isNonEmptyString(sourceOrigin.fixture_id)
       || !isSha256(sourceOrigin.fixture_sha256)
       || sourceOrigin.locator_derivation !== "fixture_id_used_for_source_and_single_conversation_group"
       || sourceOrigin.source_time_status !== "unknown"
+      || !hasExactFields(locatorExpectations, LOCATOR_EXPECTATION_FIELDS)
+      || !isNonEmptyString(locatorExpectations.corpus_record_id)
+      || locatorExpectations.source_record_id !== sourceOrigin.fixture_id
+      || locatorExpectations.conversation_group_id !== sourceOrigin.fixture_id
+      || !isNonEmptyString(locatorExpectations.message_id)
+      || !isNonEmptyString(locatorExpectations.content_part_id)
+      || !Number.isSafeInteger(locatorExpectations.message_ordinal)
+      || locatorExpectations.message_ordinal < 0
       || !isNonEmptyString(indexOrigin.source_release_ref_id)
       || indexOrigin.source_release_ref_id !== sourceOrigin.fixture_id
       || !isNonEmptyString(indexOrigin.index_ref_id)
@@ -94,14 +111,8 @@
     if (!hasExactFields(candidate, CANDIDATE_FIELDS)) {
       throw new Error("CANDIDATE_FIELDS_INVALID");
     }
-    for (const field of [
-      "corpus_record_id",
-      "source_record_id",
-      "conversation_group_id",
-      "message_id",
-      "content_part_id",
-    ]) {
-      if (!isNonEmptyString(candidate[field])) {
+    for (const field of LOCATOR_EXPECTATION_FIELDS) {
+      if (candidate[field] !== locatorExpectations[field]) {
         throw new Error("CANDIDATE_LOCATOR_INVALID");
       }
     }
@@ -110,11 +121,7 @@
     }
     const codePointLength = Array.from(candidate.exact_text).length;
     if (
-      candidate.source_record_id !== sourceOrigin.fixture_id
-      || candidate.conversation_group_id !== sourceOrigin.fixture_id
-      || !Number.isSafeInteger(candidate.message_ordinal)
-      || candidate.message_ordinal < 0
-      || candidate.source_binding !== "VERIFIED_AGAINST_PROVIDED_CORPUS_RECORD_BYTES"
+      candidate.source_binding !== "VERIFIED_AGAINST_PROVIDED_CORPUS_RECORD_BYTES"
       || candidate.corpus_record_provenance_status !== "CALLER_SUPPLIED_NOT_AUTHENTICATED"
       || candidate.role !== "user"
       || candidate.semantic_support !== "NOT_EVALUATED"
