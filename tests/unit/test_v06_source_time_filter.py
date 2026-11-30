@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+import hashlib
+import unittest
+from typing import Any
+
+from eidos.retrieval.v06_postgres_lexical_candidates import (
+    retrieve_postgres_lexical_candidates,
+)
+from tests.unit.test_v06_synthetic_index import _record
+
+
+class StubStorage:
+    def __init__(self, record: Any) -> None:
+        self.record = record
+        self.source_time_filters: list[str | None] = []
+
+    def lookup_v06_synthetic_index_lexical(
+        self,
+        _user_id: str,
+        _index_ref_id: str,
+        _records: object,
+        query: str,
+        *,
+        source_record_id: str | None,
+        message_id: str | None,
+        source_time: str | None,
+    ) -> dict[str, Any]:
+        self.source_time_filters.append(source_time)
+        record = self.record
+        matches = []
+        if (
+            query == "exact-term"
+            and (source_record_id is None or source_record_id == record.source_locator.source_record_id)
+            and (message_id is None or message_id == record.source_locator.message_id)
+            and (
+                source_time is None
+                or (
+                    record.source_time_status == "provided"
+                    and source_time == record.source_locator.source_time
+                )
+            )
+        ):
+            matches.append(_match(record))
+        return {
+            "lookup_status": "LEXICAL_HIT" if matches else "ABSTAIN",
+            "abstention_reason": None if matches else "NO_LEXICAL_HIT",
+            "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
+            "evaluation_status": "NOT_EVALUATED",
+            "index_preparation_status": "PREPARATION_ONLY",
+            "index_identity_id": "synthetic-index-identity",
+            "index_config_ref_id": "synthetic-index-config",
+            "index_config_sha256": "a" * 64,
+            "manifest_sha256": "b" * 64,
+            "corpus_manifest_sha256": "c" * 64,
+            "lineage_manifest_sha256": "d" * 64,
+            "source_release_ref_id": "synthetic-release",
+            "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+            "matches": matches,
+        }
+
+
+def _match(record: Any) -> dict[str, Any]:
+    locator = record.source_locator
+    span = record.source_span
+    exact_text = record.text[span.start_offset:span.end_offset]
+    return {
+        "corpus_record_id": record.corpus_record_id,
+        "source_record_id": locator.source_record_id,
+        "conversation_group_id": locator.conversation_group_id,
+        "message_id": locator.message_id,
+        "content_part_id": locator.content_part_id,
+        "role": locator.role,
+        "message_ordinal": locator.message_ordinal,
+        "start_offset": span.start_offset,
+        "end_offset": span.end_offset,
+        "source_text_sha256": hashlib.sha256(record.text.encode("utf-8")).hexdigest(),
+        "span_sha256": hashlib.sha256(exact_text.encode("utf-8")).hexdigest(),
+        "source_time": locator.source_time,
+        "source_time_status": record.source_time_status,
+    }
+
+
+class ExplicitSourceTimeFilterTests(unittest.TestCase):
+    def _retrieve(self, record: Any, source_time: str) -> tuple[dict[str, Any], StubStorage]:
+        storage = StubStorage(record)
+        result = retrieve_postgres_lexical_candidates(
+            storage,
+            "synthetic-user",
+            "synthetic-index",
+            (record,),
+            query="exact-term",
+            query_ref_id="synthetic-query",
+            filters={"source_time": source_time},
+        )
+        return result, storage
+
+    def test_unknown_time_hit_under_explicit_time_filter_abstains_as_unknown(self) -> None:
+        result, storage = self._retrieve(_record(source_time=None), "2026-03-01T12:00:00Z")
+
+        self.assertEqual(storage.source_time_filters, ["2026-03-01T12:00:00Z", None])
+        self.assertEqual(result["status"], "abstained")
+        self.assertEqual(result["abstention_reason"], "UNKNOWN_SOURCE_TIME")
+        self.assertEqual(result["candidates"], [])
+        self.assertEqual(result["evaluation_status"], "NOT_EVALUATED")
+        self.assertEqual(result["index_preparation_status"], "PREPARATION_ONLY")
+
+    def test_known_time_matching_explicit_filter_returns_candidate(self) -> None:
+        source_time = "2026-03-01T12:00:00Z"
+        result, storage = self._retrieve(_record(source_time=source_time), source_time)
+
+        self.assertEqual(storage.source_time_filters, [source_time])
+        self.assertEqual(result["status"], "candidate_evidence")
+        self.assertEqual(result["candidates"][0]["source_time"], source_time)
+        self.assertEqual(result["evaluation_status"], "NOT_EVALUATED")
+
+    def test_known_time_mismatch_remains_no_hit(self) -> None:
+        result, storage = self._retrieve(
+            _record(source_time="2026-03-01T12:00:00Z"), "2026-04-01T12:00:00Z",
+        )
+
+        self.assertEqual(storage.source_time_filters, ["2026-04-01T12:00:00Z", None])
+        self.assertEqual(result["status"], "abstained")
+        self.assertEqual(result["abstention_reason"], "NO_LEXICAL_HIT")
+        self.assertEqual(result["candidates"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -110,6 +110,30 @@ def retrieve_postgres_lexical_candidates(
         requires_source_time=requires_source_time,
     )
     if lookup.get("lookup_status") == "ABSTAIN":
+        if (
+            filters.get("source_time") is not None
+            and lookup.get("abstention_reason") == "NO_LEXICAL_HIT"
+            and _has_unknown_time_candidate(
+                storage,
+                user_id,
+                index_ref_id,
+                records,
+                query,
+                filters,
+                lookup,
+                query_sha256,
+            )
+        ):
+            return _abstained(
+                "UNKNOWN_SOURCE_TIME",
+                query,
+                query_ref_id,
+                index_ref_id,
+                filters,
+                lookup,
+                identity=identity,
+                requires_source_time=requires_source_time,
+            )
         return _abstained(
             lookup.get("abstention_reason", "SOURCE_BINDING_FAILED"),
             query,
@@ -167,6 +191,53 @@ def retrieve_postgres_lexical_candidates(
         "candidates": bound,
         "abstention_reason": None,
     }
+
+
+def _has_unknown_time_candidate(
+    storage: Any,
+    user_id: str,
+    index_ref_id: str,
+    records: Sequence[CorpusRecord],
+    query: str,
+    filters: Mapping[str, str],
+    filtered_lookup: Mapping[str, Any],
+    query_sha256: str,
+) -> bool:
+    """Diagnose only a time-filtered no-hit against the same index generation."""
+    unfiltered_lookup = storage.lookup_v06_synthetic_index_lexical(
+        user_id,
+        index_ref_id,
+        records,
+        query,
+        source_record_id=filters.get("source_record_id"),
+        message_id=filters.get("message_id"),
+        source_time=None,
+    )
+    provenance_fields = (
+        "index_identity_id", "index_config_ref_id", "index_config_sha256",
+        "manifest_sha256", "corpus_manifest_sha256", "lineage_manifest_sha256",
+        "source_release_ref_id",
+    )
+    if any(
+        filtered_lookup.get(field) is None
+        or unfiltered_lookup.get(field) != filtered_lookup.get(field)
+        for field in provenance_fields
+    ):
+        return False
+    if (
+        unfiltered_lookup.get("lookup_status") != "LEXICAL_HIT"
+        or unfiltered_lookup.get("lookup_scope") != "LOCAL_SYNTHETIC_POSTGRES_BASELINE"
+        or unfiltered_lookup.get("evaluation_status") != "NOT_EVALUATED"
+        or unfiltered_lookup.get("index_preparation_status") != "PREPARATION_ONLY"
+        or unfiltered_lookup.get("query_sha256") != query_sha256
+        or not isinstance(unfiltered_lookup.get("matches"), list)
+        or not unfiltered_lookup["matches"]
+    ):
+        return False
+    bound = _bind_matches(unfiltered_lookup["matches"], records)
+    return bound is not None and any(
+        candidate["source_time_status"] == "unknown" for candidate in bound
+    )
 
 
 def _bind_matches(
