@@ -32,6 +32,11 @@ class RunManifestSpec:
     """Immutable input metadata; reference IDs remain opaque and separate."""
 
     config_sha256: str
+    source_release_ref: str | None = None
+    index_version_ref: str | None = None
+    model_version_ref: str | None = None
+    config_version_ref: str | None = None
+    evaluator_version_ref: str | None = None
     source_refs: tuple[str, ...] = ()
     source_time_refs: tuple[str, ...] = ()
     frozen_m6_query_refs: tuple[str, ...] = ()
@@ -40,6 +45,13 @@ class RunManifestSpec:
     def __post_init__(self) -> None:
         if not isinstance(self.config_sha256, str) or not _SHA256_PATTERN.fullmatch(self.config_sha256):
             raise V06RunManifestError("RUN_CONFIG_CHECKSUM_INVALID")
+        for field in (
+            "source_release_ref", "index_version_ref", "model_version_ref",
+            "config_version_ref", "evaluator_version_ref",
+        ):
+            value = getattr(self, field)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise V06RunManifestError("RUN_VERSION_REFERENCE_INVALID")
         for field in (
             "source_refs", "source_time_refs", "frozen_m6_query_refs",
             "frozen_m6_evidence_refs",
@@ -59,10 +71,16 @@ class RunManifest:
     runnable: bool
     run_identity_sha256: str
     config_sha256: str
+    source_release_ref: str | None
+    index_version_ref: str | None
+    model_version_ref: str | None
+    config_version_ref: str | None
+    evaluator_version_ref: str | None
     source_refs: tuple[str, ...]
     source_time_refs: tuple[str, ...]
     frozen_m6_query_refs: tuple[str, ...]
     frozen_m6_evidence_refs: tuple[str, ...]
+    missing_version_reference_kinds: tuple[str, ...]
     missing_m6_reference_kinds: tuple[str, ...]
     canonical_bytes: bytes
     manifest_sha256: str
@@ -95,6 +113,11 @@ def build_run_manifest(spec: RunManifestSpec) -> RunManifest:
     identity_payload = {
         "schema_version": RUN_MANIFEST_SCHEMA_VERSION,
         "config_sha256": config_sha256,
+        "source_release_ref": spec.source_release_ref,
+        "index_version_ref": spec.index_version_ref,
+        "model_version_ref": spec.model_version_ref,
+        "config_version_ref": spec.config_version_ref,
+        "evaluator_version_ref": spec.evaluator_version_ref,
         "source_refs": list(source_refs_value),
         "source_time_refs": list(source_time_refs_value),
         "frozen_m6_query_refs": list(query_refs_value),
@@ -102,6 +125,13 @@ def build_run_manifest(spec: RunManifestSpec) -> RunManifest:
     }
     identity_bytes = _canonical_bytes(identity_payload)
     identity_sha256 = hashlib.sha256(identity_bytes).hexdigest()
+    missing_versions = tuple(
+        field for field in (
+            "source_release_ref", "index_version_ref", "model_version_ref",
+            "config_version_ref", "evaluator_version_ref",
+        )
+        if getattr(spec, field) is None
+    )
     missing = tuple(
         kind for kind, refs in (
             ("frozen_m6_query_refs", query_refs_value),
@@ -114,6 +144,7 @@ def build_run_manifest(spec: RunManifestSpec) -> RunManifest:
         "run_identity_sha256": identity_sha256,
         "preparation_status": "PREPARATION_ONLY",
         "runnable": False,
+        "missing_version_reference_kinds": list(missing_versions),
         "missing_m6_reference_kinds": list(missing),
     }
     canonical_bytes = _canonical_bytes(manifest_payload)
@@ -123,10 +154,16 @@ def build_run_manifest(spec: RunManifestSpec) -> RunManifest:
         runnable=False,
         run_identity_sha256=identity_sha256,
         config_sha256=config_sha256,
+        source_release_ref=spec.source_release_ref,
+        index_version_ref=spec.index_version_ref,
+        model_version_ref=spec.model_version_ref,
+        config_version_ref=spec.config_version_ref,
+        evaluator_version_ref=spec.evaluator_version_ref,
         source_refs=source_refs_value,
         source_time_refs=source_time_refs_value,
         frozen_m6_query_refs=query_refs_value,
         frozen_m6_evidence_refs=evidence_refs_value,
+        missing_version_reference_kinds=missing_versions,
         missing_m6_reference_kinds=missing,
         canonical_bytes=canonical_bytes,
         manifest_sha256=hashlib.sha256(canonical_bytes).hexdigest(),
@@ -139,6 +176,11 @@ def rebuild_run_manifest(previous: RunManifest, spec: RunManifestSpec) -> RunMan
         raise V06RunManifestError("PREVIOUS_RUN_MANIFEST_INVALID")
     expected_previous = build_run_manifest(RunManifestSpec(
         config_sha256=previous.config_sha256,
+        source_release_ref=previous.source_release_ref,
+        index_version_ref=previous.index_version_ref,
+        model_version_ref=previous.model_version_ref,
+        config_version_ref=previous.config_version_ref,
+        evaluator_version_ref=previous.evaluator_version_ref,
         source_refs=previous.source_refs,
         source_time_refs=previous.source_time_refs,
         frozen_m6_query_refs=previous.frozen_m6_query_refs,
