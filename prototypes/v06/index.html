@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EIDOS v0.6 — Grounded answer interaction preview</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="banner" role="note">
+      Synthetic contract preview · no retrieval request is sent · semantic support is not evaluated · M6 remains unmet
+    </header>
+    <main>
+      <header class="page-heading">
+        <p class="eyebrow">V0.6 · M5 GROUNDED ANSWER / ABSTENTION</p>
+        <h1>Answer and evidence</h1>
+        <p>This prototype presents conditional response envelopes. It does not run search or establish answer quality.</p>
+      </header>
+
+      <section class="scenario-panel" aria-labelledby="scenario-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">SYNTHETIC ENVELOPES</p>
+            <h2 id="scenario-title">Choose a response state</h2>
+          </div>
+          <button id="reset-preview" type="button" class="quiet-button">Reset preview</button>
+        </div>
+        <p class="notice">These controls load fixed display examples. The question is not submitted to an API. Sample locator IDs are not verified against canonical import or PDM records.</p>
+        <div class="scenario-list" aria-label="Synthetic response states">
+          <button type="button" data-scenario="answered">Answered envelope</button>
+          <button type="button" data-scenario="unsupported">Unsupported</button>
+          <button type="button" data-scenario="unknown_time">Unknown time</button>
+          <button type="button" data-scenario="conflict">Conflict</button>
+          <button type="button" data-scenario="ambiguity">Ambiguity</button>
+        </div>
+      </section>
+
+      <section id="response-panel" class="response-panel" aria-live="polite" aria-labelledby="response-title" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">RESPONSE PREVIEW</p>
+            <h2 id="response-title">Response</h2>
+          </div>
+          <span id="response-status" class="status-pill"></span>
+        </div>
+        <p id="question-preview" class="question-preview"></p>
+        <div id="answered-content" hidden>
+          <p class="qualification">Candidate answer · sample quote and locator · semantic support and canonical ID binding not evaluated</p>
+          <ol id="claims-list" class="claims-list"></ol>
+        </div>
+        <div id="abstained-content" hidden>
+          <p class="qualification">No answer or evidence is displayed.</p>
+          <p class="reason-row">Reason <strong id="abstention-reason"></strong></p>
+        </div>
+      </section>
+
+      <footer>Local synthetic UI prototype · not an M6 run, user evaluation, or v0.6 acceptance result.</footer>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>
