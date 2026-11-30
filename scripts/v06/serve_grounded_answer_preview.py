@@ -25,7 +25,25 @@ MAX_QUERY_CODEPOINTS = 512
 class PreviewRequestHandler(BaseHTTPRequestHandler):
     """Serve fixed assets and content-free responses from the synthetic M4 API."""
 
+    def _reject_nonlocal_request(self) -> bool:
+        expected_host = f"127.0.0.1:{self.server.server_port}"
+        hosts = self.headers.get_all("Host", [])
+        origins = self.headers.get_all("Origin", [])
+        valid_host = len(hosts) == 1 and hosts[0] == expected_host
+        valid_origin = (
+            not origins and self.command == "GET"
+        ) or (
+            len(origins) == 1
+            and origins[0] == f"http://{expected_host}"
+        )
+        if valid_host and valid_origin:
+            return False
+        self._send_json(403, {"error": "LOCAL_REQUEST_REQUIRED"})
+        return True
+
     def do_GET(self) -> None:
+        if self._reject_nonlocal_request():
+            return
         asset = STATIC_FILES.get(self.path)
         if asset is None:
             self._send_json(404, {"error": "NOT_FOUND"})
@@ -34,6 +52,8 @@ class PreviewRequestHandler(BaseHTTPRequestHandler):
         self._send_bytes(200, path.read_bytes(), content_type)
 
     def do_POST(self) -> None:
+        if self._reject_nonlocal_request():
+            return
         if self.path != "/api/lookup":
             self._send_json(404, {"error": "NOT_FOUND"})
             return

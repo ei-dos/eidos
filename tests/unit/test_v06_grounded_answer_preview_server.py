@@ -30,7 +30,7 @@ class GroundedAnswerPreviewServerTests(unittest.TestCase):
         request = Request(
             self.base_url + "/api/lookup",
             data=json.dumps({"query": query}).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "Origin": self.base_url},
             method="POST",
         )
         with urlopen(request, timeout=3) as response:
@@ -89,7 +89,7 @@ class GroundedAnswerPreviewServerTests(unittest.TestCase):
             request = Request(
                 self.base_url + "/api/lookup",
                 data=body,
-                headers={"Content-Type": content_type},
+                headers={"Content-Type": content_type, "Origin": self.base_url},
                 method="POST",
             )
             with self.subTest(expected_status=expected_status):
@@ -98,6 +98,35 @@ class GroundedAnswerPreviewServerTests(unittest.TestCase):
                 try:
                     self.assertEqual(error.exception.code, expected_status)
                     self.assertNotIn(b"x" * 32, error.exception.read())
+                finally:
+                    error.exception.close()
+
+    def test_host_and_origin_must_match_the_loopback_preview_url(self) -> None:
+        request_body = json.dumps({"query": "exact phrase"}).encode("utf-8")
+        expected_error = b'{"error":"LOCAL_REQUEST_REQUIRED"}'
+        expected_host = self.base_url.removeprefix("http://")
+        rejected_headers = (
+            {"Host": f"attacker.example:{self.server.server_port}", "Origin": self.base_url},
+            {"Host": expected_host, "Origin": "http://attacker.example"},
+            {"Host": expected_host, "Origin": f"http://127.0.0.1:{self.server.server_port + 1}"},
+            {"Host": expected_host},
+        )
+
+        for headers in rejected_headers:
+            request = Request(
+                self.base_url + "/api/lookup",
+                data=request_body,
+                headers={"Content-Type": "application/json", **headers},
+                method="POST",
+            )
+            with self.subTest(headers=headers):
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(request, timeout=3)
+                try:
+                    self.assertEqual(error.exception.code, 403)
+                    response_body = error.exception.read()
+                    self.assertEqual(response_body, expected_error)
+                    self.assertNotIn(b"attacker.example", response_body)
                 finally:
                     error.exception.close()
 
