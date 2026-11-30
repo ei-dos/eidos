@@ -52,9 +52,7 @@ def _checked_in_records():
         conversation_group_id=fixture["fixture_id"],
         messages=(SourceMessage(
             message_id=message["id"],
-            # Canonical storage IDs are UUIDs; use an ephemeral ID for this
-            # descriptive fixture locator while preserving its text and message.
-            content_part_id=_uuid7(),
+            content_part_id=message["content_part_id"],
             message_ordinal=0,
             role=message["role"],
             locale=None,

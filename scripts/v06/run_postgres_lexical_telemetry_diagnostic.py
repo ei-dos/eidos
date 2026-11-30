@@ -186,9 +186,7 @@ def run_diagnostic(database_url: str, cluster_postmaster_pid: int) -> dict[str, 
         conversation_group_id=fixture_id,
         messages=(SourceMessage(
             message_id=message["id"],
-            # Canonical storage IDs are UUIDs; this checked-in fixture's part
-            # locator is descriptive, so assign a diagnostic-local ID.
-            content_part_id=_uuid7(),
+            content_part_id=message["content_part_id"],
             message_ordinal=0,
             role=message["role"],
             locale=None,
