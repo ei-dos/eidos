@@ -15,6 +15,7 @@ class StubStorage:
         self.record = record
         self.source_time_filters: list[str | None] = []
         self.filtered_overrides: dict[str, Any] = {}
+        self.unfiltered_overrides: dict[str, Any] = {}
 
     def lookup_v06_synthetic_index_lexical(
         self,
@@ -61,6 +62,8 @@ class StubStorage:
         }
         if source_time is not None:
             result.update(self.filtered_overrides)
+        else:
+            result.update(self.unfiltered_overrides)
         return result
 
 
@@ -161,6 +164,18 @@ class ExplicitSourceTimeFilterTests(unittest.TestCase):
 
                 self.assertEqual(result["abstention_reason"], "NO_LEXICAL_HIT")
                 self.assertEqual(result["candidates"], [])
+
+    def test_unfiltered_index_generation_mismatch_does_not_upgrade_no_hit(self) -> None:
+        record = _record(source_time=None)
+        storage = StubStorage(record)
+        storage.unfiltered_overrides["index_identity_id"] = "different-index-generation"
+
+        result, _ = self._retrieve(record, "2026-03-01T12:00:00Z", storage=storage)
+
+        self.assertEqual(storage.source_time_filters, ["2026-03-01T12:00:00Z", None])
+        self.assertEqual(result["status"], "abstained")
+        self.assertEqual(result["abstention_reason"], "NO_LEXICAL_HIT")
+        self.assertEqual(result["candidates"], [])
 
 
 if __name__ == "__main__":
