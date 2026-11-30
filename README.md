@@ -22,7 +22,7 @@ evals/           Synthetic fixtures and versioned golden evaluation cases
 scripts/         Local developer and data-quality utilities
 ```
 
-See [parallel-work guide](docs/parallel-work.md) before splitting implementation across agents and [architecture](docs/architecture/system.md) for initial boundaries.
+See [parallel-work guide](docs/parallel-work.md) before splitting implementation across agents and the [system architecture evidence map](docs/architecture/system.md) for current bounded code/test evidence, target design, and unresolved gates.
 
 ## Current stage
 
@@ -43,6 +43,10 @@ The in-memory demo reads exact source bytes and prints records that match the v1
 For the M1 PostgreSQL vertical slice, configure `DATABASE_URL` for a disposable database after applying migrations with `python -m eidos.storage.migrations`, then run `python scripts/run_synthetic_postgres_slice.py --worker-id <local-worker> --lease-seconds <seconds> --retry-base-delay-seconds <seconds> --retry-max-delay-seconds <seconds>`. The command checks persisted output against the synthetic golden fixture and prints `SYNTHETIC_POSTGRES_SLICE_MATCHED_GOLDEN` on success. Run it twice to inspect replay behavior. Do not point it at personal or production data; the fixture consent is not production authorization.
 
 PostgreSQL repositories support request-key idempotency, per-import one-year retention metadata, and forced tenant RLS. Production authentication, actual OpenAI export metadata auditing, retention execution, deletion/purge propagation, deployed worker orchestration, and deletion evidence remain unimplemented.
+
+## Milestone and demo boundaries
+
+The highest formally accepted version is **v0.4, local synthetic scope**. The v0.5 M6 evidence gate remains **unmet**. v0.6 work is allowed only as a **development-only exception**; its formal status remains **Plan** and no v0.6 acceptance is implied. There is no public demo or hosted service. The local exact/lexical candidate preview is experimental and does not establish semantic retrieval, browser-rendered QA, Korean mapping quality, user value, or production readiness.
 
 ## Notion references
 
