@@ -241,6 +241,59 @@ class V06PostgresLexicalCandidateTests(unittest.TestCase):
         self.assertEqual(unknown_time["abstention_reason"], "UNKNOWN_SOURCE_TIME")
         self.assertEqual(unknown_time["candidates"], [])
 
+    def test_explicit_source_time_filter_fallback_requires_same_generation_hit(self) -> None:
+        requested_time = "2025-02-03T09:00:00+09:00"
+
+        # The checked-in M4 record has an unknown source time. The filtered
+        # lookup misses it, but the adapter's diagnostic lookup must find the
+        # lexical hit in the same indexed generation before reporting why the
+        # requested time cannot be verified.
+        unknown_time_hit = self._lookup(
+            "enjoy", filters={"source_time": requested_time}
+        )
+        self.assertEqual(unknown_time_hit["status"], "abstained")
+        self.assertEqual(unknown_time_hit["abstention_reason"], "UNKNOWN_SOURCE_TIME")
+        self.assertEqual(unknown_time_hit["candidates"], [])
+
+        # A true lexical no-hit must not be upgraded merely because its source
+        # time is unknown.
+        no_lexical_hit = self._lookup(
+            "kayak", filters={"source_time": requested_time}
+        )
+        self.assertEqual(no_lexical_hit["status"], "abstained")
+        self.assertEqual(no_lexical_hit["abstention_reason"], "NO_LEXICAL_HIT")
+        self.assertEqual(no_lexical_hit["candidates"], [])
+
+        # Re-index the same checked-in synthetic text with only its source-time
+        # metadata made known. A different requested time is a known mismatch,
+        # not an unknown-time hit.
+        known_time = "2025-02-03T08:00:00+09:00"
+        known_locator = replace(self.records[0].source_locator, source_time=known_time)
+        known_record = replace(
+            self.records[0],
+            source_locator=known_locator,
+            source_time_status="provided",
+        )
+        known_records = (known_record,)
+        known_index_ref_id = f"{self.index_ref_id}-known-time"
+        self.storage.replace_v06_synthetic_index_snapshot(
+            self.user_id,
+            known_records,
+            _lineage(known_records, known_index_ref_id),
+        )
+        known_mismatch = retrieve_postgres_lexical_candidates(
+            self.storage,
+            self.user_id,
+            known_index_ref_id,
+            known_records,
+            query="enjoy",
+            query_ref_id="fixed-m4-software-smoke-v1",
+            filters={"source_time": requested_time},
+        )
+        self.assertEqual(known_mismatch["status"], "abstained")
+        self.assertEqual(known_mismatch["abstention_reason"], "NO_LEXICAL_HIT")
+        self.assertEqual(known_mismatch["candidates"], [])
+
     def test_unsupported_query_and_filter_abstain_without_answer(self) -> None:
         unsupported_query = self._lookup("!!!")
         unsupported_filter = self._lookup("enjoy", filters={"event_time": "2026-11-30"})
