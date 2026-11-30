@@ -27,8 +27,7 @@ INDEX_CONFIG = json.dumps(
 ).encode("utf-8")
 
 
-def build_preview_data() -> dict[str, Any]:
-    """Build hit/miss envelopes from the existing synthetic source and index."""
+def _build_preview_context() -> tuple[bytes, str, Any, Any]:
     source_bytes = SOURCE_PATH.read_bytes()
     source_payload = json.loads(source_bytes)
     if (
@@ -78,6 +77,48 @@ def build_preview_data() -> dict[str, Any]:
         ),
     )
     index = build_synthetic_index(records, corpus_manifest, lineage)
+    return source_bytes, fixture_id, records, index
+
+
+def _source_origin(source_bytes: bytes, fixture_id: str, records: Any) -> dict[str, Any]:
+    return {
+        "path": "evals/fixtures/m4-synthetic-journey-v1.json",
+        "fixture_id": fixture_id,
+        "fixture_sha256": hashlib.sha256(source_bytes).hexdigest(),
+        "fixture_status": "synthetic_only",
+        "locator_expectations": {
+            "corpus_record_id": records[0].corpus_record_id,
+            "source_record_id": records[0].source_locator.source_record_id,
+            "conversation_group_id": records[0].source_locator.conversation_group_id,
+            "message_id": records[0].source_locator.message_id,
+            "content_part_id": records[0].source_locator.content_part_id,
+            "message_ordinal": records[0].source_locator.message_ordinal,
+        },
+        "source_time_status": "unknown",
+        "locator_derivation": "fixture_id_used_for_source_and_single_conversation_group",
+        "provenance_status": "NOT_INDEPENDENTLY_VERIFIED",
+    }
+
+
+def _index_origin(index: Any) -> dict[str, Any]:
+    return {
+        "index_identity_id": index.index_identity_id,
+        "source_release_ref_id": index.source_release_ref_id,
+        "index_ref_id": index.index_ref_id,
+        "index_config_ref_id": index.index_config_ref_id,
+        "index_config_sha256": index.index_config_sha256,
+        "corpus_manifest_sha256": index.corpus_manifest_sha256,
+        "lineage_manifest_sha256": index.lineage_manifest_sha256,
+        "manifest_sha256": index.manifest_sha256,
+        "preparation_status": index.preparation_status,
+        "runnable": index.runnable,
+        "provenance_status": "NOT_INDEPENDENTLY_VERIFIED",
+    }
+
+
+def build_preview_data() -> dict[str, Any]:
+    """Build the checked-in static hit/miss preview from one synthetic source."""
+    source_bytes, fixture_id, records, index = _build_preview_context()
     exact_term = records[0].text[
         records[0].source_span.start_offset:records[0].source_span.end_offset
     ]
@@ -90,39 +131,28 @@ def build_preview_data() -> dict[str, Any]:
         "schema_version": "eidos.v06.m5-preview-data.v1",
         "preview_only": True,
         "not_evaluation_data": True,
-        "source_origin": {
-            "path": "evals/fixtures/m4-synthetic-journey-v1.json",
-            "fixture_id": fixture_id,
-            "fixture_sha256": hashlib.sha256(source_bytes).hexdigest(),
-            "fixture_status": "synthetic_only",
-            "locator_expectations": {
-                "corpus_record_id": records[0].corpus_record_id,
-                "source_record_id": records[0].source_locator.source_record_id,
-                "conversation_group_id": records[0].source_locator.conversation_group_id,
-                "message_id": records[0].source_locator.message_id,
-                "content_part_id": records[0].source_locator.content_part_id,
-                "message_ordinal": records[0].source_locator.message_ordinal,
-            },
-            "source_time_status": "unknown",
-            "locator_derivation": "fixture_id_used_for_source_and_single_conversation_group",
-            "provenance_status": "NOT_INDEPENDENTLY_VERIFIED",
-        },
-        "index_origin": {
-            "index_identity_id": index.index_identity_id,
-            "source_release_ref_id": index.source_release_ref_id,
-            "index_ref_id": index.index_ref_id,
-            "index_config_ref_id": index.index_config_ref_id,
-            "index_config_sha256": index.index_config_sha256,
-            "corpus_manifest_sha256": index.corpus_manifest_sha256,
-            "lineage_manifest_sha256": index.lineage_manifest_sha256,
-            "manifest_sha256": index.manifest_sha256,
-            "preparation_status": index.preparation_status,
-            "runnable": index.runnable,
-            "provenance_status": "NOT_INDEPENDENTLY_VERIFIED",
-        },
+        "source_origin": _source_origin(source_bytes, fixture_id, records),
+        "index_origin": _index_origin(index),
         "exact_phrase": exact_term,
         "candidate_envelope": hit_envelope,
         "miss_envelope": miss_envelope,
+    }
+
+
+def build_lookup_preview_data(query: str) -> dict[str, Any]:
+    """Run one exact query through the local checked-in synthetic M4 index."""
+    if not isinstance(query, str):
+        raise TypeError("PREVIEW_QUERY_MUST_BE_STRING")
+    source_bytes, fixture_id, records, index = _build_preview_context()
+    lookup = _lookup_result(index, query)
+    envelope = adapt_exact_term_lookup(query, lookup, records)
+    return {
+        "schema_version": "eidos.v06.m5-local-lookup-response.v1",
+        "preview_only": True,
+        "not_evaluation_data": True,
+        "source_origin": _source_origin(source_bytes, fixture_id, records),
+        "index_origin": _index_origin(index),
+        "candidate_envelope": envelope,
     }
 
 

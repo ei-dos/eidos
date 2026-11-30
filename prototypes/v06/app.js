@@ -32,6 +32,25 @@
     "content_part_id",
     "message_ordinal",
   ]);
+  const LOOKUP_RESPONSE_FIELDS = new Set([
+    "schema_version",
+    "preview_only",
+    "not_evaluation_data",
+    "source_origin",
+    "index_origin",
+    "candidate_envelope",
+  ]);
+  const HIT_ENVELOPE_FIELDS = new Set([
+    "schema_version", "status", "candidate_status", "lookup_scope", "evaluation_status",
+    "index_provenance_status", "semantic_support", "final_answer_produced", "exact_term_sha256",
+    "index_identity_id", "source_release_ref_id", "corpus_manifest_sha256",
+    "lineage_manifest_sha256", "manifest_sha256", "candidates", "abstention_reason",
+  ]);
+  const MISS_ENVELOPE_FIELDS = new Set([
+    "schema_version", "status", "candidate_status", "lookup_scope", "evaluation_status",
+    "index_provenance_status", "semantic_support", "final_answer_produced", "exact_term_sha256",
+    "candidates", "abstention_reason",
+  ]);
 
   function hasExactFields(value, expected) {
     return value && typeof value === "object" && !Array.isArray(value)
@@ -164,6 +183,96 @@
     return { status: "candidate_evidence", reason: null };
   }
 
+  function validateLookupResponse(response, baseline, expectedTermSha256) {
+    if (
+      !hasExactFields(response, LOOKUP_RESPONSE_FIELDS)
+      || response.schema_version !== "eidos.v06.m5-local-lookup-response.v1"
+      || response.preview_only !== true
+      || response.not_evaluation_data !== true
+      || response.source_origin?.fixture_sha256 !== baseline.source_origin.fixture_sha256
+      || response.source_origin?.fixture_status !== "synthetic_only"
+      || response.source_origin?.provenance_status !== "NOT_INDEPENDENTLY_VERIFIED"
+      || response.index_origin?.index_identity_id !== baseline.index_origin.index_identity_id
+      || response.index_origin?.manifest_sha256 !== baseline.index_origin.manifest_sha256
+      || response.index_origin?.preparation_status !== "PREPARATION_ONLY"
+      || response.index_origin?.runnable !== false
+      || response.index_origin?.provenance_status !== "NOT_INDEPENDENTLY_VERIFIED"
+    ) {
+      throw new Error("LOOKUP_RESPONSE_PROVENANCE_INVALID");
+    }
+    const envelope = response.candidate_envelope;
+    if (
+      envelope?.schema_version !== "eidos.v06.exact-term-candidate-envelope.v1"
+      || envelope.lookup_scope !== "LOCAL_SYNTHETIC_BASELINE"
+      || envelope.evaluation_status !== "NOT_EVALUATED"
+      || envelope.semantic_support !== "NOT_EVALUATED"
+      || envelope.final_answer_produced !== false
+      || envelope.index_provenance_status !== "NOT_VERIFIED_BY_ADAPTER"
+      || !isSha256(expectedTermSha256)
+      || envelope.exact_term_sha256 !== expectedTermSha256
+      || !Array.isArray(envelope.candidates)
+    ) {
+      throw new Error("LOOKUP_ENVELOPE_INVALID");
+    }
+    if (envelope.status === "candidate_evidence") {
+      if (
+        !hasExactFields(envelope, HIT_ENVELOPE_FIELDS)
+        || envelope.candidate_status !== "synthetic_conditional"
+        || envelope.candidates.length !== 1
+        || envelope.abstention_reason !== null
+        || envelope.index_identity_id !== baseline.index_origin.index_identity_id
+        || envelope.source_release_ref_id !== baseline.source_origin.fixture_id
+        || envelope.corpus_manifest_sha256 !== baseline.index_origin.corpus_manifest_sha256
+        || envelope.lineage_manifest_sha256 !== baseline.index_origin.lineage_manifest_sha256
+        || envelope.manifest_sha256 !== baseline.index_origin.manifest_sha256
+      ) {
+        throw new Error("LOOKUP_HIT_IDENTITY_INVALID");
+      }
+      const candidate = envelope.candidates[0];
+      if (!hasExactFields(candidate, CANDIDATE_FIELDS)) {
+        throw new Error("CANDIDATE_FIELDS_INVALID");
+      }
+      for (const field of LOCATOR_EXPECTATION_FIELDS) {
+        if (candidate[field] !== baseline.source_origin.locator_expectations[field]) {
+          throw new Error("CANDIDATE_LOCATOR_INVALID");
+        }
+      }
+      if (
+        candidate.role !== "user"
+        || candidate.exact_text !== baseline.exact_phrase
+        || candidate.source_time !== null
+        || candidate.source_time_status !== "unknown"
+        || candidate.source_binding !== "VERIFIED_AGAINST_PROVIDED_CORPUS_RECORD_BYTES"
+        || candidate.corpus_record_provenance_status !== "CALLER_SUPPLIED_NOT_AUTHENTICATED"
+        || candidate.semantic_support !== "NOT_EVALUATED"
+        || candidate.start_offset !== 0
+        || candidate.end_offset !== Array.from(candidate.exact_text).length
+      ) {
+        throw new Error("CANDIDATE_SOURCE_BINDING_INVALID");
+      }
+      return envelope;
+    }
+    if (
+      envelope.status === "abstained"
+      && hasExactFields(envelope, MISS_ENVELOPE_FIELDS)
+      && envelope.candidate_status === "synthetic_conditional"
+      && envelope.abstention_reason === "NO_EXACT_HIT"
+      && envelope.candidates.length === 0
+    ) {
+      return envelope;
+    }
+    throw new Error("LOOKUP_ABSTENTION_INVALID");
+  }
+
+  async function hashQuery(query, cryptoObject) {
+    if (!cryptoObject?.subtle || typeof TextEncoder !== "function") {
+      throw new Error("LOCAL_QUERY_HASH_UNAVAILABLE");
+    }
+    const bytes = new TextEncoder().encode(query);
+    const digest = await cryptoObject.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+  }
+
   function mount(document, windowObject, previewData) {
     const data = validatePreviewData(previewData);
     const ids = [
@@ -182,12 +291,17 @@
       "provenance-corpus-hash",
       "provenance-lineage-hash",
       "provenance-index-hash",
+      "question-form",
+      "question-input",
+      "require-known-time",
       "reset-preview",
     ];
     const elements = Object.fromEntries(ids.map((id) => [id, document.getElementById(id)]));
     const scenarioButtons = Array.from(document.querySelectorAll("[data-scenario]"));
+    let requestGeneration = 0;
 
     function clearResult() {
+      requestGeneration += 1;
       elements["response-panel"].hidden = true;
       elements["answered-content"].hidden = true;
       elements["abstained-content"].hidden = true;
@@ -218,8 +332,8 @@
       elements["abstention-reason"].textContent = envelope.abstention_reason;
     }
 
-    function showUnknownTime() {
-      const timeGate = deriveTimeGate(data.candidate_envelope);
+    function showUnknownTime(envelope) {
+      const timeGate = deriveTimeGate(envelope);
       clearResult();
       elements["response-panel"].hidden = false;
       elements["abstained-content"].hidden = false;
@@ -242,7 +356,7 @@
     function show(name) {
       if (name === "answered") showCandidate(data.candidate_envelope);
       else if (name === "unsupported") showMiss(data.miss_envelope);
-      else if (name === "unknown_time") showUnknownTime();
+      else if (name === "unknown_time") showUnknownTime(data.candidate_envelope);
       else if (name === "conflict" || name === "ambiguity") showConditionalAbstention(name);
       else throw new Error("PREVIEW_SCENARIO_INVALID");
     }
@@ -254,7 +368,45 @@
         show(scenario);
       });
     }
-    elements["reset-preview"].addEventListener("click", clearResult);
+    elements["question-form"].addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const query = elements["question-input"].value;
+      clearResult();
+      const activeGeneration = requestGeneration;
+      if (!windowObject || typeof windowObject.fetch !== "function") {
+        showPreviewError();
+        return;
+      }
+      try {
+        const response = await windowObject.fetch("/api/lookup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query }),
+        });
+        if (!response.ok) throw new Error("LOCAL_PREVIEW_REQUEST_FAILED");
+        const payload = await response.json();
+        const queryDigest = await hashQuery(query, windowObject.crypto);
+        const envelope = validateLookupResponse(payload, data, queryDigest);
+        if (activeGeneration !== requestGeneration) return;
+        if (
+          elements["require-known-time"].checked
+          && envelope.status === "candidate_evidence"
+        ) {
+          showUnknownTime(envelope);
+        } else if (envelope.status === "candidate_evidence") {
+          showCandidate(envelope);
+        } else {
+          showMiss(envelope);
+        }
+      } catch (_error) {
+        if (activeGeneration === requestGeneration) showPreviewError();
+      }
+    });
+    elements["reset-preview"].addEventListener("click", () => {
+      clearResult();
+      elements["question-input"].value = "";
+      elements["require-known-time"].checked = false;
+    });
 
     elements["provenance-origin"].textContent = data.source_origin.path;
     elements["provenance-fixture-hash"].textContent = data.source_origin.fixture_sha256;
@@ -265,7 +417,22 @@
     elements["provenance-index-hash"].textContent = data.index_origin.manifest_sha256;
 
     clearResult();
-    if (windowObject) windowObject.__v06GroundedAnswerPreview = Object.freeze({ clearResult, show, validatePreviewData, scenarios: SCENARIOS });
+    if (windowObject) windowObject.__v06GroundedAnswerPreview = Object.freeze({
+      clearResult,
+      show,
+      validateLookupResponse,
+      validatePreviewData,
+      scenarios: SCENARIOS,
+    });
+
+    function showPreviewError() {
+      clearResult();
+      elements["response-panel"].hidden = false;
+      elements["abstained-content"].hidden = false;
+      elements["response-status"].textContent = "Local preview unavailable";
+      elements["question-preview"].textContent = "No lookup result was displayed. Restart the loopback preview and try again.";
+      elements["abstention-reason"].textContent = "LOCAL_PREVIEW_UNAVAILABLE";
+    }
   }
 
   function renderCandidate(document, candidate) {

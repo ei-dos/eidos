@@ -38,6 +38,12 @@ h2 { margin-bottom: 0; font-size: 20px; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .notice, .qualification { color: #586575; font-size: 13px; }
 .notice { margin: 18px 0 14px; }
+.query-form { display: grid; gap: 8px; max-width: 580px; margin: 18px 0 20px; }
+.query-form > label:first-child { font-size: 13px; font-weight: 650; }
+.query-form input[type="text"] { width: 100%; min-height: 42px; border: 1px solid #aeb9c6; border-radius: 8px; padding: 8px 10px; font: inherit; }
+.time-option { display: flex; align-items: center; gap: 8px; color: #586575; font-size: 13px; }
+.submit-button { justify-self: start; border: 1px solid #38526f; border-radius: 8px; padding: 9px 12px; background: #38526f; color: #fff; font: inherit; cursor: pointer; }
+.submit-button:hover { background: #2e455f; }
 .scenario-list { display: flex; flex-wrap: wrap; gap: 9px; }
 .scenario-list button, .quiet-button {
   border: 1px solid #b8c3d0;

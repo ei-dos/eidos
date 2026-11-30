@@ -14,9 +14,13 @@ class Element {
     this.textContent = "";
     this.dataset = {};
     this.className = "";
+    this.value = "";
+    this.checked = false;
   }
   addEventListener(name, callback) { this.listeners[name] = callback; }
-  dispatch(name) { this.listeners[name]?.({ target: this }); }
+  dispatch(name, event = {}) {
+    return this.listeners[name]?.({ target: this, preventDefault() {}, ...event });
+  }
   appendChild(child) { this.children.push(child); return child; }
   replaceChildren(...children) { this.children = children; }
   click() { this.dispatch("click"); }
@@ -27,9 +31,12 @@ function createDocument() {
     "response-panel", "response-status", "question-preview", "answered-content", "claims-list",
     "abstained-content", "abstention-reason", "abstention-boundary", "provenance-origin",
     "provenance-fixture-hash", "provenance-index-status", "provenance-release",
-    "provenance-corpus-hash", "provenance-lineage-hash", "provenance-index-hash", "reset-preview",
+    "provenance-corpus-hash", "provenance-lineage-hash", "provenance-index-hash",
+    "question-form", "question-input", "require-known-time", "reset-preview",
   ];
-  const elements = Object.fromEntries(ids.map((id) => [id, new Element(id === "reset-preview" ? "button" : "div")]));
+  const elements = Object.fromEntries(ids.map((id) => [id, new Element(
+    id === "reset-preview" ? "button" : (id === "question-form" ? "form" : (id === "question-input" ? "input" : "div")),
+  )]));
   const buttons = ["answered", "unsupported", "unknown_time", "conflict", "ambiguity"].map((name) => {
     const button = new Element("button");
     button.dataset.scenario = name;
@@ -156,6 +163,184 @@ test("reset clears prior candidate, source disclosure, and abstention state", ()
   assert.equal(document.elements["question-preview"].textContent, "");
   assert.equal(document.elements["response-status"].textContent, "");
   assert.equal(document.elements["abstention-reason"].textContent, "");
+});
+
+async function localLookupResponse(envelope, query) {
+  const candidateEnvelope = structuredClone(envelope);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(query));
+  candidateEnvelope.exact_term_sha256 = Array.from(
+    new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  return {
+    schema_version: "eidos.v06.m5-local-lookup-response.v1",
+    preview_only: true,
+    not_evaluation_data: true,
+    source_origin: previewData.source_origin,
+    index_origin: previewData.index_origin,
+    candidate_envelope: candidateEnvelope,
+  };
+}
+
+test("submitted exact phrase uses loopback API and displays validated candidate evidence", async () => {
+  const document = createDocument();
+  const calls = [];
+  const windowObject = {
+    crypto: globalThis.crypto,
+    fetch: async (path, options) => {
+      calls.push({ path, options });
+      return {
+        ok: true,
+        json: async () => localLookupResponse(previewData.candidate_envelope, previewData.exact_phrase),
+      };
+    },
+  };
+  mount(document, windowObject, previewData);
+  document.elements["question-input"].value = previewData.exact_phrase;
+
+  await document.elements["question-form"].dispatch("submit");
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, "/api/lookup");
+  assert.equal(calls[0].options.method, "POST");
+  assert.deepEqual(JSON.parse(calls[0].options.body), { query: previewData.exact_phrase });
+  assert.equal(document.elements["response-status"].textContent, "Exact phrase hit");
+  assert.equal(document.elements["claims-list"].children.length, 1);
+  assert.equal(document.elements["abstained-content"].hidden, true);
+});
+
+test("hit then miss and reset clear stale evidence; replay is deterministic", async () => {
+  const document = createDocument();
+  const envelopes = [
+    previewData.candidate_envelope,
+    previewData.miss_envelope,
+    previewData.candidate_envelope,
+  ];
+  const seenBodies = [];
+  const windowObject = {
+    crypto: globalThis.crypto,
+    fetch: async (_path, options) => {
+      seenBodies.push(options.body);
+      const query = JSON.parse(options.body).query;
+      return {
+        ok: true,
+        json: async () => localLookupResponse(envelopes[seenBodies.length - 1], query),
+      };
+    },
+  };
+  mount(document, windowObject, previewData);
+  document.elements["question-input"].value = previewData.exact_phrase;
+  await document.elements["question-form"].dispatch("submit");
+  assert.equal(document.elements["claims-list"].children.length, 1);
+
+  document.elements["question-input"].value = "not an exact phrase";
+  await document.elements["question-form"].dispatch("submit");
+  assert.equal(document.elements["response-status"].textContent, "No exact phrase hit");
+  assert.equal(document.elements["claims-list"].children.length, 0);
+  assert.equal(document.elements["abstention-reason"].textContent, "NO_EXACT_HIT");
+
+  document.elements["question-input"].value = previewData.exact_phrase;
+  await document.elements["question-form"].dispatch("submit");
+  assert.equal(document.elements["claims-list"].children.length, 1);
+  assert.equal(seenBodies[0], seenBodies[2]);
+  assert.equal(JSON.stringify(envelopes[0]), JSON.stringify(envelopes[2]));
+
+  document.elements["reset-preview"].click();
+  assert.equal(document.elements["question-input"].value, "");
+  assert.equal(document.elements["claims-list"].children.length, 0);
+  assert.equal(document.elements["response-panel"].hidden, true);
+});
+
+test("required known time abstains on unknown candidate time", async () => {
+  const document = createDocument();
+  mount(document, {
+    crypto: globalThis.crypto,
+    fetch: async () => ({
+      ok: true,
+      json: async () => localLookupResponse(
+        previewData.candidate_envelope,
+        previewData.exact_phrase,
+      ),
+    }),
+  }, previewData);
+  document.elements["question-input"].value = previewData.exact_phrase;
+  document.elements["require-known-time"].checked = true;
+
+  await document.elements["question-form"].dispatch("submit");
+
+  assert.equal(document.elements["response-status"].textContent, "Preview time gate abstained");
+  assert.equal(document.elements["claims-list"].children.length, 0);
+  assert.equal(document.elements["abstention-reason"].textContent, "UNKNOWN_TIME");
+  assert.match(document.elements["question-preview"].textContent, /source time is unknown/);
+});
+
+test("reset invalidates an in-flight lookup response", async () => {
+  const document = createDocument();
+  let finishRequest;
+  mount(document, {
+    crypto: globalThis.crypto,
+    fetch: () => new Promise((resolve) => { finishRequest = resolve; }),
+  }, previewData);
+  document.elements["question-input"].value = previewData.exact_phrase;
+  const pending = document.elements["question-form"].dispatch("submit");
+  document.elements["reset-preview"].click();
+  finishRequest({
+    ok: true,
+    json: async () => localLookupResponse(previewData.candidate_envelope, previewData.exact_phrase),
+  });
+  await pending;
+
+  assert.equal(document.elements["response-panel"].hidden, true);
+  assert.equal(document.elements["claims-list"].children.length, 0);
+});
+
+test("a later exact hit replaces a failed lookup state", async () => {
+  const document = createDocument();
+  let calls = 0;
+  mount(document, {
+    crypto: globalThis.crypto,
+    fetch: async () => {
+      calls += 1;
+      if (calls === 1) return { ok: false, json: async () => ({}) };
+      return {
+        ok: true,
+        json: async () => localLookupResponse(
+          previewData.candidate_envelope,
+          previewData.exact_phrase,
+        ),
+      };
+    },
+  }, previewData);
+  document.elements["question-input"].value = "temporary unavailable query";
+  await document.elements["question-form"].dispatch("submit");
+  assert.equal(document.elements["response-status"].textContent, "Local preview unavailable");
+  assert.equal(document.elements["claims-list"].children.length, 0);
+
+  document.elements["question-input"].value = previewData.exact_phrase;
+  await document.elements["question-form"].dispatch("submit");
+  assert.equal(document.elements["response-status"].textContent, "Exact phrase hit");
+  assert.equal(document.elements["claims-list"].children.length, 1);
+  assert.equal(document.elements["abstention-reason"].textContent, "");
+});
+
+test("a response for a different query digest is rejected", async () => {
+  const document = createDocument();
+  mount(document, {
+    crypto: globalThis.crypto,
+    fetch: async () => ({
+      ok: true,
+      json: async () => localLookupResponse(
+        previewData.candidate_envelope,
+        "different query",
+      ),
+    }),
+  }, previewData);
+  document.elements["question-input"].value = previewData.exact_phrase;
+
+  await document.elements["question-form"].dispatch("submit");
+
+  assert.equal(document.elements["response-status"].textContent, "Local preview unavailable");
+  assert.equal(document.elements["claims-list"].children.length, 0);
+  assert.equal(document.elements["abstention-reason"].textContent, "LOCAL_PREVIEW_UNAVAILABLE");
 });
 
 function candidateText() {

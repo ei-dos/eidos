@@ -14,19 +14,29 @@
       <header class="page-heading">
         <p class="eyebrow">V0.6 · M5 GROUNDED ANSWER / ABSTENTION PREVIEW</p>
         <h1>Candidate evidence, not an answer</h1>
-        <p>The adapter checks an exact supplied phrase against one checked-in synthetic source/index. It does not interpret meaning, rank quality, or generate an answer.</p>
+        <p>Submit one exact phrase to the loopback preview API. It checks only the checked-in synthetic source/index; it does not interpret meaning, rank quality, or generate an answer.</p>
       </header>
 
       <section class="scenario-panel" aria-labelledby="scenario-title">
         <div class="section-heading">
           <div>
-            <p class="eyebrow">FIVE PREVIEW STATES</p>
-            <h2 id="scenario-title">Choose a state</h2>
+            <p class="eyebrow">LOCAL SYNTHETIC QUERY</p>
+            <h2 id="scenario-title">Check an exact phrase</h2>
           </div>
           <button id="reset-preview" type="button" class="quiet-button">Reset preview</button>
         </div>
-        <p class="notice">The source span appears only after opening its disclosure. No live query or M2 answer is used. Conflict and ambiguity are conditional UI-only abstention states; neither is evaluated by the exact-term adapter.</p>
-        <div class="scenario-list" aria-label="Synthetic preview states">
+        <p class="notice">The source span appears only after opening its disclosure. The query is sent to this loopback process and is not logged or persisted. The five buttons below include conditional display-only states; conflict and ambiguity are not supported lookup results.</p>
+        <form id="question-form" class="query-form">
+          <label for="question-input">Exact phrase query</label>
+          <input id="question-input" name="query" type="text" maxlength="512" autocomplete="off" />
+          <label class="time-option" for="require-known-time">
+            <input id="require-known-time" type="checkbox" />
+            Require a known source time
+          </label>
+          <button type="submit" class="submit-button">Check exact phrase</button>
+        </form>
+        <p class="notice">These five buttons display fixed preview examples; they do not submit a query or represent live lookup outcomes.</p>
+        <div class="scenario-list" aria-label="Legacy display-only preview examples">
           <button type="button" data-scenario="answered">Exact phrase candidate</button>
           <button type="button" data-scenario="unsupported">No exact hit</button>
           <button type="button" data-scenario="unknown_time">Unknown time required</button>
