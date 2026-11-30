@@ -14,6 +14,7 @@ class StubStorage:
     def __init__(self, record: Any) -> None:
         self.record = record
         self.source_time_filters: list[str | None] = []
+        self.filtered_overrides: dict[str, Any] = {}
 
     def lookup_v06_synthetic_index_lexical(
         self,
@@ -42,7 +43,7 @@ class StubStorage:
             )
         ):
             matches.append(_match(record))
-        return {
+        result = {
             "lookup_status": "LEXICAL_HIT" if matches else "ABSTAIN",
             "abstention_reason": None if matches else "NO_LEXICAL_HIT",
             "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
@@ -58,6 +59,9 @@ class StubStorage:
             "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
             "matches": matches,
         }
+        if source_time is not None:
+            result.update(self.filtered_overrides)
+        return result
 
 
 def _match(record: Any) -> dict[str, Any]:
@@ -82,14 +86,21 @@ def _match(record: Any) -> dict[str, Any]:
 
 
 class ExplicitSourceTimeFilterTests(unittest.TestCase):
-    def _retrieve(self, record: Any, source_time: str) -> tuple[dict[str, Any], StubStorage]:
-        storage = StubStorage(record)
+    def _retrieve(
+        self,
+        record: Any,
+        source_time: str,
+        *,
+        query: str = "exact-term",
+        storage: StubStorage | None = None,
+    ) -> tuple[dict[str, Any], StubStorage]:
+        storage = storage or StubStorage(record)
         result = retrieve_postgres_lexical_candidates(
             storage,
             "synthetic-user",
             "synthetic-index",
             (record,),
-            query="exact-term",
+            query=query,
             query_ref_id="synthetic-query",
             filters={"source_time": source_time},
         )
@@ -123,6 +134,33 @@ class ExplicitSourceTimeFilterTests(unittest.TestCase):
         self.assertEqual(result["status"], "abstained")
         self.assertEqual(result["abstention_reason"], "NO_LEXICAL_HIT")
         self.assertEqual(result["candidates"], [])
+
+    def test_true_no_hit_for_unknown_time_record_remains_no_hit(self) -> None:
+        result, storage = self._retrieve(
+            _record(source_time=None), "2026-03-01T12:00:00Z", query="no-hit-term",
+        )
+
+        self.assertEqual(storage.source_time_filters, ["2026-03-01T12:00:00Z", None])
+        self.assertEqual(result["status"], "abstained")
+        self.assertEqual(result["abstention_reason"], "NO_LEXICAL_HIT")
+        self.assertEqual(result["candidates"], [])
+
+    def test_filtered_response_metadata_mismatch_does_not_upgrade_no_hit(self) -> None:
+        record = _record(source_time=None)
+        mismatches = {
+            "lookup_scope": "OTHER_SCOPE",
+            "evaluation_status": "PASS",
+            "index_preparation_status": "RUNNABLE",
+            "query_sha256": "0" * 64,
+        }
+        for field, value in mismatches.items():
+            with self.subTest(field=field):
+                storage = StubStorage(record)
+                storage.filtered_overrides[field] = value
+                result, _ = self._retrieve(record, "2026-03-01T12:00:00Z", storage=storage)
+
+                self.assertEqual(result["abstention_reason"], "NO_LEXICAL_HIT")
+                self.assertEqual(result["candidates"], [])
 
 
 if __name__ == "__main__":

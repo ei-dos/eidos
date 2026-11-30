@@ -204,6 +204,16 @@ def _has_unknown_time_candidate(
     query_sha256: str,
 ) -> bool:
     """Diagnose only a time-filtered no-hit against the same index generation."""
+    if (
+        filtered_lookup.get("lookup_status") != "ABSTAIN"
+        or filtered_lookup.get("abstention_reason") != "NO_LEXICAL_HIT"
+        or filtered_lookup.get("lookup_scope") != "LOCAL_SYNTHETIC_POSTGRES_BASELINE"
+        or filtered_lookup.get("evaluation_status") != "NOT_EVALUATED"
+        or filtered_lookup.get("index_preparation_status") != "PREPARATION_ONLY"
+        or filtered_lookup.get("query_sha256") != query_sha256
+        or filtered_lookup.get("matches") != []
+    ):
+        return False
     unfiltered_lookup = storage.lookup_v06_synthetic_index_lexical(
         user_id,
         index_ref_id,
