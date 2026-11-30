@@ -9,8 +9,11 @@ import unittest
 from eidos.retrieval.v06_candidate_telemetry import (
     CandidateTelemetryError,
     build_candidate_telemetry_event,
+    build_postgres_lexical_candidate_telemetry_event,
     canonical_candidate_telemetry_json,
+    canonical_postgres_lexical_candidate_telemetry_json,
     validate_candidate_telemetry_event,
+    validate_postgres_lexical_candidate_telemetry_event,
 )
 from scripts.v06.build_grounded_answer_preview_data import build_preview_data
 
@@ -124,6 +127,103 @@ class CandidateTelemetryTests(unittest.TestCase):
         changed = dict(payload, retrieval_duration_ms=18)
         second = build_candidate_telemetry_event(changed)
         self.assertNotEqual(first["telemetry_sha256"], second["telemetry_sha256"])
+
+
+class PostgresLexicalCandidateTelemetryTests(unittest.TestCase):
+    @staticmethod
+    def _envelope(status: str = "candidate_evidence") -> dict[str, object]:
+        identity = {
+            "query_config_ref_id": "postgres-simple-fts-no-rank-v1",
+            "query_config_sha256": "1" * 64,
+            "corpus_manifest_sha256": "2" * 64,
+            "index_config_ref_id": "exact-source-span-no-normalization-v1",
+            "filter_sha256": "3" * 64,
+            "index_config_sha256": "4" * 64,
+            "index_identity_id": "v06si_" + "5" * 64,
+            "index_manifest_sha256": "6" * 64,
+            "index_ref_id": "synthetic-index-ref",
+            "lineage_manifest_sha256": "7" * 64,
+            "query_ref_id": "fixed-smoke-ref-v1",
+            "query_sha256": "8" * 64,
+            "requires_source_time": False,
+            "schema_version": "eidos.v06.postgres-lexical-candidate.v1",
+            "source_release_ref_id": "synthetic-release-ref",
+            "run_identity_sha256": "9" * 64,
+        }
+        candidate = {
+            "source_record_id": "synthetic-source-id",
+            "message_id": "synthetic-message-id",
+            "content_part_id": "synthetic-part-id",
+            "exact_text": "raw source text must not propagate",
+        }
+        is_hit = status == "candidate_evidence"
+        return {
+            "schema_version": "eidos.v06.postgres-lexical-candidate.v1",
+            "status": status,
+            "candidate_status": "synthetic_conditional",
+            "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
+            "evaluation_status": "NOT_EVALUATED",
+            "semantic_support": "NOT_EVALUATED",
+            "final_answer_produced": False,
+            "index_provenance_status": "NOT_VERIFIED_BY_ADAPTER",
+            "identity": identity,
+            "source_release_ref_id": "synthetic-release-ref",
+            "corpus_manifest_sha256": identity["corpus_manifest_sha256"],
+            "lineage_manifest_sha256": identity["lineage_manifest_sha256"],
+            "index_manifest_sha256": identity["index_manifest_sha256"],
+            "index_preparation_status": "PREPARATION_ONLY",
+            "runnable": False,
+            "candidates": [candidate] if is_hit else [],
+            "abstention_reason": None if is_hit else "NO_LEXICAL_HIT",
+        }
+
+    def test_lexical_hit_event_keeps_only_content_free_identities_and_counts(self) -> None:
+        envelope = self._envelope()
+        event = build_postgres_lexical_candidate_telemetry_event({
+            "adapter_envelope": envelope,
+            "retrieval_duration_ms": 2,
+        })
+        serialized = canonical_postgres_lexical_candidate_telemetry_json(event)
+        self.assertEqual(event["schema_version"], "eidos.v06.candidate-telemetry.v2")
+        self.assertEqual(event["telemetry_scope"], "LOCAL_SYNTHETIC_POSTGRES_LEXICAL_CANDIDATE_PATH")
+        self.assertEqual(event["retrieval_outcome"], "HIT")
+        self.assertEqual(event["retrieval_duration_status"], "CALLER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED")
+        self.assertEqual(event["m7_status"], "PLAN")
+        self.assertEqual(event["m6_pinned_measurement_dependency"], "UNVERIFIED")
+        for forbidden in (
+            "raw source text must not propagate", "synthetic-source-id",
+            "synthetic-message-id", "8" * 64,
+        ):
+            self.assertNotIn(forbidden, serialized)
+        validate_postgres_lexical_candidate_telemetry_event(event)
+
+    def test_lexical_abstention_is_reproducible_and_duration_is_caller_supplied(self) -> None:
+        payload = {
+            "adapter_envelope": self._envelope("abstained"),
+            "retrieval_duration_ms": 0,
+        }
+        first = build_postgres_lexical_candidate_telemetry_event(payload)
+        second = build_postgres_lexical_candidate_telemetry_event(payload)
+        self.assertEqual(first, second)
+        self.assertEqual(first["retrieval_outcome"], "ABSTENTION")
+        self.assertEqual(first["abstention_reason"], "NO_LEXICAL_HIT")
+        self.assertEqual(first["evaluation_status"], "NOT_EVALUATED")
+
+    def test_lexical_telemetry_rejects_unknown_or_content_fields(self) -> None:
+        payload = {
+            "adapter_envelope": self._envelope(),
+            "retrieval_duration_ms": 1,
+            "query": "must not be accepted",
+        }
+        with self.assertRaisesRegex(CandidateTelemetryError, "LEXICAL_TELEMETRY_INPUT_FIELDS_INVALID"):
+            build_postgres_lexical_candidate_telemetry_event(payload)
+        event = build_postgres_lexical_candidate_telemetry_event({
+            "adapter_envelope": self._envelope(),
+            "retrieval_duration_ms": 1,
+        })
+        changed = dict(event, query="forbidden")
+        with self.assertRaisesRegex(CandidateTelemetryError, "TELEMETRY_EVENT_FIELDS_INVALID"):
+            validate_postgres_lexical_candidate_telemetry_event(changed)
 
 
 if __name__ == "__main__":
