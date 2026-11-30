@@ -4522,6 +4522,262 @@ class CanonicalStorage:
                 "matches": matches,
             }
 
+    def lookup_v06_synthetic_index_lexical(
+        self,
+        user_id: str,
+        index_ref_id: str,
+        records: Sequence[Any],
+        query: str,
+        *,
+        source_record_id: str | None = None,
+        message_id: str | None = None,
+        source_time: str | None = None,
+    ) -> dict[str, Any]:
+        """Run a bounded PostgreSQL full-text smoke over supplied synthetic records.
+
+        Source text is supplied by the caller for this transaction only; it is
+        not persisted. Each row must match the active relational index entry
+        and the index's exact corpus manifest. The simple text-search config
+        is a lexical smoke, not a language model or evaluation claim.
+        """
+        from eidos.retrieval.v06_corpus import CorpusRecord
+        from eidos.retrieval.v06_corpus_manifest import (
+            CorpusManifestError,
+            build_synthetic_corpus_manifest,
+        )
+
+        _require_user(user_id)
+        if not isinstance(index_ref_id, str) or not index_ref_id:
+            raise StorageValidationError("SYNTHETIC_INDEX_REF_REQUIRED")
+        if not isinstance(query, str):
+            raise StorageValidationError("SYNTHETIC_LEXICAL_QUERY_REQUIRED")
+        for value, code in (
+            (source_record_id, "SYNTHETIC_SOURCE_FILTER_INVALID"),
+            (message_id, "SYNTHETIC_MESSAGE_FILTER_INVALID"),
+            (source_time, "SYNTHETIC_SOURCE_TIME_FILTER_INVALID"),
+        ):
+            if value is not None and (not isinstance(value, str) or not value):
+                raise StorageValidationError(code)
+        if (
+            not isinstance(records, Sequence)
+            or isinstance(records, (str, bytes, bytearray))
+            or not records
+            or any(not isinstance(record, CorpusRecord) for record in records)
+        ):
+            raise StorageValidationError("SYNTHETIC_INDEX_CORPUS_RECORDS_REQUIRED")
+        try:
+            corpus_manifest = build_synthetic_corpus_manifest(records)
+        except CorpusManifestError:
+            raise StorageValidationError("SYNTHETIC_INDEX_CORPUS_RECORDS_INVALID") from None
+        source_record_ids = {
+            record.source_locator.source_record_id for record in records
+        }
+        if len(source_record_ids) != 1:
+            return {
+                "lookup_status": "ABSTAIN",
+                "abstention_reason": "MULTIPLE_SOURCE_IMPORTS",
+                "index_identity_id": None,
+                "index_preparation_status": "PREPARATION_ONLY",
+                "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
+                "evaluation_status": "NOT_EVALUATED",
+                "source_release_ref_id": None,
+                "corpus_manifest_sha256": corpus_manifest.sha256,
+                "matches": [],
+                "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+            }
+
+        with self._transaction(user_id) as connection:
+            generation = connection.execute(
+                """SELECT index_identity_id, preparation_status,
+                          source_release_ref_id, corpus_manifest_sha256,
+                          lineage_manifest_sha256, manifest_sha256, index_config_ref_id,
+                          index_config_sha256
+                   FROM v06_synthetic_index_generations
+                   WHERE user_id = %s AND index_ref_id = %s AND active
+                     AND candidate_status = 'synthetic_conditional'
+                     AND preparation_status = 'PREPARATION_ONLY'
+                     AND runnable = false""",
+                (user_id, index_ref_id),
+            ).fetchone()
+            if generation is None:
+                return {
+                    "lookup_status": "ABSTAIN",
+                    "abstention_reason": "NO_ACTIVE_INDEX",
+                    "index_identity_id": None,
+                    "index_preparation_status": "PREPARATION_ONLY",
+                    "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
+                    "evaluation_status": "NOT_EVALUATED",
+                    "source_release_ref_id": None,
+                    "corpus_manifest_sha256": corpus_manifest.sha256,
+                    "matches": [],
+                    "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+                }
+            if generation[3] != corpus_manifest.sha256:
+                return {
+                    "lookup_status": "ABSTAIN",
+                    "abstention_reason": "SOURCE_BINDING_FAILED",
+                    "index_identity_id": generation[0],
+                    "index_preparation_status": generation[1],
+                    "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
+                    "evaluation_status": "NOT_EVALUATED",
+                    "source_release_ref_id": generation[2],
+                    "corpus_manifest_sha256": generation[3],
+                    "lineage_manifest_sha256": generation[4],
+                    "manifest_sha256": generation[5],
+                    "index_config_ref_id": generation[6],
+                    "index_config_sha256": generation[7],
+                    "matches": [],
+                    "query_sha256": hashlib.sha256(query.encode("utf-8")).hexdigest(),
+                }
+
+            query_sha256 = hashlib.sha256(query.encode("utf-8")).hexdigest()
+            term_count = connection.execute(
+                "SELECT numnode(plainto_tsquery('simple', %s))", (query,)
+            ).fetchone()[0]
+            if term_count == 0:
+                return {
+                    "lookup_status": "ABSTAIN",
+                    "abstention_reason": "UNSUPPORTED_QUERY",
+                    "index_identity_id": generation[0],
+                    "index_preparation_status": generation[1],
+                    "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
+                    "evaluation_status": "NOT_EVALUATED",
+                    "source_release_ref_id": generation[2],
+                    "corpus_manifest_sha256": generation[3],
+                    "lineage_manifest_sha256": generation[4],
+                    "manifest_sha256": generation[5],
+                    "index_config_ref_id": generation[6],
+                    "index_config_sha256": generation[7],
+                    "matches": [],
+                    "query_sha256": query_sha256,
+                }
+
+            rows = []
+            manifest_entries = {
+                entry.corpus_record_id: entry for entry in corpus_manifest.entries
+            }
+            for record in records:
+                manifest_entry = manifest_entries[record.corpus_record_id]
+                locator = record.source_locator
+                span = record.source_span
+                rows.extend((
+                    record.corpus_record_id,
+                    locator.source_record_id,
+                    locator.conversation_group_id,
+                    locator.message_id,
+                    locator.content_part_id,
+                    locator.role,
+                    locator.message_ordinal,
+                    span.start_offset,
+                    span.end_offset,
+                    manifest_entry.source_text_sha256,
+                    manifest_entry.source_span_sha256,
+                    locator.source_time,
+                    record.source_time_status,
+                    record.text,
+                ))
+            values_sql = ", ".join(
+                "(" + ", ".join(["%s"] * 14) + ")" for _ in records
+            )
+            rows_sql = f"""WITH supplied_records (
+                    corpus_record_id, source_record_id, conversation_group_id,
+                    message_id, content_part_id, role, message_ordinal,
+                    start_offset, end_offset, source_text_sha256, span_sha256,
+                    source_time, source_time_status, source_text
+                ) AS (VALUES {values_sql})
+                SELECT e.corpus_record_id, e.source_record_id,
+                       e.conversation_group_id, e.message_id, e.content_part_id,
+                       e.role, e.message_ordinal, e.start_offset, e.end_offset,
+                       e.source_text_sha256, e.span_sha256, e.source_time,
+                       e.source_time_status
+                FROM supplied_records s
+                JOIN v06_synthetic_index_entries e
+                  ON e.user_id = %s
+                 AND e.corpus_record_id = s.corpus_record_id
+                 AND e.source_record_id = s.source_record_id
+                 AND e.conversation_group_id = s.conversation_group_id
+                 AND e.message_id = s.message_id
+                 AND e.content_part_id = s.content_part_id
+                 AND e.role = s.role
+                 AND e.message_ordinal = s.message_ordinal
+                 AND e.start_offset = s.start_offset
+                 AND e.end_offset = s.end_offset
+                 AND e.source_text_sha256 = s.source_text_sha256
+                 AND e.span_sha256 = s.span_sha256
+                 AND e.source_time IS NOT DISTINCT FROM s.source_time
+                 AND e.source_time_status = s.source_time_status
+                JOIN v06_synthetic_index_generations g
+                  ON g.user_id = e.user_id
+                 AND g.index_identity_id = e.index_identity_id
+                 AND g.index_ref_id = %s
+                 AND g.active
+                 AND g.candidate_status = 'synthetic_conditional'
+                 AND g.preparation_status = 'PREPARATION_ONLY'
+                 AND g.runnable = false
+                WHERE s.role = 'user'
+                  AND to_tsvector(
+                      'simple',
+                      substring(s.source_text FROM s.start_offset + 1 FOR s.end_offset - s.start_offset)
+                  ) @@ plainto_tsquery('simple', %s)
+                  AND (%s::text IS NULL OR s.source_record_id = %s::text)
+                  AND (%s::text IS NULL OR s.message_id = %s::text)
+                  AND (%s::text IS NULL OR (s.source_time = %s::text AND s.source_time_status = 'provided'))
+                  AND NOT EXISTS (
+                      SELECT 1 FROM v06_synthetic_index_source_tombstones t
+                      WHERE t.user_id = e.user_id
+                        AND t.source_record_id = e.source_record_id
+                  )
+                ORDER BY e.source_record_id, e.conversation_group_id,
+                         e.message_ordinal, e.start_offset, e.end_offset,
+                         e.corpus_record_id"""
+            params = [
+                *rows,
+                user_id,
+                index_ref_id,
+                query,
+                source_record_id,
+                source_record_id,
+                message_id,
+                message_id,
+                source_time,
+                source_time,
+            ]
+            result_rows = connection.execute(rows_sql, params).fetchall()
+            matches = [
+                {
+                    "corpus_record_id": row[0],
+                    "source_record_id": row[1],
+                    "conversation_group_id": row[2],
+                    "message_id": row[3],
+                    "content_part_id": row[4],
+                    "role": row[5],
+                    "message_ordinal": row[6],
+                    "start_offset": row[7],
+                    "end_offset": row[8],
+                    "source_text_sha256": row[9],
+                    "span_sha256": row[10],
+                    "source_time": row[11],
+                    "source_time_status": row[12],
+                }
+                for row in result_rows
+            ]
+            return {
+                "lookup_status": "LEXICAL_HIT" if matches else "ABSTAIN",
+                "abstention_reason": None if matches else "NO_LEXICAL_HIT",
+                "index_identity_id": generation[0],
+                "index_preparation_status": generation[1],
+                "lookup_scope": "LOCAL_SYNTHETIC_POSTGRES_BASELINE",
+                "evaluation_status": "NOT_EVALUATED",
+                "source_release_ref_id": generation[2],
+                "corpus_manifest_sha256": generation[3],
+                "lineage_manifest_sha256": generation[4],
+                "manifest_sha256": generation[5],
+                "index_config_ref_id": generation[6],
+                "index_config_sha256": generation[7],
+                "query_sha256": query_sha256,
+                "matches": matches,
+            }
+
     def get_moonphase_snapshot(self, user_id: str) -> dict[str, Any] | None:
         """Return the current versioned status and rebuildable evidence projection."""
         selection = self.get_import_selection(user_id)
