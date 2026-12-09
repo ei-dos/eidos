@@ -1,2 +1,0 @@
-"""EIDOS application modules."""
-

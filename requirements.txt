@@ -1,5 +1,0 @@
-# Runtime dependencies
-psycopg[binary]>=3.2,<4
-
-# Test and quality harness dependencies
-jsonschema>=4.22,<5
