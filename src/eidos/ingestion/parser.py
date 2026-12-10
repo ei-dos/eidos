@@ -1,0 +1,294 @@
+"""Strict, source-preserving parser for the M1 conversation contract.
+
+The parser is intentionally independent of storage and orchestration. It accepts
+the exact JSON bytes so source digests describe the imported representation.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+from typing import Any, Iterable, Mapping
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+import json
+
+
+CONTRACT_VERSION = "m1"
+PARSER_VERSION = "m1.1"
+
+
+class ContractError(ValueError):
+    """The document does not satisfy the M1 input contract."""
+
+
+@dataclass(frozen=True)
+class EvidenceSpan:
+    """A half-open Unicode code-point span within one text content part."""
+
+    start: int
+    end: int
+    text: str
+    sha256_utf8: str
+
+
+@dataclass(frozen=True)
+class SourceProvenance:
+    source_id: str
+    source_revision: str
+    source_kind: str
+    source_locator: str
+    source_sha256_utf8: str
+    import_intent: str
+    contract_version: str
+    parser_version: str
+
+
+@dataclass(frozen=True)
+class IngestedMessage:
+    source_message_id: str
+    order: int
+    role: str
+    content_parts: tuple[Mapping[str, Any], ...]
+    locator: str
+    source_time_original: str | None
+    source_time_zone: str | None
+    source_time_utc: str | None
+
+
+@dataclass(frozen=True)
+class IngestedConversation:
+    conversation_id: str
+    provenance: SourceProvenance
+    messages: tuple[IngestedMessage, ...]
+
+
+@dataclass(frozen=True)
+class QuarantineRecord:
+    source_id: str | None
+    source_revision: str | None
+    reason: str
+    source_sha256_utf8: str
+
+
+def _required_string(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ContractError(f"{label} must be a non-empty string")
+    return value
+
+
+def _normalize_source_time(value: Any, zone_name: Any) -> tuple[str | None, str | None, str | None]:
+    if value is None:
+        if zone_name is not None:
+            raise ContractError("source_time_zone requires source_time")
+        return None, None, None
+    if not isinstance(value, str) or not value:
+        raise ContractError("source_time must be an ISO-8601 string or null")
+
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ContractError("source_time is not valid ISO-8601") from exc
+
+    zone: ZoneInfo | None = None
+    if zone_name is not None:
+        if not isinstance(zone_name, str) or not zone_name:
+            raise ContractError("source_time_zone must be an IANA zone name")
+        try:
+            zone = ZoneInfo(zone_name)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ContractError(f"unknown IANA time zone: {zone_name}") from exc
+
+    if parsed.tzinfo is not None:
+        # An explicit offset identifies one instant. Keep the supplied zone as
+        # provenance, but do not reinterpret the instant using that zone.
+        return value, zone_name, parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    if zone is None:
+        raise ContractError("a local source_time requires its IANA source_time_zone")
+
+    # A local clock time is valid only if it round-trips, and is unambiguous
+    # only if both folds resolve to the same offset.
+    first = parsed.replace(tzinfo=zone, fold=0)
+    second = parsed.replace(tzinfo=zone, fold=1)
+    first_back = first.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None)
+    second_back = second.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None)
+    if first_back != parsed or second_back != parsed:
+        raise ContractError("source_time is nonexistent in source_time_zone")
+    if first.utcoffset() != second.utcoffset():
+        raise ContractError("source_time is ambiguous in source_time_zone")
+    return value, zone_name, first.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _message_fingerprint(message: Mapping[str, Any]) -> str:
+    canonical = json.dumps(message, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def parse_document(payload: bytes, *, import_intent: str = "development") -> IngestedConversation:
+    """Parse one M1 JSON document without discarding source fields or bytes."""
+    if not isinstance(payload, bytes):
+        raise TypeError("payload must be bytes so its exact source digest is preserved")
+    source_digest = sha256(payload).hexdigest()
+    try:
+        document = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ContractError("source must be valid UTF-8 JSON") from exc
+    if not isinstance(document, dict):
+        raise ContractError("document must be a JSON object")
+    if document.get("contract_version") != CONTRACT_VERSION:
+        raise ContractError(f"contract_version must be {CONTRACT_VERSION!r}")
+    if not isinstance(import_intent, str) or not import_intent.strip():
+        raise ContractError("import_intent must be a non-empty string")
+
+    source = document.get("source")
+    if not isinstance(source, dict):
+        raise ContractError("source must be an object")
+    source_id = _required_string(source.get("source_id"), "source.source_id")
+    revision = _required_string(source.get("revision"), "source.revision")
+    kind = _required_string(source.get("kind"), "source.kind")
+    locator = _required_string(source.get("locator"), "source.locator")
+    if kind not in {"synthetic_fixture", "licensed_reference", "person_provided"}:
+        raise ContractError("source.kind is unsupported")
+
+    conversation_id = _required_string(document.get("conversation_id"), "conversation_id")
+    raw_messages = document.get("messages")
+    if not isinstance(raw_messages, list):
+        raise ContractError("messages must be an array")
+
+    messages: list[IngestedMessage] = []
+    seen: dict[str, str] = {}
+    for index, raw in enumerate(raw_messages):
+        if not isinstance(raw, dict):
+            raise ContractError(f"messages[{index}] must be an object")
+        message_id = _required_string(raw.get("source_message_id"), f"messages[{index}].source_message_id")
+        fingerprint = _message_fingerprint(raw)
+        if message_id in seen:
+            if seen[message_id] != fingerprint:
+                raise ContractError(f"conflicting duplicate source_message_id: {message_id}")
+            raise ContractError(f"duplicate source_message_id: {message_id}")
+        seen[message_id] = fingerprint
+        order = raw.get("order")
+        if isinstance(order, bool) or not isinstance(order, int) or order < 0:
+            raise ContractError(f"messages[{index}].order must be a non-negative integer")
+        role = _required_string(raw.get("role"), f"messages[{index}].role")
+        parts = raw.get("content_parts")
+        if not isinstance(parts, list) or not parts:
+            raise ContractError(f"messages[{index}].content_parts must be a non-empty array")
+        normalized_parts: list[Mapping[str, Any]] = []
+        for part_index, part in enumerate(parts):
+            if not isinstance(part, dict):
+                raise ContractError(f"messages[{index}].content_parts[{part_index}] must be an object")
+            part_type = _required_string(part.get("type"), "content part type")
+            if part_type != "text":
+                raise ContractError(f"unsupported content part type: {part_type}")
+            text = part.get("text")
+            if not isinstance(text, str):
+                raise ContractError("text content part must contain a string")
+            # Keep source-specific typed-part attributes (for example provider
+            # annotations or locators) intact for downstream provenance.
+            normalized_parts.append(dict(part))
+        message_locator = _required_string(raw.get("locator"), f"messages[{index}].locator")
+        original_time, time_zone, time_utc = _normalize_source_time(
+            raw.get("source_time"), raw.get("source_time_zone")
+        )
+        messages.append(
+            IngestedMessage(
+                source_message_id=message_id,
+                order=order,
+                role=role,
+                content_parts=tuple(normalized_parts),
+                locator=message_locator,
+                source_time_original=original_time,
+                source_time_zone=time_zone,
+                source_time_utc=time_utc,
+            )
+        )
+
+    orders = [message.order for message in messages]
+    if len(orders) != len(set(orders)):
+        raise ContractError("message order values must be unique")
+    messages.sort(key=lambda message: message.order)
+    provenance = SourceProvenance(
+        source_id=source_id,
+        source_revision=revision,
+        source_kind=kind,
+        source_locator=locator,
+        source_sha256_utf8=source_digest,
+        import_intent=import_intent,
+        contract_version=CONTRACT_VERSION,
+        parser_version=PARSER_VERSION,
+    )
+    return IngestedConversation(conversation_id, provenance, tuple(messages))
+
+
+def parse_documents(
+    documents: Iterable[bytes], *, import_intent: str = "development"
+) -> tuple[tuple[IngestedConversation, ...], tuple[QuarantineRecord, ...]]:
+    """Parse a batch and quarantine malformed or conflicting source identities.
+
+    Identical bytes for an identical source ID and revision are replayed once.
+    A changed payload for that same identity quarantines every copy in the
+    batch. Distinct source IDs are never deduplicated by message text.
+    """
+    parsed: list[tuple[bytes, IngestedConversation]] = []
+    quarantined: list[QuarantineRecord] = []
+    for payload in documents:
+        digest = sha256(payload).hexdigest() if isinstance(payload, bytes) else ""
+        try:
+            parsed.append((payload, parse_document(payload, import_intent=import_intent)))
+        except (ContractError, TypeError) as exc:
+            source_id: str | None = None
+            revision: str | None = None
+            try:
+                candidate = json.loads(payload.decode("utf-8")) if isinstance(payload, bytes) else None
+                source = candidate.get("source", {}) if isinstance(candidate, dict) else {}
+                if isinstance(source, dict):
+                    source_id = source.get("source_id") if isinstance(source.get("source_id"), str) else None
+                    revision = source.get("revision") if isinstance(source.get("revision"), str) else None
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                pass
+            quarantined.append(QuarantineRecord(source_id, revision, str(exc), digest))
+
+    identities: dict[tuple[str, str], set[str]] = {}
+    for payload, conversation in parsed:
+        key = (conversation.provenance.source_id, conversation.provenance.source_revision)
+        identities.setdefault(key, set()).add(sha256(payload).hexdigest())
+    conflicts = {key for key, digests in identities.items() if len(digests) > 1}
+
+    accepted: list[IngestedConversation] = []
+    seen: set[tuple[str, str, str]] = set()
+    for payload, conversation in parsed:
+        provenance = conversation.provenance
+        key = (provenance.source_id, provenance.source_revision)
+        digest = sha256(payload).hexdigest()
+        if key in conflicts:
+            quarantined.append(
+                QuarantineRecord(key[0], key[1], "conflicting payloads for same source ID and revision", digest)
+            )
+            continue
+        replay_key = (*key, digest)
+        if replay_key in seen:
+            continue
+        seen.add(replay_key)
+        accepted.append(conversation)
+    return tuple(accepted), tuple(quarantined)
+
+
+def validate_evidence_span(part_text: str, span: EvidenceSpan, *, role: str) -> bool:
+    """Check exact code-point offsets, text, digest, and user authorship."""
+    if role != "user" or not isinstance(part_text, str):
+        return False
+    if (
+        isinstance(span.start, bool)
+        or isinstance(span.end, bool)
+        or not isinstance(span.start, int)
+        or not isinstance(span.end, int)
+        or span.start < 0
+        or span.end < span.start
+        or span.end > len(part_text)
+    ):
+        return False
+    exact = part_text[span.start : span.end]
+    digest = sha256(exact.encode("utf-8")).hexdigest()
+    return exact == span.text and digest == span.sha256_utf8

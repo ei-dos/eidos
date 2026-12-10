@@ -1,0 +1,37 @@
+{
+  "contract_version": "m1",
+  "conversation_id": "synthetic-conversation-001",
+  "source": {
+    "source_id": "synthetic:fixture-001",
+    "revision": "1",
+    "kind": "synthetic_fixture",
+    "locator": "tests/fixtures/m1_synthetic.json"
+  },
+  "messages": [
+    {
+      "source_message_id": "synthetic-message-002",
+      "order": 1,
+      "role": "assistant",
+      "locator": "messages/1",
+      "source_time": null,
+      "source_time_zone": null,
+      "content_parts": [
+        {"type": "text", "text": "예시 응답입니다."}
+      ]
+    },
+    {
+      "source_message_id": "synthetic-message-001",
+      "order": 0,
+      "role": "user",
+      "locator": "messages/0",
+      "source_time": "2026-01-02T15:04:05",
+      "source_time_zone": "America/Los_Angeles",
+      "content_parts": [
+        {"type": "text", "text": "안녕하세요, 🌙 일정 확인 부탁해요."}
+      ]
+    }
+  ],
+  "expected": {
+    "case": "preserve order, Unicode text, role, provenance, and normalize known local time"
+  }
+}
