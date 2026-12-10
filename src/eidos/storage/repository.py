@@ -80,13 +80,17 @@ class PostgresRepository:
             "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision FOR UPDATE"
         ), {"tenant": tenant_id, "source": provenance.source_id,
             "revision": provenance.source_revision}).mappings().one()
+        metadata = _source_time_metadata(conversation)
+        metadata_digest = _canonical_sha256(metadata)
         previous_quarantine = connection.execute(text(
             "SELECT import_id FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source "
             "AND source_revision=:revision AND source_sha256=:digest AND import_intent=:intent "
-            "AND parser_version=:parser AND contract_version=:contract AND status='quarantined'"
+            "AND parser_version=:parser AND contract_version=:contract "
+            "AND source_time_metadata_sha256=:time_digest AND status='quarantined'"
         ), {"tenant": tenant_id, "source": provenance.source_id, "revision": provenance.source_revision,
             "digest": provenance.source_sha256_utf8, "intent": provenance.import_intent,
-            "parser": provenance.parser_version, "contract": provenance.contract_version}).scalar_one_or_none()
+            "parser": provenance.parser_version, "contract": provenance.contract_version,
+            "time_digest": metadata_digest}).scalar_one_or_none()
         if previous_quarantine:
             return ImportResult(previous_quarantine, "quarantined", True, "previously quarantined import identity")
 
@@ -97,8 +101,6 @@ class PostgresRepository:
         ), {"tenant": tenant_id, "source": provenance.source_id, "revision": provenance.source_revision,
             "intent": provenance.import_intent, "contract": provenance.contract_version,
             "parser": provenance.parser_version}).mappings().first()
-        metadata = _source_time_metadata(conversation)
-        metadata_digest = _canonical_sha256(metadata)
         if existing:
             if existing["source_sha256"] == provenance.source_sha256_utf8 and self._stored_source_time_matches(
                 connection, tenant_id, existing["import_id"], conversation,

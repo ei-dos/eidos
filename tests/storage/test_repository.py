@@ -272,9 +272,20 @@ def test_same_digest_with_changed_source_time_metadata_quarantines(repo) -> None
     accepted = repo.import_conversation(tenant, original)
     rejected = repo.import_conversation(tenant, changed)
     replay = repo.import_conversation(tenant, changed)
+    second_messages = list(original.messages)
+    second_messages[0] = replace(
+        second_messages[0], source_time_original="2026-01-01T11:00:00Z",
+        source_time_utc="2026-01-01T11:00:00Z",
+    )
+    other_changed = replace(original, messages=tuple(second_messages))
+    distinct_rejection = repo.import_conversation(tenant, other_changed)
+    distinct_replay = repo.import_conversation(tenant, other_changed)
     assert accepted.status == "accepted"
     assert rejected.status == "quarantined" and not rejected.replayed
     assert replay.import_id == rejected.import_id and replay.replayed
+    assert distinct_rejection.status == "quarantined" and not distinct_rejection.replayed
+    assert distinct_rejection.import_id != rejected.import_id
+    assert distinct_replay.import_id == distinct_rejection.import_id and distinct_replay.replayed
 
 
 def test_prepare_fingerprint_binds_ordered_multiple_items_and_changed_payload(repo) -> None:
