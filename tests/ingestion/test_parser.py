@@ -165,6 +165,16 @@ def test_identical_malformed_replays_produce_one_quarantine_record():
     assert "contract_version" in quarantined[0].reason
 
 
+def test_distinct_non_byte_inputs_each_produce_a_quarantine_record():
+    accepted, quarantined = parse_documents(["not bytes", {"not": "bytes"}])
+
+    assert accepted == ()
+    assert len(quarantined) == 2
+    assert all(item.source_id is None and item.source_revision is None for item in quarantined)
+    assert all(item.source_sha256_utf8 == "" for item in quarantined)
+    assert all("payload must be bytes" in item.reason for item in quarantined)
+
+
 @pytest.mark.parametrize("timestamp,reason", [
     ("2026-11-01T01:30:00", "ambiguous"),
     ("2026-03-08T02:30:00", "nonexistent"),

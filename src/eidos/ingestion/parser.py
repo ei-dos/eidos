@@ -371,9 +371,10 @@ def parse_documents(
     for record in records:
         digest, identity, _, _ = record
         replay_key = (identity, digest)
-        if replay_key in seen_input:
-            continue
-        seen_input.add(replay_key)
+        if digest:
+            if replay_key in seen_input:
+                continue
+            seen_input.add(replay_key)
         unique_records.append(record)
     records = unique_records
 
