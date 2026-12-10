@@ -54,6 +54,18 @@ uv run --locked uvicorn eidos.api.app:app --host 127.0.0.1 --port 8000 --no-acce
 
 Both endpoints are read-only and set `Cache-Control: no-store`. Missing, cross-tenant, and stale snapshot aliases return the same not-found response. A valid slot with no active observation returns `unobserved` without text. The M5 API does not provide browser/UI acceptance.
 
+## Browser UI (M5)
+
+Build the authored static assets with the installed Node runtime; no npm packages are required:
+
+```sh
+node frontend/build.mjs
+```
+
+Start the local API as described above with `EIDOS_API_PRINCIPALS_JSON` configured in the server process environment, then open `http://127.0.0.1:8000/ui/` on that same origin. Enter the bearer token, stored snapshot ID, request ID, and item order in the page. The token remains in the current page's memory and is cleared by Reset. The summary shows cell coordinates and brightness without source text; exact evidence appears only after selecting Request evidence on a cell.
+
+M5 reads one stored snapshot at a time. It does not search by a newly selected date range. UI acceptance uses a headless browser against the real loopback API and the guarded synthetic PostgreSQL database; a static preview alone is not that acceptance check.
+
 ## Tests and cleanup
 
 Run the full deterministic suite against the guarded disposable database:
