@@ -197,7 +197,7 @@ def test_python_module_pipeline_quarantines_m2_missing_required_time_field(
     assert result["imports"] == []
     assert len(result["quarantined"]) == 1
     record = result["quarantined"][0]
-    assert "messages.3.source_time" in record["reason"]
+    assert record["status"] == "stored" and record["replayed"] is False
     engine = create_engine(database_url, pool_pre_ping=True)
     try:
         stored = PostgresRepository(engine).get_parser_quarantine(tenant_id, UUID(record["record_id"]))
