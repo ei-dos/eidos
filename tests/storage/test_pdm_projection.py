@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+from dataclasses import replace
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from eidos.ingestion import parse_document
+from eidos.pdm import observation_from_evidence
+from eidos.pdm.crosswalk import (
+    CrosswalkProjection,
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    OBSERVATION_RULE_VERSION,
+    project_fixture_crosswalk,
+)
+from eidos.storage.repository import PostgresRepository
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests/environment"))
+from db_guard import read_env_file, validate_config  # noqa: E402
+
+
+_TENANTS: set[str] = set()
+
+
+@pytest.fixture(scope="session")
+def database_url() -> str:
+    values = read_env_file(ROOT / ".env")
+    validate_config(values)
+    url = os.environ.get("DATABASE_URL", values["EIDOS_DATABASE_URL"])
+    config = dict(values)
+    config["EIDOS_DATABASE_URL"] = url
+    validate_config(config)
+    return url
+
+
+@pytest.fixture(scope="session")
+def engine(database_url: str):
+    created = create_engine(database_url, pool_pre_ping=True)
+    yield created
+    created.dispose()
+
+
+@pytest.fixture(autouse=True)
+def cleanup(engine):
+    yield
+    for tenant in tuple(_TENANTS):
+        with engine.begin() as connection:
+            connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant})
+            connection.execute(text("DELETE FROM eidos_import_request_items WHERE tenant_id=:tenant"), {"tenant": tenant})
+            connection.execute(text("DELETE FROM eidos_import_requests WHERE tenant_id=:tenant"), {"tenant": tenant})
+            connection.execute(text("DELETE FROM eidos_pdm_memberships WHERE tenant_id=:tenant"), {"tenant": tenant})
+            connection.execute(text("DELETE FROM eidos_pdm_unassigned WHERE tenant_id=:tenant"), {"tenant": tenant})
+            connection.execute(text("DELETE FROM eidos_pdm_import_observation_refs WHERE tenant_id=:tenant"), {"tenant": tenant})
+            connection.execute(text("DELETE FROM eidos_pdm_observations WHERE tenant_id=:tenant"), {"tenant": tenant})
+            connection.execute(text("DELETE FROM eidos_imports WHERE tenant_id=:tenant"), {"tenant": tenant})
+            connection.execute(text("DELETE FROM eidos_source_identity_fences WHERE tenant_id=:tenant"), {"tenant": tenant})
+    _TENANTS.clear()
+
+
+@pytest.fixture
+def repo(engine):
+    return PostgresRepository(engine)
+
+
+def _tenant() -> str:
+    tenant = f"pdm-storage-test-{uuid4()}"
+    _TENANTS.add(tenant)
+    return tenant
+
+
+def _fixture_bytes() -> bytes:
+    return (ROOT / "tests/fixtures/m1_synthetic.json").read_bytes()
+
+
+def _projection(payload: bytes):
+    conversation = parse_document(payload)
+    messages = {message.source_message_id: message for message in conversation.messages}
+    observations = tuple(
+        observation
+        for span in conversation.evidence_spans
+        if (observation := observation_from_evidence(
+            messages[span.source_message_id], span,
+            observation_id=f"pdm-observation:{span.evidence_id}",
+            observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
+            source_id=conversation.provenance.source_id,
+            source_revision=conversation.provenance.source_revision,
+        )) is not None
+    )
+    return project_fixture_crosswalk(observations)
+
+
+def test_fixture_projection_roundtrip_replay_and_lineage(repo, engine) -> None:
+    tenant = _tenant()
+    payload = _fixture_bytes()
+    imported = repo.import_conversation(tenant, parse_document(payload))
+    projection = _projection(payload)
+
+    first = repo.persist_pdm_projection(
+        tenant, imported.import_id, projection,
+        map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION,
+    )
+    replay = repo.persist_pdm_projection(
+        tenant, imported.import_id, projection,
+        map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION,
+    )
+    assert first.observation_count == 5
+    assert first.membership_count == 4
+    assert first.unassigned_count == 1
+    assert first.replayed is False
+    assert replay.replayed is True
+    assert repo.get_pdm_projection(tenant, imported.import_id) == projection
+
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant})
+        rows = connection.execute(text(
+            "SELECT source_message_id,content_part_id,source_role,evidence_start,evidence_end,evidence_sha256_utf8,"
+            "source_time_original,source_time_zone,source_time_utc,source_time_state,hlm_catalog_version,"
+            "hlm_resolver_version,hlm_decision,hlm_concept_id,hlm_candidate_ids,hlm_reason_code "
+            "FROM eidos_pdm_observations WHERE tenant_id=:tenant ORDER BY source_message_id"
+        ), {"tenant": tenant}).mappings().all()
+        assert len(rows) == 5
+        assert all(row["source_role"] == "user" and row["evidence_sha256_utf8"] for row in rows)
+        assert all("text" not in column for column in rows[0].keys())
+        assert sum(row["source_time_state"] == "unknown" for row in rows) >= 1
+        fixture = json.loads(payload)
+        absent = all(item["evidence_id"] != "E6" for item in fixture["evidence_spans"])
+        assert absent
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_pdm_memberships m JOIN eidos_pdm_observations o USING(tenant_id,observation_row_id) "
+            "WHERE m.tenant_id=:tenant AND o.observation_type='quoted_context'"
+        ), {"tenant": tenant}).scalar_one() == 0
+
+
+def test_tenant_isolation_and_last_import_delete_purges_projection(repo) -> None:
+    owner = _tenant()
+    other = _tenant()
+    imported = repo.import_conversation(owner, parse_document(_fixture_bytes()))
+    projection = _projection(_fixture_bytes())
+    repo.persist_pdm_projection(owner, imported.import_id, projection,
+                                map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION)
+    assert repo.get_pdm_projection(other, imported.import_id) is None
+    assert repo.delete_import(owner, imported.import_id)
+    assert repo.get_pdm_projection(owner, imported.import_id) is None
+
+
+def test_shared_observation_survives_one_intent_delete_then_last_reference_purges(repo, engine) -> None:
+    tenant = _tenant()
+    payload = _fixture_bytes()
+    request_a = "pdm-intent-a-" + str(uuid4())
+    request_b = "pdm-intent-b-" + str(uuid4())
+    repo.prepare_request(tenant, request_a, [payload], import_intents=["approved-purpose-a"])
+    first_request = repo.process_request(tenant, request_a, [payload], import_intents=["approved-purpose-a"])
+    repo.prepare_request(tenant, request_b, [payload], import_intents=["approved-purpose-b"])
+    second_request = repo.process_request(tenant, request_b, [payload], import_intents=["approved-purpose-b"])
+    assert first_request.status == second_request.status == "completed"
+    first_item = repo.get_request_import(tenant, request_a, 0)
+    second_item = repo.get_request_import(tenant, request_b, 0)
+    assert first_item is not None and second_item is not None
+    first_id, second_id = first_item["import"]["import_id"], second_item["import"]["import_id"]
+    assert first_id != second_id
+
+    projection = _projection(payload)
+    repo.persist_pdm_projection(tenant, first_id, projection,
+                                map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION)
+    repo.persist_pdm_projection(tenant, second_id, projection,
+                                map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION)
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant})
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_pdm_observations WHERE tenant_id=:tenant"
+        ), {"tenant": tenant}).scalar_one() == 5
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_pdm_import_observation_refs WHERE tenant_id=:tenant"
+        ), {"tenant": tenant}).scalar_one() == 10
+
+    assert repo.delete_request(tenant, request_a)
+    assert repo.get_pdm_projection(tenant, first_id) is None
+    assert repo.get_pdm_projection(tenant, second_id) == projection
+    assert repo.delete_request(tenant, request_b)
+    assert repo.get_pdm_projection(tenant, second_id) is None
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant})
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_pdm_observations WHERE tenant_id=:tenant"
+        ), {"tenant": tenant}).scalar_one() == 0
+
+
+def test_quoted_context_cannot_become_membership(repo) -> None:
+    tenant = _tenant()
+    payload = _fixture_bytes()
+    imported = repo.import_conversation(tenant, parse_document(payload))
+    projection = _projection(payload)
+    first = projection.observations[0]
+    invalid = CrosswalkProjection(
+        observations=(replace(first, observation_type="quoted_context"), *projection.observations[1:]),
+        memberships=projection.memberships,
+        unassigned=projection.unassigned,
+    )
+    with pytest.raises(ValueError, match="quoted context"):
+        repo.persist_pdm_projection(tenant, imported.import_id, invalid,
+                                    map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION)
+    empty_projection = repo.get_pdm_projection(tenant, imported.import_id)
+    assert empty_projection is not None
+    assert empty_projection.observations == empty_projection.memberships == empty_projection.unassigned == ()
+
+
+def test_migration_checksum_and_projection_tables_are_current(engine) -> None:
+    migration = ROOT / "migrations/versions/0004_pdm_projection.py"
+    manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
+    assert manifest[migration.name] == hashlib.sha256(migration.read_bytes()).hexdigest()
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0004_pdm_projection"
+        tables = set(connection.execute(text(
+            "SELECT tablename FROM pg_tables WHERE schemaname=current_schema()"
+        )).scalars())
+        assert {
+            "eidos_pdm_observations", "eidos_pdm_import_observation_refs",
+            "eidos_pdm_memberships", "eidos_pdm_unassigned",
+        } <= tables
