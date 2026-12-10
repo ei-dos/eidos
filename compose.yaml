@@ -25,3 +25,7 @@ services:
 volumes:
   eidos_m1_pgdata:
     name: eidos_m1_pgdata
+    labels:
+      io.eidos.owner: EIDOS
+      io.eidos.project: eidos_m1
+      io.eidos.volume: eidos_m1_pgdata

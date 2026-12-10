@@ -11,7 +11,13 @@ from pathlib import Path
 
 import psycopg
 
-from db_guard import is_local_docker_endpoint, read_env_file, validate_config
+from db_guard import (
+    UnsafeDatabaseTarget,
+    is_local_docker_endpoint,
+    read_env_file,
+    validate_config,
+    validate_volume_labels,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,6 +61,37 @@ def local_docker_environment(values: dict[str, str]) -> dict[str, str]:
     return env
 
 
+def require_owned_volume(env: dict[str, str]) -> None:
+    """Refuse to reuse or remove a pre-existing unowned named volume."""
+    inspected = subprocess.run(
+        [
+            "docker",
+            "volume",
+            "inspect",
+            "--format",
+            "{{json .Labels}}",
+            "eidos_m1_pgdata",
+        ],
+        cwd=ROOT,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if inspected.returncode:
+        output = f"{inspected.stdout}\n{inspected.stderr}".lower()
+        if "no such volume" in output:
+            return
+        raise RuntimeError("Could not inspect the exact EIDOS M1 volume; refusing Docker action.")
+    try:
+        labels = json.loads(inspected.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("Could not read EIDOS M1 volume labels; refusing Docker action.") from exc
+    if not isinstance(labels, dict):
+        labels = {}
+    validate_volume_labels(labels)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("up", "migrate", "verify", "stop", "reset"))
@@ -72,8 +109,13 @@ def main() -> int:
 
     try:
         env = local_docker_environment(values)
+        require_owned_volume(env)
     except (OSError, subprocess.CalledProcessError, KeyError, IndexError, json.JSONDecodeError):
-        parser.error("Could not verify a local Docker context; EIDOS DB actions are refused.")
+        parser.error(
+            "Could not verify the local Docker context or volume ownership; DB actions are refused."
+        )
+    except UnsafeDatabaseTarget as exc:
+        parser.error(str(exc))
     except RuntimeError as exc:
         parser.error(str(exc))
 

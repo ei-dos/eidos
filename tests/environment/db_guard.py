@@ -19,6 +19,14 @@ EXPECTED = {
     "EIDOS_DB_PORT": "55439",
 }
 
+EXPECTED_VOLUME_LABELS = {
+    "io.eidos.owner": "EIDOS",
+    "io.eidos.project": "eidos_m1",
+    "io.eidos.volume": "eidos_m1_pgdata",
+    "com.docker.compose.project": "eidos_m1",
+    "com.docker.compose.volume": "eidos_m1_pgdata",
+}
+
 
 def read_env_file(path: Path) -> dict[str, str]:
     """Read the deliberately simple KEY=value format used by .env.example."""
@@ -79,3 +87,11 @@ def validate_config(values: Mapping[str, str]) -> None:
 def is_local_docker_endpoint(endpoint: str) -> bool:
     """Allow only local Docker sockets; reject SSH and TCP contexts."""
     return endpoint.startswith(("unix://", "npipe://"))
+
+
+def validate_volume_labels(labels: Mapping[str, str]) -> None:
+    """Require both EIDOS ownership and exact Compose project/volume labels."""
+    if any(labels.get(key) != expected for key, expected in EXPECTED_VOLUME_LABELS.items()):
+        raise UnsafeDatabaseTarget(
+            "Existing eidos_m1_pgdata volume lacks the exact EIDOS M1 ownership labels."
+        )
