@@ -9,13 +9,13 @@ Evidence-grounded exploration of language traces and their changes over time. Th
 - Docker 29.8.2 with Compose 5.6.0
 - PostgreSQL 18.7 using the image and digest pinned in `compose.yaml`
 - FastAPI with the pinned Uvicorn ASGI server
-- Node 24.21.0 was observed on the development host; M1 has no Node package or frontend, so Node is not part of the runtime
+- Node 24.21.0 is required to build the authored static browser UI; the build uses Node built-ins and installs no npm packages
 
 ## Clean local run
 
 Use a local Docker context. The database helper accepts only the loopback `eidos_m1_test` database, the non-superuser `eidos_m1_app` role, and the project-owned `eidos_m1_pgdata` volume. It checks ownership labels before using or removing the volume. Do not point it at a personal database.
 
-Install CPython 3.14.7, uv 0.13.13, Docker 29.8.2, and Compose 5.6.0 before running these commands. The project has no Node dependency.
+Install CPython 3.14.7, uv 0.13.13, Docker 29.8.2, Compose 5.6.0, and Node 24.21.0 before running these commands. Node builds the static UI without installing npm packages.
 
 From the repository root:
 
@@ -23,8 +23,8 @@ From the repository root:
 uv sync --locked --python 3.14.7
 cp .env.example .env
 uv run --locked --no-sync python tests/environment/db.py up
-uv run --locked --no-sync python tests/environment/db.py migrate
 uv run --locked --no-sync python tests/environment/db.py verify
+uv run --locked --no-sync python tests/environment/db.py migrate
 ```
 
 Export the local placeholder environment values for the application command, then run the approved synthetic fixture through the installed module entrypoint:
@@ -66,6 +66,16 @@ Start the local API as described above with `EIDOS_API_PRINCIPALS_JSON` configur
 
 UI acceptance uses a headless browser against the real loopback API and guarded synthetic PostgreSQL database; a static preview alone is not that acceptance check.
 
+## M7 replay and reset smoke
+
+Run the single guarded M7 path from the repository root after installing the pinned tools above:
+
+```sh
+uv run --locked python tests/environment/m7_local_smoke.py
+```
+
+The smoke first refuses to run if the owned EIDOS test container or volume already exists, so it cannot reset another run's database. It creates the guarded database, verifies the target, migrates a fresh volume, imports the fixed synthetic fixture with a stable request ID, replays it, and checks stored IDs and counts. It builds the UI, starts the authenticated API on `127.0.0.1:8000`, and pauses for the CTO-coordinated headless browser to project the same request, search its exact source identity, request a cell's evidence, and reveal a span. A 0600 temporary bearer-token file is shown by path only and removed by the script. The CTO records browser evidence separately; continuing the script does not count as that evidence. After the browser check, the smoke deletes the selected request while the API is live and verifies snapshot, evidence, and search handles return 404. It then stops the API, runs the guarded reset, and checks that the EIDOS container and volume are gone. The script removes a temporary `.env` only when it created that file from `.env.example`.
+
 ## Tests and cleanup
 
 Run the full deterministic suite against the guarded disposable database:
@@ -80,4 +90,4 @@ Reset removes only the labeled EIDOS M1 test container and volume:
 uv run --locked --no-sync python tests/environment/db.py reset
 ```
 
-Use only the approved synthetic fixture. Keep `.env`, bearer tokens, personal exports, and generated data out of Git. The v0.1 runtime does not include a UI, external models, or cloud services. Browser and AI semantic evaluations are not claimed by the API milestone.
+The v0.1 runtime includes the local authenticated browser UI described above; the static assets are copied from `frontend/src` by `node frontend/build.mjs` and served by the same-origin API. Use only the approved synthetic fixture. Keep `.env`, bearer tokens, personal exports, and generated data out of Git. The runtime does not use external models or cloud services. API-only checks do not replace the required headless browser acceptance against the real loopback service.
