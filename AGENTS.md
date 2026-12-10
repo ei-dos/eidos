@@ -16,6 +16,8 @@ At startup or resume, read the canonical Shared rules, your linked role instruct
 
 Use the active EIDOS repository and approved specifications. Keep changes inside assigned files and isolated task worktrees; preserve a clean checkpoint. Do not edit Notion or code outside your role and assigned scope. Keep documentation concise and canonical; link to source specifications instead of copying them. Preserve evidence meaning and designated document language. Never put personal raw records, secrets, or credentials in code, fixtures, logs, or messages.
 
+Use English for all agent-to-agent prompts, handoffs, technical discussion, task updates, and internal reports, including with Chelsea; Chelsea reports to the owner in Korean. Preserve original evidence and the designated user-facing document language.
+
 ## Reporting and receipt
 
 Report through the assigned chain: developers → CTO; Slave05 → PM; CTO → PM and Chelsea; PM → Chelsea; Chelsea → owner. Submit evidence and limitations with the same task ID. Confirm actual recipient receipt before closure; queued or HTTP success alone is not receipt. Check receipt before retrying and avoid duplicate reports. Remain in Validation when acceptance or delivery receipt is pending; do not claim completion without evidence.
