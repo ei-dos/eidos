@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 from collections.abc import Sequence
@@ -12,12 +12,18 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import JSON, Engine, bindparam, create_engine, text
 
-from eidos.hlm import HLMResolution
+from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION, HLMResolution
 from eidos.moonphase import CellState, Snapshot
 from eidos.moonphase.domain import SLOT_COORDINATES
 from eidos.ingestion.parser import CONTRACT_VERSION, PARSER_VERSION, IngestedConversation, QuarantineRecord, parse_documents
 from eidos.pdm import Membership, Observation, Unassigned, validate_memberships
-from eidos.pdm.crosswalk import CrosswalkProjection
+from eidos.pdm.crosswalk import (
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    MUSIC_PREFERENCE_SLOT,
+    OBSERVATION_RULE_VERSION,
+    CrosswalkProjection,
+)
 
 
 @dataclass(frozen=True)
@@ -59,6 +65,17 @@ class PdmPersistenceResult:
 class SnapshotPersistenceResult:
     stored_snapshot_id: str
     replayed: bool
+
+
+@dataclass(frozen=True)
+class EvidenceSearchResult:
+    """Grounded result for the fixed synthetic music-preference search."""
+
+    decision: Literal["supported", "abstain"]
+    claim: str | None
+    evidence: tuple[dict[str, Any], ...]
+    unknown_time_evidence: tuple[dict[str, Any], ...]
+    reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None
 
 
 @dataclass(frozen=True)
@@ -473,6 +490,179 @@ class PostgresRepository:
                 "SELECT evidence_id,source_message_id,source_role,content_part_id,start_offset,end_offset,exact_text,text_sha256 "
                 "FROM eidos_evidence_spans WHERE tenant_id=:tenant AND import_id=:id ORDER BY evidence_id"
             ), {"tenant": tenant_id, "id": item["import_id"]}).mappings().all()]
+
+    def search_music_preference_evidence(
+        self,
+        tenant_id: str,
+        request_id: str,
+        item_order: int,
+        *,
+        source_id: str,
+        source_revision: str,
+        source_sha256: str,
+        slot_id: str = MUSIC_PREFERENCE_SLOT,
+        start_utc: datetime | None = None,
+        end_utc: datetime | None = None,
+    ) -> EvidenceSearchResult | None:
+        """Search exact active direct-user music evidence for one synthetic source.
+
+        The unbounded query admits unknown-time evidence as support, but returns it
+        separately. A dated query applies a half-open UTC interval only to known
+        times. ``None`` denotes an unavailable or stale selected source.
+        """
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
+            raise ValueError("item_order must be a non-negative integer")
+        if (start_utc is None) != (end_utc is None):
+            raise ValueError("start_utc and end_utc must be provided together")
+        if start_utc is not None:
+            if (start_utc.tzinfo is None or start_utc.utcoffset() is None
+                    or end_utc is None or end_utc.tzinfo is None or end_utc.utcoffset() is None):
+                raise ValueError("UTC bounds must be timezone-aware")
+            start_utc, end_utc = start_utc.astimezone(timezone.utc), end_utc.astimezone(timezone.utc)
+            if end_utc <= start_utc:
+                raise ValueError("end_utc must be later than start_utc")
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            if not identities:
+                return None
+            _lock_identities(connection, [(tenant_id, row["source_id"], row["source_revision"]) for row in identities])
+            active = connection.execute(text(
+                "SELECT i.import_id,i.source_id,i.source_revision,i.source_kind,i.source_sha256 "
+                "FROM eidos_import_requests r JOIN eidos_import_request_items ri USING(tenant_id,request_id) "
+                "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
+                "WHERE r.tenant_id=:tenant AND r.request_id=:request AND ri.item_order=:order "
+                "AND ri.source_id=:source AND ri.source_revision=:revision AND ri.source_sha256=:digest "
+                "AND r.status='completed' AND i.status='accepted' AND i.source_kind='synthetic_fixture' "
+                "AND i.source_id='synthetic:canonical-conversation' AND i.source_revision='1' "
+                "AND i.source_sha256='cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2' "
+                "FOR SHARE OF r,ri,i"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order,
+                "source": source_id, "revision": source_revision, "digest": source_sha256}).mappings().one_or_none()
+            if active is None:
+                return None
+            if slot_id != MUSIC_PREFERENCE_SLOT:
+                return EvidenceSearchResult("abstain", None, (), (), "unsupported")
+            import_id = active["import_id"]
+            rows = connection.execute(text(
+                "SELECT ref.observation_id,ref.evidence_id,ref.source_message_locator, "
+                "o.source_id,o.source_revision,o.source_message_id,o.content_part_id,o.source_role,o.observation_type, "
+                "o.observation_version,o.hlm_catalog_version,o.hlm_resolver_version,o.hlm_decision,o.hlm_concept_id, "
+                "o.hlm_reason_code,o.attributed_speaker,o.user_adopted, "
+                "o.evidence_start,o.evidence_end,o.evidence_sha256_utf8,o.source_time_state,o.source_time_utc, "
+                "m.slot_id,m.map_version,m.crosswalk_version,m.reason AS membership_reason,m.weight, "
+                "u.reason AS unassigned_reason,e.source_message_id AS evidence_message_id,e.source_role AS evidence_role, "
+                "e.content_part_id AS evidence_part_id,e.start_offset,e.end_offset,e.exact_text,e.text_sha256, "
+                "msg.role AS message_role,msg.locator AS message_locator, "
+                "msg.source_time_state AS message_time_state,msg.source_time_utc AS message_time_utc, "
+                "part.part_type,part.text_content "
+                "FROM eidos_pdm_import_observation_refs ref "
+                "JOIN eidos_pdm_observations o USING(tenant_id,observation_row_id) "
+                "LEFT JOIN eidos_pdm_memberships m ON m.tenant_id=ref.tenant_id "
+                "AND m.observation_row_id=ref.observation_row_id AND m.slot_id=:slot "
+                "AND m.map_version=:map_version AND m.crosswalk_version=:crosswalk_version "
+                "LEFT JOIN eidos_pdm_unassigned u ON u.tenant_id=ref.tenant_id "
+                "AND u.observation_row_id=ref.observation_row_id AND u.map_version='pdm-map:m2-fixture:v0.1.0' "
+                "AND u.crosswalk_version=:crosswalk_version "
+                "JOIN eidos_evidence_spans e ON e.tenant_id=ref.tenant_id AND e.import_id=ref.import_id AND e.evidence_id=ref.evidence_id "
+                "JOIN eidos_messages msg ON msg.tenant_id=e.tenant_id AND msg.import_id=e.import_id AND msg.source_message_id=e.source_message_id "
+                "JOIN eidos_content_parts part ON part.tenant_id=e.tenant_id AND part.import_id=e.import_id "
+                "AND part.source_message_id=e.source_message_id AND part.content_part_id=e.content_part_id "
+                "WHERE ref.tenant_id=:tenant AND ref.import_id=:import_id "
+                "AND (msg.source_time_state='unknown' OR CAST(:start_utc AS TIMESTAMPTZ) IS NULL "
+                "OR (msg.source_time_state='known' AND msg.source_time_utc>=CAST(:start_utc AS TIMESTAMPTZ) "
+                "AND msg.source_time_utc<CAST(:end_utc AS TIMESTAMPTZ))) "
+                "ORDER BY ref.evidence_id"
+            ), {"tenant": tenant_id, "import_id": import_id, "slot": slot_id,
+                "map_version": MAP_VERSION, "crosswalk_version": CROSSWALK_VERSION,
+                "start_utc": start_utc, "end_utc": end_utc}).mappings().all()
+
+            supported: list[dict[str, Any]] = []
+            unknown: list[dict[str, Any]] = []
+            ambiguous = False
+            unsupported = False
+            for row in rows:
+                if (
+                    row["source_id"] != active["source_id"]
+                    or row["source_revision"] != active["source_revision"]
+                    or row["evidence_id"] is None
+                    or row["source_message_id"] != row["evidence_message_id"]
+                    or row["source_message_locator"] != row["message_locator"]
+                    or row["content_part_id"] != row["evidence_part_id"]
+                    or row["evidence_start"] != row["start_offset"]
+                    or row["evidence_end"] != row["end_offset"]
+                    or row["evidence_sha256_utf8"] != row["text_sha256"]
+                    or row["part_type"] != "text"
+                    or not isinstance(row["text_content"], str)
+                    or not isinstance(row["exact_text"], str)
+                    or isinstance(row["start_offset"], bool)
+                    or not isinstance(row["start_offset"], int)
+                    or isinstance(row["end_offset"], bool)
+                    or not isinstance(row["end_offset"], int)
+                    or row["start_offset"] < 0
+                    or row["end_offset"] <= row["start_offset"]
+                    or row["end_offset"] > len(row["text_content"])
+                    or row["exact_text"] != row["text_content"][row["start_offset"] : row["end_offset"]]
+                    or sha256(row["exact_text"].encode("utf-8")).hexdigest() != row["text_sha256"]
+                    or row["source_time_state"] != row["message_time_state"]
+                    or row["source_time_utc"] != row["message_time_utc"]
+                ):
+                    raise ValueError("stored evidence lineage is inconsistent")
+                if row["source_role"] != "user" or row["evidence_role"] != "user" or row["message_role"] != "user":
+                    continue
+                if (
+                    (row["attributed_speaker"] is not None and not row["user_adopted"])
+                    or (row["observation_type"] == "quoted_context" and not row["user_adopted"])
+                ):
+                    continue
+                current_hlm = (
+                    row["observation_version"] == OBSERVATION_RULE_VERSION
+                    and row["hlm_catalog_version"] == CATALOG_VERSION
+                    and row["hlm_resolver_version"] == RESOLVER_VERSION
+                )
+                if current_hlm and row["hlm_decision"] == "abstain":
+                    if row["unassigned_reason"] == "ambiguous" and row["hlm_reason_code"] == "ambiguous":
+                        ambiguous = True
+                    elif row["unassigned_reason"] == "unsupported" and row["hlm_reason_code"] == "unsupported":
+                        unsupported = True
+
+                if row["membership_reason"] is None or row["weight"] is None or row["weight"] <= 0:
+                    continue
+                if (
+                    row["observation_type"] != "direct_user"
+                    or not current_hlm
+                    or row["hlm_decision"] != "mapped"
+                    or row["hlm_concept_id"] != "hlm:concept:preference:music"
+                    or row["hlm_reason_code"] != "direct_support"
+                ):
+                    raise ValueError("stored music mapping lineage is inconsistent")
+                span = {
+                    "evidence_id": row["evidence_id"], "observation_id": row["observation_id"],
+                    "source_id": row["source_id"], "source_revision": row["source_revision"],
+                    "source_message_id": row["source_message_id"], "source_role": "user",
+                    "content_part_id": row["content_part_id"], "start_offset": row["start_offset"],
+                    "end_offset": row["end_offset"], "text_sha256": row["text_sha256"],
+                    "exact_text": row["exact_text"], "source_time_state": row["source_time_state"],
+                    "source_time_utc": row["source_time_utc"],
+                }
+                if row["source_time_state"] == "unknown":
+                    unknown.append(span)
+                elif row["source_time_state"] == "known":
+                    supported.append(span)
+            if supported or (start_utc is None and unknown):
+                return EvidenceSearchResult("supported", "사용자는 음악을 좋아한다고 말했습니다.",
+                    tuple(supported), tuple(unknown), None)
+            reason = (
+                "unknown_time_only" if unknown
+                else "ambiguous" if ambiguous
+                else "unsupported" if unsupported
+                else "insufficient"
+            )
+            return EvidenceSearchResult("abstain", None, (), tuple(unknown), reason)
 
     def persist_pdm_projection(
         self,
