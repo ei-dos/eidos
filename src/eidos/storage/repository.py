@@ -5,12 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import JSON, Engine, bindparam, create_engine, text
 
-from eidos.ingestion.parser import IngestedConversation
+from eidos.ingestion.parser import IngestedConversation, QuarantineRecord
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,15 @@ class ImportResult:
     status: str
     replayed: bool
     quarantine_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class QuarantineResult:
+    """Outcome for a persisted parser-level quarantine record."""
+
+    record_id: UUID
+    status: Literal["stored", "replayed"]
+    replayed: bool
 
 
 class PostgresRepository:
@@ -105,6 +115,106 @@ class PostgresRepository:
             self._insert_evidence(connection, tenant_id, import_id, conversation)
             self._insert_quarantined_evidence(connection, tenant_id, import_id, conversation)
             return ImportResult(import_id, "accepted", False)
+
+    def persist_parser_quarantines(
+        self, tenant_id: str, records: Sequence[QuarantineRecord]
+    ) -> tuple[QuarantineResult, ...]:
+        """Persist parser quarantine results without imports, preserving input order."""
+        tenant_id = _required_tenant(tenant_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            return tuple(self._record_quarantine(connection, tenant_id, record) for record in records)
+
+    @staticmethod
+    def _record_quarantine(connection: Any, tenant_id: str, record: QuarantineRecord) -> QuarantineResult:
+        record_id = uuid4()
+        if record.source_sha256_utf8:
+            inserted = connection.execute(
+                text(
+                    "INSERT INTO eidos_parser_quarantine_records "
+                    "(tenant_id, quarantine_record_id, source_id, source_revision, source_sha256_utf8, reason) "
+                    "VALUES (:tenant_id, :record_id, :source_id, :source_revision, :digest, :reason) "
+                    "ON CONFLICT (tenant_id, source_sha256_utf8, source_id, source_revision) "
+                    "WHERE source_sha256_utf8 <> '' DO NOTHING "
+                    "RETURNING quarantine_record_id"
+                ),
+                {
+                    "tenant_id": tenant_id,
+                    "record_id": record_id,
+                    "source_id": record.source_id,
+                    "source_revision": record.source_revision,
+                    "digest": record.source_sha256_utf8,
+                    "reason": record.reason,
+                },
+            ).scalar_one_or_none()
+            if inserted is not None:
+                return QuarantineResult(inserted, "stored", False)
+            existing_id = connection.execute(
+                text(
+                    "SELECT quarantine_record_id FROM eidos_parser_quarantine_records "
+                    "WHERE tenant_id = :tenant_id AND source_sha256_utf8 = :digest "
+                    "AND source_id IS NOT DISTINCT FROM :source_id "
+                    "AND source_revision IS NOT DISTINCT FROM :source_revision"
+                ),
+                {
+                    "tenant_id": tenant_id,
+                    "digest": record.source_sha256_utf8,
+                    "source_id": record.source_id,
+                    "source_revision": record.source_revision,
+                },
+            ).scalar_one()
+            return QuarantineResult(existing_id, "replayed", True)
+
+        connection.execute(
+            text(
+                "INSERT INTO eidos_parser_quarantine_records "
+                "(tenant_id, quarantine_record_id, source_id, source_revision, source_sha256_utf8, reason) "
+                "VALUES (:tenant_id, :record_id, :source_id, :source_revision, :digest, :reason)"
+            ),
+            {
+                "tenant_id": tenant_id,
+                "record_id": record_id,
+                "source_id": record.source_id,
+                "source_revision": record.source_revision,
+                "digest": record.source_sha256_utf8,
+                "reason": record.reason,
+            },
+        )
+        return QuarantineResult(record_id, "stored", False)
+
+    def get_parser_quarantine(self, tenant_id: str, record_id: UUID) -> QuarantineRecord | None:
+        """Read one parser quarantine under the same tenant boundary."""
+        tenant_id = _required_tenant(tenant_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            row = connection.execute(
+                text(
+                    "SELECT source_id, source_revision, source_sha256_utf8, reason "
+                    "FROM eidos_parser_quarantine_records "
+                    "WHERE tenant_id = :tenant_id AND quarantine_record_id = :record_id"
+                ),
+                {"tenant_id": tenant_id, "record_id": record_id},
+            ).mappings().first()
+            return QuarantineRecord(**{
+                "source_id": row["source_id"],
+                "source_revision": row["source_revision"],
+                "source_sha256_utf8": row["source_sha256_utf8"],
+                "reason": row["reason"],
+            }) if row else None
+
+    def delete_parser_quarantine(self, tenant_id: str, record_id: UUID) -> bool:
+        """Delete one parser quarantine under the same tenant boundary."""
+        tenant_id = _required_tenant(tenant_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            deleted = connection.execute(
+                text(
+                    "DELETE FROM eidos_parser_quarantine_records "
+                    "WHERE tenant_id = :tenant_id AND quarantine_record_id = :record_id"
+                ),
+                {"tenant_id": tenant_id, "record_id": record_id},
+            )
+            return deleted.rowcount == 1
 
     def _quarantine_conflict(self, connection: Any, tenant_id: str, conversation: IngestedConversation) -> ImportResult:
         provenance = conversation.provenance
