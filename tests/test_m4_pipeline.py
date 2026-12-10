@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 import json
 import os
@@ -18,7 +19,12 @@ from eidos.hlm import (
 )
 from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
 from eidos.moonphase.domain import SLOT_COORDINATES
-from eidos.pipeline import StoredProjectionUnavailable, project_stored_pdm_request
+from eidos.pipeline import (
+    StoredProjectionUnavailable,
+    _merge_shared_stored_projections,
+    project_active_stored_pdm_selection,
+    project_stored_pdm_request,
+)
 from eidos.pdm.crosswalk import (
     CAREER_DATA_ENGINEERING_SLOT,
     CROSSWALK_VERSION,
@@ -85,10 +91,12 @@ def _fixture_payload() -> bytes:
     return (ROOT / "tests/fixtures/m1_synthetic.json").read_bytes()
 
 
-def _completed_request(repo: PostgresRepository, tenant: str, payload: bytes) -> str:
+def _completed_request(
+    repo: PostgresRepository, tenant: str, payload: bytes, *, intent: str = "development"
+) -> str:
     request_id = f"m4-request-{uuid4()}"
-    repo.prepare_request(tenant, request_id, [payload])
-    assert repo.process_request(tenant, request_id, [payload]).status == "completed"
+    repo.prepare_request(tenant, request_id, [payload], import_intents=[intent])
+    assert repo.process_request(tenant, request_id, [payload], import_intents=[intent]).status == "completed"
     return request_id
 
 
@@ -374,6 +382,164 @@ def test_other_valid_source_reusing_e1_abstains_without_losing_observation(
     assert e1.hlm_resolution.candidate_ids == ()
     assert e1.hlm_resolution.reason_code == "unsupported"
     assert projection.memberships == ()
+
+
+def _active_projection(repo: PostgresRepository, tenant: str, start: date, end: date):
+    return project_active_stored_pdm_selection(
+        repo,
+        tenant_id=tenant,
+        start_date=start,
+        end_date=end,
+        timezone_name="Asia/Seoul",
+    )
+
+
+def test_active_selection_deduplicates_shared_pdm_replays_and_preserves_pdm(
+    repo: PostgresRepository, database_url: str
+) -> None:
+    tenant = _tenant()
+    payload = _fixture_payload()
+    request_a = _completed_request(repo, tenant, payload, intent="development")
+    request_b = _completed_request(repo, tenant, payload, intent="import-retry")
+    _project(database_url, tenant, request_a)
+    _project(database_url, tenant, request_b)
+    imported_a = repo.get_request_import(tenant, request_a, 0)
+    imported_b = repo.get_request_import(tenant, request_b, 0)
+    assert imported_a is not None and imported_b is not None
+    import_a = imported_a["import"]["import_id"]
+    import_b = imported_b["import"]["import_id"]
+    assert import_a != import_b
+    before = (_pdm_storage_state(repo, tenant, import_a), _pdm_storage_state(repo, tenant, import_b))
+
+    selected = repo.set_active_import_selection(tenant, [(request_a, 0), (request_b, 0)])
+    selection_replay = repo.set_active_import_selection(tenant, [(request_b, 0), (request_a, 0)])
+    assert selection_replay.replayed is True
+    assert selection_replay.generation == selected.generation
+    first = _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2))
+    assert first.replayed is False
+    assert first.generation == selected.generation
+    assert first.aliases == tuple(sorted((
+        (request_a, 0, str(import_a)), (request_b, 0, str(import_b))
+    )))
+    with repo._engine.begin() as connection:
+        connection.execute(
+            text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant}
+        )
+        snapshot_row = connection.execute(text(
+            "SELECT active_selection_generation FROM eidos_moonphase_snapshots "
+            "WHERE tenant_id=:tenant AND stored_snapshot_id=:snapshot_id"
+        ), {"tenant": tenant, "snapshot_id": first.stored_snapshot_id}).one()
+        snapshot_aliases = connection.execute(text(
+            "SELECT request_id,item_order,import_id FROM eidos_moonphase_selection_refs "
+            "WHERE tenant_id=:tenant AND stored_snapshot_id=:snapshot_id ORDER BY request_id,item_order"
+        ), {"tenant": tenant, "snapshot_id": first.stored_snapshot_id}).all()
+    assert snapshot_row.active_selection_generation == selected.generation
+    assert tuple((row.request_id, row.item_order, str(row.import_id)) for row in snapshot_aliases) == first.aliases
+    assert (first.observation_count, first.membership_count, first.unassigned_count) == (5, 4, 1)
+    assert first.snapshot.unknown_time_observation_count == 1
+    assert len(first.snapshot.unassigned) == 1
+    assert first.snapshot.unassigned[0].observation_id == "pdm-observation:E4"
+    cells = {cell.slot_id: cell for cell in first.snapshot.cell_states}
+    assert cells[MUSIC_PREFERENCE_SLOT].frequency == 2.0
+    assert cells[MUSIC_PREFERENCE_SLOT].brightness == 0.6667
+    assert cells[MUSIC_PREFERENCE_SLOT].observation_ids == (
+        "pdm-observation:E1", "pdm-observation:E3"
+    )
+    assert cells[CAREER_DATA_ENGINEERING_SLOT].frequency == 1.0
+    assert cells[CAREER_DATA_ENGINEERING_SLOT].brightness == 0.5
+    assert "pdm-observation:E5" not in {
+        observation_id for cell in cells.values() for observation_id in cell.observation_ids
+    }
+    assert all(
+        observation_id != "pdm-observation:E6"
+        for cell in cells.values() for observation_id in cell.observation_ids
+    )
+    assert first.snapshot.map_version == MAP_VERSION
+    assert first.snapshot.crosswalk_version == CROSSWALK_VERSION
+    assert first.snapshot.observation_rule_versions == (OBSERVATION_RULE_VERSION,)
+    for imported in (imported_a, imported_b):
+        projection = repo.get_pdm_projection(tenant, imported["import"]["import_id"])
+        assert projection is not None
+        assert {item.evidence_id for item in projection.observations} == {"E1", "E2", "E3", "E4", "E5"}
+        assert all(item.observation_version == OBSERVATION_RULE_VERSION for item in projection.observations)
+        assert all(
+            item.hlm_resolution is not None
+            and item.hlm_resolution.catalog_version == CATALOG_VERSION
+            and item.hlm_resolution.resolver_version == RESOLVER_VERSION
+            and item.hlm_resolution.confidence is None
+            for item in projection.observations
+        )
+
+    replay = _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2))
+    assert replay.replayed is True
+    assert replay.generation == first.generation
+    assert replay.stored_snapshot_id == first.stored_snapshot_id
+    assert replay.snapshot == first.snapshot
+    assert (_pdm_storage_state(repo, tenant, import_a), _pdm_storage_state(repo, tenant, import_b)) == before
+
+
+def test_active_selection_delete_a_stales_snapshot_and_reprojects_b_then_last_delete_stales(
+    repo: PostgresRepository, database_url: str
+) -> None:
+    tenant = _tenant()
+    payload = _fixture_payload()
+    request_a = _completed_request(repo, tenant, payload, intent="development")
+    request_b = _completed_request(repo, tenant, payload, intent="import-retry")
+    _project(database_url, tenant, request_a)
+    _project(database_url, tenant, request_b)
+    repo.set_active_import_selection(tenant, [(request_a, 0), (request_b, 0)])
+    combined = _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2))
+    assert repo.get_snapshot_cell_evidence(
+        tenant, combined.stored_snapshot_id, request_b, 0, MUSIC_PREFERENCE_SLOT
+    )
+
+    assert repo.delete_request(tenant, request_a)
+    assert repo.get_moonphase_snapshot(tenant, combined.stored_snapshot_id, request_b, 0) is None
+    assert repo.get_snapshot_cell_evidence(
+        tenant, combined.stored_snapshot_id, request_b, 0, MUSIC_PREFERENCE_SLOT
+    ) is None
+    b_selection = repo.get_active_import_selection(tenant)
+    assert b_selection is not None
+    assert [(request_id, order) for request_id, order, _ in b_selection.aliases] == [(request_b, 0)]
+    b_only = _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2))
+    assert b_only.generation == b_selection.generation
+    assert (b_only.observation_count, b_only.membership_count, b_only.unassigned_count) == (5, 4, 1)
+    assert {cell.slot_id: cell.brightness for cell in b_only.snapshot.cell_states} == {
+        MUSIC_PREFERENCE_SLOT: 0.6667,
+        CAREER_DATA_ENGINEERING_SLOT: 0.5,
+    }
+
+    assert repo.delete_source(tenant, "synthetic:canonical-conversation", "1")
+    assert repo.get_moonphase_snapshot(tenant, b_only.stored_snapshot_id, request_b, 0) is None
+    empty = repo.get_active_import_selection(tenant)
+    assert empty is not None and empty.aliases == ()
+    with pytest.raises(StoredProjectionUnavailable):
+        _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2))
+
+
+def test_active_selection_is_tenant_scoped_and_rejects_conflicting_shared_lineage(
+    repo: PostgresRepository, database_url: str
+) -> None:
+    tenant = _tenant()
+    other_tenant = _tenant()
+    request_id = _completed_request(repo, tenant, _fixture_payload())
+    _project(database_url, tenant, request_id)
+    stored = repo.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    import_id = stored["import"]["import_id"]
+    projection = repo.get_pdm_projection(tenant, import_id)
+    assert projection is not None
+    conflicting_memberships = tuple(
+        replace(row, slot_id="pdm:slot:fixture:conflict") if row.observation_id == "pdm-observation:E1" else row
+        for row in projection.memberships
+    )
+    conflicting_projection = replace(projection, memberships=conflicting_memberships)
+    with pytest.raises(StoredProjectionUnavailable):
+        _merge_shared_stored_projections((projection, conflicting_projection))
+
+    repo.set_active_import_selection(tenant, [(request_id, 0)])
+    with pytest.raises(StoredProjectionUnavailable):
+        _active_projection(repo, other_tenant, date(2026, 1, 1), date(2026, 1, 2))
 
 
 def test_source_deletion_blocks_cli_snapshot_read(repo: PostgresRepository, database_url: str) -> None:

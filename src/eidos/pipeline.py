@@ -20,11 +20,12 @@ from eidos.ingestion.parser import (
     validate_evidence_span,
 )
 from eidos.moonphase import Snapshot, aggregate_fixture, utc_bounds_for_local_dates
-from eidos.pdm import Observation, observation_from_evidence
+from eidos.pdm import Membership, Observation, Unassigned, observation_from_evidence
 from eidos.pdm.crosswalk import (
     CROSSWALK_VERSION,
     MAP_VERSION,
     OBSERVATION_RULE_VERSION,
+    CrosswalkProjection,
     project_fixture_crosswalk,
 )
 from eidos.storage import ImportResult, PostgresRepository, QuarantineResult
@@ -70,6 +71,20 @@ class StoredPdmSnapshotResult:
     import_id: str
     stored_snapshot_id: str
     replayed: bool
+    snapshot: Snapshot
+
+
+@dataclass(frozen=True)
+class ActivePdmSnapshotResult:
+    """Stored snapshot bound to one active alias set and selection generation."""
+
+    aliases: tuple[tuple[str, int, str], ...]
+    generation: int
+    stored_snapshot_id: str
+    replayed: bool
+    observation_count: int
+    membership_count: int
+    unassigned_count: int
     snapshot: Snapshot
 
 
@@ -674,6 +689,167 @@ def project_stored_pdm_request(
         import_id=str(selected_item["import_id"]),
         stored_snapshot_id=saved.stored_snapshot_id,
         replayed=saved.replayed,
+        snapshot=readback,
+    )
+
+
+def _merge_shared_stored_projections(
+    projections: Sequence[CrosswalkProjection],
+) -> tuple[tuple[Observation, ...], tuple[Membership, ...], tuple[Unassigned, ...]]:
+    """Merge repeated source lineage, failing closed on any identity conflict."""
+    observations_by_lineage = {}
+    lineage_by_observation_id = {}
+    memberships_by_observation: dict[str, set[Membership]] = {}
+    unassigned_by_observation: dict[str, set[str]] = {}
+
+    for projection in projections:
+        local_ids = {item.observation_id for item in projection.observations}
+        if len(local_ids) != len(projection.observations):
+            raise StoredProjectionUnavailable("conflicting shared stored projection")
+        for item in projection.observations:
+            lineage = (
+                item.source_id,
+                item.source_revision,
+                item.source_message_id,
+                item.content_part_id,
+                item.evidence_start,
+                item.evidence_end,
+                item.evidence_sha256_utf8,
+            )
+            previous = observations_by_lineage.get(lineage)
+            if previous is not None and previous != item:
+                raise StoredProjectionUnavailable("conflicting shared stored projection")
+            previous_lineage = lineage_by_observation_id.get(item.observation_id)
+            if previous_lineage is not None and previous_lineage != lineage:
+                raise StoredProjectionUnavailable("conflicting shared stored projection")
+            observations_by_lineage[lineage] = item
+            lineage_by_observation_id[item.observation_id] = lineage
+
+        for item in projection.memberships:
+            memberships_by_observation.setdefault(item.observation_id, set()).add(item)
+        for item in projection.unassigned:
+            unassigned_by_observation.setdefault(item.observation_id, set()).add(item.reason)
+
+    if any(len(reasons) != 1 for reasons in unassigned_by_observation.values()):
+        raise StoredProjectionUnavailable("conflicting shared stored projection")
+    if set(memberships_by_observation) & set(unassigned_by_observation):
+        raise StoredProjectionUnavailable("conflicting shared stored projection")
+    if any(len(rows) > 1 for rows in memberships_by_observation.values()):
+        raise StoredProjectionUnavailable("conflicting shared stored projection")
+
+    observations = tuple(sorted(observations_by_lineage.values(), key=lambda item: item.evidence_id))
+    memberships = tuple(sorted(
+        (item for rows in memberships_by_observation.values() for item in rows),
+        key=lambda item: (item.observation_id, item.slot_id),
+    ))
+    unassigned = tuple(sorted((
+        Unassigned(observation_id=observation_id, reason=next(iter(reasons)))
+        for observation_id, reasons in unassigned_by_observation.items()
+    ), key=lambda item: item.observation_id))
+    return observations, memberships, unassigned
+
+
+def project_active_stored_pdm_selection(
+    repository: PostgresRepository,
+    *,
+    tenant_id: str,
+    start_date: date,
+    end_date: date,
+    timezone_name: str,
+) -> ActivePdmSnapshotResult:
+    """Aggregate selected canonical stored PDM without mutating PDM rows."""
+    try:
+        start_utc, end_utc = utc_bounds_for_local_dates(start_date, end_date, timezone_name)
+    except (TypeError, ValueError) as error:
+        raise InvalidSnapshotSelection("invalid local date range or IANA timezone") from error
+
+    selection = repository.get_active_import_selection(tenant_id)
+    if selection is None or not 1 <= len(selection.aliases) <= 2:
+        raise StoredProjectionUnavailable("active stored projection selection was not found")
+    aliases = tuple(sorted((request_id, order, str(import_id)) for request_id, order, import_id in selection.aliases))
+    if len({(request_id, order) for request_id, order, _ in aliases}) != len(aliases):
+        raise StoredProjectionUnavailable("active stored projection selection was not found")
+
+    projections = []
+    for request_id, item_order, selected_import_id in aliases:
+        request = repository.get_request(tenant_id, request_id)
+        if request is None or request["request"]["status"] not in {"completed", "completed_with_errors"}:
+            raise StoredProjectionUnavailable("active stored projection was not found")
+        selected_item = next((
+            item for item in request["items"] if item["item_order"] == item_order
+        ), None)
+        if (
+            selected_item is None
+            or selected_item["item_status"] != "accepted"
+            or selected_item["import_id"] is None
+            or str(selected_item["import_id"]) != selected_import_id
+            or selected_item["source_id"] != _FIXTURE_SOURCE_ID
+            or selected_item["source_revision"] != _FIXTURE_SOURCE_REVISION
+            or selected_item["source_sha256"] != _FIXTURE_SOURCE_SHA256
+        ):
+            raise StoredProjectionUnavailable("active stored projection was not found")
+
+        stored_import = repository.get_request_import(tenant_id, request_id, item_order)
+        if stored_import is None:
+            raise StoredProjectionUnavailable("active stored projection was not found")
+        imported = stored_import["import"]
+        if (
+            imported["status"] != "accepted"
+            or imported["source_kind"] != _FIXTURE_SOURCE_KIND
+            or str(imported["import_id"]) != selected_import_id
+            or imported["source_id"] != selected_item["source_id"]
+            or imported["source_revision"] != selected_item["source_revision"]
+            or imported["source_sha256"] != selected_item["source_sha256"]
+        ):
+            raise StoredProjectionUnavailable("active stored projection was not found")
+        projection = repository.get_pdm_projection(tenant_id, imported["import_id"])
+        if projection is None:
+            raise StoredProjectionUnavailable("active stored projection was not found")
+        _validate_canonical_stored_projection(
+            projection,
+            import_source_id=imported["source_id"],
+            import_source_revision=imported["source_revision"],
+        )
+        projections.append(projection)
+
+    observations, memberships, unassigned = _merge_shared_stored_projections(projections)
+    snapshot = aggregate_fixture(
+        observations,
+        memberships,
+        unassigned,
+        selection_version=_SELECTION_VERSION,
+        start_utc=start_utc,
+        end_utc=end_utc,
+        timezone_name=timezone_name,
+    )
+    try:
+        saved = repository.persist_moonphase_snapshot(
+            tenant_id, snapshot, [(request_id, order) for request_id, order, _ in aliases]
+        )
+    except ValueError as error:
+        raise StoredProjectionUnavailable("active stored projection selection changed") from error
+
+    current = repository.get_active_import_selection(tenant_id)
+    current_aliases = None if current is None else tuple(sorted(
+        (request_id, order, str(import_id)) for request_id, order, import_id in current.aliases
+    ))
+    if current is None or current.generation != selection.generation or current_aliases != aliases:
+        raise StoredProjectionUnavailable("active stored projection selection changed")
+    readback = repository.get_moonphase_snapshot(
+        tenant_id, saved.stored_snapshot_id, aliases[0][0], aliases[0][1]
+    )
+    if readback is None:
+        raise StoredProjectionUnavailable("active stored projection selection is stale")
+    if readback != snapshot:
+        raise RuntimeError("persisted snapshot failed active readback")
+    return ActivePdmSnapshotResult(
+        aliases=aliases,
+        generation=selection.generation,
+        stored_snapshot_id=saved.stored_snapshot_id,
+        replayed=saved.replayed,
+        observation_count=len(observations),
+        membership_count=len(memberships),
+        unassigned_count=len(unassigned),
         snapshot=readback,
     )
 
