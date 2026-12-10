@@ -69,8 +69,37 @@ def test_python_module_pipeline_persists_fixture_and_replays_deterministically(d
         assert stored["import"]["source_sha256"]
         assert len(stored["messages"]) == 5
         assert [row["message_order"] for row in stored["messages"]] == [0, 1, 2, 3, 4]
+        assert [row["content_part_id"] for row in stored["messages"]] == [
+            "M1-P1", "M2-P1", "M3-P1", "M4-P1", "M5-P1"
+        ]
         assert len(stored["evidence"]) == 5
         assert all(row["source_role"] == "user" for row in stored["evidence"])
+        fixture_data = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        expected_evidence = [
+            (
+                span["evidence_id"],
+                span["source_message_id"],
+                span["content_part_id"],
+                span["start"],
+                span["end"],
+                span["text"],
+                span["sha256_utf8"],
+            )
+            for span in fixture_data["evidence_spans"]
+        ]
+        stored_evidence = [
+            (
+                row["evidence_id"],
+                row["source_message_id"],
+                row["content_part_id"],
+                row["start_offset"],
+                row["end_offset"],
+                row["exact_text"],
+                row["text_sha256"],
+            )
+            for row in stored["evidence"]
+        ]
+        assert stored_evidence == expected_evidence
         known = next(row for row in stored["messages"] if row["source_message_id"] == "M1")
         unknown = next(row for row in stored["messages"] if row["source_message_id"] == "M4")
         assert known["source_time_original"] == "2026-01-01T09:00:00Z"
