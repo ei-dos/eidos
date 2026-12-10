@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -10,13 +11,21 @@ import sys
 
 from sqlalchemy import create_engine
 
-from eidos.pipeline import run_pipeline, serialize_request_result, serialize_request_summary, serialize_result
+from eidos.pipeline import (
+    project_stored_request,
+    run_pipeline,
+    serialize_request_result,
+    serialize_request_summary,
+    serialize_result,
+    serialize_snapshot,
+    serialize_stored_projection,
+)
 from eidos.storage import PostgresRepository
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--action", choices=("run", "prepare", "process", "cancel", "delete", "source-delete", "read"),
+    parser.add_argument("--action", choices=("run", "prepare", "process", "cancel", "delete", "source-delete", "read", "project", "snapshot-read"),
                         default="run", help="synchronous import lifecycle action")
     parser.add_argument("--tenant-id", required=True, help="trusted tenant selected by the caller")
     parser.add_argument(
@@ -27,6 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--source-id", help="source identity for source-delete")
     parser.add_argument("--source-revision", help="source revision for source-delete")
     parser.add_argument("--item-order", type=int, help="request item order for evidence read")
+    parser.add_argument("--start-date", type=date.fromisoformat, help="inclusive local start date for projection")
+    parser.add_argument("--end-date", type=date.fromisoformat, help="inclusive local end date for projection")
+    parser.add_argument("--timezone", help="IANA timezone for projection date bounds")
+    parser.add_argument("--stored-snapshot-id", help="stored Moonphase snapshot identifier")
     args = parser.parse_args(argv)
 
     database_url = os.environ.get("EIDOS_DATABASE_URL")
@@ -68,6 +81,29 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 output = {"request_id": args.request_id, "item_order": args.item_order,
                           "evidence": repository.get_request_evidence(args.tenant_id, args.request_id, args.item_order)}
+        elif args.action == "project":
+            if not args.request_id or args.item_order is None:
+                parser.error("project requires --request-id and --item-order")
+            if args.start_date is None or args.end_date is None or not args.timezone:
+                parser.error("project requires --start-date, --end-date, and --timezone")
+            output = serialize_stored_projection(project_stored_request(
+                repository,
+                tenant_id=args.tenant_id,
+                request_id=args.request_id,
+                item_order=args.item_order,
+                start_date=args.start_date,
+                end_date=args.end_date,
+                timezone_name=args.timezone,
+            ))
+        elif args.action == "snapshot-read":
+            if not args.stored_snapshot_id or not args.request_id or args.item_order is None:
+                parser.error("snapshot-read requires --stored-snapshot-id, --request-id, and --item-order")
+            output = serialize_snapshot(repository.get_moonphase_snapshot(
+                args.tenant_id,
+                args.stored_snapshot_id,
+                args.request_id,
+                args.item_order,
+            ))
         else:
             if not payloads:
                 parser.error("run requires at least one --input")

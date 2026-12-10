@@ -3,10 +3,57 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Sequence
+from datetime import date, datetime
+from hashlib import sha256
+from typing import Iterable, Mapping, Sequence
 
-from eidos.ingestion.parser import parse_documents
+from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION, HLMResolution, resolve_fixture_candidate
+from eidos.ingestion.parser import (
+    EvidenceSpan,
+    IngestedMessage,
+    parse_documents,
+    validate_evidence_span,
+)
+from eidos.moonphase import Snapshot, aggregate_fixture, utc_bounds_for_local_dates
+from eidos.pdm import Observation, observation_from_evidence
+from eidos.pdm.crosswalk import (
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    OBSERVATION_RULE_VERSION,
+    project_fixture_crosswalk,
+)
 from eidos.storage import ImportResult, PostgresRepository, QuarantineResult
+
+
+_FIXTURE_SOURCE_ID = "synthetic:canonical-conversation"
+_FIXTURE_SOURCE_REVISION = "1"
+_FIXTURE_SOURCE_SHA256 = "cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2"
+_FIXTURE_SOURCE_KIND = "synthetic_fixture"
+_SELECTION_VERSION = "pdm-selection:m2-fixture:v0.1.0"
+_FIXTURE_EVIDENCE = {
+    "E1": ("M1", "M1-P1", 0, 8, "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350"),
+    "E2": ("M1", "M1-P1", 9, 25, "5f7a81bdbc1f31a58159d87f91b4071e792753e147412502614cdb90e944248b"),
+    "E3": ("M2", "M2-P1", 0, 8, "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350"),
+    "E4": ("M3", "M3-P1", 0, 3, "efd74d1b23b20a8832dbc931758efb4767593923e34eb9fd31d67a80736c91de"),
+    "E5": ("M4", "M4-P1", 0, 8, "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350"),
+}
+
+
+@dataclass(frozen=True)
+class StoredProjectionResult:
+    """Raw-content-free result of the stored-source M4 projection."""
+
+    request_id: str
+    item_order: int
+    import_id: str
+    stored_snapshot_id: str
+    content_snapshot_id: str
+    project_replayed: bool
+    snapshot_replayed: bool
+    observation_count: int
+    membership_count: int
+    unassigned_count: int
+    snapshot: Snapshot
 
 
 @dataclass(frozen=True)
@@ -89,3 +136,302 @@ def serialize_request_summary(summary: dict[str, object] | None) -> dict[str, ob
                 item[key] = str(item[key])
         items.append(item)
     return {"request": request, "items": items}
+
+
+def _utc_text(value: object) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.isoformat().replace("+00:00", "Z")
+    if isinstance(value, str):
+        return value
+    raise ValueError("stored source time has an unsupported type")
+
+
+def _rehydrate_stored_evidence(
+    stored: dict[str, object],
+) -> tuple[dict[str, IngestedMessage], dict[str, EvidenceSpan]]:
+    messages: dict[str, dict[str, object]] = {}
+    for row in stored["messages"]:
+        message_id = row["source_message_id"]
+        message = messages.setdefault(
+            message_id,
+            {
+                "source_message_id": message_id,
+                "order": row["message_order"],
+                "role": row["role"],
+                "content_parts": [],
+                "locator": row["locator"],
+                "source_time_original": row["source_time_original"],
+                "source_time_zone": row["source_time_zone"],
+                "source_time_utc": _utc_text(row["source_time_utc"]),
+            },
+        )
+        part_id = row["content_part_id"]
+        if part_id is not None:
+            part_data = row["part_data"]
+            part = dict(part_data) if isinstance(part_data, Mapping) else {}
+            part.update(
+                {
+                    "type": row["part_type"],
+                    "content_part_id": part_id,
+                    "text": row["text_content"],
+                }
+            )
+            message["content_parts"].append(part)
+
+    ingested_messages = {
+        message_id: IngestedMessage(
+            source_message_id=message["source_message_id"],
+            order=message["order"],
+            role=message["role"],
+            content_parts=tuple(message["content_parts"]),
+            locator=message["locator"],
+            source_time_original=message["source_time_original"],
+            source_time_zone=message["source_time_zone"],
+            source_time_utc=message["source_time_utc"],
+        )
+        for message_id, message in messages.items()
+    }
+
+    spans: dict[str, EvidenceSpan] = {}
+    for row in stored["evidence"]:
+        span = EvidenceSpan(
+            evidence_id=row["evidence_id"],
+            source_message_id=row["source_message_id"],
+            content_part_id=row["content_part_id"],
+            start=row["start_offset"],
+            end=row["end_offset"],
+            text=row["exact_text"],
+            sha256_utf8=row["text_sha256"],
+        )
+        message = ingested_messages.get(span.source_message_id)
+        if message is None or row["source_role"] != message.role:
+            raise ValueError("stored evidence role or source message does not match")
+        part = next(
+            (item for item in message.content_parts if item["content_part_id"] == span.content_part_id),
+            None,
+        )
+        if part is None or not validate_evidence_span(part["text"], span, role=message.role):
+            raise ValueError(f"stored evidence failed slice/digest validation: {span.evidence_id}")
+        if span.evidence_id in spans:
+            raise ValueError("stored request contains duplicate evidence identifiers")
+        spans[span.evidence_id] = span
+    return ingested_messages, spans
+
+
+def _matches_fixture_evidence(
+    evidence_id: str, span: EvidenceSpan, message: IngestedMessage, source_is_fixture: bool
+) -> bool:
+    expected = _FIXTURE_EVIDENCE.get(evidence_id)
+    return bool(
+        source_is_fixture
+        and expected
+        == (
+            span.source_message_id,
+            span.content_part_id,
+            span.start,
+            span.end,
+            span.sha256_utf8,
+        )
+        and message.role == "user"
+    )
+
+
+def _unsupported_resolution(
+    evidence_id: str, source_id: str, source_revision: str, source_digest: str, span: EvidenceSpan
+) -> HLMResolution:
+    identity = "\0".join(
+        (
+            source_id,
+            source_revision,
+            source_digest,
+            evidence_id,
+            span.source_message_id,
+            span.content_part_id,
+            str(span.start),
+            str(span.end),
+            span.sha256_utf8,
+        )
+    )
+    identity_digest = sha256(identity.encode("utf-8")).hexdigest()
+    return HLMResolution(
+        resolution_id=f"hlm-resolution:{RESOLVER_VERSION}:unsupported:{identity_digest}",
+        evidence_id=evidence_id,
+        catalog_version=CATALOG_VERSION,
+        resolver_version=RESOLVER_VERSION,
+        decision="abstain",
+        concept_id=None,
+        candidate_ids=(),
+        reason_code="unsupported",
+        confidence=None,
+    )
+
+
+def project_stored_request(
+    repository: PostgresRepository,
+    *,
+    tenant_id: str,
+    request_id: str,
+    item_order: int,
+    start_date: date,
+    end_date: date,
+    timezone_name: str,
+) -> StoredProjectionResult:
+    """Project one active completed stored import through the M4 fixture path."""
+    request = repository.get_request(tenant_id, request_id)
+    if request is None or request["request"]["status"] != "completed":
+        raise ValueError("projection requires an active completed request")
+    item = next((row for row in request["items"] if row["item_order"] == item_order), None)
+    if item is None or item["item_status"] != "accepted" or item["import_id"] is None:
+        raise ValueError("projection requires an accepted request item")
+
+    stored = repository.get_request_import(tenant_id, request_id, item_order)
+    if stored is None:
+        raise ValueError("completed request item has no active stored import")
+    imported = stored["import"]
+    source_id = imported["source_id"]
+    source_revision = imported["source_revision"]
+    source_digest = imported["source_sha256"]
+    import_id = imported["import_id"]
+    if (
+        item["import_id"] != import_id
+        or item["source_id"] != source_id
+        or item["source_revision"] != source_revision
+        or item["source_sha256"] != source_digest
+    ):
+        raise ValueError("stored request item identity conflicts with its active import")
+
+    source_is_fixture = (
+        imported["source_kind"] == _FIXTURE_SOURCE_KIND
+        and source_id == _FIXTURE_SOURCE_ID
+        and source_revision == _FIXTURE_SOURCE_REVISION
+        and source_digest == _FIXTURE_SOURCE_SHA256
+    )
+    messages, spans = _rehydrate_stored_evidence(stored)
+    observations: list[Observation] = []
+    for evidence_id, span in sorted(spans.items()):
+        message = messages[span.source_message_id]
+        if message.role != "user" or (source_is_fixture and evidence_id == "E6"):
+            continue
+        is_fixture_evidence = _matches_fixture_evidence(
+            evidence_id, span, message, source_is_fixture
+        )
+
+        def resolver(candidate_id: str, role: str) -> HLMResolution:
+            if candidate_id == evidence_id and is_fixture_evidence:
+                result = resolve_fixture_candidate(candidate_id, role)
+                if isinstance(result, HLMResolution):
+                    return result
+            return _unsupported_resolution(
+                candidate_id, source_id, source_revision, source_digest, span
+            )
+
+        observation = observation_from_evidence(
+            message,
+            span,
+            observation_id=f"pdm-observation:{evidence_id}",
+            observation_type="direct_user",
+            observation_version=OBSERVATION_RULE_VERSION,
+            source_id=source_id,
+            source_revision=source_revision,
+            resolver=resolver,
+        )
+        if observation is not None:
+            observations.append(observation)
+
+    projection = project_fixture_crosswalk(observations)
+    start_utc, end_utc = utc_bounds_for_local_dates(start_date, end_date, timezone_name)
+    snapshot = aggregate_fixture(
+        projection.observations,
+        projection.memberships,
+        projection.unassigned,
+        selection_version=_SELECTION_VERSION,
+        start_utc=start_utc,
+        end_utc=end_utc,
+        timezone_name=timezone_name,
+    )
+    persisted = repository.persist_pdm_projection(
+        tenant_id,
+        import_id,
+        projection,
+        map_version=MAP_VERSION,
+        crosswalk_version=CROSSWALK_VERSION,
+    )
+    saved = repository.persist_moonphase_snapshot(
+        tenant_id, snapshot, [(request_id, item_order)]
+    )
+    readback = repository.get_moonphase_snapshot(
+        tenant_id, saved.stored_snapshot_id, request_id, item_order
+    )
+    if readback != snapshot:
+        raise RuntimeError("persisted snapshot failed active readback")
+    return StoredProjectionResult(
+        request_id=request_id,
+        item_order=item_order,
+        import_id=str(import_id),
+        stored_snapshot_id=saved.stored_snapshot_id,
+        content_snapshot_id=snapshot.snapshot_id,
+        project_replayed=persisted.replayed,
+        snapshot_replayed=saved.replayed,
+        observation_count=len(projection.observations),
+        membership_count=len(projection.memberships),
+        unassigned_count=len(projection.unassigned),
+        snapshot=readback,
+    )
+
+
+def serialize_snapshot(snapshot: Snapshot | None) -> dict[str, object]:
+    """Serialize stored snapshot state without disclosing source text."""
+    if snapshot is None:
+        return {"found": False, "snapshot": None}
+    return {
+        "found": True,
+        "snapshot": {
+            "snapshot_id": snapshot.snapshot_id,
+            "status": snapshot.status,
+            "selection_version": snapshot.selection_version,
+            "map_version": snapshot.map_version,
+            "crosswalk_version": snapshot.crosswalk_version,
+            "formula_version": snapshot.formula_version,
+            "geometry_version": snapshot.geometry_version,
+            "start_utc": snapshot.start_utc.isoformat().replace("+00:00", "Z"),
+            "end_utc": snapshot.end_utc.isoformat().replace("+00:00", "Z"),
+            "timezone_name": snapshot.timezone_name,
+            "active_cell_count": snapshot.active_cell_count,
+            "unknown_time_observation_count": snapshot.unknown_time_observation_count,
+            "unassigned_count": snapshot.unassigned_count,
+            "cell_states": [
+                {
+                    "slot_id": cell.slot_id,
+                    "coordinates": list(cell.coordinates),
+                    "frequency": cell.frequency,
+                    "brightness": cell.brightness,
+                    "observation_count": cell.observation_count,
+                    "observation_ids": list(cell.observation_ids),
+                }
+                for cell in snapshot.cell_states
+            ],
+            "unassigned": [
+                {"observation_id": item.observation_id, "reason": item.reason}
+                for item in snapshot.unassigned
+            ],
+        },
+    }
+
+
+def serialize_stored_projection(result: StoredProjectionResult) -> dict[str, object]:
+    """Serialize the M4 completion summary and its verified snapshot readback."""
+    return {
+        "request_id": result.request_id,
+        "item_order": result.item_order,
+        "import_id": result.import_id,
+        "stored_snapshot_id": result.stored_snapshot_id,
+        "content_snapshot_id": result.content_snapshot_id,
+        "project_replayed": result.project_replayed,
+        "snapshot_replayed": result.snapshot_replayed,
+        "observation_count": result.observation_count,
+        "membership_count": result.membership_count,
+        "unassigned_count": result.unassigned_count,
+        "snapshot": serialize_snapshot(result.snapshot)["snapshot"],
+    }
