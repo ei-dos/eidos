@@ -20,6 +20,9 @@ dev = [
     "pytest>=9.2,<9.3",
 ]
 
+[tool.hatch.build.targets.wheel]
+packages = ["src/eidos"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
