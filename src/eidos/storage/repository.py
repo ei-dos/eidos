@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import JSON, Engine, bindparam, create_engine, text
 
 from eidos.hlm import HLMResolution
+from eidos.moonphase import CellState, Snapshot
 from eidos.ingestion.parser import CONTRACT_VERSION, PARSER_VERSION, IngestedConversation, QuarantineRecord, parse_documents
 from eidos.pdm import Membership, Observation, Unassigned, validate_memberships
 from eidos.pdm.crosswalk import CrosswalkProjection
@@ -50,6 +51,12 @@ class PdmPersistenceResult:
     observation_count: int
     membership_count: int
     unassigned_count: int
+    replayed: bool
+
+
+@dataclass(frozen=True)
+class SnapshotPersistenceResult:
+    stored_snapshot_id: str
     replayed: bool
 
 
@@ -738,6 +745,165 @@ class PostgresRepository:
                     ), {"tenant": tenant_id, "row_id": row["observation_row_id"]}).mappings().all())
             return CrosswalkProjection(tuple(observations), tuple(memberships), tuple(unassigned))
 
+    def persist_moonphase_snapshot(
+        self, tenant_id: str, snapshot: Snapshot, request_items: Sequence[tuple[str, int]]
+    ) -> SnapshotPersistenceResult:
+        tenant_id = _required_tenant(tenant_id)
+        if not isinstance(snapshot, Snapshot):
+            raise TypeError("snapshot must be a Snapshot")
+        aliases = tuple(sorted(set(request_items)))
+        if not aliases or len(aliases) != len(request_items):
+            raise ValueError("selection requires distinct request items")
+        if any(not isinstance(request_id, str) or not request_id or isinstance(order, bool)
+               or not isinstance(order, int) or order < 0 for request_id, order in aliases):
+            raise ValueError("invalid request item selection")
+        content = _snapshot_content(snapshot)
+        content_hash = _snapshot_sha256(content)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
+            ), {"tenant": tenant_id, "requests": sorted({r for r, _ in aliases})}).mappings().all()
+            _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in identities])
+            selected: list[tuple[str, int, UUID]] = []
+            for request_id, order in aliases:
+                row = connection.execute(text(
+                    "SELECT i.import_id,r.status AS request_status,m.status AS import_status "
+                    "FROM eidos_import_requests r JOIN eidos_import_request_items i USING(tenant_id,request_id) "
+                    "JOIN eidos_imports m ON m.tenant_id=i.tenant_id AND m.import_id=i.import_id "
+                    "WHERE r.tenant_id=:tenant AND r.request_id=:request AND i.item_order=:order FOR SHARE OF r,i,m"
+                ), {"tenant": tenant_id, "request": request_id, "order": order}).mappings().one_or_none()
+                if row is None or row["request_status"] != "completed" or row["import_status"] != "accepted":
+                    raise ValueError("snapshot selections require completed accepted imports")
+                selected.append((request_id, order, row["import_id"]))
+            selection_hash = _snapshot_sha256([[r, o, str(i)] for r, o, i in selected])
+            stored_id = "moonphase-stored:sha256:" + _snapshot_sha256({
+                "content_snapshot_id": snapshot.snapshot_id, "content_sha256": content_hash,
+                "selection_sha256": selection_hash,
+            })
+            import_ids = sorted({item[2] for item in selected}, key=str)
+            observations = connection.execute(text(
+                "SELECT import_id,observation_id FROM eidos_pdm_import_observation_refs "
+                "WHERE tenant_id=:tenant AND import_id=ANY(:imports) ORDER BY import_id,observation_id"
+            ), {"tenant": tenant_id, "imports": import_ids}).mappings().all()
+            observation_imports: dict[str, UUID] = {}
+            for row in observations:
+                observation_imports.setdefault(row["observation_id"], row["import_id"])
+            referenced_ids = {oid for cell in snapshot.cell_states for oid in cell.observation_ids}
+            referenced_ids.update(item.observation_id for item in snapshot.unassigned)
+            if not referenced_ids <= observation_imports.keys():
+                raise ValueError("snapshot observation lineage is outside selected imports")
+            existing = connection.execute(text(
+                "SELECT content_sha256,selection_sha256 FROM eidos_moonphase_snapshots "
+                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id FOR UPDATE"
+            ), {"tenant": tenant_id, "id": stored_id}).mappings().one_or_none()
+            if existing is not None:
+                if existing["content_sha256"] != content_hash or existing["selection_sha256"] != selection_hash:
+                    raise ValueError("stored snapshot identity conflict")
+                return SnapshotPersistenceResult(stored_id, True)
+            connection.execute(text(
+                "INSERT INTO eidos_moonphase_snapshots (tenant_id,stored_snapshot_id,content_snapshot_id,content_sha256,selection_sha256,"
+                "selection_version,map_version,crosswalk_version,formula_version,geometry_version,start_utc,end_utc,timezone_name,"
+                "observation_rule_versions,unknown_time_observation_count) VALUES (:tenant,:id,:content_id,:content_hash,:selection_hash,"
+                ":selection_version,:map_version,:crosswalk_version,:formula_version,:geometry_version,:start,:end,:zone,:rules,:unknown)"
+            ).bindparams(bindparam("rules", type_=JSON)), {
+                "tenant": tenant_id, "id": stored_id, "content_id": snapshot.snapshot_id,
+                "content_hash": content_hash, "selection_hash": selection_hash,
+                "selection_version": snapshot.selection_version, "map_version": snapshot.map_version,
+                "crosswalk_version": snapshot.crosswalk_version, "formula_version": snapshot.formula_version,
+                "geometry_version": snapshot.geometry_version, "start": snapshot.start_utc,
+                "end": snapshot.end_utc, "zone": snapshot.timezone_name,
+                "rules": list(snapshot.observation_rule_versions), "unknown": snapshot.unknown_time_observation_count,
+            })
+            for request_id, order, import_id in selected:
+                connection.execute(text(
+                    "INSERT INTO eidos_moonphase_selection_refs (tenant_id,stored_snapshot_id,request_id,item_order,import_id) "
+                    "VALUES (:tenant,:id,:request,:order,:import_id)"
+                ), {"tenant": tenant_id, "id": stored_id, "request": request_id, "order": order, "import_id": import_id})
+            for cell in snapshot.cell_states:
+                connection.execute(text(
+                    "INSERT INTO eidos_moonphase_cells (tenant_id,stored_snapshot_id,slot_id,coordinate_x,coordinate_y,coordinate_z,"
+                    "frequency,brightness,observation_count) VALUES (:tenant,:id,:slot,:x,:y,:z,:frequency,:brightness,:count)"
+                ), {"tenant": tenant_id, "id": stored_id, "slot": cell.slot_id,
+                    "x": cell.coordinates[0], "y": cell.coordinates[1], "z": cell.coordinates[2],
+                    "frequency": cell.frequency, "brightness": cell.brightness, "count": cell.observation_count})
+                for observation_id in cell.observation_ids:
+                    connection.execute(text(
+                        "INSERT INTO eidos_moonphase_cell_observations "
+                        "(tenant_id,stored_snapshot_id,slot_id,import_id,observation_id) "
+                        "VALUES (:tenant,:id,:slot,:import_id,:observation_id)"
+                    ), {"tenant": tenant_id, "id": stored_id, "slot": cell.slot_id,
+                        "import_id": observation_imports[observation_id], "observation_id": observation_id})
+            for item in snapshot.unassigned:
+                connection.execute(text(
+                    "INSERT INTO eidos_moonphase_unassigned (tenant_id,stored_snapshot_id,import_id,observation_id,reason) "
+                    "VALUES (:tenant,:id,:import_id,:observation_id,:reason)"
+                ), {"tenant": tenant_id, "id": stored_id, "import_id": observation_imports[item.observation_id],
+                    "observation_id": item.observation_id, "reason": item.reason})
+            return SnapshotPersistenceResult(stored_id, False)
+
+    def get_moonphase_snapshot(
+        self, tenant_id: str, stored_snapshot_id: str, request_id: str, item_order: int
+    ) -> Snapshot | None:
+        tenant_id = _required_tenant(tenant_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            refs = connection.execute(text(
+                "SELECT request_id,item_order,import_id FROM eidos_moonphase_selection_refs "
+                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY request_id,item_order"
+            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().all()
+            if not refs or (request_id, item_order) not in {(r["request_id"], r["item_order"]) for r in refs}:
+                return None
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
+            ), {"tenant": tenant_id, "requests": sorted({r["request_id"] for r in refs})}).mappings().all()
+            _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in identities])
+            for ref in refs:
+                active = connection.execute(text(
+                    "SELECT 1 FROM eidos_import_requests r JOIN eidos_import_request_items i USING(tenant_id,request_id) "
+                    "JOIN eidos_imports m ON m.tenant_id=i.tenant_id AND m.import_id=i.import_id "
+                    "WHERE r.tenant_id=:tenant AND r.request_id=:request AND i.item_order=:order AND i.import_id=:import_id "
+                    "AND r.status='completed' AND m.status='accepted' FOR SHARE OF r,i,m"
+                ), {"tenant": tenant_id, "request": ref["request_id"], "order": ref["item_order"],
+                    "import_id": ref["import_id"]}).first()
+                if active is None:
+                    return None
+            row = connection.execute(text(
+                "SELECT * FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant AND stored_snapshot_id=:id FOR SHARE"
+            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().one_or_none()
+            if row is None:
+                return None
+            cells = []
+            for cell in connection.execute(text(
+                "SELECT * FROM eidos_moonphase_cells WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY slot_id"
+            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings():
+                ids = tuple(connection.execute(text(
+                    "SELECT observation_id FROM eidos_moonphase_cell_observations "
+                    "WHERE tenant_id=:tenant AND stored_snapshot_id=:id AND slot_id=:slot ORDER BY observation_id"
+                ), {"tenant": tenant_id, "id": stored_snapshot_id, "slot": cell["slot_id"]}).scalars())
+                cells.append(CellState(
+                    slot_id=cell["slot_id"], coordinates=(cell["coordinate_x"], cell["coordinate_y"], cell["coordinate_z"]),
+                    frequency=cell["frequency"], brightness=cell["brightness"], observation_count=cell["observation_count"],
+                    observation_ids=ids, selection_version=row["selection_version"], snapshot_id=row["content_snapshot_id"],
+                    map_version=row["map_version"], crosswalk_version=row["crosswalk_version"],
+                    formula_version=row["formula_version"], geometry_version=row["geometry_version"],
+                ))
+            items = tuple(Unassigned(observation_id=r["observation_id"], reason=r["reason"])
+                          for r in connection.execute(text(
+                              "SELECT observation_id,reason FROM eidos_moonphase_unassigned "
+                              "WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY observation_id"
+                          ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings())
+            return Snapshot(
+                snapshot_id=row["content_snapshot_id"], selection_version=row["selection_version"],
+                map_version=row["map_version"], crosswalk_version=row["crosswalk_version"],
+                formula_version=row["formula_version"], geometry_version=row["geometry_version"],
+                start_utc=row["start_utc"], end_utc=row["end_utc"], timezone_name=row["timezone_name"],
+                observation_rule_versions=tuple(row["observation_rule_versions"]), cell_states=tuple(cells),
+                unassigned=items, unknown_time_observation_count=row["unknown_time_observation_count"],
+            )
+
     def persist_parser_quarantines(
         self, tenant_id: str, records: Sequence[QuarantineRecord]
     ) -> tuple[QuarantineResult, ...]:
@@ -789,6 +955,10 @@ class PostgresRepository:
 
     @staticmethod
     def _delete_import_and_purge_pdm(connection: Any, tenant_id: str, import_id: UUID) -> bool:
+        connection.execute(text(
+            "DELETE FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant AND stored_snapshot_id IN "
+            "(SELECT stored_snapshot_id FROM eidos_moonphase_selection_refs WHERE tenant_id=:tenant AND import_id=:import_id)"
+        ), {"tenant": tenant_id, "import_id": import_id})
         observation_ids = connection.execute(text(
             "SELECT observation_row_id FROM eidos_pdm_import_observation_refs "
             "WHERE tenant_id=:tenant AND import_id=:import_id"
@@ -1276,3 +1446,40 @@ def _parse_utc(value: str | None) -> datetime | None:
     if value is None:
         return None
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _snapshot_sha256(value: Any) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _snapshot_content(snapshot: Snapshot) -> dict[str, Any]:
+    return {
+        "snapshot_id": snapshot.snapshot_id,
+        "selection_version": snapshot.selection_version,
+        "map_version": snapshot.map_version,
+        "crosswalk_version": snapshot.crosswalk_version,
+        "formula_version": snapshot.formula_version,
+        "geometry_version": snapshot.geometry_version,
+        "start_utc": snapshot.start_utc.isoformat(),
+        "end_utc": snapshot.end_utc.isoformat(),
+        "timezone_name": snapshot.timezone_name,
+        "observation_rule_versions": list(snapshot.observation_rule_versions),
+        "unknown_time_observation_count": snapshot.unknown_time_observation_count,
+        "cell_states": [{
+            "slot_id": cell.slot_id,
+            "coordinates": list(cell.coordinates),
+            "frequency": cell.frequency,
+            "brightness": cell.brightness,
+            "observation_count": cell.observation_count,
+            "observation_ids": list(cell.observation_ids),
+            "selection_version": cell.selection_version,
+            "snapshot_id": cell.snapshot_id,
+            "map_version": cell.map_version,
+            "crosswalk_version": cell.crosswalk_version,
+            "formula_version": cell.formula_version,
+            "geometry_version": cell.geometry_version,
+        } for cell in snapshot.cell_states],
+        "unassigned": [{"observation_id": item.observation_id, "reason": item.reason}
+                       for item in snapshot.unassigned],
+    }
