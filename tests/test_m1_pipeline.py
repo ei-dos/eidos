@@ -83,6 +83,9 @@ def test_python_module_pipeline_persists_fixture_and_replays_deterministically(d
     replay_imports = replay["imports"]
     assert len(first_imports) == len(replay_imports) == 1
     assert first_imports[0]["status"] == "accepted"
+    assert set(first_imports[0]) == {
+        "import_id", "status", "replayed", "quarantine_reason"
+    }
     assert first_imports[0]["replayed"] is False
     assert replay_imports[0]["import_id"] == first_imports[0]["import_id"]
     assert replay_imports[0]["replayed"] is True
