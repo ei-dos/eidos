@@ -71,7 +71,7 @@ UI acceptance uses a headless browser against the real loopback API and guarded 
 Run the single guarded M7 path from the repository root after installing the pinned tools above:
 
 ```sh
-uv run --locked python tests/environment/m7_local_smoke.py
+uv run --locked python tests/environment/local_runtime_smoke.py
 ```
 
 The smoke first refuses to run if the owned EIDOS test container or volume already exists, so it cannot reset another run's database. It creates the guarded database, verifies the target, migrates a fresh volume, imports the fixed synthetic fixture with a stable request ID, replays it, and checks stored IDs and counts. It builds the UI, starts the authenticated API on `127.0.0.1:8000`, and pauses for the CTO-coordinated headless browser to project the same request, search its exact source identity, request a cell's evidence, and reveal a span. A 0600 temporary bearer-token file is shown by path only and removed by the script. The CTO records browser evidence separately; continuing the script does not count as that evidence. After the browser check, the smoke deletes the selected request while the API is live and verifies snapshot, evidence, and search handles return 404. It then stops the API, runs the guarded reset, and checks that the EIDOS container and volume are gone. The script removes a temporary `.env` only when it created that file from `.env.example`.
