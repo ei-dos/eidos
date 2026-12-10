@@ -62,6 +62,38 @@
           </div>
         </form>
         <p class="support-note">The server interprets both dates in the selected timezone and uses an exclusive UTC end boundary after the inclusive end date.</p>
+        <section class="search-controls" aria-labelledby="evidence-search-heading">
+          <h3 id="evidence-search-heading">Fixed evidence search</h3>
+          <p class="support-note">Uses the request ID and item order above. Set both UTC bounds to filter by time, or leave both empty.</p>
+          <form id="evidence-search-form" autocomplete="off">
+            <label for="source-id">Source ID</label>
+            <input id="source-id" name="source-id" value="synthetic:canonical-conversation" autocomplete="off" spellcheck="false" required>
+
+            <div class="form-row">
+              <div>
+                <label for="source-revision">Source revision</label>
+                <input id="source-revision" name="source-revision" value="1" autocomplete="off" spellcheck="false" required>
+              </div>
+              <div>
+                <label for="source-sha256">Source SHA-256</label>
+                <input id="source-sha256" name="source-sha256" value="cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2" autocomplete="off" spellcheck="false" pattern="[0-9a-f]{64}" required>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div>
+                <label for="search-start-utc">Start UTC · optional</label>
+                <input id="search-start-utc" name="search-start-utc" type="datetime-local" step="1">
+              </div>
+              <div>
+                <label for="search-end-utc">End UTC · optional</label>
+                <input id="search-end-utc" name="search-end-utc" type="datetime-local" step="1">
+              </div>
+            </div>
+
+            <button class="button button-primary" id="search-button" type="submit">Search evidence</button>
+          </form>
+        </section>
       </section>
 
       <section class="panel results-panel" aria-labelledby="results-heading">

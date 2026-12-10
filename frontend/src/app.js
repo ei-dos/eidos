@@ -14,14 +14,24 @@ const sphereSlotsRoot = document.querySelector("#sphere-slots");
 const sphereStatus = document.querySelector("#sphere-status");
 const cellsRoot = document.querySelector("#cells");
 const evidenceRoot = document.querySelector("#evidence");
+const evidenceSearchForm = document.querySelector("#evidence-search-form");
+const sourceIdInput = document.querySelector("#source-id");
+const sourceRevisionInput = document.querySelector("#source-revision");
+const sourceSha256Input = document.querySelector("#source-sha256");
+const searchStartInput = document.querySelector("#search-start-utc");
+const searchEndInput = document.querySelector("#search-end-utc");
+const searchButton = document.querySelector("#search-button");
 
 let currentController;
+let currentOperation;
 let generation = 0;
 let currentSnapshot;
 let projectionPending = false;
 let currentGeometryVersion;
 let currentSourceKey;
 const knownSlots = new Map();
+let searchController;
+let searchGeneration = 0;
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -41,12 +51,20 @@ function clearGeometry() {
   currentSourceKey = undefined;
 }
 
+function clearEvidenceSearch() {
+  searchGeneration += 1;
+  searchController?.abort();
+  searchController = undefined;
+  evidenceRoot.replaceChildren();
+  searchButton.disabled = false;
+}
+
 function clearResults({ forgetGeometry = false } = {}) {
   currentSnapshot = undefined;
   summaryRoot.replaceChildren();
   summaryRoot.hidden = true;
   cellsRoot.replaceChildren();
-  evidenceRoot.replaceChildren();
+  clearEvidenceSearch();
   if (forgetGeometry) clearGeometry();
   renderSphere([], "Projection cleared. Project dates to show authorized fixed slots.");
   statusPill.textContent = "Not projected";
@@ -151,9 +169,11 @@ function evidenceButton(cell, snapshot, request, order, token, requestGeneration
   button.setAttribute("aria-label", `Request source evidence for ${cell.slot_id}`);
   button.addEventListener("click", async () => {
     if (requestGeneration !== generation) return;
+    clearEvidenceSearch();
     currentController?.abort();
     const controller = new AbortController();
     currentController = controller;
+    currentOperation = "cell-evidence";
     evidenceRoot.replaceChildren();
     setStatus(`Requesting evidence for ${cell.slot_id}…`);
     button.disabled = true;
@@ -183,6 +203,10 @@ function evidenceButton(cell, snapshot, request, order, token, requestGeneration
       }
     } finally {
       if (requestGeneration === generation) button.disabled = false;
+      if (currentController === controller) {
+        currentController = undefined;
+        currentOperation = undefined;
+      }
     }
   });
   return button;
@@ -245,6 +269,80 @@ function renderEvidence(result, slotId) {
   evidenceRoot.append(panel);
 }
 
+function renderSearchSpan(span, unknownTime, requestGeneration) {
+  const item = element("article", "evidence-item");
+  const sourceTime = span.source_time_state === "unknown"
+    ? "Unknown · not assigned to a dated interval"
+    : `Known · ${span.source_time_utc || "UTC time unavailable"}`;
+  item.append(
+    element("h4", "", `${unknownTime ? "Unknown-time evidence" : "Evidence"} ${span.evidence_id}`),
+    element("p", "evidence-meta", `Source ${span.source_id}@${span.source_revision} · observation ${span.observation_id}`),
+    element("p", "evidence-meta", `Message ${span.source_message_id} · part ${span.content_part_id} · offsets [${span.start_offset}, ${span.end_offset})`),
+    element("p", "evidence-meta", `SHA-256 ${span.text_sha256} · source time ${sourceTime}`),
+  );
+  const reveal = element("button", "button button-secondary", "Reveal exact text");
+  reveal.type = "button";
+  reveal.setAttribute("aria-expanded", "false");
+  let quote;
+  reveal.addEventListener("click", () => {
+    if (requestGeneration !== searchGeneration) return;
+    if (quote) {
+      quote.remove();
+      quote = undefined;
+      reveal.textContent = "Reveal exact text";
+      reveal.setAttribute("aria-expanded", "false");
+      return;
+    }
+    quote = element("blockquote", "evidence-quote", span.exact_text);
+    reveal.after(quote);
+    reveal.textContent = "Hide exact text";
+    reveal.setAttribute("aria-expanded", "true");
+  });
+  item.append(reveal);
+  return item;
+}
+
+function renderEvidenceSearch(result, requestGeneration) {
+  evidenceRoot.replaceChildren();
+  const panel = element("section", "evidence-panel search-result-panel");
+  panel.setAttribute("aria-label", "Fixed evidence search result");
+  const supported = result.decision === "supported";
+  panel.append(element("h3", "", supported ? "Supported claim" : "No supported claim"));
+  if (supported && typeof result.claim === "string") {
+    panel.append(element("p", "search-claim", result.claim));
+  } else if (result.reason) {
+    panel.append(element("p", "search-reason", `Abstained · ${result.reason.replaceAll("_", " ")}.`));
+  }
+
+  const dated = Array.isArray(result.evidence) ? result.evidence : [];
+  const datedSection = element("section", "search-evidence-section");
+  datedSection.append(element("h4", "", "Dated evidence"));
+  if (dated.length) {
+    const list = element("div", "evidence-list");
+    for (const span of dated) list.append(renderSearchSpan(span, false, requestGeneration));
+    datedSection.append(list);
+  } else {
+    datedSection.append(element("p", "empty-state", "No dated evidence supports this result."));
+  }
+  panel.append(datedSection);
+
+  const unknown = Array.isArray(result.unknown_time_evidence) ? result.unknown_time_evidence : [];
+  const unknownSection = element("section", "search-evidence-section unknown-time-section");
+  unknownSection.append(
+    element("h4", "", "Unknown-time evidence"),
+    element("p", "evidence-meta", "Unknown-time evidence may support an unbounded claim; it is excluded from date-bounded matches."),
+  );
+  if (unknown.length) {
+    const list = element("div", "evidence-list");
+    for (const span of unknown) list.append(renderSearchSpan(span, true, requestGeneration));
+    unknownSection.append(list);
+  } else {
+    unknownSection.append(element("p", "empty-state", "No unknown-time evidence."));
+  }
+  panel.append(unknownSection);
+  evidenceRoot.append(panel);
+}
+
 function friendlyError(status) {
   if (status === 401 || status === 403) return "Access was not authorized. Check the bearer token and try again.";
   if (status === 404) return "The selected request or source is unavailable. Check the request ID and item order.";
@@ -253,11 +351,108 @@ function friendlyError(status) {
   return "The API could not be reached. Confirm that the local EIDOS service is running.";
 }
 
+function utcQueryBound(value) {
+  if (!value) return undefined;
+  const normalized = value.length === 16 ? `${value}:00` : value;
+  return `${normalized}Z`;
+}
+
+evidenceSearchForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  currentController?.abort();
+  currentController = undefined;
+  currentOperation = undefined;
+  projectionPending = false;
+  projectButton.disabled = false;
+  resetButton.disabled = false;
+  clearEvidenceSearch();
+  const requestGeneration = ++searchGeneration;
+  const token = tokenInput.value;
+  const requestId = requestInput.value.trim();
+  const itemOrder = orderInput.value;
+  const sourceId = sourceIdInput.value.trim();
+  const sourceRevision = sourceRevisionInput.value.trim();
+  const sourceSha256 = sourceSha256Input.value.trim();
+  const startValue = searchStartInput.value;
+  const endValue = searchEndInput.value;
+  if (!token || !requestId || !/^\d+$/.test(itemOrder) || !Number.isSafeInteger(Number(itemOrder)) || !sourceId || !sourceRevision || !/^[0-9a-f]{64}$/.test(sourceSha256)) {
+    setStatus("Enter a bearer token, request/item selection, and exact source identity before searching.", "error");
+    return;
+  }
+  if (Boolean(startValue) !== Boolean(endValue)) {
+    setStatus("Enter both optional UTC bounds, or leave both empty.", "error");
+    return;
+  }
+  const controller = new AbortController();
+  searchController = controller;
+  searchButton.disabled = true;
+  setStatus("Searching the selected source evidence…");
+  try {
+    const query = new URLSearchParams({
+      request_id: requestId,
+      item_order: itemOrder,
+      source_id: sourceId,
+      source_revision: sourceRevision,
+      source_sha256: sourceSha256,
+    });
+    if (startValue && endValue) {
+      query.set("start_utc", utcQueryBound(startValue));
+      query.set("end_utc", utcQueryBound(endValue));
+    }
+    const response = await fetch(`/v1/evidence/music-preference?${query}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw Object.assign(new Error("evidence search"), { status: response.status });
+    const result = await response.json();
+    if (requestGeneration !== searchGeneration) return;
+    renderEvidenceSearch(result, requestGeneration);
+    setStatus(result.decision === "supported"
+      ? "Evidence search completed. Exact text stays hidden until you reveal a span."
+      : "Evidence search abstained. Exact text stays hidden until you reveal a span.", "success");
+  } catch (error) {
+    if (error.name === "AbortError" || requestGeneration !== searchGeneration) return;
+    if (error.status === 401 || error.status === 403) {
+      tokenInput.value = "";
+      clearResults({ forgetGeometry: true });
+      setStatus("Access was not authorized. Check the bearer token and try again.", "error");
+    } else if (error.status === 404) {
+      clearResults({ forgetGeometry: true });
+      setStatus("The selected request or source is no longer available.", "error");
+    } else if (error.status === 422) {
+      clearEvidenceSearch();
+      setStatus("The search source identity or paired UTC bounds are invalid.", "error");
+    } else {
+      clearEvidenceSearch();
+      setStatus(error.status
+        ? `Evidence search failed (HTTP ${error.status}). Check the service and try again.`
+        : "The API could not be reached. Confirm that the local EIDOS service is running.", "error");
+    }
+  } finally {
+    if (requestGeneration === searchGeneration) searchButton.disabled = false;
+  }
+});
+
+evidenceSearchForm.addEventListener("input", () => {
+  const hadResults = evidenceRoot.childElementCount > 0 || Boolean(searchController);
+  if (currentOperation === "cell-evidence") {
+    currentController?.abort();
+    currentController = undefined;
+    currentOperation = undefined;
+  }
+  clearEvidenceSearch();
+  if (hadResults) setStatus("Search inputs changed. Search again to refresh evidence.");
+});
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   currentController?.abort();
   const controller = new AbortController();
   currentController = controller;
+  currentOperation = "projection";
   const requestGeneration = ++generation;
   clearResults();
   const token = tokenInput.value;
@@ -317,6 +512,10 @@ form.addEventListener("submit", async (event) => {
       projectButton.disabled = false;
       resetButton.disabled = false;
     }
+    if (currentController === controller) {
+      currentController = undefined;
+      currentOperation = undefined;
+    }
   }
 });
 
@@ -324,7 +523,9 @@ form.addEventListener("reset", () => {
   generation += 1;
   currentController?.abort();
   currentController = undefined;
+  currentOperation = undefined;
   projectionPending = false;
+  evidenceSearchForm.reset();
   clearResults({ forgetGeometry: true });
   queueMicrotask(() => {
     tokenInput.value = "";
@@ -336,9 +537,12 @@ form.addEventListener("reset", () => {
 
 form.addEventListener("input", (event) => {
   const hadResults = Boolean(currentSnapshot) || projectionPending;
+  const hadSearchResults = evidenceRoot.childElementCount > 0 || Boolean(searchController);
   generation += 1;
   currentController?.abort();
   currentController = undefined;
+  currentOperation = undefined;
+  clearEvidenceSearch();
   projectionPending = false;
   const sourceChanged = event.target === tokenInput || event.target === requestInput || event.target === orderInput;
   if (sourceChanged) clearGeometry();
@@ -348,6 +552,9 @@ form.addEventListener("input", (event) => {
     setStatus("Projection inputs changed. Select the date range again to see matching cells.");
   } else if (sourceChanged) {
     renderSphere([], "Access or source selection changed. Project again to load fixed slots.");
+    if (hadSearchResults) setStatus("Source selection changed. Search results and evidence were cleared.");
+  } else if (hadSearchResults) {
+    setStatus("Projection inputs changed. Search results and evidence were cleared.");
   }
   projectButton.disabled = false;
   resetButton.disabled = false;
