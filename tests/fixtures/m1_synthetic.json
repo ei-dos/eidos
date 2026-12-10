@@ -1,37 +1,114 @@
 {
   "contract_version": "m1",
-  "conversation_id": "synthetic-conversation-001",
+  "conversation_id": "C1",
   "source": {
-    "source_id": "synthetic:fixture-001",
+    "source_id": "synthetic:canonical-conversation",
     "revision": "1",
     "kind": "synthetic_fixture",
     "locator": "tests/fixtures/m1_synthetic.json"
   },
   "messages": [
     {
-      "source_message_id": "synthetic-message-002",
-      "order": 1,
-      "role": "assistant",
-      "locator": "messages/1",
-      "source_time": null,
-      "source_time_zone": null,
+      "source_message_id": "M1",
+      "order": 0,
+      "role": "user",
+      "locator": "C1/M1",
+      "source_time": "2026-01-01T09:00:00Z",
+      "source_time_zone": "UTC",
       "content_parts": [
-        {"type": "text", "text": "예시 응답입니다."}
+        {"content_part_id": "M1-P1", "type": "text", "text": "음악을 좋아해. 데이터 엔지니어가 되고 싶어."}
       ]
     },
     {
-      "source_message_id": "synthetic-message-001",
-      "order": 0,
+      "source_message_id": "M2",
+      "order": 1,
       "role": "user",
-      "locator": "messages/0",
-      "source_time": "2026-01-02T15:04:05",
-      "source_time_zone": "America/Los_Angeles",
+      "locator": "C1/M2",
+      "source_time": "2026-01-02T09:00:00Z",
+      "source_time_zone": "UTC",
       "content_parts": [
-        {"type": "text", "text": "안녕하세요, 🌙 일정 확인 부탁해요."}
+        {"content_part_id": "M2-P1", "type": "text", "text": "음악을 좋아해."}
+      ]
+    },
+    {
+      "source_message_id": "M3",
+      "order": 2,
+      "role": "user",
+      "locator": "C1/M3",
+      "source_time": "2026-01-02T10:00:00Z",
+      "source_time_zone": "UTC",
+      "content_parts": [
+        {"content_part_id": "M3-P1", "type": "text", "text": "좋아."}
+      ]
+    },
+    {
+      "source_message_id": "M4",
+      "order": 3,
+      "role": "user",
+      "locator": "C1/M4",
+      "source_time": null,
+      "source_time_zone": null,
+      "content_parts": [
+        {"content_part_id": "M4-P1", "type": "text", "text": "음악을 좋아해."}
+      ]
+    },
+    {
+      "source_message_id": "M5",
+      "order": 4,
+      "role": "assistant",
+      "locator": "C1/M5",
+      "source_time": "2026-01-02T11:00:00Z",
+      "source_time_zone": "UTC",
+      "content_parts": [
+        {"content_part_id": "M5-P1", "type": "text", "text": "운동을 좋아하는군요."}
       ]
     }
   ],
-  "expected": {
-    "case": "preserve order, Unicode text, role, provenance, and normalize known local time"
-  }
+  "evidence_spans": [
+    {
+      "evidence_id": "E1",
+      "source_message_id": "M1",
+      "content_part_id": "M1-P1",
+      "start": 0,
+      "end": 8,
+      "text": "음악을 좋아해.",
+      "sha256_utf8": "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350"
+    },
+    {
+      "evidence_id": "E2",
+      "source_message_id": "M1",
+      "content_part_id": "M1-P1",
+      "start": 9,
+      "end": 25,
+      "text": "데이터 엔지니어가 되고 싶어.",
+      "sha256_utf8": "5f7a81bdbc1f31a58159d87f91b4071e792753e147412502614cdb90e944248b"
+    },
+    {
+      "evidence_id": "E3",
+      "source_message_id": "M2",
+      "content_part_id": "M2-P1",
+      "start": 0,
+      "end": 8,
+      "text": "음악을 좋아해.",
+      "sha256_utf8": "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350"
+    },
+    {
+      "evidence_id": "E4",
+      "source_message_id": "M3",
+      "content_part_id": "M3-P1",
+      "start": 0,
+      "end": 3,
+      "text": "좋아.",
+      "sha256_utf8": "efd74d1b23b20a8832dbc931758efb4767593923e34eb9fd31d67a80736c91de"
+    },
+    {
+      "evidence_id": "E5",
+      "source_message_id": "M4",
+      "content_part_id": "M4-P1",
+      "start": 0,
+      "end": 8,
+      "text": "음악을 좋아해.",
+      "sha256_utf8": "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350"
+    }
+  ]
 }

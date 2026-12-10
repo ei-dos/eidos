@@ -24,8 +24,11 @@ class ContractError(ValueError):
 
 @dataclass(frozen=True)
 class EvidenceSpan:
-    """A half-open Unicode code-point span within one text content part."""
+    """A validated half-open Unicode span tied to its exact source part."""
 
+    evidence_id: str
+    source_message_id: str
+    content_part_id: str
     start: int
     end: int
     text: str
@@ -61,6 +64,8 @@ class IngestedConversation:
     conversation_id: str
     provenance: SourceProvenance
     messages: tuple[IngestedMessage, ...]
+    evidence_spans: tuple[EvidenceSpan, ...]
+    quarantined_evidence: tuple["QuarantinedEvidence", ...]
 
 
 @dataclass(frozen=True)
@@ -69,6 +74,14 @@ class QuarantineRecord:
     source_revision: str | None
     reason: str
     source_sha256_utf8: str
+
+
+@dataclass(frozen=True)
+class QuarantinedEvidence:
+    evidence_id: str | None
+    source_message_id: str | None
+    content_part_id: str | None
+    reason: str
 
 
 def _required_string(value: Any, label: str) -> str:
@@ -158,6 +171,7 @@ def parse_document(payload: bytes, *, import_intent: str = "development") -> Ing
 
     messages: list[IngestedMessage] = []
     seen: dict[str, str] = {}
+    seen_content_part_ids: set[str] = set()
     for index, raw in enumerate(raw_messages):
         if not isinstance(raw, dict):
             raise ContractError(f"messages[{index}] must be an object")
@@ -182,6 +196,10 @@ def parse_document(payload: bytes, *, import_intent: str = "development") -> Ing
             part_type = _required_string(part.get("type"), "content part type")
             if part_type != "text":
                 raise ContractError(f"unsupported content part type: {part_type}")
+            content_part_id = _required_string(part.get("content_part_id"), "content_part_id")
+            if content_part_id in seen_content_part_ids:
+                raise ContractError(f"duplicate content_part_id: {content_part_id}")
+            seen_content_part_ids.add(content_part_id)
             text = part.get("text")
             if not isinstance(text, str):
                 raise ContractError("text content part must contain a string")
@@ -219,7 +237,84 @@ def parse_document(payload: bytes, *, import_intent: str = "development") -> Ing
         contract_version=CONTRACT_VERSION,
         parser_version=PARSER_VERSION,
     )
-    return IngestedConversation(conversation_id, provenance, tuple(messages))
+    valid_evidence, quarantined_evidence = _parse_evidence_spans(document.get("evidence_spans", []), messages)
+    return IngestedConversation(
+        conversation_id,
+        provenance,
+        tuple(messages),
+        valid_evidence,
+        quarantined_evidence,
+    )
+
+
+def _parse_evidence_spans(
+    raw_spans: Any, messages: list[IngestedMessage]
+) -> tuple[tuple[EvidenceSpan, ...], tuple[QuarantinedEvidence, ...]]:
+    if not isinstance(raw_spans, list):
+        raise ContractError("evidence_spans must be an array")
+
+    by_message_id = {message.source_message_id: message for message in messages}
+    candidates: list[tuple[Mapping[str, Any], str | None, str | None, str | None]] = []
+    quarantined: list[QuarantinedEvidence] = []
+    for raw in raw_spans:
+        if not isinstance(raw, dict):
+            quarantined.append(QuarantinedEvidence(None, None, None, "evidence span must be an object"))
+            continue
+        evidence_id = raw.get("evidence_id") if isinstance(raw.get("evidence_id"), str) else None
+        message_id = raw.get("source_message_id") if isinstance(raw.get("source_message_id"), str) else None
+        part_id = raw.get("content_part_id") if isinstance(raw.get("content_part_id"), str) else None
+        candidates.append((raw, evidence_id, message_id, part_id))
+
+    evidence_id_counts: dict[str, int] = {}
+    for _, evidence_id, _, _ in candidates:
+        if evidence_id:
+            evidence_id_counts[evidence_id] = evidence_id_counts.get(evidence_id, 0) + 1
+
+    accepted: list[EvidenceSpan] = []
+    for raw, evidence_id, message_id, part_id in candidates:
+        reason: str | None = None
+        if not evidence_id or not message_id or not part_id:
+            reason = "evidence_id, source_message_id, and content_part_id are required"
+        elif evidence_id_counts[evidence_id] > 1:
+            reason = "duplicate evidence_id"
+        else:
+            message = by_message_id.get(message_id)
+            if message is None:
+                reason = "evidence references an unknown source_message_id"
+            elif message.role != "user":
+                reason = "non-user message cannot support direct evidence"
+            else:
+                part = next(
+                    (part for part in message.content_parts if part.get("content_part_id") == part_id),
+                    None,
+                )
+                if part is None:
+                    reason = "evidence content_part_id does not belong to source_message_id"
+                elif part.get("type") != "text" or not isinstance(part.get("text"), str):
+                    reason = "evidence must reference one text content part"
+                else:
+                    start, end = raw.get("start"), raw.get("end")
+                    exact_text, digest = raw.get("text"), raw.get("sha256_utf8")
+                    if (
+                        isinstance(start, bool)
+                        or isinstance(end, bool)
+                        or not isinstance(start, int)
+                        or not isinstance(end, int)
+                        or not isinstance(exact_text, str)
+                        or not isinstance(digest, str)
+                    ):
+                        reason = "evidence offsets, exact text, and UTF-8 digest are required"
+                    else:
+                        candidate = EvidenceSpan(
+                            evidence_id, message_id, part_id, start, end, exact_text, digest
+                        )
+                        if validate_evidence_span(part["text"], candidate, role=message.role):
+                            accepted.append(candidate)
+                        else:
+                            reason = "evidence offsets, exact slice, or UTF-8 digest do not validate"
+        if reason is not None:
+            quarantined.append(QuarantinedEvidence(evidence_id, message_id, part_id, reason))
+    return tuple(accepted), tuple(quarantined)
 
 
 def parse_documents(
@@ -278,6 +373,8 @@ def parse_documents(
 def validate_evidence_span(part_text: str, span: EvidenceSpan, *, role: str) -> bool:
     """Check exact code-point offsets, text, digest, and user authorship."""
     if role != "user" or not isinstance(part_text, str):
+        return False
+    if not span.evidence_id or not span.source_message_id or not span.content_part_id:
         return False
     if (
         isinstance(span.start, bool)
