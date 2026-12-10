@@ -160,6 +160,10 @@ def test_python_module_pipeline_accepts_m2_and_only_persists_valid_evidence(
     assert len(result["imports"]) == 1
     imported = result["imports"][0]
     assert imported["status"] == "accepted"
+    assert imported["validation_decision"] == "valid"
+    assert imported["contract_version"] == "m2"
+    assert imported["parser_version"] == "m2.0"
+    assert imported["validation_reason"] is None
     engine = create_engine(database_url, pool_pre_ping=True)
     try:
         stored = PostgresRepository(engine).get_import(tenant_id, UUID(imported["import_id"]))
@@ -198,6 +202,10 @@ def test_python_module_pipeline_quarantines_m2_missing_required_time_field(
     assert len(result["quarantined"]) == 1
     record = result["quarantined"][0]
     assert record["status"] == "stored" and record["replayed"] is False
+    assert record["validation_decision"] == "quarantined"
+    assert record["contract_version"] == "m2"
+    assert record["parser_version"] == "m2.0"
+    assert "messages.3.source_time" in record["validation_reason"]
     engine = create_engine(database_url, pool_pre_ping=True)
     try:
         stored = PostgresRepository(engine).get_parser_quarantine(tenant_id, UUID(record["record_id"]))

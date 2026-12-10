@@ -1,8 +1,9 @@
-"""The single M1 ingestion-to-storage pipeline."""
+"""The versioned ingestion-to-storage pipeline."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from hashlib import sha256
 from typing import Iterable, Mapping, Sequence
@@ -12,6 +13,9 @@ from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
 from eidos.ingestion.parser import (
     EvidenceSpan,
     IngestedMessage,
+    M2_CONTRACT_VERSION,
+    M2_PARSER_VERSION,
+    PARSER_VERSION,
     parse_documents,
     validate_evidence_span,
 )
@@ -83,6 +87,18 @@ class PipelineResult:
 
     imports: tuple[ImportResult, ...]
     quarantined: tuple[QuarantineResult, ...]
+    import_validation: Mapping[str, "ValidationOutcome"] = field(default_factory=dict)
+    quarantine_validation: Mapping[str, "ValidationOutcome"] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ValidationOutcome:
+    """Contract/version verdict associated with a CLI import or quarantine."""
+
+    decision: str
+    contract_version: str | None
+    parser_version: str | None
+    reason: str | None = None
 
 
 def run_pipeline(
@@ -100,6 +116,8 @@ def run_pipeline(
         raise ValueError("import_intents must have exactly one value per input")
     imports_list: list[ImportResult] = []
     quarantined_list: list[QuarantineResult] = []
+    import_validation: dict[str, ValidationOutcome] = {}
+    quarantine_validation: dict[str, ValidationOutcome] = {}
     grouped: dict[str, list[bytes]] = {}
     for payload, intent in zip(inputs, intents, strict=True):
         grouped.setdefault(intent, []).append(payload)
@@ -107,11 +125,56 @@ def run_pipeline(
     # approved import-intent boundary.
     for intent, intent_payloads in grouped.items():
         accepted, parser_quarantines = parse_documents(intent_payloads, import_intent=intent)
-        imports_list.extend(repository.import_conversation(tenant_id, item) for item in accepted)
+        for item in accepted:
+            import_result = repository.import_conversation(tenant_id, item)
+            imports_list.append(import_result)
+            if item.provenance.contract_version == M2_CONTRACT_VERSION:
+                import_validation[str(import_result.import_id)] = ValidationOutcome(
+                    "quarantined" if import_result.status == "quarantined" else "valid",
+                    M2_CONTRACT_VERSION,
+                    M2_PARSER_VERSION,
+                    import_result.quarantine_reason,
+                )
         if parser_quarantines:
-            quarantined_list.extend(repository.persist_parser_quarantines(tenant_id, parser_quarantines))
+            persisted = repository.persist_parser_quarantines(tenant_id, parser_quarantines)
+            quarantined_list.extend(persisted)
+            for record, outcome in zip(parser_quarantines, persisted, strict=True):
+                selector = _contract_selector_for_digest(intent_payloads, record.source_sha256_utf8)
+                if selector == "m1":
+                    continue
+                contract_version, parser_version = _versions_for_selector(selector)
+                quarantine_validation[str(outcome.record_id)] = ValidationOutcome(
+                    "quarantined", contract_version, parser_version, record.reason
+                )
     imports, quarantined = tuple(imports_list), tuple(quarantined_list)
-    return PipelineResult(imports=imports, quarantined=quarantined)
+    return PipelineResult(
+        imports=imports,
+        quarantined=quarantined,
+        import_validation=import_validation,
+        quarantine_validation=quarantine_validation,
+    )
+
+
+def _contract_selector_for_digest(payloads: Sequence[bytes], source_digest: str) -> str | None:
+    for payload in payloads:
+        if not isinstance(payload, bytes):
+            continue
+        if sha256(payload).hexdigest() != source_digest:
+            continue
+        try:
+            document = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return document.get("contract_version") if isinstance(document, dict) else None
+    return None
+
+
+def _versions_for_selector(selector: str | None) -> tuple[str | None, str | None]:
+    if selector == M2_CONTRACT_VERSION:
+        return M2_CONTRACT_VERSION, M2_PARSER_VERSION
+    if selector == "m1":
+        return "m1", PARSER_VERSION
+    return None, None
 
 
 def serialize_result(result: PipelineResult) -> dict[str, object]:
@@ -123,6 +186,7 @@ def serialize_result(result: PipelineResult) -> dict[str, object]:
                 "status": item.status,
                 "replayed": item.replayed,
                 "quarantine_reason": item.quarantine_reason,
+                **_serialize_validation(result.import_validation.get(str(item.import_id))),
             }
             for item in result.imports
         ],
@@ -131,9 +195,21 @@ def serialize_result(result: PipelineResult) -> dict[str, object]:
                 "record_id": str(item.record_id),
                 "status": item.status,
                 "replayed": item.replayed,
+                **_serialize_validation(result.quarantine_validation.get(str(item.record_id))),
             }
             for item in result.quarantined
         ],
+    }
+
+
+def _serialize_validation(outcome: ValidationOutcome | None) -> dict[str, object]:
+    if outcome is None:
+        return {}
+    return {
+        "validation_decision": outcome.decision,
+        "contract_version": outcome.contract_version,
+        "parser_version": outcome.parser_version,
+        "validation_reason": outcome.reason,
     }
 
 
