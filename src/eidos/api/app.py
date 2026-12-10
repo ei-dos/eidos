@@ -4,14 +4,30 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 import os
+from pathlib import Path as FilePath
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
+from starlette.responses import Response
+from starlette.staticfiles import StaticFiles
 
 from eidos.api.auth import Principal, current_principal, load_principals
 from eidos.api.schemas import CellEvidenceResponse, CellSummary, EvidenceSpanResponse, SnapshotSummary
 from eidos.storage import PostgresRepository
+
+
+_UI_ASSET_DIRECTORY = FilePath(__file__).resolve().parents[3] / "frontend" / "dist"
+
+
+class _OptionalStaticFiles(StaticFiles):
+    """Serve a not-found response until the UI build directory is present."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        if not self.directory or not FilePath(self.directory).is_dir():
+            await Response(status_code=404)(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
 
 
 def _repository(request: Request) -> PostgresRepository:
@@ -114,6 +130,12 @@ def create_app() -> FastAPI:
             status="observed" if evidence else "unobserved",
             evidence=tuple(EvidenceSpanResponse(**item) for item in evidence),
         )
+
+    app.mount(
+        "/ui",
+        _OptionalStaticFiles(directory=_UI_ASSET_DIRECTORY, html=True, check_dir=False),
+        name="ui",
+    )
 
     return app
 
