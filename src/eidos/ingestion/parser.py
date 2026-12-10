@@ -362,6 +362,21 @@ def parse_documents(
         except (ContractError, TypeError) as exc:
             records.append((digest, _recover_source_identity(payload), None, str(exc)))
 
+    # Collapse byte-identical replays before conflict detection. This applies
+    # to malformed payloads too: one bad replay should yield one quarantine.
+    unique_records: list[
+        tuple[str, tuple[str, str] | None, IngestedConversation | None, str | None]
+    ] = []
+    seen_input: set[tuple[tuple[str, str] | None, str]] = set()
+    for record in records:
+        digest, identity, _, _ = record
+        replay_key = (identity, digest)
+        if replay_key in seen_input:
+            continue
+        seen_input.add(replay_key)
+        unique_records.append(record)
+    records = unique_records
+
     by_identity: dict[tuple[str, str], list[tuple[str, IngestedConversation | None, str | None]]] = {}
     for digest, identity, conversation, error in records:
         if identity is not None:
@@ -370,11 +385,7 @@ def parse_documents(
     conflicts = {
         identity
         for identity, items in by_identity.items()
-        if len(items) > 1
-        and (
-            any(conversation is None for _, conversation, _ in items)
-            or len({digest for digest, _, _ in items}) > 1
-        )
+        if len({digest for digest, _, _ in items}) > 1
     }
 
     accepted: list[IngestedConversation] = []

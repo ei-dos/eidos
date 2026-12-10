@@ -150,6 +150,21 @@ def test_recoverable_identity_conflict_quarantines_valid_and_changed_malformed_p
     }
 
 
+def test_identical_malformed_replays_produce_one_quarantine_record():
+    malformed = _document()
+    malformed["contract_version"] = "unsupported"
+    payload = _bytes(malformed)
+
+    accepted, quarantined = parse_documents([payload, payload])
+
+    assert accepted == ()
+    assert len(quarantined) == 1
+    assert quarantined[0].source_id == "source-1"
+    assert quarantined[0].source_revision == "1"
+    assert quarantined[0].source_sha256_utf8 == sha256(payload).hexdigest()
+    assert "contract_version" in quarantined[0].reason
+
+
 @pytest.mark.parametrize("timestamp,reason", [
     ("2026-11-01T01:30:00", "ambiguous"),
     ("2026-03-08T02:30:00", "nonexistent"),
