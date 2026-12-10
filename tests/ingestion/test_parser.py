@@ -127,6 +127,29 @@ def test_same_source_revision_with_different_bytes_is_quarantined():
     assert all("conflicting payloads" in item.reason for item in quarantine)
 
 
+@pytest.mark.parametrize("malformed_first", [False, True])
+def test_recoverable_identity_conflict_quarantines_valid_and_changed_malformed_payloads(malformed_first):
+    valid = _document()
+    malformed = _document()
+    malformed["contract_version"] = "unsupported"
+    valid_payload, malformed_payload = _bytes(valid), _bytes(malformed)
+    payloads = (
+        [malformed_payload, valid_payload]
+        if malformed_first
+        else [valid_payload, malformed_payload]
+    )
+
+    accepted, quarantined = parse_documents(payloads)
+
+    assert accepted == ()
+    assert len(quarantined) == 2
+    assert all(item.source_id == "source-1" and item.source_revision == "1" for item in quarantined)
+    assert all("conflicting payloads" in item.reason for item in quarantined)
+    assert {item.source_sha256_utf8 for item in quarantined} == {
+        sha256(valid_payload).hexdigest(), sha256(malformed_payload).hexdigest()
+    }
+
+
 @pytest.mark.parametrize("timestamp,reason", [
     ("2026-11-01T01:30:00", "ambiguous"),
     ("2026-03-08T02:30:00", "nonexistent"),

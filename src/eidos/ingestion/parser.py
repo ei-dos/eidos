@@ -138,6 +138,30 @@ def _message_fingerprint(message: Mapping[str, Any]) -> str:
     return sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _recover_source_identity(payload: Any) -> tuple[str, str] | None:
+    """Recover a source identity from malformed JSON-contract payloads when possible."""
+    if not isinstance(payload, bytes):
+        return None
+    try:
+        document = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(document, dict):
+        return None
+    source = document.get("source")
+    if not isinstance(source, dict):
+        return None
+    source_id, revision = source.get("source_id"), source.get("revision")
+    if (
+        isinstance(source_id, str)
+        and source_id.strip()
+        and isinstance(revision, str)
+        and revision.strip()
+    ):
+        return source_id, revision
+    return None
+
+
 def parse_document(payload: bytes, *, import_intent: str = "development") -> IngestedConversation:
     """Parse one M1 JSON document without discarding source fields or bytes."""
     if not isinstance(payload, bytes):
@@ -326,42 +350,50 @@ def parse_documents(
     A changed payload for that same identity quarantines every copy in the
     batch. Distinct source IDs are never deduplicated by message text.
     """
-    parsed: list[tuple[bytes, IngestedConversation]] = []
-    quarantined: list[QuarantineRecord] = []
+    # Each record participates in identity conflict detection, including a
+    # malformed payload whose source ID and revision can still be recovered.
+    records: list[tuple[str, tuple[str, str] | None, IngestedConversation | None, str | None]] = []
     for payload in documents:
         digest = sha256(payload).hexdigest() if isinstance(payload, bytes) else ""
         try:
-            parsed.append((payload, parse_document(payload, import_intent=import_intent)))
+            conversation = parse_document(payload, import_intent=import_intent)
+            identity = (conversation.provenance.source_id, conversation.provenance.source_revision)
+            records.append((digest, identity, conversation, None))
         except (ContractError, TypeError) as exc:
-            source_id: str | None = None
-            revision: str | None = None
-            try:
-                candidate = json.loads(payload.decode("utf-8")) if isinstance(payload, bytes) else None
-                source = candidate.get("source", {}) if isinstance(candidate, dict) else {}
-                if isinstance(source, dict):
-                    source_id = source.get("source_id") if isinstance(source.get("source_id"), str) else None
-                    revision = source.get("revision") if isinstance(source.get("revision"), str) else None
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                pass
-            quarantined.append(QuarantineRecord(source_id, revision, str(exc), digest))
+            records.append((digest, _recover_source_identity(payload), None, str(exc)))
 
-    identities: dict[tuple[str, str], set[str]] = {}
-    for payload, conversation in parsed:
-        key = (conversation.provenance.source_id, conversation.provenance.source_revision)
-        identities.setdefault(key, set()).add(sha256(payload).hexdigest())
-    conflicts = {key for key, digests in identities.items() if len(digests) > 1}
+    by_identity: dict[tuple[str, str], list[tuple[str, IngestedConversation | None, str | None]]] = {}
+    for digest, identity, conversation, error in records:
+        if identity is not None:
+            by_identity.setdefault(identity, []).append((digest, conversation, error))
+
+    conflicts = {
+        identity
+        for identity, items in by_identity.items()
+        if len(items) > 1
+        and (
+            any(conversation is None for _, conversation, _ in items)
+            or len({digest for digest, _, _ in items}) > 1
+        )
+    }
 
     accepted: list[IngestedConversation] = []
+    quarantined: list[QuarantineRecord] = []
     seen: set[tuple[str, str, str]] = set()
-    for payload, conversation in parsed:
-        provenance = conversation.provenance
-        key = (provenance.source_id, provenance.source_revision)
-        digest = sha256(payload).hexdigest()
-        if key in conflicts:
+    for digest, identity, conversation, error in records:
+        if identity in conflicts:
             quarantined.append(
-                QuarantineRecord(key[0], key[1], "conflicting payloads for same source ID and revision", digest)
+                QuarantineRecord(
+                    identity[0], identity[1], "conflicting payloads for same source ID and revision", digest
+                )
             )
             continue
+        if conversation is None:
+            source_id, revision = identity if identity is not None else (None, None)
+            quarantined.append(QuarantineRecord(source_id, revision, error or "invalid source payload", digest))
+            continue
+        provenance = conversation.provenance
+        key = (provenance.source_id, provenance.source_revision)
         replay_key = (*key, digest)
         if replay_key in seen:
             continue
