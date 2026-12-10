@@ -102,7 +102,7 @@ def test_migration_is_applied_and_checksum_is_recorded(engine) -> None:
             text("SELECT sha256 FROM eidos_migration_checksums WHERE revision = :revision"),
             {"revision": revision},
         ).scalar_one()
-    assert revision == "0005_moonphase_snapshots"
+    assert revision == "0006_active_selection"
     migration = ROOT / "migrations/versions" / f"{revision}.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     assert checksum == hashlib.sha256(migration.read_bytes()).hexdigest()
@@ -411,7 +411,7 @@ def test_mixed_valid_and_parser_quarantine_request_completes_with_metadata_only_
     invalid = b"\xff"
     repo.prepare_request(tenant, request_id, [valid, invalid])
     result = repo.process_request(tenant, request_id, [valid, invalid])
-    assert result.status == "completed"
+    assert result.status == "completed_with_errors"
     assert repo.get_request_evidence(tenant, request_id, 0)
     assert repo.get_request_evidence(tenant, request_id, 1) is None
     summary = repo.get_request(tenant, request_id)

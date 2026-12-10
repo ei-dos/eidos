@@ -68,6 +68,13 @@ class SnapshotPersistenceResult:
 
 
 @dataclass(frozen=True)
+class ActiveImportSelection:
+    generation: int
+    aliases: tuple[tuple[str, int, UUID], ...]
+    replayed: bool = False
+
+
+@dataclass(frozen=True)
 class EvidenceSearchResult:
     """Grounded result for the fixed synthetic music-preference search."""
 
@@ -97,6 +104,187 @@ class PostgresRepository:
 
     def __init__(self, engine: Engine | str) -> None:
         self._engine = create_engine(engine, pool_pre_ping=True) if isinstance(engine, str) else engine
+
+    def get_active_import_selection(self, tenant_id: str) -> ActiveImportSelection | None:
+        tenant_id = _required_tenant(tenant_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            selection = connection.execute(text(
+                "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR SHARE"
+            ), {"tenant": tenant_id}).mappings().one_or_none()
+            if selection is None:
+                return None
+            aliases = tuple((row["request_id"], row["item_order"], row["import_id"])
+                            for row in connection.execute(text(
+                                "SELECT request_id,item_order,import_id FROM eidos_active_import_selection_refs "
+                                "WHERE tenant_id=:tenant ORDER BY request_id,item_order"
+                            ), {"tenant": tenant_id}).mappings())
+            return ActiveImportSelection(selection["generation"], aliases)
+
+    def set_active_import_selection(
+        self, tenant_id: str, request_items: Sequence[tuple[str, int]]
+    ) -> ActiveImportSelection:
+        """Atomically replace the tenant selection with validated completed aliases."""
+        tenant_id = _required_tenant(tenant_id)
+        aliases = tuple(sorted(request_items))
+        if any(
+            not isinstance(request_id, str) or not request_id.strip()
+            or isinstance(order, bool) or not isinstance(order, int) or order < 0
+            for request_id, order in aliases
+        ):
+            raise ValueError("selection requires distinct valid request item aliases")
+        if len(set(aliases)) != len(aliases):
+            raise ValueError("selection requires distinct valid request item aliases")
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            identities: list[tuple[str | None, str | None]] = []
+            for request_id, order in aliases:
+                identity = connection.execute(text(
+                    "SELECT source_id,source_revision FROM eidos_import_request_items "
+                    "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+                ), {"tenant": tenant_id, "request": request_id, "order": order}).mappings().one_or_none()
+                if identity is None:
+                    raise ValueError("selection contains an unavailable request item")
+                identities.append((identity["source_id"], identity["source_revision"]))
+            _lock_identities(connection, [
+                (tenant_id, source_id, source_revision) for source_id, source_revision in identities
+            ])
+            request_ids = sorted({request_id for request_id, _ in aliases})
+            request_rows = connection.execute(text(
+                "SELECT request_id,status FROM eidos_import_requests WHERE tenant_id=:tenant "
+                "AND request_id=ANY(:requests) ORDER BY request_id FOR SHARE"
+            ), {"tenant": tenant_id, "requests": request_ids}).mappings().all()
+            request_statuses = {row["request_id"]: row["status"] for row in request_rows}
+            if len(request_statuses) != len(request_ids):
+                raise ValueError("selection aliases must reference existing requests")
+
+            candidates: dict[tuple[str, int], Any] = {}
+            for alias in aliases:
+                candidates[alias] = connection.execute(text(
+                    "SELECT import_id,source_id,source_revision,source_sha256 FROM eidos_import_request_items "
+                    "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+                ), {"tenant": tenant_id, "request": alias[0], "order": alias[1]}).mappings().one_or_none()
+                if candidates[alias] is None:
+                    raise ValueError("selection contains an unavailable request item")
+            import_ids = sorted({row["import_id"] for row in candidates.values() if row["import_id"]}, key=str)
+            import_rows = connection.execute(text(
+                "SELECT import_id,status,source_id,source_revision,source_sha256 FROM eidos_imports "
+                "WHERE tenant_id=:tenant AND import_id=ANY(:imports) ORDER BY import_id FOR SHARE"
+            ), {"tenant": tenant_id, "imports": import_ids}).mappings().all() if import_ids else []
+            imports_by_id = {row["import_id"]: row for row in import_rows}
+
+            selected: list[tuple[str, int, UUID]] = []
+            for request_id, order in aliases:
+                item = connection.execute(text(
+                    "SELECT import_id,source_id,source_revision,source_sha256 FROM eidos_import_request_items "
+                    "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order FOR SHARE"
+                ), {"tenant": tenant_id, "request": request_id, "order": order}).mappings().one_or_none()
+                imported = imports_by_id.get(item["import_id"]) if item and item["import_id"] else None
+                if (item is None or request_statuses[request_id] not in {"completed", "completed_with_errors"}
+                        or imported is None or imported["status"] != "accepted"
+                        or (item["import_id"], item["source_id"], item["source_revision"], item["source_sha256"])
+                        != (candidates[(request_id, order)]["import_id"], candidates[(request_id, order)]["source_id"],
+                            candidates[(request_id, order)]["source_revision"], candidates[(request_id, order)]["source_sha256"])
+                        or item["source_id"] != imported["source_id"]
+                        or item["source_revision"] != imported["source_revision"]
+                        or item["source_sha256"] != imported["source_sha256"]):
+                    raise ValueError("selection aliases must be accepted items in completed requests")
+                evidence = connection.execute(text(
+                    "SELECT e.source_role,e.start_offset,e.end_offset,e.exact_text,e.text_sha256,"
+                    "msg.role AS message_role,msg.source_time_state,msg.source_time_utc,part.part_type,part.text_content "
+                    "FROM eidos_evidence_spans e "
+                    "JOIN eidos_messages msg ON msg.tenant_id=e.tenant_id AND msg.import_id=e.import_id "
+                    "AND msg.source_message_id=e.source_message_id "
+                    "JOIN eidos_content_parts part ON part.tenant_id=e.tenant_id AND part.import_id=e.import_id "
+                    "AND part.source_message_id=e.source_message_id AND part.content_part_id=e.content_part_id "
+                    "WHERE e.tenant_id=:tenant AND e.import_id=:import_id AND e.source_role='user' "
+                    "AND msg.role='user' AND part.part_type='text' ORDER BY e.evidence_id"
+                ), {"tenant": tenant_id, "import_id": item["import_id"]}).mappings().all()
+                if not any(_eligible_selection_evidence(row) for row in evidence):
+                    raise ValueError("selection aliases require validated direct-user evidence")
+                selected.append((request_id, order, item["import_id"]))
+
+            initialized = connection.execute(text(
+                "INSERT INTO eidos_active_import_selections (tenant_id,generation) VALUES (:tenant,1) "
+                "ON CONFLICT (tenant_id) DO NOTHING RETURNING generation"
+            ), {"tenant": tenant_id}).scalar_one_or_none() is not None
+            current = connection.execute(text(
+                "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR UPDATE"
+            ), {"tenant": tenant_id}).mappings().one()
+            previous = tuple((row["request_id"], row["item_order"], row["import_id"])
+                             for row in connection.execute(text(
+                                 "SELECT request_id,item_order,import_id FROM eidos_active_import_selection_refs "
+                                 "WHERE tenant_id=:tenant ORDER BY request_id,item_order FOR UPDATE"
+                             ), {"tenant": tenant_id}).mappings())
+            selected_tuple = tuple(selected)
+            if previous == selected_tuple and not initialized:
+                return ActiveImportSelection(current["generation"], selected_tuple, True)
+            generation = 1 if initialized else current["generation"] + 1
+            connection.execute(text(
+                "DELETE FROM eidos_active_import_selection_refs WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            if selected_tuple:
+                connection.execute(text(
+                    "INSERT INTO eidos_active_import_selection_refs (tenant_id,request_id,item_order,import_id) "
+                    "VALUES (:tenant,:request,:order,:import_id)"
+                ), [{"tenant": tenant_id, "request": request_id, "order": order, "import_id": import_id}
+                    for request_id, order, import_id in selected_tuple])
+            connection.execute(text(
+                "UPDATE eidos_active_import_selections SET generation=:generation,updated_at=now() "
+                "WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id, "generation": generation})
+            return ActiveImportSelection(generation, selected_tuple, False)
+
+    @staticmethod
+    def _remove_active_selection_refs(
+        connection: Any, tenant_id: str, *, request_id: str | None = None,
+        request_ids: Sequence[str] | None = None,
+    ) -> bool:
+        selection = connection.execute(text(
+            "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR UPDATE"
+        ), {"tenant": tenant_id}).mappings().one_or_none()
+        if selection is None:
+            return False
+        if request_ids is not None:
+            rows = connection.execute(text(
+                "SELECT request_id,item_order FROM eidos_active_import_selection_refs "
+                "WHERE tenant_id=:tenant AND request_id=ANY(:requests) ORDER BY request_id,item_order FOR UPDATE"
+            ), {"tenant": tenant_id, "requests": list(request_ids)}).mappings().all()
+        else:
+            rows = connection.execute(text(
+                "SELECT request_id,item_order FROM eidos_active_import_selection_refs "
+                "WHERE tenant_id=:tenant AND request_id=:request ORDER BY request_id,item_order FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+        if not rows:
+            return False
+        if request_ids is not None:
+            connection.execute(text(
+                "DELETE FROM eidos_active_import_selection_refs WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
+            ), {"tenant": tenant_id, "requests": list(request_ids)})
+        else:
+            connection.execute(text(
+                "DELETE FROM eidos_active_import_selection_refs WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id})
+        connection.execute(text(
+            "UPDATE eidos_active_import_selections SET generation=generation+1,updated_at=now() WHERE tenant_id=:tenant"
+        ), {"tenant": tenant_id})
+        return True
+
+    @staticmethod
+    def _lock_import_and_quarantine_rows(connection: Any, tenant_id: str, rows: Sequence[Any]) -> None:
+        import_ids = sorted({row["import_id"] for row in rows if row["import_id"]}, key=str)
+        quarantine_ids = sorted({row["quarantine_record_id"] for row in rows if row["quarantine_record_id"]}, key=str)
+        if import_ids:
+            connection.execute(text(
+                "SELECT import_id FROM eidos_imports WHERE tenant_id=:tenant AND import_id=ANY(:ids) "
+                "ORDER BY import_id FOR UPDATE"
+            ), {"tenant": tenant_id, "ids": import_ids}).all()
+        if quarantine_ids:
+            connection.execute(text(
+                "SELECT quarantine_record_id FROM eidos_parser_quarantine_records "
+                "WHERE tenant_id=:tenant AND quarantine_record_id=ANY(:ids) "
+                "ORDER BY quarantine_record_id FOR UPDATE"
+            ), {"tenant": tenant_id, "ids": quarantine_ids}).all()
 
     def import_conversation(self, tenant_id: str, conversation: IngestedConversation) -> ImportResult:
         tenant_id = _required_tenant(tenant_id)
@@ -242,23 +430,32 @@ class PostgresRepository:
                 raise ValueError("request payload does not match prepared fingerprint")
             if request["status"] != "received":
                 return RequestResult(request_id, fingerprint, request["status"], True)
-            accepted_any = False
+            accepted_count = 0
+            quarantined_count = 0
             for item in items:
                 if item.conversation is not None:
                     result = self._import_conversation(connection, tenant_id, item.conversation)
                     connection.execute(text(
                         "UPDATE eidos_import_request_items SET import_id=:import_id WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                     ), {"import_id": result.import_id, "tenant": tenant_id, "request": request_id, "order": item.item_order})
-                    accepted_any = accepted_any or result.status == "accepted"
+                    if result.status == "accepted":
+                        accepted_count += 1
+                    else:
+                        quarantined_count += 1
                 else:
                     assert item.quarantine is not None
                     self._observe_identity_digest(connection, tenant_id, item.source_id,
                                                   item.source_revision, item.source_sha256)
                     result = self._record_quarantine(connection, tenant_id, item.quarantine)
+                    quarantined_count += 1
                     connection.execute(text(
                         "UPDATE eidos_import_request_items SET quarantine_record_id=:record_id WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                     ), {"record_id": result.record_id, "tenant": tenant_id, "request": request_id, "order": item.item_order})
-            status = "completed" if accepted_any else "quarantined"
+            status = (
+                "completed_with_errors" if accepted_count and quarantined_count
+                else "completed" if accepted_count
+                else "quarantined"
+            )
             connection.execute(text(
                 "UPDATE eidos_import_requests SET status=:status,updated_at=now() WHERE tenant_id=:tenant AND request_id=:request"
             ), {"status": status, "tenant": tenant_id, "request": request_id})
@@ -291,10 +488,16 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "request": request_id}).mappings().first()
             if request is None or request["status"] in {"deleted", "source_deleted"}:
                 return False
+            candidate_rows = connection.execute(text(
+                "SELECT item_order,source_id,source_revision,import_id,quarantine_record_id FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request ORDER BY item_order"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            self._lock_import_and_quarantine_rows(connection, tenant_id, candidate_rows)
             rows = connection.execute(text(
                 "SELECT item_order,source_id,source_revision,import_id,quarantine_record_id FROM eidos_import_request_items "
                 "WHERE tenant_id=:tenant AND request_id=:request ORDER BY item_order FOR UPDATE"
             ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            self._remove_active_selection_refs(connection, tenant_id, request_id=request_id)
             connection.execute(text(
                 "UPDATE eidos_import_requests SET status='deleted',updated_at=now() WHERE tenant_id=:tenant AND request_id=:request"
             ), {"tenant": tenant_id, "request": request_id})
@@ -306,14 +509,14 @@ class PostgresRepository:
             for import_id in imports:
                 remaining = connection.execute(text(
                     "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r USING(tenant_id,request_id) "
-                    "WHERE i.tenant_id=:tenant AND i.import_id=:id AND r.status IN ('received','completed','quarantined') LIMIT 1"
+                    "WHERE i.tenant_id=:tenant AND i.import_id=:id AND r.status IN ('received','completed','completed_with_errors','quarantined') LIMIT 1"
                 ), {"tenant": tenant_id, "id": import_id}).first()
                 if not remaining:
                     self._delete_import_and_purge_pdm(connection, tenant_id, import_id)
             for record_id in quarantines:
                 remaining = connection.execute(text(
                     "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r USING(tenant_id,request_id) "
-                    "WHERE i.tenant_id=:tenant AND i.quarantine_record_id=:id AND r.status IN ('received','completed','quarantined') LIMIT 1"
+                    "WHERE i.tenant_id=:tenant AND i.quarantine_record_id=:id AND r.status IN ('received','completed','completed_with_errors','quarantined') LIMIT 1"
                 ), {"tenant": tenant_id, "id": record_id}).first()
                 if not remaining:
                     connection.execute(text("DELETE FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND quarantine_record_id=:id"),
@@ -363,6 +566,12 @@ class PostgresRepository:
                 connection.execute(text(
                     "SELECT request_id FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=ANY(:ids) ORDER BY request_id FOR UPDATE"
                 ), {"tenant": tenant_id, "ids": request_ids}).all()
+                self._lock_import_and_quarantine_rows(connection, tenant_id, refs)
+                connection.execute(text(
+                    "SELECT request_id,item_order FROM eidos_import_request_items "
+                    "WHERE tenant_id=:tenant AND request_id=ANY(:ids) ORDER BY request_id,item_order FOR UPDATE"
+                ), {"tenant": tenant_id, "ids": request_ids}).all()
+                self._remove_active_selection_refs(connection, tenant_id, request_ids=request_ids)
                 connection.execute(text(
                     "UPDATE eidos_import_requests SET status='source_deleted',updated_at=now() WHERE tenant_id=:tenant AND request_id=ANY(:ids)"
                 ), {"tenant": tenant_id, "ids": request_ids})
@@ -374,14 +583,14 @@ class PostgresRepository:
                     if ref["import_id"]:
                         live = connection.execute(text(
                             "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r USING(tenant_id,request_id) "
-                            "WHERE i.tenant_id=:tenant AND i.import_id=:id AND r.status IN ('received','completed','quarantined') LIMIT 1"
+                            "WHERE i.tenant_id=:tenant AND i.import_id=:id AND r.status IN ('received','completed','completed_with_errors','quarantined') LIMIT 1"
                         ), {"tenant": tenant_id, "id": ref["import_id"]}).first()
                         if not live and (ref["source_id"], ref["source_revision"]) != (source_id, source_revision):
                             self._delete_import_and_purge_pdm(connection, tenant_id, ref["import_id"])
                     if ref["quarantine_record_id"]:
                         live = connection.execute(text(
                             "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r USING(tenant_id,request_id) "
-                            "WHERE i.tenant_id=:tenant AND i.quarantine_record_id=:id AND r.status IN ('received','completed','quarantined') LIMIT 1"
+                            "WHERE i.tenant_id=:tenant AND i.quarantine_record_id=:id AND r.status IN ('received','completed','completed_with_errors','quarantined') LIMIT 1"
                         ), {"tenant": tenant_id, "id": ref["quarantine_record_id"]}).first()
                         if not live and (ref["source_id"], ref["source_revision"]) != (source_id, source_revision):
                             connection.execute(text("DELETE FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND quarantine_record_id=:id"),
@@ -448,7 +657,7 @@ class PostgresRepository:
             request = connection.execute(text(
                 "SELECT status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request"
             ), {"tenant": tenant_id, "request": request_id}).mappings().first()
-            if request is None or request["status"] != "completed":
+            if request is None or request["status"] not in {"completed", "completed_with_errors"}:
                 return None
             item = connection.execute(text(
                 "SELECT import_id FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
@@ -474,7 +683,7 @@ class PostgresRepository:
             request = connection.execute(text(
                 "SELECT status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request"
             ), {"tenant": tenant_id, "request": request_id}).mappings().first()
-            if request is None or request["status"] != "completed":
+            if request is None or request["status"] not in {"completed", "completed_with_errors"}:
                 return None
             item = connection.execute(text(
                 "SELECT import_id FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
@@ -537,7 +746,7 @@ class PostgresRepository:
                 "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
                 "WHERE r.tenant_id=:tenant AND r.request_id=:request AND ri.item_order=:order "
                 "AND ri.source_id=:source AND ri.source_revision=:revision AND ri.source_sha256=:digest "
-                "AND r.status='completed' AND i.status='accepted' AND i.source_kind='synthetic_fixture' "
+                "AND r.status IN ('completed','completed_with_errors') AND i.status='accepted' AND i.source_kind='synthetic_fixture' "
                 "AND i.source_id='synthetic:canonical-conversation' AND i.source_revision='1' "
                 "AND i.source_sha256='cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2' "
                 "FOR SHARE OF r,ri,i"
@@ -960,15 +1169,30 @@ class PostgresRepository:
             selected: list[tuple[str, int, UUID]] = []
             for request_id, order in aliases:
                 row = connection.execute(text(
-                    "SELECT i.import_id,r.status AS request_status,m.status AS import_status "
-                    "FROM eidos_import_requests r JOIN eidos_import_request_items i USING(tenant_id,request_id) "
-                    "JOIN eidos_imports m ON m.tenant_id=i.tenant_id AND m.import_id=i.import_id "
-                    "WHERE r.tenant_id=:tenant AND r.request_id=:request AND i.item_order=:order FOR SHARE OF r,i,m"
+                    "SELECT import_id FROM eidos_import_request_items "
+                    "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                 ), {"tenant": tenant_id, "request": request_id, "order": order}).mappings().one_or_none()
-                if row is None or row["request_status"] != "completed" or row["import_status"] != "accepted":
+                if row is None or row["import_id"] is None:
                     raise ValueError("snapshot selections require completed accepted imports")
                 selected.append((request_id, order, row["import_id"]))
-            selection_hash = _snapshot_sha256([[r, o, str(i)] for r, o, i in selected])
+            if not _lock_active_snapshot_aliases(connection, tenant_id, selected):
+                raise ValueError("snapshot selections require completed accepted imports")
+            active_selection = connection.execute(text(
+                "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR SHARE"
+            ), {"tenant": tenant_id}).mappings().one_or_none()
+            active_selection_generation = active_selection["generation"] if active_selection else None
+            if active_selection is not None:
+                active_aliases = tuple((row["request_id"], row["item_order"], row["import_id"])
+                                       for row in connection.execute(text(
+                                           "SELECT request_id,item_order,import_id FROM eidos_active_import_selection_refs "
+                                           "WHERE tenant_id=:tenant ORDER BY request_id,item_order FOR SHARE"
+                                       ), {"tenant": tenant_id}).mappings())
+                if tuple(selected) != active_aliases:
+                    raise ValueError("snapshot aliases must match the current active import selection")
+            selection_payload: Any = [[r, o, str(i)] for r, o, i in selected]
+            if active_selection_generation is not None:
+                selection_payload = {"generation": active_selection_generation, "aliases": selection_payload}
+            selection_hash = _snapshot_sha256(selection_payload)
             stored_id = "moonphase-stored:sha256:" + _snapshot_sha256({
                 "content_snapshot_id": snapshot.snapshot_id, "content_sha256": content_hash,
                 "selection_sha256": selection_hash,
@@ -996,8 +1220,9 @@ class PostgresRepository:
             connection.execute(text(
                 "INSERT INTO eidos_moonphase_snapshots (tenant_id,stored_snapshot_id,content_snapshot_id,content_sha256,selection_sha256,"
                 "selection_version,map_version,crosswalk_version,formula_version,geometry_version,start_utc,end_utc,timezone_name,"
-                "observation_rule_versions,unknown_time_observation_count) VALUES (:tenant,:id,:content_id,:content_hash,:selection_hash,"
-                ":selection_version,:map_version,:crosswalk_version,:formula_version,:geometry_version,:start,:end,:zone,:rules,:unknown)"
+                "observation_rule_versions,unknown_time_observation_count,active_selection_generation) "
+                "VALUES (:tenant,:id,:content_id,:content_hash,:selection_hash,:selection_version,:map_version,:crosswalk_version,"
+                ":formula_version,:geometry_version,:start,:end,:zone,:rules,:unknown,:active_generation)"
             ).bindparams(bindparam("rules", type_=JSON)), {
                 "tenant": tenant_id, "id": stored_id, "content_id": snapshot.snapshot_id,
                 "content_hash": content_hash, "selection_hash": selection_hash,
@@ -1006,6 +1231,7 @@ class PostgresRepository:
                 "geometry_version": snapshot.geometry_version, "start": snapshot.start_utc,
                 "end": snapshot.end_utc, "zone": snapshot.timezone_name,
                 "rules": list(snapshot.observation_rule_versions), "unknown": snapshot.unknown_time_observation_count,
+                "active_generation": active_selection_generation,
             })
             for request_id, order, import_id in selected:
                 connection.execute(text(
@@ -1051,20 +1277,14 @@ class PostgresRepository:
                 "WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
             ), {"tenant": tenant_id, "requests": sorted({r["request_id"] for r in refs})}).mappings().all()
             _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in identities])
-            for ref in refs:
-                active = connection.execute(text(
-                    "SELECT 1 FROM eidos_import_requests r JOIN eidos_import_request_items i USING(tenant_id,request_id) "
-                    "JOIN eidos_imports m ON m.tenant_id=i.tenant_id AND m.import_id=i.import_id "
-                    "WHERE r.tenant_id=:tenant AND r.request_id=:request AND i.item_order=:order AND i.import_id=:import_id "
-                    "AND r.status='completed' AND m.status='accepted' FOR SHARE OF r,i,m"
-                ), {"tenant": tenant_id, "request": ref["request_id"], "order": ref["item_order"],
-                    "import_id": ref["import_id"]}).first()
-                if active is None:
-                    return None
+            if not _lock_active_snapshot_aliases(connection, tenant_id, [
+                (ref["request_id"], ref["item_order"], ref["import_id"]) for ref in refs
+            ]):
+                return None
             row = connection.execute(text(
                 "SELECT * FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant AND stored_snapshot_id=:id FOR SHARE"
             ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().one_or_none()
-            if row is None:
+            if row is None or not _snapshot_selection_is_current(connection, tenant_id, row, refs):
                 return None
             cells = []
             for cell in connection.execute(text(
@@ -1137,35 +1357,21 @@ class PostgresRepository:
                 (tenant_id, row["source_id"], row["source_revision"]) for row in identities
             ])
 
-            active_import_ids: list[UUID] = []
-            selected_import_id: UUID | None = None
-            for ref in refs:
-                active = connection.execute(text(
-                    "SELECT i.import_id FROM eidos_import_requests r "
-                    "JOIN eidos_import_request_items i USING(tenant_id,request_id) "
-                    "JOIN eidos_imports m ON m.tenant_id=i.tenant_id AND m.import_id=i.import_id "
-                    "WHERE r.tenant_id=:tenant AND r.request_id=:request AND i.item_order=:order "
-                    "AND i.import_id=:import_id AND r.status='completed' AND m.status='accepted' "
-                    "FOR SHARE OF r,i,m"
-                ), {
-                    "tenant": tenant_id,
-                    "request": ref["request_id"],
-                    "order": ref["item_order"],
-                    "import_id": ref["import_id"],
-                }).scalar_one_or_none()
-                if active is None:
-                    return None
-                active_import_ids.append(active)
-                if (ref["request_id"], ref["item_order"]) == selected_key:
-                    selected_import_id = active
+            if not _lock_active_snapshot_aliases(connection, tenant_id, [
+                (ref["request_id"], ref["item_order"], ref["import_id"]) for ref in refs
+            ]):
+                return None
+            active_import_ids = [ref["import_id"] for ref in refs]
+            selected_import_id = next((ref["import_id"] for ref in refs
+                                       if (ref["request_id"], ref["item_order"]) == selected_key), None)
             if selected_import_id is None:
                 return None
 
             snapshot = connection.execute(text(
-                "SELECT map_version,crosswalk_version FROM eidos_moonphase_snapshots "
+                "SELECT map_version,crosswalk_version,active_selection_generation FROM eidos_moonphase_snapshots "
                 "WHERE tenant_id=:tenant AND stored_snapshot_id=:id FOR SHARE"
             ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().one_or_none()
-            if snapshot is None:
+            if snapshot is None or not _snapshot_selection_is_current(connection, tenant_id, snapshot, refs):
                 return None
             cell = connection.execute(text(
                 "SELECT slot_id FROM eidos_moonphase_cells "
@@ -1645,6 +1851,82 @@ def _required_request_id(request_id: str) -> str:
 
 def _valid_digest(value: str) -> bool:
     return len(value) == 64 and all(char in "0123456789abcdef" for char in value)
+
+
+def _eligible_selection_evidence(row: Any) -> bool:
+    start, end, exact_text, source_text = (
+        row["start_offset"], row["end_offset"], row["exact_text"], row["text_content"]
+    )
+    if (
+        row["source_role"] != "user" or row["message_role"] != "user" or row["part_type"] != "text"
+        or isinstance(start, bool) or not isinstance(start, int)
+        or isinstance(end, bool) or not isinstance(end, int)
+        or start < 0 or end <= start or end > len(source_text)
+        or exact_text != source_text[start:end]
+        or not isinstance(exact_text, str)
+        or sha256(exact_text.encode("utf-8")).hexdigest() != row["text_sha256"]
+    ):
+        return False
+    if row["source_time_state"] == "unknown":
+        return row["source_time_utc"] is None
+    if row["source_time_state"] == "known":
+        return row["source_time_utc"] is not None
+    return False
+
+
+def _snapshot_selection_is_current(
+    connection: Any, tenant_id: str, snapshot: Any, snapshot_refs: Sequence[Any]
+) -> bool:
+    active = connection.execute(text(
+        "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR SHARE"
+    ), {"tenant": tenant_id}).mappings().one_or_none()
+    if active is None:
+        return snapshot["active_selection_generation"] is None
+    if snapshot["active_selection_generation"] != active["generation"]:
+        return False
+    active_refs = tuple((row["request_id"], row["item_order"], row["import_id"])
+                        for row in connection.execute(text(
+                            "SELECT request_id,item_order,import_id FROM eidos_active_import_selection_refs "
+                            "WHERE tenant_id=:tenant ORDER BY request_id,item_order FOR SHARE"
+                        ), {"tenant": tenant_id}).mappings())
+    stored_refs = tuple((row["request_id"], row["item_order"], row["import_id"]) for row in snapshot_refs)
+    return active_refs == stored_refs
+
+
+def _lock_active_snapshot_aliases(
+    connection: Any, tenant_id: str, aliases: Sequence[tuple[str, int, UUID]]
+) -> bool:
+    request_ids = sorted({request_id for request_id, _, _ in aliases})
+    request_rows = connection.execute(text(
+        "SELECT request_id,status FROM eidos_import_requests WHERE tenant_id=:tenant "
+        "AND request_id=ANY(:requests) ORDER BY request_id FOR SHARE"
+    ), {"tenant": tenant_id, "requests": request_ids}).mappings().all()
+    request_statuses = {row["request_id"]: row["status"] for row in request_rows}
+    if len(request_statuses) != len(request_ids):
+        return False
+
+    import_ids = sorted({import_id for _, _, import_id in aliases}, key=str)
+    import_rows = connection.execute(text(
+        "SELECT import_id,status,source_id,source_revision,source_sha256 FROM eidos_imports "
+        "WHERE tenant_id=:tenant AND import_id=ANY(:imports) ORDER BY import_id FOR SHARE"
+    ), {"tenant": tenant_id, "imports": import_ids}).mappings().all()
+    imports = {row["import_id"]: row for row in import_rows}
+    if len(imports) != len(import_ids):
+        return False
+
+    for request_id, order, expected_import_id in sorted(aliases, key=lambda alias: (alias[0], alias[1])):
+        item = connection.execute(text(
+            "SELECT import_id,source_id,source_revision,source_sha256 FROM eidos_import_request_items "
+            "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order FOR SHARE"
+        ), {"tenant": tenant_id, "request": request_id, "order": order}).mappings().one_or_none()
+        imported = imports[expected_import_id]
+        if (item is None or request_statuses[request_id] not in {"completed", "completed_with_errors"}
+                or imported["status"] != "accepted" or item["import_id"] != expected_import_id
+                or item["source_id"] != imported["source_id"]
+                or item["source_revision"] != imported["source_revision"]
+                or item["source_sha256"] != imported["source_sha256"]):
+            return False
+    return True
 
 
 def _lock_identity(connection: Any, tenant_id: str, source_id: str | None, revision: str | None) -> None:
