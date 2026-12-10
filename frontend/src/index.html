@@ -5,36 +5,47 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
-    <title>EIDOS · Moonphase snapshot</title>
+    <title>EIDOS · Moonphase date projection</title>
     <link rel="stylesheet" href="/ui/styles.css">
     <script type="module" src="/ui/app.js"></script>
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to snapshot</a>
+    <a class="skip-link" href="#main">Skip to date projection</a>
     <header class="site-header">
       <p class="eyebrow">EIDOS · M5</p>
-      <h1>Moonphase snapshot</h1>
-      <p class="intro">Inspect one stored snapshot and request its source evidence only when you choose a cell.</p>
+      <h1>Moonphase date projection</h1>
+      <p class="intro">Select inclusive local dates and a timezone to view stored observations. Source evidence appears only after you request it for a cell.</p>
     </header>
 
     <main id="main" class="layout">
       <section class="panel access-panel" aria-labelledby="access-heading">
         <div class="section-heading">
           <div>
-            <p class="eyebrow">Read-only access</p>
-            <h2 id="access-heading">Choose a snapshot</h2>
+            <p class="eyebrow">Authenticated projection</p>
+            <h2 id="access-heading">Choose dates and source</h2>
           </div>
           <span class="pill">Same-origin API</span>
         </div>
 
         <form id="snapshot-form" autocomplete="off">
-          <label for="api-token">Bearer token <span class="hint">held in memory for this page only</span></label>
+          <label for="api-token">Bearer token <span class="hint">held in page memory only; Reset clears it</span></label>
           <input id="api-token" name="api-token" type="password" autocomplete="off" spellcheck="false" required>
 
           <div class="form-row">
             <div>
-              <label for="snapshot-id">Stored snapshot ID</label>
-              <input id="snapshot-id" name="snapshot-id" autocomplete="off" spellcheck="false" required>
+              <label for="start-date">Start date · inclusive</label>
+              <input id="start-date" name="start-date" type="date" required>
+            </div>
+            <div>
+              <label for="end-date">End date · inclusive</label>
+              <input id="end-date" name="end-date" type="date" required>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div>
+              <label for="timezone-name">IANA timezone</label>
+              <input id="timezone-name" name="timezone-name" value="UTC" autocomplete="off" spellcheck="false" placeholder="Asia/Seoul" required>
             </div>
             <div>
               <label for="request-id">Request ID</label>
@@ -46,11 +57,11 @@
           <input id="item-order" name="item-order" type="number" min="0" step="1" value="0" required>
 
           <div class="actions">
-            <button class="button button-primary" id="load-button" type="submit">Load snapshot</button>
+            <button class="button button-primary" id="project-button" type="submit">Project date range</button>
             <button class="button button-secondary" id="reset-button" type="reset">Reset</button>
           </div>
         </form>
-        <p class="support-note">This view uses the supplied stored snapshot. Date selection and lookup are not available here.</p>
+        <p class="support-note">The server interprets both dates in the selected timezone and uses an exclusive UTC end boundary after the inclusive end date.</p>
       </section>
 
       <section class="panel results-panel" aria-labelledby="results-heading">
@@ -59,9 +70,9 @@
             <p class="eyebrow">Snapshot detail</p>
             <h2 id="results-heading">Cells and evidence</h2>
           </div>
-          <span id="snapshot-status" class="pill pill-muted">Not loaded</span>
+          <span id="snapshot-status" class="pill pill-muted">Not projected</span>
         </div>
-        <p id="live-status" class="live-status" role="status" aria-live="polite">Enter the access and snapshot details, then load a snapshot.</p>
+        <p id="live-status" class="live-status" role="status" aria-live="polite">Enter access, source, and date details, then project the range.</p>
         <div id="summary" class="summary" hidden></div>
         <div id="cells" class="cells" aria-live="polite"></div>
         <div id="evidence" class="evidence" aria-live="polite"></div>

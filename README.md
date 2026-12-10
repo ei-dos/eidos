@@ -62,9 +62,9 @@ Build the authored static assets with the installed Node runtime; no npm package
 node frontend/build.mjs
 ```
 
-Start the local API as described above with `EIDOS_API_PRINCIPALS_JSON` configured in the server process environment, then open `http://127.0.0.1:8000/ui/` on that same origin. Enter the bearer token, stored snapshot ID, request ID, and item order in the page. The token remains in the current page's memory and is cleared by Reset. The summary shows cell coordinates and brightness without source text; exact evidence appears only after selecting Request evidence on a cell.
+Start the local API as described above with `EIDOS_API_PRINCIPALS_JSON` configured in the server process environment, then open `http://127.0.0.1:8000/ui/` on that same origin. Enter the bearer token, inclusive local start and end dates, IANA timezone, request ID, and item order. The UI sends those fields to `POST /v1/snapshots/project` and displays the returned stored snapshot ID, UTC half-open bounds, counts, cell coordinates, and brightness. The server interprets the selected dates in the supplied timezone. The token stays in page memory and Reset clears the form and results. Projection summaries contain no source text; exact evidence is fetched only after selecting Request evidence on a cell.
 
-M5 reads one stored snapshot at a time. It does not search by a newly selected date range. UI acceptance uses a headless browser against the real loopback API and the guarded synthetic PostgreSQL database; a static preview alone is not that acceptance check.
+UI acceptance uses a headless browser against the real loopback API and guarded synthetic PostgreSQL database; a static preview alone is not that acceptance check.
 
 ## Tests and cleanup
 
