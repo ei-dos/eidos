@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from eidos.hlm import (
 )
 from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
 from eidos.moonphase.domain import SLOT_COORDINATES
+from eidos.pipeline import StoredProjectionUnavailable, project_stored_pdm_request
 from eidos.pdm.crosswalk import (
     CAREER_DATA_ENGINEERING_SLOT,
     CROSSWALK_VERSION,
@@ -237,6 +239,112 @@ def test_cli_projects_stored_fixture_replays_reads_and_blocks_deleted_request(
     assert repo.delete_request(tenant, request_id)
     stale = _snapshot_read(database_url, tenant, request_id, first["stored_snapshot_id"])
     assert stale == {"found": False, "snapshot": None}
+
+
+def _pdm_storage_state(repo: PostgresRepository, tenant: str, import_id) -> tuple[object, ...]:
+    with repo._engine.begin() as connection:
+        connection.execute(
+            text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant}
+        )
+        refs = connection.execute(text(
+            "SELECT observation_id,observation_row_id,evidence_id,hlm_resolution_id "
+            "FROM eidos_pdm_import_observation_refs WHERE tenant_id=:tenant AND import_id=:import_id "
+            "ORDER BY observation_id"
+        ), {"tenant": tenant, "import_id": import_id}).mappings().all()
+        memberships = connection.execute(text(
+            "SELECT m.observation_row_id,m.slot_id,m.map_version,m.crosswalk_version,m.reason,m.weight "
+            "FROM eidos_pdm_memberships m JOIN eidos_pdm_import_observation_refs r "
+            "ON r.tenant_id=m.tenant_id AND r.observation_row_id=m.observation_row_id "
+            "WHERE r.tenant_id=:tenant AND r.import_id=:import_id "
+            "ORDER BY m.observation_row_id,m.map_version,m.crosswalk_version,m.slot_id"
+        ), {"tenant": tenant, "import_id": import_id}).mappings().all()
+        unassigned = connection.execute(text(
+            "SELECT u.observation_row_id,u.map_version,u.crosswalk_version,u.reason "
+            "FROM eidos_pdm_unassigned u JOIN eidos_pdm_import_observation_refs r "
+            "ON r.tenant_id=u.tenant_id AND r.observation_row_id=u.observation_row_id "
+            "WHERE r.tenant_id=:tenant AND r.import_id=:import_id "
+            "ORDER BY u.observation_row_id,u.map_version,u.crosswalk_version"
+        ), {"tenant": tenant, "import_id": import_id}).mappings().all()
+    return (
+        tuple(tuple(row.values()) for row in refs),
+        len(refs),
+        tuple(tuple(row.values()) for row in memberships),
+        len(memberships),
+        tuple(tuple(row.values()) for row in unassigned),
+        len(unassigned),
+    )
+
+
+def test_date_range_projection_reads_stored_pdm_without_mutation(
+    repo: PostgresRepository, database_url: str
+) -> None:
+    tenant = _tenant()
+    request_id = _completed_request(repo, tenant, _fixture_payload())
+    _project(database_url, tenant, request_id)
+    stored = repo.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    import_id = stored["import"]["import_id"]
+    before = _pdm_storage_state(repo, tenant, import_id)
+
+    first = project_stored_pdm_request(
+        repo,
+        tenant_id=tenant,
+        request_id=request_id,
+        item_order=0,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 1),
+        timezone_name="UTC",
+    )
+    assert first.replayed is False
+    assert first.snapshot.start_utc.isoformat() == "2026-01-01T00:00:00+00:00"
+    assert first.snapshot.end_utc.isoformat() == "2026-01-02T00:00:00+00:00"
+    cells = {cell.slot_id: cell for cell in first.snapshot.cell_states}
+    assert set(cells) == {MUSIC_PREFERENCE_SLOT, CAREER_DATA_ENGINEERING_SLOT}
+    assert cells[MUSIC_PREFERENCE_SLOT].brightness == 0.5
+
+    replay = project_stored_pdm_request(
+        repo,
+        tenant_id=tenant,
+        request_id=request_id,
+        item_order=0,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 1),
+        timezone_name="UTC",
+    )
+    assert replay.replayed is True
+    assert replay.stored_snapshot_id == first.stored_snapshot_id
+    assert replay.snapshot == first.snapshot
+    assert _pdm_storage_state(repo, tenant, import_id) == before
+
+
+def test_date_range_projection_rejects_noncanonical_source_kind(
+    repo: PostgresRepository, database_url: str
+) -> None:
+    tenant = _tenant()
+    request_id = _completed_request(repo, tenant, _fixture_payload())
+    _project(database_url, tenant, request_id)
+    stored = repo.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    import_id = stored["import"]["import_id"]
+    with repo._engine.begin() as connection:
+        connection.execute(
+            text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant}
+        )
+        connection.execute(text(
+            "UPDATE eidos_imports SET source_kind='synthetic_unapproved' "
+            "WHERE tenant_id=:tenant AND import_id=:import_id"
+        ), {"tenant": tenant, "import_id": import_id})
+
+    with pytest.raises(StoredProjectionUnavailable):
+        project_stored_pdm_request(
+            repo,
+            tenant_id=tenant,
+            request_id=request_id,
+            item_order=0,
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 1, 1),
+            timezone_name="UTC",
+        )
 
 
 def test_other_valid_source_reusing_e1_abstains_without_losing_observation(

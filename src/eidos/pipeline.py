@@ -8,6 +8,7 @@ from hashlib import sha256
 from typing import Iterable, Mapping, Sequence
 
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION, HLMResolution, resolve_fixture_candidate
+from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
 from eidos.ingestion.parser import (
     EvidenceSpan,
     IngestedMessage,
@@ -54,6 +55,26 @@ class StoredProjectionResult:
     membership_count: int
     unassigned_count: int
     snapshot: Snapshot
+
+
+@dataclass(frozen=True)
+class StoredPdmSnapshotResult:
+    """A date-range snapshot computed from the existing stored PDM projection."""
+
+    request_id: str
+    item_order: int
+    import_id: str
+    stored_snapshot_id: str
+    replayed: bool
+    snapshot: Snapshot
+
+
+class StoredProjectionUnavailable(LookupError):
+    """The selected request, import, or canonical stored PDM is not active."""
+
+
+class InvalidSnapshotSelection(ValueError):
+    """The requested inclusive local date range cannot form a valid UTC interval."""
 
 
 @dataclass(frozen=True)
@@ -377,6 +398,206 @@ def project_stored_request(
         observation_count=len(projection.observations),
         membership_count=len(projection.memberships),
         unassigned_count=len(projection.unassigned),
+        snapshot=readback,
+    )
+
+
+def _validate_canonical_stored_projection(
+    projection, *, import_source_id: str, import_source_revision: str
+) -> None:
+    expected_time = {
+        "E1": ("known", "2026-01-01T09:00:00Z", "UTC", "2026-01-01T09:00:00Z"),
+        "E2": ("known", "2026-01-01T09:00:00Z", "UTC", "2026-01-01T09:00:00Z"),
+        "E3": ("known", "2026-01-02T09:00:00Z", "UTC", "2026-01-02T09:00:00Z"),
+        "E4": ("known", "2026-01-02T10:00:00Z", "UTC", "2026-01-02T10:00:00Z"),
+        "E5": ("unknown", None, None, None),
+    }
+    observations = {item.evidence_id: item for item in projection.observations}
+    if len(observations) != len(projection.observations) or set(observations) != set(_FIXTURE_EVIDENCE):
+        raise StoredProjectionUnavailable("canonical stored projection is unavailable")
+
+    expected_concepts = {
+        "E1": MUSIC_PREFERENCE,
+        "E2": CAREER_DATA_ENGINEERING,
+        "E3": MUSIC_PREFERENCE,
+        "E5": MUSIC_PREFERENCE,
+    }
+    for evidence_id, (message_id, part_id, start, end, digest) in _FIXTURE_EVIDENCE.items():
+        item = observations[evidence_id]
+        if (
+            item.observation_id != f"pdm-observation:{evidence_id}"
+            or item.observation_version != OBSERVATION_RULE_VERSION
+            or item.observation_type != "direct_user"
+            or item.source_id != import_source_id
+            or item.source_revision != import_source_revision
+            or item.source_message_id != message_id
+            or item.source_message_locator != f"C1/{message_id}"
+            or item.content_part_id != part_id
+            or item.source_role != "user"
+            or item.evidence_start != start
+            or item.evidence_end != end
+            or item.evidence_sha256_utf8 != digest
+            or (
+                item.source_time_state,
+                item.source_time_original,
+                item.source_time_zone,
+                item.source_time_utc,
+            ) != expected_time[evidence_id]
+        ):
+            raise StoredProjectionUnavailable("canonical stored projection is unavailable")
+
+        resolution = item.hlm_resolution
+        if (
+            resolution is None
+            or resolution.resolution_id != f"hlm-resolution:{RESOLVER_VERSION}:{evidence_id}"
+            or resolution.evidence_id != evidence_id
+            or resolution.catalog_version != CATALOG_VERSION
+            or resolution.resolver_version != RESOLVER_VERSION
+            or resolution.confidence is not None
+        ):
+            raise StoredProjectionUnavailable("canonical stored projection is unavailable")
+        if evidence_id == "E4":
+            valid_resolution = (
+                resolution.decision == "abstain"
+                and resolution.concept_id is None
+                and resolution.candidate_ids == ()
+                and resolution.reason_code == "ambiguous"
+            )
+        else:
+            valid_resolution = (
+                resolution.decision == "mapped"
+                and resolution.concept_id == expected_concepts[evidence_id]
+                and resolution.candidate_ids == (expected_concepts[evidence_id],)
+                and resolution.reason_code == "direct_support"
+            )
+        if not valid_resolution:
+            raise StoredProjectionUnavailable("canonical stored projection is unavailable")
+
+    expected_slots = {
+        "E1": "pdm:slot:fixture:preferences:music",
+        "E2": "pdm:slot:fixture:goals_aspirations:career:data-engineering",
+        "E3": "pdm:slot:fixture:preferences:music",
+        "E5": "pdm:slot:fixture:preferences:music",
+    }
+    membership_rows = {
+        (
+            item.observation_id,
+            item.slot_id,
+            item.map_version,
+            item.crosswalk_version,
+            item.reason,
+            float(item.weight),
+        )
+        for item in projection.memberships
+    }
+    expected_memberships = {
+        (
+            f"pdm-observation:{evidence_id}",
+            slot_id,
+            MAP_VERSION,
+            CROSSWALK_VERSION,
+            "fixture_direct_support",
+            1.0,
+        )
+        for evidence_id, slot_id in expected_slots.items()
+    }
+    if (
+        len(membership_rows) != len(projection.memberships)
+        or membership_rows != expected_memberships
+        or {(item.observation_id, item.reason) for item in projection.unassigned}
+        != {("pdm-observation:E4", "ambiguous")}
+        or len(projection.unassigned) != 1
+    ):
+        raise StoredProjectionUnavailable("canonical stored projection is unavailable")
+
+
+def project_stored_pdm_request(
+    repository: PostgresRepository,
+    *,
+    tenant_id: str,
+    request_id: str,
+    item_order: int,
+    start_date: date,
+    end_date: date,
+    timezone_name: str,
+) -> StoredPdmSnapshotResult:
+    """Persist a date-range snapshot from an active canonical stored PDM only.
+
+    This path reads the existing PDM projection and never writes PDM state.
+    """
+    try:
+        start_utc, end_utc = utc_bounds_for_local_dates(start_date, end_date, timezone_name)
+    except (TypeError, ValueError) as error:
+        raise InvalidSnapshotSelection("invalid local date range or IANA timezone") from error
+
+    request = repository.get_request(tenant_id, request_id)
+    if request is None or request["request"]["status"] != "completed":
+        raise StoredProjectionUnavailable("active stored projection was not found")
+    selected_item = next(
+        (item for item in request["items"] if item["item_order"] == item_order), None
+    )
+    if (
+        selected_item is None
+        or selected_item["item_status"] != "accepted"
+        or selected_item["import_id"] is None
+        or selected_item["source_id"] != _FIXTURE_SOURCE_ID
+        or selected_item["source_revision"] != _FIXTURE_SOURCE_REVISION
+        or selected_item["source_sha256"] != _FIXTURE_SOURCE_SHA256
+    ):
+        raise StoredProjectionUnavailable("active stored projection was not found")
+
+    stored_import = repository.get_request_import(tenant_id, request_id, item_order)
+    if stored_import is None:
+        raise StoredProjectionUnavailable("active stored projection was not found")
+    imported = stored_import["import"]
+    if (
+        imported["status"] != "accepted"
+        or imported["source_kind"] != _FIXTURE_SOURCE_KIND
+        or imported["import_id"] != selected_item["import_id"]
+        or imported["source_id"] != selected_item["source_id"]
+        or imported["source_revision"] != selected_item["source_revision"]
+        or imported["source_sha256"] != selected_item["source_sha256"]
+    ):
+        raise StoredProjectionUnavailable("active stored projection was not found")
+
+    projection = repository.get_pdm_projection(tenant_id, imported["import_id"])
+    if projection is None:
+        raise StoredProjectionUnavailable("active stored projection was not found")
+    _validate_canonical_stored_projection(
+        projection,
+        import_source_id=imported["source_id"],
+        import_source_revision=imported["source_revision"],
+    )
+    snapshot = aggregate_fixture(
+        projection.observations,
+        projection.memberships,
+        projection.unassigned,
+        selection_version=_SELECTION_VERSION,
+        start_utc=start_utc,
+        end_utc=end_utc,
+        timezone_name=timezone_name,
+    )
+    try:
+        saved = repository.persist_moonphase_snapshot(
+            tenant_id, snapshot, [(request_id, item_order)]
+        )
+    except ValueError as error:
+        # The request/source may have been deleted after the PDM read completed.
+        raise StoredProjectionUnavailable("active stored projection was not found") from error
+
+    readback = repository.get_moonphase_snapshot(
+        tenant_id, saved.stored_snapshot_id, request_id, item_order
+    )
+    if readback is None:
+        raise StoredProjectionUnavailable("active stored projection was not found")
+    if readback != snapshot:
+        raise RuntimeError("persisted snapshot failed active readback")
+    return StoredPdmSnapshotResult(
+        request_id=request_id,
+        item_order=item_order,
+        import_id=str(selected_item["import_id"]),
+        stored_snapshot_id=saved.stored_snapshot_id,
+        replayed=saved.replayed,
         snapshot=readback,
     )
 

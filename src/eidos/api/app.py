@@ -13,7 +13,14 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 
 from eidos.api.auth import Principal, current_principal, load_principals
+from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
 from eidos.api.schemas import CellEvidenceResponse, CellSummary, EvidenceSpanResponse, SnapshotSummary
+from eidos.moonphase import Snapshot
+from eidos.pipeline import (
+    InvalidSnapshotSelection,
+    StoredProjectionUnavailable,
+    project_stored_pdm_request,
+)
 from eidos.storage import PostgresRepository
 
 
@@ -32,6 +39,36 @@ class _OptionalStaticFiles(StaticFiles):
 
 def _repository(request: Request) -> PostgresRepository:
     return request.app.state.repository
+
+
+def _snapshot_summary(stored_snapshot_id: str, snapshot: Snapshot) -> SnapshotSummary:
+    return SnapshotSummary(
+        stored_snapshot_id=stored_snapshot_id,
+        snapshot_id=snapshot.snapshot_id,
+        status=snapshot.status,
+        selection_version=snapshot.selection_version,
+        map_version=snapshot.map_version,
+        crosswalk_version=snapshot.crosswalk_version,
+        formula_version=snapshot.formula_version,
+        geometry_version=snapshot.geometry_version,
+        observation_rule_versions=snapshot.observation_rule_versions,
+        start_utc=snapshot.start_utc,
+        end_utc=snapshot.end_utc,
+        timezone_name=snapshot.timezone_name,
+        active_cell_count=snapshot.active_cell_count,
+        unknown_time_observation_count=snapshot.unknown_time_observation_count,
+        unassigned_count=snapshot.unassigned_count,
+        cell_states=tuple(
+            CellSummary(
+                slot_id=cell.slot_id,
+                coordinates=cell.coordinates,
+                frequency=cell.frequency,
+                brightness=cell.brightness,
+                observation_count=cell.observation_count,
+            )
+            for cell in snapshot.cell_states
+        ),
+    )
 
 
 def create_app() -> FastAPI:
@@ -77,32 +114,35 @@ def create_app() -> FastAPI:
         )
         if snapshot is None:
             raise HTTPException(404, "snapshot not found")
-        return SnapshotSummary(
-            stored_snapshot_id=stored_snapshot_id,
-            snapshot_id=snapshot.snapshot_id,
-            status=snapshot.status,
-            selection_version=snapshot.selection_version,
-            map_version=snapshot.map_version,
-            crosswalk_version=snapshot.crosswalk_version,
-            formula_version=snapshot.formula_version,
-            geometry_version=snapshot.geometry_version,
-            observation_rule_versions=snapshot.observation_rule_versions,
-            start_utc=snapshot.start_utc,
-            end_utc=snapshot.end_utc,
-            timezone_name=snapshot.timezone_name,
-            active_cell_count=snapshot.active_cell_count,
-            unknown_time_observation_count=snapshot.unknown_time_observation_count,
-            unassigned_count=snapshot.unassigned_count,
-            cell_states=tuple(
-                CellSummary(
-                    slot_id=cell.slot_id,
-                    coordinates=cell.coordinates,
-                    frequency=cell.frequency,
-                    brightness=cell.brightness,
-                    observation_count=cell.observation_count,
-                )
-                for cell in snapshot.cell_states
-            ),
+        return _snapshot_summary(stored_snapshot_id, snapshot)
+
+    @app.post(
+        "/v1/snapshots/project",
+        response_model=SnapshotProjectResponse,
+    )
+    def project_snapshot(
+        payload: SnapshotProjectRequest,
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> SnapshotProjectResponse:
+        try:
+            result = project_stored_pdm_request(
+                repository,
+                tenant_id=principal.tenant_id,
+                request_id=payload.request_id,
+                item_order=payload.item_order,
+                start_date=payload.start_date,
+                end_date=payload.end_date,
+                timezone_name=payload.timezone_name,
+            )
+        except InvalidSnapshotSelection as error:
+            raise HTTPException(422, "invalid local date range or IANA timezone") from error
+        except StoredProjectionUnavailable as error:
+            raise HTTPException(404, "stored projection not found") from error
+        return SnapshotProjectResponse(
+            stored_snapshot_id=result.stored_snapshot_id,
+            replayed=result.replayed,
+            summary=_snapshot_summary(result.stored_snapshot_id, result.snapshot),
         )
 
     @app.get(
