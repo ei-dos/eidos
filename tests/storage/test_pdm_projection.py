@@ -128,6 +128,15 @@ def test_fixture_projection_roundtrip_replay_and_lineage(repo, engine) -> None:
             "FROM eidos_pdm_observations WHERE tenant_id=:tenant ORDER BY source_message_id"
         ), {"tenant": tenant}).mappings().all()
         assert len(rows) == 5
+        same_text_messages = connection.execute(text(
+            "SELECT source_message_id,evidence_start,evidence_end,evidence_sha256_utf8,observation_row_id "
+            "FROM eidos_pdm_observations WHERE tenant_id=:tenant AND source_message_id IN ('M2','M4') "
+            "ORDER BY source_message_id"
+        ), {"tenant": tenant}).mappings().all()
+        assert len(same_text_messages) == 2
+        assert [row["source_message_id"] for row in same_text_messages] == ["M2", "M4"]
+        assert same_text_messages[0]["evidence_sha256_utf8"] == same_text_messages[1]["evidence_sha256_utf8"]
+        assert same_text_messages[0]["observation_row_id"] != same_text_messages[1]["observation_row_id"]
         assert all(row["source_role"] == "user" and row["evidence_sha256_utf8"] for row in rows)
         assert all("text" not in column for column in rows[0].keys())
         assert sum(row["source_time_state"] == "unknown" for row in rows) >= 1
@@ -194,6 +203,72 @@ def test_shared_observation_survives_one_intent_delete_then_last_reference_purge
         ), {"tenant": tenant}).scalar_one() == 0
 
 
+def test_same_text_under_distinct_source_message_ids_never_cross_merges(repo, engine) -> None:
+    tenant = _tenant()
+    first_payload = _fixture_bytes()
+    second = json.loads(first_payload)
+    second["source"]["source_id"] = "synthetic:second-source"
+    second["source"]["revision"] = "2"
+    second["conversation_id"] = "C2"
+    message_ids = {}
+    for message in second["messages"]:
+        old_id = message["source_message_id"]
+        new_id = f"B-{old_id}"
+        message_ids[old_id] = new_id
+        message["source_message_id"] = new_id
+        message["locator"] = message["locator"].replace(old_id, new_id)
+        for part in message["content_parts"]:
+            part["content_part_id"] = part["content_part_id"].replace(old_id, new_id)
+    for span in second["evidence_spans"]:
+        old_id = span["source_message_id"]
+        span["source_message_id"] = message_ids[old_id]
+        span["content_part_id"] = span["content_part_id"].replace(old_id, message_ids[old_id])
+    second_payload = json.dumps(second, ensure_ascii=False, separators=(",", ":")).encode()
+
+    imports = []
+    for request_id, payload, intent in (
+        (f"message-id-a-{uuid4()}", first_payload, "purpose-a"),
+        (f"message-id-b-{uuid4()}", second_payload, "purpose-b"),
+    ):
+        repo.prepare_request(tenant, request_id, [payload], import_intents=[intent])
+        assert repo.process_request(tenant, request_id, [payload], import_intents=[intent]).status == "completed"
+        imported = repo.get_request_import(tenant, request_id, 0)
+        assert imported is not None
+        import_id = imported["import"]["import_id"]
+        imports.append(import_id)
+        repo.persist_pdm_projection(tenant, import_id, _projection(payload),
+                                    map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION)
+
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_pdm_observations WHERE tenant_id=:tenant"
+        ), {"tenant": tenant}).scalar_one() == 10
+        assert connection.execute(text(
+            "SELECT count(DISTINCT observation_row_id) FROM eidos_pdm_import_observation_refs WHERE tenant_id=:tenant"
+        ), {"tenant": tenant}).scalar_one() == 10
+
+
+def test_missing_source_message_id_is_quarantined_before_pdm_can_merge(repo, engine) -> None:
+    tenant = _tenant()
+    payload = json.loads(_fixture_bytes())
+    del payload["messages"][1]["source_message_id"]
+    invalid_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    request_id = f"missing-message-id-{uuid4()}"
+    repo.prepare_request(tenant, request_id, [invalid_bytes])
+    outcome = repo.process_request(tenant, request_id, [invalid_bytes])
+    assert outcome.status == "quarantined"
+    assert repo.get_request(tenant, request_id)["items"][0]["item_status"] == "quarantined"
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_pdm_observations WHERE tenant_id=:tenant"
+        ), {"tenant": tenant}).scalar_one() == 0
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_pdm_import_observation_refs WHERE tenant_id=:tenant"
+        ), {"tenant": tenant}).scalar_one() == 0
+
+
 def test_source_delete_revokes_all_intent_aliases_and_purges_projection(repo, engine) -> None:
     tenant = _tenant()
     payload = _fixture_bytes()
@@ -250,7 +325,7 @@ def test_migration_checksum_and_projection_tables_are_current(engine) -> None:
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     assert manifest[migration.name] == hashlib.sha256(migration.read_bytes()).hexdigest()
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0006_active_selection"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0007_import_job_outbox"
         tables = set(connection.execute(text(
             "SELECT tablename FROM pg_tables WHERE schemaname=current_schema()"
         )).scalars())

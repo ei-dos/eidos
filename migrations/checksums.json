@@ -4,5 +4,6 @@
   "0003_m3_import_lifecycle.py": "14cded53d285ce4b295483f9f9777fdf9f12a5e03fc0e3174b009e1019b88337",
   "0004_pdm_projection.py": "d572bc1e60a4f4264c18355975969e4bd41d7f23ded25213e8b7b00109d57605",
   "0005_moonphase_snapshots.py": "5cc1aec5d304e5ac82e6608cd7688c5ad5b416c1001a5191dba2017c95c4a42c",
-  "0006_active_selection.py": "19f4d04a806c43aa46ef33043eb0dc004d8c0551cecf8fd5c4579d70690f6cfd"
+  "0006_active_selection.py": "19f4d04a806c43aa46ef33043eb0dc004d8c0551cecf8fd5c4579d70690f6cfd",
+  "0007_import_job_outbox.py": "b1a23e5a104c70d7fc375821f3e91318ace3fc8f5c25acbef6501b82eb2610d8"
 }

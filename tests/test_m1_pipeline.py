@@ -312,6 +312,20 @@ def test_python_module_lifecycle_and_request_scoped_evidence(database_url: str, 
     assert prepared["status"] == "received"
     completed = _run_entrypoint(database_url, tenant_id, input_path, action="process", request_id=request_id)
     assert completed["status"] == "completed"
+    replayed = _run_entrypoint(database_url, tenant_id, input_path, action="process", request_id=request_id)
+    assert replayed["status"] == "completed" and replayed["replayed"] is True
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant_id})
+            assert connection.execute(text(
+                "SELECT count(*) FROM eidos_import_jobs WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).scalar_one() == 1
+            assert connection.execute(text(
+                "SELECT count(*) FROM eidos_import_outbox WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).scalar_one() == 1
+    finally:
+        engine.dispose()
     evidence = _run_entrypoint(database_url, tenant_id, action="read", request_id=request_id, item_order=0)
     assert len(evidence["evidence"]) == 5
     assert all(row["source_role"] == "user" for row in evidence["evidence"])

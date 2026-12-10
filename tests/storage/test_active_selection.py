@@ -321,10 +321,10 @@ def test_selection_and_request_delete_race_leaves_no_deleted_alias(repo):
 
 
 def test_migration_head_and_checksum(engine):
-    migration = ROOT / "migrations/versions/0006_active_selection.py"
+    migration = ROOT / "migrations/versions/0007_import_job_outbox.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0006_active_selection"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0007_import_job_outbox"
         assert connection.execute(text(
-            "SELECT sha256 FROM eidos_migration_checksums WHERE revision='0006_active_selection'"
+            "SELECT sha256 FROM eidos_migration_checksums WHERE revision='0007_import_job_outbox'"
         )).scalar_one() == manifest[migration.name] == hashlib.sha256(migration.read_bytes()).hexdigest()

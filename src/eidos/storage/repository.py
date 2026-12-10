@@ -54,6 +54,22 @@ class RequestResult:
 
 
 @dataclass(frozen=True)
+class ImportJobClaim:
+    request_id: str
+    fingerprint: str
+    state: str
+    lease_token: UUID | None = None
+    lease_expires_at: datetime | None = None
+    outcome_status: str | None = None
+    result_ids: tuple[dict[str, Any], ...] = ()
+    event_id: UUID | None = None
+
+
+class ImportJobBusyError(RuntimeError):
+    """Raised when another process owns a live import lease."""
+
+
+@dataclass(frozen=True)
 class PdmPersistenceResult:
     observation_count: int
     membership_count: int
@@ -406,73 +422,242 @@ class PostgresRepository:
                 })
             return RequestResult(request_id, fingerprint, "received", False)
 
-    def process_request(self, tenant_id: str, request_id: str, payloads: Sequence[bytes], *,
-                        import_intents: Sequence[str] | None = None) -> RequestResult:
-        """Atomically persist a received request after verifying its exact fingerprint."""
+    def claim_import_job(self, tenant_id: str, request_id: str, payloads: Sequence[bytes], *,
+                         import_intents: Sequence[str] | None = None,
+                         lease_seconds: int = 60) -> ImportJobClaim:
+        """Commit a bounded DB-clock lease without writing import outcomes."""
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 300:
+            raise ValueError("lease_seconds must be between 1 and 300")
         items = _prepare_items(payloads, import_intents)
-        fingerprint = _request_fingerprint(items)
+        return self._claim_import_job(tenant_id, request_id, items, _request_fingerprint(items), lease_seconds)
+
+    def _claim_import_job(self, tenant_id: str, request_id: str, items: Sequence[_RequestItem],
+                          fingerprint: str, lease_seconds: int) -> ImportJobClaim:
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
-            snapshot = connection.execute(text(
-                "SELECT source_id,source_revision FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request "
-                "ORDER BY source_id,source_revision,item_order"
-            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
-            _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in snapshot])
+            _lock_identities(connection, [(tenant_id, item.source_id, item.source_revision) for item in items])
             request = connection.execute(text(
                 "SELECT fingerprint,status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
             ), {"tenant": tenant_id, "request": request_id}).mappings().first()
             if request is None:
                 raise ValueError("unknown request_id")
-            if request["status"] in {"deleted", "cancelled", "source_deleted"}:
-                raise ValueError("request is terminal or tombstoned")
             if request["fingerprint"] != fingerprint:
                 raise ValueError("request payload does not match prepared fingerprint")
+            if request["status"] in {"deleted", "cancelled", "source_deleted"}:
+                raise ValueError("request is terminal or tombstoned")
+            job = connection.execute(text(
+                "SELECT fingerprint,state,lease_token,lease_expires_at,outcome_status,result_ids "
+                "FROM eidos_import_jobs WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if job is None:
+                if request["status"] in {"completed", "completed_with_errors", "quarantined"}:
+                    # Requests finalized before migration 0007 remain replayable;
+                    # do not synthesize a lease or event for historical work.
+                    old_results = connection.execute(text(
+                        "SELECT item_order,import_id,quarantine_record_id FROM eidos_import_request_items "
+                        "WHERE tenant_id=:tenant AND request_id=:request ORDER BY item_order"
+                    ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+                    result_ids = tuple(
+                        {"item_order": row["item_order"], **(
+                            {"import_id": str(row["import_id"])} if row["import_id"] else
+                            {"quarantine_record_id": str(row["quarantine_record_id"])}
+                        )} for row in old_results
+                    )
+                    return ImportJobClaim(request_id, fingerprint, request["status"],
+                                          outcome_status=request["status"], result_ids=result_ids)
+                attempt = 1
+                connection.execute(text(
+                    "INSERT INTO eidos_import_jobs (tenant_id,request_id,fingerprint,state,lease_token,lease_expires_at,attempt) "
+                    "VALUES (:tenant,:request,:fingerprint,'claimed',:token,clock_timestamp()+make_interval(secs=>:seconds),:attempt)"
+                ), {"tenant": tenant_id, "request": request_id, "fingerprint": fingerprint,
+                    "token": (token := uuid4()), "seconds": lease_seconds, "attempt": attempt})
+            else:
+                if job["fingerprint"] != fingerprint:
+                    raise ValueError("request_id is already bound to a different fingerprint")
+                if job["state"] != "claimed":
+                    event_id = connection.execute(text(
+                        "SELECT event_id FROM eidos_import_outbox WHERE tenant_id=:tenant AND request_id=:request"
+                    ), {"tenant": tenant_id, "request": request_id}).scalar_one_or_none()
+                    return ImportJobClaim(
+                        request_id, fingerprint, job["state"], outcome_status=job["outcome_status"],
+                        result_ids=tuple(job["result_ids"] or ()), event_id=event_id,
+                    )
+                live = connection.execute(text(
+                    "SELECT lease_expires_at > clock_timestamp() FROM eidos_import_jobs "
+                    "WHERE tenant_id=:tenant AND request_id=:request"
+                ), {"tenant": tenant_id, "request": request_id}).scalar_one()
+                if live:
+                    return ImportJobClaim(request_id, fingerprint, "busy")
+                token = uuid4()
+                connection.execute(text(
+                    "UPDATE eidos_import_jobs SET lease_token=:token,"
+                    "lease_expires_at=clock_timestamp()+make_interval(secs=>:seconds),attempt=attempt+1,updated_at=clock_timestamp() "
+                    "WHERE tenant_id=:tenant AND request_id=:request"
+                ), {"tenant": tenant_id, "request": request_id, "token": token, "seconds": lease_seconds})
+            expires = connection.execute(text(
+                "SELECT lease_expires_at FROM eidos_import_jobs WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).scalar_one()
+            return ImportJobClaim(request_id, fingerprint, "claimed", token, expires)
+
+    def finalize_import_job(self, tenant_id: str, request_id: str, payloads: Sequence[bytes],
+                            lease_token: UUID, *, import_intents: Sequence[str] | None = None) -> RequestResult:
+        """Finalize only the exact payload whose durable lease token is still live."""
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        items = _prepare_items(payloads, import_intents)
+        fingerprint = _request_fingerprint(items)
+        return self._finalize_import_job(tenant_id, request_id, items, fingerprint, lease_token)
+
+    def _finalize_import_job(self, tenant_id: str, request_id: str, items: Sequence[_RequestItem],
+                             fingerprint: str, lease_token: UUID) -> RequestResult:
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            _lock_identities(connection, [(tenant_id, item.source_id, item.source_revision) for item in items])
+            request = connection.execute(text(
+                "SELECT fingerprint,status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if request is None:
+                raise ValueError("unknown request_id")
+            job = connection.execute(text(
+                "SELECT fingerprint,state,lease_token,lease_expires_at FROM eidos_import_jobs "
+                "WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if request["fingerprint"] != fingerprint or (job is not None and job["fingerprint"] != fingerprint):
+                raise ValueError("request payload does not match prepared fingerprint")
+            if (request["status"] in {"deleted", "cancelled", "source_deleted"}
+                    or job is None or job["state"] != "claimed"
+                    or job["lease_token"] != lease_token):
+                raise ValueError("import lease is stale or request is terminal")
+            live = connection.execute(text(
+                "SELECT lease_expires_at > clock_timestamp() FROM eidos_import_jobs "
+                "WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).scalar_one()
+            if not live:
+                raise ValueError("import lease expired")
             if request["status"] != "received":
-                return RequestResult(request_id, fingerprint, request["status"], True)
-            accepted_count = 0
-            quarantined_count = 0
+                raise ValueError("request is terminal")
+            accepted_count = quarantined_count = 0
+            result_ids: list[dict[str, Any]] = []
+            reason_codes: set[str] = set()
             for item in items:
                 if item.conversation is not None:
                     result = self._import_conversation(connection, tenant_id, item.conversation)
                     connection.execute(text(
                         "UPDATE eidos_import_request_items SET import_id=:import_id WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                     ), {"import_id": result.import_id, "tenant": tenant_id, "request": request_id, "order": item.item_order})
+                    result_ids.append({"item_order": item.item_order, "import_id": str(result.import_id)})
                     if result.status == "accepted":
                         accepted_count += 1
                     else:
                         quarantined_count += 1
+                        reason_codes.add("identity_conflict")
                 else:
                     assert item.quarantine is not None
                     self._observe_identity_digest(connection, tenant_id, item.source_id,
                                                   item.source_revision, item.source_sha256)
                     result = self._record_quarantine(connection, tenant_id, item.quarantine)
                     quarantined_count += 1
+                    reason_codes.add("parser_quarantine")
+                    result_ids.append({"item_order": item.item_order, "quarantine_record_id": str(result.record_id)})
                     connection.execute(text(
                         "UPDATE eidos_import_request_items SET quarantine_record_id=:record_id WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                     ), {"record_id": result.record_id, "tenant": tenant_id, "request": request_id, "order": item.item_order})
-            status = (
-                "completed_with_errors" if accepted_count and quarantined_count
-                else "completed" if accepted_count
-                else "quarantined"
-            )
+            status = ("completed_with_errors" if accepted_count and quarantined_count
+                      else "completed" if accepted_count else "quarantined")
+            reason_code = "identity_conflict" if "identity_conflict" in reason_codes else (
+                "parser_quarantine" if reason_codes else None)
             connection.execute(text(
-                "UPDATE eidos_import_requests SET status=:status,updated_at=now() WHERE tenant_id=:tenant AND request_id=:request"
+                "UPDATE eidos_import_requests SET status=:status,updated_at=clock_timestamp() "
+                "WHERE tenant_id=:tenant AND request_id=:request"
             ), {"status": status, "tenant": tenant_id, "request": request_id})
+            connection.execute(text(
+                "UPDATE eidos_import_jobs SET state=:status,lease_token=NULL,lease_expires_at=NULL,"
+                "outcome_status=:status,result_ids=:result_ids,reason_code=:reason,updated_at=clock_timestamp() "
+                "WHERE tenant_id=:tenant AND request_id=:request"
+            ).bindparams(bindparam("result_ids", type_=JSON)), {
+                "status": status, "result_ids": result_ids, "reason": reason_code,
+                "tenant": tenant_id, "request": request_id,
+            })
+            event_id = uuid4()
+            connection.execute(text(
+                "INSERT INTO eidos_import_outbox (tenant_id,event_id,request_id,state,outcome_status,result_ids,reason_code) "
+                "VALUES (:tenant,:event,:request,'pending',:status,:result_ids,:reason)"
+            ).bindparams(bindparam("result_ids", type_=JSON)), {
+                "tenant": tenant_id, "event": event_id, "request": request_id,
+                "status": status, "result_ids": result_ids, "reason": reason_code,
+            })
             return RequestResult(request_id, fingerprint, status, False)
+
+    def process_request(self, tenant_id: str, request_id: str, payloads: Sequence[bytes], *,
+                        import_intents: Sequence[str] | None = None) -> RequestResult:
+        """Synchronously claim and finalize one durable tenant-scoped import job."""
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        items = _prepare_items(payloads, import_intents)
+        fingerprint = _request_fingerprint(items)
+        claim = self._claim_import_job(tenant_id, request_id, items, fingerprint, 60)
+        if claim.state == "busy":
+            raise ImportJobBusyError("import request has a live worker lease")
+        if claim.state != "claimed":
+            return RequestResult(request_id, fingerprint, claim.outcome_status or claim.state, True)
+        assert claim.lease_token is not None
+        return self._finalize_import_job(tenant_id, request_id, items, fingerprint, claim.lease_token)
+
+    def pending_import_events(self, tenant_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        tenant_id = _required_tenant(tenant_id)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            return [dict(row) for row in connection.execute(text(
+                "SELECT event_id,request_id,outcome_status,result_ids,reason_code,created_at "
+                "FROM eidos_import_outbox WHERE tenant_id=:tenant AND state='pending' "
+                "ORDER BY created_at,event_id LIMIT :limit"
+            ), {"tenant": tenant_id, "limit": limit}).mappings()]
+
+    def ack_import_event(self, tenant_id: str, event_id: UUID) -> bool:
+        tenant_id = _required_tenant(tenant_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            row = connection.execute(text(
+                "SELECT state FROM eidos_import_outbox WHERE tenant_id=:tenant AND event_id=:event FOR UPDATE"
+            ), {"tenant": tenant_id, "event": event_id}).mappings().first()
+            if row is None or row["state"] == "revoked":
+                return False
+            if row["state"] == "acked":
+                return True
+            connection.execute(text(
+                "UPDATE eidos_import_outbox SET state='acked',acked_at=clock_timestamp() "
+                "WHERE tenant_id=:tenant AND event_id=:event"
+            ), {"tenant": tenant_id, "event": event_id})
+            return True
 
     def cancel_request(self, tenant_id: str, request_id: str) -> bool:
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request ORDER BY source_id,source_revision"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in identities])
             row = connection.execute(text(
                 "SELECT status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
             ), {"tenant": tenant_id, "request": request_id}).mappings().first()
             if row is None or row["status"] != "received":
                 return False
+            job = connection.execute(text(
+                "SELECT state FROM eidos_import_jobs WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if job and job["state"] != "claimed":
+                return False
             connection.execute(text(
                 "UPDATE eidos_import_requests SET status='cancelled',updated_at=now() WHERE tenant_id=:tenant AND request_id=:request"
             ), {"tenant": tenant_id, "request": request_id})
+            if job:
+                connection.execute(text(
+                    "UPDATE eidos_import_jobs SET state='cancelled',lease_token=NULL,lease_expires_at=NULL,"
+                    "updated_at=clock_timestamp() WHERE tenant_id=:tenant AND request_id=:request"
+                ), {"tenant": tenant_id, "request": request_id})
             return True
 
     def delete_request(self, tenant_id: str, request_id: str) -> bool:
@@ -488,6 +673,14 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "request": request_id}).mappings().first()
             if request is None or request["status"] in {"deleted", "source_deleted"}:
                 return False
+            job = connection.execute(text(
+                "SELECT state FROM eidos_import_jobs WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if job and job["state"] == "claimed":
+                connection.execute(text(
+                    "UPDATE eidos_import_jobs SET state='cancelled',lease_token=NULL,lease_expires_at=NULL,"
+                    "updated_at=clock_timestamp() WHERE tenant_id=:tenant AND request_id=:request"
+                ), {"tenant": tenant_id, "request": request_id})
             candidate_rows = connection.execute(text(
                 "SELECT item_order,source_id,source_revision,import_id,quarantine_record_id FROM eidos_import_request_items "
                 "WHERE tenant_id=:tenant AND request_id=:request ORDER BY item_order"
@@ -526,6 +719,9 @@ class PostgresRepository:
                 self._clear_empty_fence(connection, tenant_id, source_id, revision)
             connection.execute(text(
                 "DELETE FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id})
+            connection.execute(text(
+                "UPDATE eidos_import_outbox SET state='revoked' WHERE tenant_id=:tenant AND request_id=:request AND state='pending'"
             ), {"tenant": tenant_id, "request": request_id})
             return True
 
@@ -566,6 +762,13 @@ class PostgresRepository:
                 connection.execute(text(
                     "SELECT request_id FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=ANY(:ids) ORDER BY request_id FOR UPDATE"
                 ), {"tenant": tenant_id, "ids": request_ids}).all()
+                connection.execute(text(
+                    "SELECT request_id FROM eidos_import_jobs WHERE tenant_id=:tenant AND request_id=ANY(:ids) ORDER BY request_id FOR UPDATE"
+                ), {"tenant": tenant_id, "ids": request_ids}).all()
+                connection.execute(text(
+                    "UPDATE eidos_import_jobs SET state='cancelled',lease_token=NULL,lease_expires_at=NULL,"
+                    "updated_at=clock_timestamp() WHERE tenant_id=:tenant AND request_id=ANY(:ids) AND state='claimed'"
+                ), {"tenant": tenant_id, "ids": request_ids})
                 self._lock_import_and_quarantine_rows(connection, tenant_id, refs)
                 connection.execute(text(
                     "SELECT request_id,item_order FROM eidos_import_request_items "
@@ -578,6 +781,10 @@ class PostgresRepository:
                 # A revoked multi-item request loses every read/reference handle.
                 connection.execute(text(
                     "DELETE FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=ANY(:ids)"
+                ), {"tenant": tenant_id, "ids": request_ids})
+                connection.execute(text(
+                    "UPDATE eidos_import_outbox SET state='revoked' WHERE tenant_id=:tenant "
+                    "AND request_id=ANY(:ids) AND state='pending'"
                 ), {"tenant": tenant_id, "ids": request_ids})
                 for ref in refs:
                     if ref["import_id"]:
