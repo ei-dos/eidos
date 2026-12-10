@@ -56,3 +56,31 @@ class CellEvidenceResponse(BaseModel):
 
     status: Literal["observed", "unobserved"]
     evidence: tuple[EvidenceSpanResponse, ...]
+
+
+class EvidenceSearchSpanResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    evidence_id: str
+    observation_id: str
+    source_id: str
+    source_revision: str
+    source_message_id: str
+    source_role: Literal["user"]
+    content_part_id: str
+    start_offset: int
+    end_offset: int
+    text_sha256: str
+    exact_text: str
+    source_time_state: Literal["known", "unknown"]
+    source_time_utc: datetime | None
+
+
+class EvidenceSearchResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    decision: Literal["supported", "abstain"]
+    claim: str | None
+    evidence: tuple[EvidenceSearchSpanResponse, ...]
+    unknown_time_evidence: tuple[EvidenceSearchSpanResponse, ...]
+    reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None

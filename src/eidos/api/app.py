@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import datetime
 import os
 from pathlib import Path as FilePath
 
@@ -14,8 +15,16 @@ from starlette.staticfiles import StaticFiles
 
 from eidos.api.auth import Principal, current_principal, load_principals
 from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
-from eidos.api.schemas import CellEvidenceResponse, CellSummary, EvidenceSpanResponse, SnapshotSummary
+from eidos.api.schemas import (
+    CellEvidenceResponse,
+    CellSummary,
+    EvidenceSearchResponse,
+    EvidenceSearchSpanResponse,
+    EvidenceSpanResponse,
+    SnapshotSummary,
+)
 from eidos.moonphase import Snapshot
+from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
 from eidos.pipeline import (
     InvalidSnapshotSelection,
     StoredProjectionUnavailable,
@@ -169,6 +178,53 @@ def create_app() -> FastAPI:
         return CellEvidenceResponse(
             status="observed" if evidence else "unobserved",
             evidence=tuple(EvidenceSpanResponse(**item) for item in evidence),
+        )
+
+    @app.get(
+        "/v1/evidence/music-preference",
+        response_model=EvidenceSearchResponse,
+    )
+    def search_music_preference(
+        request_id: str = Query(min_length=1, max_length=256),
+        item_order: int = Query(ge=0),
+        source_id: str = Query(min_length=1, max_length=256),
+        source_revision: str = Query(min_length=1, max_length=128),
+        source_sha256: str = Query(pattern=r"^[0-9a-f]{64}$"),
+        start_utc: datetime | None = Query(default=None),
+        end_utc: datetime | None = Query(default=None),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> EvidenceSearchResponse:
+        if (start_utc is None) != (end_utc is None):
+            raise HTTPException(422, "invalid UTC bounds")
+        if start_utc is not None and (
+            start_utc.utcoffset() is None
+            or end_utc is None
+            or end_utc.utcoffset() is None
+            or end_utc <= start_utc
+        ):
+            raise HTTPException(422, "invalid UTC bounds")
+        result = repository.search_music_preference_evidence(
+            principal.tenant_id,
+            request_id,
+            item_order,
+            source_id=source_id,
+            source_revision=source_revision,
+            source_sha256=source_sha256,
+            slot_id=MUSIC_PREFERENCE_SLOT,
+            start_utc=start_utc,
+            end_utc=end_utc,
+        )
+        if result is None:
+            raise HTTPException(404, "evidence search source not found")
+        return EvidenceSearchResponse(
+            decision=result.decision,
+            claim=result.claim,
+            evidence=tuple(EvidenceSearchSpanResponse(**span) for span in result.evidence),
+            unknown_time_evidence=tuple(
+                EvidenceSearchSpanResponse(**span) for span in result.unknown_time_evidence
+            ),
+            reason=result.reason,
         )
 
     app.mount(
