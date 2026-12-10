@@ -12,7 +12,6 @@ from urllib.request import urlopen
 import pytest
 import uvicorn
 from starlette.routing import Mount
-from starlette.staticfiles import StaticFiles
 
 
 @pytest.fixture
@@ -38,7 +37,6 @@ def loopback_ui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     missing_directory = tmp_path / "missing-build"
     ui_mount.app.directory = missing_directory
     ui_mount.app.all_directories = [str(missing_directory)]
-    synthetic_static_app = StaticFiles(directory=asset_directory, html=True)
 
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -56,7 +54,14 @@ def loopback_ui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             time.sleep(0.02)
         if not server.started:
             raise RuntimeError("Loopback Uvicorn did not start")
-        yield f"http://127.0.0.1:{port}", token, index, ui_mount, synthetic_static_app
+        yield (
+            f"http://127.0.0.1:{port}",
+            token,
+            index,
+            ui_mount,
+            previous_static_app,
+            asset_directory,
+        )
     finally:
         server.should_exit = True
         thread.join(timeout=5)
@@ -81,13 +86,22 @@ def _get(base_url: str, path: str) -> tuple[int, dict[str, str], bytes]:
 
 
 def test_same_origin_ui_assets_are_safe_and_no_store(loopback_ui) -> None:
-    base_url, token, expected_asset, ui_mount, synthetic_static_app = loopback_ui
+    (
+        base_url,
+        token,
+        expected_asset,
+        ui_mount,
+        production_static_app,
+        asset_directory,
+    ) = loopback_ui
 
     status, headers, _ = _get(base_url, "/ui/")
     assert status == 404
     assert headers["cache-control"] == "no-store"
 
-    ui_mount.app = synthetic_static_app
+    assert ui_mount.app is production_static_app
+    production_static_app.directory = asset_directory
+    production_static_app.all_directories = [str(asset_directory)]
 
     status, headers, body = _get(base_url, "/ui/")
     assert status == 200
