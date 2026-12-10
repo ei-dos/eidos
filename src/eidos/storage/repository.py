@@ -14,6 +14,7 @@ from sqlalchemy import JSON, Engine, bindparam, create_engine, text
 
 from eidos.hlm import HLMResolution
 from eidos.moonphase import CellState, Snapshot
+from eidos.moonphase.domain import SLOT_COORDINATES
 from eidos.ingestion.parser import CONTRACT_VERSION, PARSER_VERSION, IngestedConversation, QuarantineRecord, parse_documents
 from eidos.pdm import Membership, Observation, Unassigned, validate_memberships
 from eidos.pdm.crosswalk import CrosswalkProjection
@@ -903,6 +904,189 @@ class PostgresRepository:
                 observation_rule_versions=tuple(row["observation_rule_versions"]), cell_states=tuple(cells),
                 unassigned=items, unknown_time_observation_count=row["unknown_time_observation_count"],
             )
+
+    def get_snapshot_cell_evidence(
+        self,
+        tenant_id: str,
+        stored_snapshot_id: str,
+        request_id: str,
+        item_order: int,
+        slot_id: str,
+    ) -> list[dict[str, Any]] | None:
+        """Read one active cell's exact user evidence under the source locks.
+
+        ``None`` means the snapshot alias, request item, or slot is unavailable;
+        an empty list means the valid slot is unobserved for this alias.
+        """
+        tenant_id = _required_tenant(tenant_id)
+        if not isinstance(stored_snapshot_id, str) or not stored_snapshot_id:
+            raise ValueError("stored_snapshot_id must be a non-empty string")
+        request_id = _required_request_id(request_id)
+        if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
+            raise ValueError("item_order must be a non-negative integer")
+        if slot_id not in SLOT_COORDINATES:
+            return None
+
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            refs = connection.execute(text(
+                "SELECT request_id,item_order,import_id FROM eidos_moonphase_selection_refs "
+                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY request_id,item_order"
+            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().all()
+            ref_keys = {(row["request_id"], row["item_order"]) for row in refs}
+            selected_key = (request_id, item_order)
+            if not refs or selected_key not in ref_keys:
+                return None
+
+            request_ids = sorted({row["request_id"] for row in refs})
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
+            ), {"tenant": tenant_id, "requests": request_ids}).mappings().all()
+            _lock_identities(connection, [
+                (tenant_id, row["source_id"], row["source_revision"]) for row in identities
+            ])
+
+            active_import_ids: list[UUID] = []
+            selected_import_id: UUID | None = None
+            for ref in refs:
+                active = connection.execute(text(
+                    "SELECT i.import_id FROM eidos_import_requests r "
+                    "JOIN eidos_import_request_items i USING(tenant_id,request_id) "
+                    "JOIN eidos_imports m ON m.tenant_id=i.tenant_id AND m.import_id=i.import_id "
+                    "WHERE r.tenant_id=:tenant AND r.request_id=:request AND i.item_order=:order "
+                    "AND i.import_id=:import_id AND r.status='completed' AND m.status='accepted' "
+                    "FOR SHARE OF r,i,m"
+                ), {
+                    "tenant": tenant_id,
+                    "request": ref["request_id"],
+                    "order": ref["item_order"],
+                    "import_id": ref["import_id"],
+                }).scalar_one_or_none()
+                if active is None:
+                    return None
+                active_import_ids.append(active)
+                if (ref["request_id"], ref["item_order"]) == selected_key:
+                    selected_import_id = active
+            if selected_import_id is None:
+                return None
+
+            snapshot = connection.execute(text(
+                "SELECT map_version,crosswalk_version FROM eidos_moonphase_snapshots "
+                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id FOR SHARE"
+            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().one_or_none()
+            if snapshot is None:
+                return None
+            cell = connection.execute(text(
+                "SELECT slot_id FROM eidos_moonphase_cells "
+                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id AND slot_id=:slot"
+            ), {"tenant": tenant_id, "id": stored_snapshot_id, "slot": slot_id}).first()
+            if cell is None:
+                return []
+
+            rows = connection.execute(text(
+                "SELECT cell_ref.observation_id,cell_ref.import_id AS cell_import_id, "
+                "cell_alias.observation_row_id AS cell_observation_row_id, "
+                "selected_alias.observation_row_id AS selected_observation_row_id, "
+                "selected_alias.evidence_id,o.source_id,o.source_revision,o.source_message_id, "
+                "o.content_part_id,o.source_role,o.evidence_start,o.evidence_end,o.evidence_sha256_utf8, "
+                "membership.slot_id AS membership_slot_id,membership.map_version,membership.crosswalk_version, "
+                "membership.weight,e.evidence_id AS stored_evidence_id,e.source_message_id AS evidence_message_id, "
+                "e.source_role AS evidence_role,e.content_part_id AS evidence_part_id,e.start_offset,e.end_offset, "
+                "e.exact_text,e.text_sha256,msg.source_message_id AS stored_message_id,msg.role AS message_role, "
+                "part.content_part_id AS stored_part_id,part.part_type,part.text_content, "
+                "i.source_id AS import_source_id,i.source_revision AS import_source_revision "
+                "FROM eidos_moonphase_cell_observations cell_ref "
+                "JOIN eidos_pdm_import_observation_refs cell_alias ON cell_alias.tenant_id=cell_ref.tenant_id "
+                "AND cell_alias.import_id=cell_ref.import_id AND cell_alias.observation_id=cell_ref.observation_id "
+                "LEFT JOIN eidos_pdm_import_observation_refs selected_alias ON selected_alias.tenant_id=cell_ref.tenant_id "
+                "AND selected_alias.import_id=:selected_import AND selected_alias.observation_id=cell_ref.observation_id "
+                "AND selected_alias.observation_row_id=cell_alias.observation_row_id "
+                "LEFT JOIN eidos_pdm_observations o ON o.tenant_id=cell_alias.tenant_id "
+                "AND o.observation_row_id=cell_alias.observation_row_id "
+                "LEFT JOIN eidos_pdm_memberships membership ON membership.tenant_id=cell_alias.tenant_id "
+                "AND membership.observation_row_id=cell_alias.observation_row_id AND membership.slot_id=:slot "
+                "AND membership.map_version=:map_version AND membership.crosswalk_version=:crosswalk_version "
+                "LEFT JOIN eidos_evidence_spans e ON e.tenant_id=selected_alias.tenant_id "
+                "AND e.import_id=selected_alias.import_id AND e.evidence_id=selected_alias.evidence_id "
+                "LEFT JOIN eidos_messages msg ON msg.tenant_id=e.tenant_id AND msg.import_id=e.import_id "
+                "AND msg.source_message_id=e.source_message_id "
+                "LEFT JOIN eidos_content_parts part ON part.tenant_id=e.tenant_id AND part.import_id=e.import_id "
+                "AND part.source_message_id=e.source_message_id AND part.content_part_id=e.content_part_id "
+                "LEFT JOIN eidos_imports i ON i.tenant_id=selected_alias.tenant_id "
+                "AND i.import_id=selected_alias.import_id "
+                "WHERE cell_ref.tenant_id=:tenant AND cell_ref.stored_snapshot_id=:snapshot_id "
+                "AND cell_ref.slot_id=:slot AND cell_ref.import_id=ANY(:active_import_ids) "
+                "ORDER BY cell_ref.observation_id"
+            ), {
+                "tenant": tenant_id,
+                "snapshot_id": stored_snapshot_id,
+                "slot": slot_id,
+                "selected_import": selected_import_id,
+                "active_import_ids": active_import_ids,
+                "map_version": snapshot["map_version"],
+                "crosswalk_version": snapshot["crosswalk_version"],
+            }).mappings().all()
+
+            evidence: list[dict[str, Any]] = []
+            for row in rows:
+                # A snapshot cell can belong to another selected alias. Expose it
+                # through this request only if both aliases point to the same
+                # canonical PDM observation row.
+                if row["selected_observation_row_id"] is None:
+                    continue
+                if row["selected_observation_row_id"] != row["cell_observation_row_id"]:
+                    continue
+                if (
+                    row["membership_slot_id"] != slot_id
+                    or row["map_version"] != snapshot["map_version"]
+                    or row["crosswalk_version"] != snapshot["crosswalk_version"]
+                    or row["weight"] is None
+                    or row["weight"] <= 0
+                    or row["source_id"] != row["import_source_id"]
+                    or row["source_revision"] != row["import_source_revision"]
+                    or row["source_role"] != "user"
+                    or row["evidence_role"] != "user"
+                    or row["message_role"] != "user"
+                    or row["evidence_id"] != row["stored_evidence_id"]
+                    or row["source_message_id"] != row["evidence_message_id"]
+                    or row["source_message_id"] != row["stored_message_id"]
+                    or row["content_part_id"] != row["evidence_part_id"]
+                    or row["content_part_id"] != row["stored_part_id"]
+                    or row["evidence_start"] != row["start_offset"]
+                    or row["evidence_end"] != row["end_offset"]
+                    or row["evidence_sha256_utf8"] != row["text_sha256"]
+                    or row["part_type"] != "text"
+                    or not isinstance(row["text_content"], str)
+                ):
+                    raise ValueError("stored cell evidence lineage is inconsistent")
+                start, end = row["start_offset"], row["end_offset"]
+                exact_text = row["exact_text"]
+                if (
+                    isinstance(start, bool)
+                    or not isinstance(start, int)
+                    or isinstance(end, bool)
+                    or not isinstance(end, int)
+                    or start < 0
+                    or end <= start
+                    or end > len(row["text_content"])
+                    or not isinstance(exact_text, str)
+                    or row["text_content"][start:end] != exact_text
+                    or sha256(exact_text.encode("utf-8")).hexdigest() != row["text_sha256"]
+                ):
+                    raise ValueError("stored cell evidence failed exact slice/digest validation")
+                evidence.append({
+                    "observation_id": row["observation_id"],
+                    "evidence_id": row["evidence_id"],
+                    "source_message_id": row["source_message_id"],
+                    "source_role": row["source_role"],
+                    "content_part_id": row["content_part_id"],
+                    "start_offset": start,
+                    "end_offset": end,
+                    "text_sha256": row["text_sha256"],
+                    "exact_text": exact_text,
+                })
+            return evidence
 
     def persist_parser_quarantines(
         self, tenant_id: str, records: Sequence[QuarantineRecord]

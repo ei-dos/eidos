@@ -1,0 +1,121 @@
+"""Read-only authenticated API for active stored Moonphase snapshots."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+import os
+
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import create_engine
+
+from eidos.api.auth import Principal, current_principal, load_principals
+from eidos.api.schemas import CellEvidenceResponse, CellSummary, EvidenceSpanResponse, SnapshotSummary
+from eidos.storage import PostgresRepository
+
+
+def _repository(request: Request) -> PostgresRepository:
+    return request.app.state.repository
+
+
+def create_app() -> FastAPI:
+    """Build the service from required process environment; no test bypasses."""
+    database_url = os.environ.get("EIDOS_DATABASE_URL")
+    if not database_url:
+        raise RuntimeError("EIDOS_DATABASE_URL must be set")
+    principals = load_principals(os.environ.get("EIDOS_API_PRINCIPALS_JSON"))
+    engine = create_engine(database_url, pool_pre_ping=True)
+    repository = PostgresRepository(engine)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        engine.dispose()
+
+    app = FastAPI(title="EIDOS Read API", version="0.1.0", lifespan=lifespan)
+    app.state.principals = principals
+    app.state.repository = repository
+
+    @app.middleware("http")
+    async def no_store(request: Request, call_next):
+        try:
+            response = await call_next(request)
+        except Exception:
+            response = JSONResponse({"detail": "internal error"}, status_code=500)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get(
+        "/v1/snapshots/{stored_snapshot_id}",
+        response_model=SnapshotSummary,
+    )
+    def read_snapshot(
+        stored_snapshot_id: str = Path(min_length=1, max_length=160),
+        request_id: str = Query(min_length=1, max_length=256),
+        item_order: int = Query(ge=0),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> SnapshotSummary:
+        snapshot = repository.get_moonphase_snapshot(
+            principal.tenant_id, stored_snapshot_id, request_id, item_order
+        )
+        if snapshot is None:
+            raise HTTPException(404, "snapshot not found")
+        return SnapshotSummary(
+            stored_snapshot_id=stored_snapshot_id,
+            snapshot_id=snapshot.snapshot_id,
+            status=snapshot.status,
+            selection_version=snapshot.selection_version,
+            map_version=snapshot.map_version,
+            crosswalk_version=snapshot.crosswalk_version,
+            formula_version=snapshot.formula_version,
+            geometry_version=snapshot.geometry_version,
+            observation_rule_versions=snapshot.observation_rule_versions,
+            start_utc=snapshot.start_utc,
+            end_utc=snapshot.end_utc,
+            timezone_name=snapshot.timezone_name,
+            active_cell_count=snapshot.active_cell_count,
+            unknown_time_observation_count=snapshot.unknown_time_observation_count,
+            unassigned_count=snapshot.unassigned_count,
+            cell_states=tuple(
+                CellSummary(
+                    slot_id=cell.slot_id,
+                    coordinates=cell.coordinates,
+                    frequency=cell.frequency,
+                    brightness=cell.brightness,
+                    observation_count=cell.observation_count,
+                )
+                for cell in snapshot.cell_states
+            ),
+        )
+
+    @app.get(
+        "/v1/snapshots/{stored_snapshot_id}/cells/{slot_id}/evidence",
+        response_model=CellEvidenceResponse,
+    )
+    def read_cell_evidence(
+        stored_snapshot_id: str = Path(min_length=1, max_length=160),
+        slot_id: str = Path(min_length=1, max_length=200),
+        request_id: str = Query(min_length=1, max_length=256),
+        item_order: int = Query(ge=0),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> CellEvidenceResponse:
+        evidence = repository.get_snapshot_cell_evidence(
+            principal.tenant_id,
+            stored_snapshot_id,
+            request_id,
+            item_order,
+            slot_id,
+        )
+        if evidence is None:
+            raise HTTPException(404, "snapshot cell not found")
+        return CellEvidenceResponse(
+            status="observed" if evidence else "unobserved",
+            evidence=tuple(EvidenceSpanResponse(**item) for item in evidence),
+        )
+
+    return app
+
+
+app = create_app()

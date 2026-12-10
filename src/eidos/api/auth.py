@@ -1,0 +1,74 @@
+"""Environment-backed bearer-token principals for the local API."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import secrets
+from typing import Mapping
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+
+@dataclass(frozen=True, slots=True)
+class Principal:
+    """Trusted tenant identity resolved exclusively from server configuration."""
+
+    tenant_id: str
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate principal token")
+        result[key] = value
+    return result
+
+
+def load_principals(raw: str | None) -> dict[str, Principal]:
+    """Parse token-to-tenant configuration and fail closed on invalid input."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise RuntimeError("EIDOS_API_PRINCIPALS_JSON must contain token principals")
+    try:
+        decoded = json.loads(raw, object_pairs_hook=_unique_object)
+    except (json.JSONDecodeError, ValueError) as error:
+        raise RuntimeError("EIDOS_API_PRINCIPALS_JSON is invalid") from error
+    if not isinstance(decoded, dict) or not decoded:
+        raise RuntimeError("EIDOS_API_PRINCIPALS_JSON must be a non-empty object")
+
+    principals: dict[str, Principal] = {}
+    for token, tenant_id in decoded.items():
+        if (
+            not isinstance(token, str)
+            or not token.isascii()
+            or len(token) < 32
+            or not isinstance(tenant_id, str)
+            or not tenant_id.strip()
+        ):
+            raise RuntimeError("EIDOS_API_PRINCIPALS_JSON entries are invalid")
+        principals[token] = Principal(tenant_id=tenant_id)
+    return principals
+
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+def current_principal(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> Principal:
+    """Authenticate without accepting tenant identity from request data."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    if not credentials.credentials.isascii():
+        raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+
+    match: Principal | None = None
+    for token, principal in request.app.state.principals.items():
+        if secrets.compare_digest(credentials.credentials, token):
+            match = principal
+    if match is None:
+        raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    return match
