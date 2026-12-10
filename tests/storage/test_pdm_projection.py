@@ -194,6 +194,38 @@ def test_shared_observation_survives_one_intent_delete_then_last_reference_purge
         ), {"tenant": tenant}).scalar_one() == 0
 
 
+def test_source_delete_revokes_all_intent_aliases_and_purges_projection(repo, engine) -> None:
+    tenant = _tenant()
+    payload = _fixture_bytes()
+    requests = ("pdm-source-delete-a-" + str(uuid4()), "pdm-source-delete-b-" + str(uuid4()))
+    intents = ("approved-purpose-a", "approved-purpose-b")
+    imports = []
+    for request_id, intent in zip(requests, intents):
+        repo.prepare_request(tenant, request_id, [payload], import_intents=[intent])
+        assert repo.process_request(tenant, request_id, [payload], import_intents=[intent]).status == "completed"
+        imported = repo.get_request_import(tenant, request_id, 0)
+        assert imported is not None
+        imports.append(imported["import"]["import_id"])
+        repo.persist_pdm_projection(tenant, imports[-1], _projection(payload),
+                                    map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION)
+
+    assert all(repo.get_pdm_projection(tenant, import_id) is not None for import_id in imports)
+    assert repo.delete_source(tenant, "synthetic:canonical-conversation", "1")
+    for request_id, import_id in zip(requests, imports):
+        assert repo.get_request(tenant, request_id)["request"]["status"] == "source_deleted"
+        assert repo.get_request_import(tenant, request_id, 0) is None
+        assert repo.get_request_evidence(tenant, request_id, 0) is None
+        assert repo.get_import(tenant, import_id) is None
+        assert repo.get_pdm_projection(tenant, import_id) is None
+
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant})
+        for table in ("eidos_pdm_observations", "eidos_pdm_import_observation_refs",
+                      "eidos_pdm_memberships", "eidos_pdm_unassigned"):
+            assert connection.execute(text(f"SELECT count(*) FROM {table} WHERE tenant_id=:tenant"),
+                                      {"tenant": tenant}).scalar_one() == 0
+
+
 def test_quoted_context_cannot_become_membership(repo) -> None:
     tenant = _tenant()
     payload = _fixture_bytes()
