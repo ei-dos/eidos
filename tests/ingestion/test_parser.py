@@ -41,6 +41,14 @@ def _bytes(document):
     return json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
+def _m2_fixture_document():
+    document = json.loads(FIXTURE.read_bytes())
+    document["contract_version"] = "m2"
+    document["source"]["source_id"] = "synthetic:m2-canonical"
+    document["source"]["revision"] = "m2-1"
+    return document
+
+
 def test_fixture_preserves_canonical_messages_lineage_and_exact_source_digest():
     raw = FIXTURE.read_bytes()
     result = parse_document(raw, import_intent="m1-acceptance")
@@ -87,6 +95,131 @@ def test_fixture_preserves_canonical_messages_lineage_and_exact_source_digest():
         "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350",
     ]
     assert result.quarantined_evidence == ()
+
+
+def test_m1_fixture_contract_and_parser_versions_remain_unchanged():
+    result = parse_document(FIXTURE.read_bytes())
+    assert result.provenance.contract_version == "m1"
+    assert result.provenance.parser_version == "m1.1"
+
+
+def test_m2_fixture_preserves_lineage_and_requires_explicit_unknown_time():
+    payload = _bytes(_m2_fixture_document())
+    result = parse_document(payload)
+
+    assert result.provenance.contract_version == "m2"
+    assert result.provenance.parser_version == "m2.0"
+    assert result.provenance.source_id == "synthetic:m2-canonical"
+    assert result.provenance.source_revision == "m2-1"
+    assert result.provenance.source_sha256_utf8 == sha256(payload).hexdigest()
+    assert [(item.source_message_id, item.order, item.role, item.locator) for item in result.messages] == [
+        ("M1", 0, "user", "C1/M1"),
+        ("M2", 1, "user", "C1/M2"),
+        ("M3", 2, "user", "C1/M3"),
+        ("M4", 3, "user", "C1/M4"),
+        ("M5", 4, "assistant", "C1/M5"),
+    ]
+    assert result.messages[3].source_time_original is None
+    assert result.messages[3].source_time_zone is None
+    assert result.messages[3].source_time_utc is None
+    assert [item.evidence_id for item in result.evidence_spans] == ["E1", "E2", "E3", "E4", "E5"]
+    assert all(item.content_part_id == f"{item.source_message_id}-P1" for item in result.evidence_spans)
+    assert result.quarantined_evidence == ()
+
+
+@pytest.mark.parametrize(
+    "mutate,expected_path",
+    [
+        (lambda d: d["messages"][0].pop("source_time"), "messages.0.source_time"),
+        (lambda d: d["messages"][0].pop("source_time_zone"), "messages.0.source_time_zone"),
+        (lambda d: d["messages"][0].update(source_time=123), "messages.0.source_time"),
+        (lambda d: d["messages"][0].update(order=True), "messages.0.order"),
+        (lambda d: d["messages"][0].update(order=-1), "messages.0.order"),
+        (lambda d: d["messages"][0]["content_parts"][0].update(type="image"),
+         "messages.0.content_parts.0.type"),
+    ],
+)
+def test_m2_strict_validation_reports_field_paths(mutate, expected_path):
+    document = _m2_fixture_document()
+    mutate(document)
+
+    with pytest.raises(ContractError) as error:
+        parse_document(_bytes(document))
+
+    assert error.value.field_path == expected_path
+    assert expected_path in str(error.value)
+
+
+def test_m2_validation_failure_is_quarantined_with_source_identity_and_field_path():
+    document = _m2_fixture_document()
+    del document["messages"][3]["source_time"]
+    payload = _bytes(document)
+
+    accepted, quarantined = parse_documents([payload])
+
+    assert accepted == ()
+    assert len(quarantined) == 1
+    assert quarantined[0].source_id == "synthetic:m2-canonical"
+    assert quarantined[0].source_revision == "m2-1"
+    assert quarantined[0].source_sha256_utf8 == sha256(payload).hexdigest()
+    assert "messages.3.source_time" in quarantined[0].reason
+
+
+@pytest.mark.parametrize(
+    "timestamp,zone,expected_path,expected_utc",
+    [
+        ("2026-06-01T12:00:00-04:00", None, "", "2026-06-01T16:00:00Z"),
+        ("2026-01-02T15:04:05", "America/Los_Angeles", "", "2026-01-02T23:04:05Z"),
+        ("2026-06-01T12:00:00", "Mars/Olympus", "messages.0.source_time_zone", None),
+        ("2026-11-01T01:30:00", "America/New_York", "messages.0.source_time", None),
+        ("2026-03-08T02:30:00", "America/New_York", "messages.0.source_time", None),
+    ],
+)
+def test_m2_time_normalization_and_field_paths(timestamp, zone, expected_path, expected_utc):
+    document = _m2_fixture_document()
+    document["messages"][0]["source_time"] = timestamp
+    document["messages"][0]["source_time_zone"] = zone
+    if expected_path:
+        with pytest.raises(ContractError) as error:
+            parse_document(_bytes(document))
+        assert error.value.field_path == expected_path
+        return
+
+    message = parse_document(_bytes(document)).messages[0]
+    assert message.source_time_original == timestamp
+    assert message.source_time_zone == zone
+    assert message.source_time_utc == expected_utc
+
+
+def test_m2_semantically_invalid_or_assistant_evidence_is_quarantined_from_acceptance():
+    document = _m2_fixture_document()
+    document["evidence_spans"].extend([
+        {
+            "evidence_id": "E-bad-digest", "source_message_id": "M1", "content_part_id": "M1-P1",
+            "start": 0, "end": 8, "text": "음악을 좋아해.", "sha256_utf8": "0" * 64,
+        },
+        {
+            "evidence_id": "E-assistant", "source_message_id": "M5", "content_part_id": "M5-P1",
+            "start": 0, "end": len("운동을 좋아하는군요."), "text": "운동을 좋아하는군요.",
+            "sha256_utf8": sha256("운동을 좋아하는군요.".encode("utf-8")).hexdigest(),
+        },
+    ])
+
+    result = parse_document(_bytes(document))
+
+    assert [item.evidence_id for item in result.evidence_spans] == ["E1", "E2", "E3", "E4", "E5"]
+    reasons = {item.evidence_id: item.reason for item in result.quarantined_evidence}
+    assert "digest" in reasons["E-bad-digest"]
+    assert "non-user" in reasons["E-assistant"]
+
+
+def test_m2_preserves_additional_typed_content_part_attributes():
+    document = _m2_fixture_document()
+    document["messages"][0]["content_parts"][0]["provider_annotation"] = {"format": "plain"}
+
+    part = parse_document(_bytes(document)).messages[0].content_parts[0]
+
+    assert part["provider_annotation"] == {"format": "plain"}
 
 
 def test_unknown_source_time_stays_unknown():

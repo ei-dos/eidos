@@ -139,6 +139,77 @@ def test_python_module_pipeline_persists_fixture_and_replays_deterministically(d
         engine.dispose()
 
 
+def test_python_module_pipeline_accepts_m2_and_only_persists_valid_evidence(
+    database_url: str, tmp_path: Path
+) -> None:
+    tenant_id = f"m2-pipeline-{uuid4()}"
+    document = json.loads(FIXTURE.read_bytes())
+    document["contract_version"] = "m2"
+    document["source"]["source_id"] = f"synthetic:m2-{uuid4()}"
+    document["source"]["revision"] = "m2-1"
+    document["evidence_spans"].append({
+        "evidence_id": "E-invalid-m2", "source_message_id": "M1", "content_part_id": "M1-P1",
+        "start": 0, "end": 8, "text": "음악을 좋아해.", "sha256_utf8": "0" * 64,
+    })
+    payload = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    input_path = tmp_path / "m2-valid-with-invalid-evidence.json"
+    input_path.write_bytes(payload)
+
+    result = _run_entrypoint(database_url, tenant_id, input_path)
+
+    assert len(result["imports"]) == 1
+    imported = result["imports"][0]
+    assert imported["status"] == "accepted"
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        stored = PostgresRepository(engine).get_import(tenant_id, UUID(imported["import_id"]))
+        assert stored is not None
+        assert stored["import"]["contract_version"] == "m2"
+        assert stored["import"]["parser_version"] == "m2.0"
+        assert stored["import"]["source_sha256"] == sha256(payload).hexdigest()
+        assert len(stored["messages"]) == 5
+        assert len(stored["evidence"]) == 5
+        assert {row["evidence_id"] for row in stored["evidence"]} == {"E1", "E2", "E3", "E4", "E5"}
+        assert all(row["source_role"] == "user" for row in stored["evidence"])
+        unknown = next(row for row in stored["messages"] if row["source_message_id"] == "M4")
+        assert unknown["source_time_state"] == "unknown"
+        assert unknown["source_time_original"] is None and unknown["source_time_utc"] is None
+        assert any("E-invalid-m2" in str(row) for row in stored["quarantine"])
+    finally:
+        engine.dispose()
+
+
+def test_python_module_pipeline_quarantines_m2_missing_required_time_field(
+    database_url: str, tmp_path: Path
+) -> None:
+    tenant_id = f"m2-invalid-{uuid4()}"
+    document = json.loads(FIXTURE.read_bytes())
+    document["contract_version"] = "m2"
+    document["source"]["source_id"] = f"synthetic:m2-invalid-{uuid4()}"
+    document["source"]["revision"] = "m2-invalid-1"
+    del document["messages"][3]["source_time"]
+    payload = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    input_path = tmp_path / "m2-missing-time.json"
+    input_path.write_bytes(payload)
+
+    result = _run_entrypoint(database_url, tenant_id, input_path)
+
+    assert result["imports"] == []
+    assert len(result["quarantined"]) == 1
+    record = result["quarantined"][0]
+    assert "messages.3.source_time" in record["reason"]
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        stored = PostgresRepository(engine).get_parser_quarantine(tenant_id, UUID(record["record_id"]))
+        assert stored is not None
+        assert stored.source_id == document["source"]["source_id"]
+        assert stored.source_revision == "m2-invalid-1"
+        assert stored.source_sha256_utf8 == sha256(payload).hexdigest()
+        assert "messages.3.source_time" in stored.reason
+    finally:
+        engine.dispose()
+
+
 def test_python_module_pipeline_persists_identity_conflicts_and_replays_quarantine(
     database_url: str, tmp_path: Path
 ) -> None:

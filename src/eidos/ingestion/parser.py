@@ -9,17 +9,114 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Literal, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+    field_validator,
+)
 
 
 CONTRACT_VERSION = "m1"
 PARSER_VERSION = "m1.1"
+M2_CONTRACT_VERSION = "m2"
+M2_PARSER_VERSION = "m2.0"
 
 
 class ContractError(ValueError):
-    """The document does not satisfy the M1 input contract."""
+    """The document does not satisfy its versioned input contract."""
+
+    def __init__(self, message: str, *, field_path: str | None = None) -> None:
+        super().__init__(message)
+        self.field_path = field_path
+
+
+class _M2InputModel(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+
+class _M2SourceInput(_M2InputModel):
+    source_id: StrictStr
+    revision: StrictStr
+    kind: Literal["synthetic_fixture", "licensed_reference", "person_provided"]
+    locator: StrictStr
+
+    @field_validator("source_id", "revision", "locator")
+    @classmethod
+    def non_empty_identity(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must be a non-empty string")
+        return value
+
+
+class _M2ContentPartInput(_M2InputModel):
+    model_config = ConfigDict(strict=True, extra="allow")
+
+    content_part_id: StrictStr
+    type: Literal["text"]
+    text: StrictStr
+
+    @field_validator("content_part_id")
+    @classmethod
+    def non_empty_id(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must be a non-empty string")
+        return value
+
+
+class _M2MessageInput(_M2InputModel):
+    source_message_id: StrictStr
+    order: StrictInt = Field(ge=0)
+    role: StrictStr
+    locator: StrictStr
+    source_time: StrictStr | None
+    source_time_zone: StrictStr | None
+    content_parts: list[_M2ContentPartInput] = Field(min_length=1)
+
+    @field_validator("source_message_id", "role", "locator")
+    @classmethod
+    def non_empty_message_fields(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must be a non-empty string")
+        return value
+
+
+class _M2EvidenceSpanInput(_M2InputModel):
+    evidence_id: StrictStr
+    source_message_id: StrictStr
+    content_part_id: StrictStr
+    start: StrictInt
+    end: StrictInt
+    text: StrictStr
+    sha256_utf8: StrictStr
+
+    @field_validator("evidence_id", "source_message_id", "content_part_id", "sha256_utf8")
+    @classmethod
+    def non_empty_evidence_fields(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must be a non-empty string")
+        return value
+
+
+class _M2ConversationInput(_M2InputModel):
+    contract_version: Literal["m2"]
+    conversation_id: StrictStr
+    source: _M2SourceInput
+    messages: list[_M2MessageInput]
+    evidence_spans: list[_M2EvidenceSpanInput] = Field(default_factory=list)
+
+    @field_validator("conversation_id")
+    @classmethod
+    def non_empty_conversation_id(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must be a non-empty string")
+        return value
 
 
 @dataclass(frozen=True)
@@ -163,7 +260,7 @@ def _recover_source_identity(payload: Any) -> tuple[str, str] | None:
 
 
 def parse_document(payload: bytes, *, import_intent: str = "development") -> IngestedConversation:
-    """Parse one M1 JSON document without discarding source fields or bytes."""
+    """Select the versioned input contract while preserving the exact source bytes."""
     if not isinstance(payload, bytes):
         raise TypeError("payload must be bytes so its exact source digest is preserved")
     source_digest = sha256(payload).hexdigest()
@@ -173,6 +270,15 @@ def parse_document(payload: bytes, *, import_intent: str = "development") -> Ing
         raise ContractError("source must be valid UTF-8 JSON") from exc
     if not isinstance(document, dict):
         raise ContractError("document must be a JSON object")
+
+    if document.get("contract_version") == M2_CONTRACT_VERSION:
+        return _parse_m2_document(document, source_digest, import_intent)
+    return _parse_m1_document(document, source_digest, import_intent)
+
+
+def _parse_m1_document(
+    document: dict[str, Any], source_digest: str, import_intent: str
+) -> IngestedConversation:
     if document.get("contract_version") != CONTRACT_VERSION:
         raise ContractError(f"contract_version must be {CONTRACT_VERSION!r}")
     if not isinstance(import_intent, str) or not import_intent.strip():
@@ -268,6 +374,103 @@ def parse_document(payload: bytes, *, import_intent: str = "development") -> Ing
         tuple(messages),
         valid_evidence,
         quarantined_evidence,
+    )
+
+
+def _parse_m2_document(
+    document: dict[str, Any], source_digest: str, import_intent: str
+) -> IngestedConversation:
+    if not isinstance(import_intent, str) or not import_intent.strip():
+        raise ContractError("import_intent must be a non-empty string")
+    try:
+        source = _M2ConversationInput.model_validate(document, strict=True)
+    except ValidationError as exc:
+        errors = exc.errors(include_input=False, include_context=False)
+        formatted = []
+        field_path = None
+        for error in errors:
+            path = ".".join(str(part) for part in error["loc"]) or "document"
+            field_path = field_path or path
+            formatted.append(f"{path}: {error['msg']}")
+        raise ContractError("; ".join(formatted), field_path=field_path) from exc
+
+    messages: list[IngestedMessage] = []
+    seen_message_ids: dict[str, str] = {}
+    seen_content_part_ids: set[str] = set()
+    seen_orders: set[int] = set()
+    for index, raw in enumerate(source.messages):
+        message_path = f"messages.{index}"
+        message_data = raw.model_dump(mode="python")
+        message_fingerprint = _message_fingerprint(message_data)
+        previous = seen_message_ids.get(raw.source_message_id)
+        if previous is not None:
+            detail = "conflicting duplicate source_message_id" if previous != message_fingerprint else "duplicate source_message_id"
+            path = f"{message_path}.source_message_id"
+            raise ContractError(f"{path}: {detail}", field_path=path)
+        seen_message_ids[raw.source_message_id] = message_fingerprint
+        if raw.order in seen_orders:
+            path = f"{message_path}.order"
+            raise ContractError(f"{path}: message order values must be unique", field_path=path)
+        seen_orders.add(raw.order)
+
+        normalized_parts: list[Mapping[str, Any]] = []
+        for part_index, part in enumerate(raw.content_parts):
+            if part.content_part_id in seen_content_part_ids:
+                path = f"{message_path}.content_parts.{part_index}.content_part_id"
+                raise ContractError(f"{path}: duplicate content_part_id", field_path=path)
+            seen_content_part_ids.add(part.content_part_id)
+            normalized_parts.append(part.model_dump(mode="python"))
+
+        try:
+            original_time, time_zone, time_utc = _normalize_source_time(
+                raw.source_time, raw.source_time_zone
+            )
+        except ContractError as exc:
+            message = str(exc)
+            if (
+                "unknown IANA time zone" in message
+                or "requires its IANA source_time_zone" in message
+                or "source_time_zone requires source_time" in message
+            ):
+                field = "source_time_zone"
+            else:
+                field = "source_time"
+            path = f"{message_path}.{field}"
+            raise ContractError(f"{path}: {exc}", field_path=path) from exc
+
+        messages.append(
+            IngestedMessage(
+                source_message_id=raw.source_message_id,
+                order=raw.order,
+                role=raw.role,
+                content_parts=tuple(normalized_parts),
+                locator=raw.locator,
+                source_time_original=original_time,
+                source_time_zone=time_zone,
+                source_time_utc=time_utc,
+            )
+        )
+
+    messages.sort(key=lambda message: message.order)
+    valid_evidence, quarantined_evidence = _parse_evidence_spans(
+        [span.model_dump(mode="python") for span in source.evidence_spans], messages
+    )
+    provenance = SourceProvenance(
+        source_id=source.source.source_id,
+        source_revision=source.source.revision,
+        source_kind=source.source.kind,
+        source_locator=source.source.locator,
+        source_sha256_utf8=source_digest,
+        import_intent=import_intent,
+        contract_version=M2_CONTRACT_VERSION,
+        parser_version=M2_PARSER_VERSION,
+    )
+    return IngestedConversation(
+        conversation_id=source.conversation_id,
+        provenance=provenance,
+        messages=tuple(messages),
+        evidence_spans=valid_evidence,
+        quarantined_evidence=quarantined_evidence,
     )
 
 
