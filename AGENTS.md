@@ -16,7 +16,7 @@ At startup or resume, read the canonical Shared rules, your linked role instruct
 
 Use the active EIDOS repository and approved specifications. Keep changes inside assigned files and isolated task worktrees; preserve a clean checkpoint. Do not edit Notion or code outside your role and assigned scope. Keep documentation concise and canonical; link to source specifications instead of copying them. Preserve evidence meaning and designated document language. Never put personal raw records, secrets, or credentials in code, fixtures, logs, or messages.
 
-Use English for all agent-to-agent prompts, handoffs, technical discussion, task updates, and internal reports, including with Chelsea; Chelsea reports to the owner in Korean. Preserve original evidence and the designated user-facing document language.
+All eight agents must use English for agent-authored prompts, replies, handoffs, technical discussion, task updates, internal reports, progress narration, terminal/pane status text, task labels, and explanatory error messages, including communications with Chelsea. This covers visible agent output as well as inter-agent communication. Preserve original diagnostics, source text, quotations, identifiers, and designated Korean user-facing product/document content. Chelsea reports to the owner in Korean. Third-party application-generated interface text is outside agent control.
 
 ## Reporting and receipt
 
@@ -24,4 +24,4 @@ Report through the assigned chain: developers → CTO; Slave05 → PM; CTO → P
 
 ## Canonical source and synchronization
 
-Canonical Shared and role guidance: [Notion AGENTS instructions](https://app.notion.com/p/4313269b1acd8134882ef9e10e5cd61b). This mirror was checked against the saved page revision dated **2026-12-10 02:58:36 UTC**. Sync trigger: before each startup/resume and whenever the canonical Shared or role instructions change; resolve any mismatch against Notion before proceeding. Notion remains authoritative.
+Canonical Shared and role guidance: [Notion AGENTS instructions](https://app.notion.com/p/4313269b1acd8134882ef9e10e5cd61b). This mirror was checked against the saved page revision dated **2026-12-10 03:15:31 UTC**. Sync trigger: before each startup/resume and whenever the canonical Shared or role instructions change; resolve any mismatch against Notion before proceeding. Notion remains authoritative.
