@@ -5,13 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
+import json
 from collections.abc import Sequence
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import JSON, Engine, bindparam, create_engine, text
 
-from eidos.ingestion.parser import IngestedConversation, QuarantineRecord
+from eidos.ingestion.parser import CONTRACT_VERSION, PARSER_VERSION, IngestedConversation, QuarantineRecord, parse_documents
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,28 @@ class QuarantineResult:
     replayed: bool
 
 
+@dataclass(frozen=True)
+class RequestResult:
+    request_id: str
+    fingerprint: str
+    status: str
+    replayed: bool
+
+
+@dataclass(frozen=True)
+class _RequestItem:
+    item_order: int
+    source_id: str | None
+    source_revision: str | None
+    source_sha256: str
+    import_intent: str
+    parser_version: str
+    contract_version: str
+    source_time_metadata: list[dict[str, str | None]]
+    conversation: IngestedConversation | None
+    quarantine: QuarantineRecord | None
+
+
 class PostgresRepository:
     """Persist imports under an authenticated tenant supplied by the caller."""
 
@@ -44,77 +67,390 @@ class PostgresRepository:
         provenance = conversation.provenance
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
-            lock_key = "\x1f".join((tenant_id, provenance.source_id, provenance.source_revision))
-            connection.execute(
-                text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
-                {"lock_key": lock_key},
-            )
-            previous_quarantine = connection.execute(
-                text(
-                    "SELECT import_id FROM eidos_imports WHERE tenant_id = :tenant_id "
-                    "AND source_id = :source_id AND source_revision = :source_revision "
-                    "AND source_sha256 = :source_sha256 AND status = 'quarantined'"
-                ),
-                {
-                    "tenant_id": tenant_id,
-                    "source_id": provenance.source_id,
-                    "source_revision": provenance.source_revision,
-                    "source_sha256": provenance.source_sha256_utf8,
-                },
-            ).scalar_one_or_none()
-            if previous_quarantine:
-                return ImportResult(previous_quarantine, "quarantined", True, "conflicting source identity")
+            _lock_identities(connection, [(tenant_id, provenance.source_id, provenance.source_revision)])
+            return self._import_conversation(connection, tenant_id, conversation)
 
-            existing = connection.execute(
-                text(
-                    "SELECT import_id, source_sha256 FROM eidos_imports "
-                    "WHERE tenant_id = :tenant_id AND source_id = :source_id "
-                    "AND source_revision = :source_revision AND status = 'accepted'"
-                ),
-                {
-                    "tenant_id": tenant_id,
-                    "source_id": provenance.source_id,
-                    "source_revision": provenance.source_revision,
-                },
-            ).mappings().first()
-            if existing:
-                if existing["source_sha256"] == provenance.source_sha256_utf8:
-                    return ImportResult(existing["import_id"], "accepted", True)
-                return self._quarantine_conflict(connection, tenant_id, conversation)
+    def _import_conversation(self, connection: Any, tenant_id: str,
+                             conversation: IngestedConversation) -> ImportResult:
+        provenance = conversation.provenance
+        self._observe_identity_digest(connection, tenant_id, provenance.source_id,
+                                      provenance.source_revision, provenance.source_sha256_utf8)
+        fence = connection.execute(text(
+            "SELECT source_sha256, conflicted FROM eidos_source_identity_fences "
+            "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision FOR UPDATE"
+        ), {"tenant": tenant_id, "source": provenance.source_id,
+            "revision": provenance.source_revision}).mappings().one()
+        previous_quarantine = connection.execute(text(
+            "SELECT import_id FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source "
+            "AND source_revision=:revision AND source_sha256=:digest AND import_intent=:intent "
+            "AND parser_version=:parser AND contract_version=:contract AND status='quarantined'"
+        ), {"tenant": tenant_id, "source": provenance.source_id, "revision": provenance.source_revision,
+            "digest": provenance.source_sha256_utf8, "intent": provenance.import_intent,
+            "parser": provenance.parser_version, "contract": provenance.contract_version}).scalar_one_or_none()
+        if previous_quarantine:
+            return ImportResult(previous_quarantine, "quarantined", True, "previously quarantined import identity")
 
-            import_id = uuid4()
-            connection.execute(
-                text(
-                    "INSERT INTO eidos_imports (tenant_id, import_id, source_id, source_revision, source_kind, "
-                    "source_locator, source_sha256, import_intent, contract_version, parser_version, conversation_id, status) "
-                    "VALUES (:tenant_id, :import_id, :source_id, :source_revision, :source_kind, :source_locator, "
-                    ":source_sha256, :import_intent, :contract_version, :parser_version, :conversation_id, 'accepted')"
-                ),
-                {
-                    "tenant_id": tenant_id,
-                    "import_id": import_id,
-                    "source_id": provenance.source_id,
-                    "source_revision": provenance.source_revision,
-                    "source_kind": provenance.source_kind,
-                    "source_locator": provenance.source_locator,
-                    "source_sha256": provenance.source_sha256_utf8,
-                    "import_intent": provenance.import_intent,
-                    "contract_version": provenance.contract_version,
-                    "parser_version": provenance.parser_version,
-                    "conversation_id": conversation.conversation_id,
-                },
-            )
-            connection.execute(
-                text(
-                    "INSERT INTO eidos_conversations (tenant_id, import_id, conversation_id) "
-                    "VALUES (:tenant_id, :import_id, :conversation_id)"
-                ),
-                {"tenant_id": tenant_id, "import_id": import_id, "conversation_id": conversation.conversation_id},
-            )
-            self._insert_messages(connection, tenant_id, import_id, conversation)
-            self._insert_evidence(connection, tenant_id, import_id, conversation)
-            self._insert_quarantined_evidence(connection, tenant_id, import_id, conversation)
-            return ImportResult(import_id, "accepted", False)
+        existing = connection.execute(text(
+            "SELECT import_id,source_sha256,source_time_metadata_sha256 FROM eidos_imports "
+            "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision "
+            "AND import_intent=:intent AND contract_version=:contract AND parser_version=:parser AND status='accepted'"
+        ), {"tenant": tenant_id, "source": provenance.source_id, "revision": provenance.source_revision,
+            "intent": provenance.import_intent, "contract": provenance.contract_version,
+            "parser": provenance.parser_version}).mappings().first()
+        metadata = _source_time_metadata(conversation)
+        metadata_digest = _canonical_sha256(metadata)
+        if existing:
+            if existing["source_sha256"] == provenance.source_sha256_utf8 and self._stored_source_time_matches(
+                connection, tenant_id, existing["import_id"], conversation,
+                existing["source_time_metadata_sha256"], metadata_digest,
+            ):
+                return ImportResult(existing["import_id"], "accepted", True)
+            return self._quarantine_conflict(connection, tenant_id, conversation,
+                                              "changed bytes or source-time metadata for import identity")
+        if fence["conflicted"] or fence["source_sha256"] != provenance.source_sha256_utf8:
+            return self._quarantine_conflict(connection, tenant_id, conversation,
+                                              "conflicting source identity digest")
+
+        import_id = uuid4()
+        connection.execute(text(
+            "INSERT INTO eidos_imports (tenant_id,import_id,source_id,source_revision,source_kind,source_locator,"
+            "source_sha256,import_intent,contract_version,parser_version,conversation_id,status,source_time_metadata_sha256) "
+            "VALUES (:tenant,:id,:source,:revision,:kind,:locator,:digest,:intent,:contract,:parser,:conversation,'accepted',:time_digest)"
+        ), {"tenant": tenant_id, "id": import_id, "source": provenance.source_id,
+            "revision": provenance.source_revision, "kind": provenance.source_kind,
+            "locator": provenance.source_locator, "digest": provenance.source_sha256_utf8,
+            "intent": provenance.import_intent, "contract": provenance.contract_version,
+            "parser": provenance.parser_version, "conversation": conversation.conversation_id,
+            "time_digest": metadata_digest})
+        connection.execute(text(
+            "INSERT INTO eidos_conversations (tenant_id,import_id,conversation_id) VALUES (:tenant,:id,:conversation)"
+        ), {"tenant": tenant_id, "id": import_id, "conversation": conversation.conversation_id})
+        self._insert_messages(connection, tenant_id, import_id, conversation)
+        self._insert_evidence(connection, tenant_id, import_id, conversation)
+        self._insert_quarantined_evidence(connection, tenant_id, import_id, conversation)
+        return ImportResult(import_id, "accepted", False)
+
+    @staticmethod
+    def _stored_source_time_matches(connection: Any, tenant_id: str, import_id: UUID,
+                                    conversation: IngestedConversation, stored_digest: str | None,
+                                    candidate_digest: str) -> bool:
+        if stored_digest is not None:
+            return stored_digest == candidate_digest
+        rows = connection.execute(text(
+            "SELECT source_message_id,source_time_original,source_time_zone,source_time_utc FROM eidos_messages "
+            "WHERE tenant_id=:tenant AND import_id=:id ORDER BY message_order"
+        ), {"tenant": tenant_id, "id": import_id}).mappings().all()
+        stored = [(r["source_message_id"], r["source_time_original"], r["source_time_zone"],
+                   r["source_time_utc"].isoformat().replace("+00:00", "Z") if r["source_time_utc"] else None) for r in rows]
+        candidate = [(m.source_message_id, m.source_time_original, m.source_time_zone, m.source_time_utc)
+                     for m in conversation.messages]
+        return stored == candidate
+
+    def prepare_request(self, tenant_id: str, request_id: str, payloads: Sequence[bytes], *,
+                       import_intents: Sequence[str] | None = None) -> RequestResult:
+        """Create an idempotent received request without writing imports/evidence."""
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        items = _prepare_items(payloads, import_intents)
+        fingerprint = _request_fingerprint(items)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            _lock_identities(connection, [(tenant_id, i.source_id, i.source_revision) for i in items])
+            previous = connection.execute(text(
+                "SELECT fingerprint,status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if previous:
+                if previous["fingerprint"] != fingerprint:
+                    raise ValueError("request_id is already bound to a different fingerprint")
+                if previous["status"] in {"deleted", "cancelled", "source_deleted"}:
+                    raise ValueError("request_id is tombstoned")
+                return RequestResult(request_id, fingerprint, previous["status"], True)
+            connection.execute(text(
+                "INSERT INTO eidos_import_requests (tenant_id,request_id,fingerprint,status) VALUES (:tenant,:request,:fingerprint,'received')"
+            ), {"tenant": tenant_id, "request": request_id, "fingerprint": fingerprint})
+            for item in items:
+                connection.execute(text(
+                    "INSERT INTO eidos_import_request_items (tenant_id,request_id,item_order,source_id,source_revision,source_sha256,"
+                    "import_intent,parser_version,contract_version,source_time_metadata) VALUES "
+                    "(:tenant,:request,:order,:source,:revision,:digest,:intent,:parser,:contract,:metadata)"
+                ).bindparams(bindparam("metadata", type_=JSON)), {
+                    "tenant": tenant_id, "request": request_id, "order": item.item_order,
+                    "source": item.source_id, "revision": item.source_revision, "digest": item.source_sha256,
+                    "intent": item.import_intent, "parser": item.parser_version, "contract": item.contract_version,
+                    "metadata": item.source_time_metadata,
+                })
+            return RequestResult(request_id, fingerprint, "received", False)
+
+    def process_request(self, tenant_id: str, request_id: str, payloads: Sequence[bytes], *,
+                        import_intents: Sequence[str] | None = None) -> RequestResult:
+        """Atomically persist a received request after verifying its exact fingerprint."""
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        items = _prepare_items(payloads, import_intents)
+        fingerprint = _request_fingerprint(items)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            snapshot = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request "
+                "ORDER BY source_id,source_revision,item_order"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in snapshot])
+            request = connection.execute(text(
+                "SELECT fingerprint,status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if request is None:
+                raise ValueError("unknown request_id")
+            if request["status"] in {"deleted", "cancelled", "source_deleted"}:
+                raise ValueError("request is terminal or tombstoned")
+            if request["fingerprint"] != fingerprint:
+                raise ValueError("request payload does not match prepared fingerprint")
+            if request["status"] != "received":
+                return RequestResult(request_id, fingerprint, request["status"], True)
+            accepted_any = False
+            for item in items:
+                if item.conversation is not None:
+                    result = self._import_conversation(connection, tenant_id, item.conversation)
+                    connection.execute(text(
+                        "UPDATE eidos_import_request_items SET import_id=:import_id WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+                    ), {"import_id": result.import_id, "tenant": tenant_id, "request": request_id, "order": item.item_order})
+                    accepted_any = accepted_any or result.status == "accepted"
+                else:
+                    assert item.quarantine is not None
+                    self._observe_identity_digest(connection, tenant_id, item.source_id,
+                                                  item.source_revision, item.source_sha256)
+                    result = self._record_quarantine(connection, tenant_id, item.quarantine)
+                    connection.execute(text(
+                        "UPDATE eidos_import_request_items SET quarantine_record_id=:record_id WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+                    ), {"record_id": result.record_id, "tenant": tenant_id, "request": request_id, "order": item.item_order})
+            status = "completed" if accepted_any else "quarantined"
+            connection.execute(text(
+                "UPDATE eidos_import_requests SET status=:status,updated_at=now() WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"status": status, "tenant": tenant_id, "request": request_id})
+            return RequestResult(request_id, fingerprint, status, False)
+
+    def cancel_request(self, tenant_id: str, request_id: str) -> bool:
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            row = connection.execute(text(
+                "SELECT status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if row is None or row["status"] != "received":
+                return False
+            connection.execute(text(
+                "UPDATE eidos_import_requests SET status='cancelled',updated_at=now() WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id})
+            return True
+
+    def delete_request(self, tenant_id: str, request_id: str) -> bool:
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            snapshot = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in snapshot])
+            request = connection.execute(text(
+                "SELECT status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if request is None or request["status"] in {"deleted", "source_deleted"}:
+                return False
+            rows = connection.execute(text(
+                "SELECT item_order,source_id,source_revision,import_id,quarantine_record_id FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request ORDER BY item_order FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            connection.execute(text(
+                "UPDATE eidos_import_requests SET status='deleted',updated_at=now() WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id})
+            imports = [r["import_id"] for r in rows if r["import_id"]]
+            quarantines = [r["quarantine_record_id"] for r in rows if r["quarantine_record_id"]]
+            connection.execute(text(
+                "UPDATE eidos_import_request_items SET import_id=NULL,quarantine_record_id=NULL WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id})
+            for import_id in imports:
+                remaining = connection.execute(text(
+                    "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r USING(tenant_id,request_id) "
+                    "WHERE i.tenant_id=:tenant AND i.import_id=:id AND r.status IN ('received','completed','quarantined') LIMIT 1"
+                ), {"tenant": tenant_id, "id": import_id}).first()
+                if not remaining:
+                    connection.execute(text("DELETE FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"),
+                                       {"tenant": tenant_id, "id": import_id})
+            for record_id in quarantines:
+                remaining = connection.execute(text(
+                    "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r USING(tenant_id,request_id) "
+                    "WHERE i.tenant_id=:tenant AND i.quarantine_record_id=:id AND r.status IN ('received','completed','quarantined') LIMIT 1"
+                ), {"tenant": tenant_id, "id": record_id}).first()
+                if not remaining:
+                    connection.execute(text("DELETE FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND quarantine_record_id=:id"),
+                                       {"tenant": tenant_id, "id": record_id})
+            for source_id, revision in sorted({(r["source_id"], r["source_revision"]) for r in rows
+                                                if r["source_id"] and r["source_revision"]}):
+                self._clear_empty_fence(connection, tenant_id, source_id, revision)
+            connection.execute(text(
+                "DELETE FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id})
+            return True
+
+    def delete_source(self, tenant_id: str, source_id: str, source_revision: str) -> bool:
+        for attempt in range(5):
+            try:
+                return self._delete_source_once(tenant_id, source_id, source_revision)
+            except RuntimeError as exc:
+                if "source deletion raced with a request" not in str(exc) or attempt == 4:
+                    raise
+        raise AssertionError("unreachable")
+
+    def _delete_source_once(self, tenant_id: str, source_id: str, source_revision: str) -> bool:
+        tenant_id = _required_tenant(tenant_id)
+        if not source_id or not source_revision:
+            raise ValueError("source identity must be recoverable")
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            initial_request_ids = connection.execute(text(
+                "SELECT DISTINCT request_id FROM eidos_import_request_items WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision ORDER BY request_id"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision}).scalars().all()
+            all_identities = connection.execute(text(
+                "SELECT DISTINCT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=ANY(:ids) ORDER BY source_id,source_revision"
+            ), {"tenant": tenant_id, "ids": initial_request_ids}).mappings().all() if initial_request_ids else []
+            _lock_identities(connection, [(tenant_id, source_id, source_revision),
+                *((tenant_id, row["source_id"], row["source_revision"]) for row in all_identities)])
+            request_ids = connection.execute(text(
+                "SELECT DISTINCT request_id FROM eidos_import_request_items WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision ORDER BY request_id"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision}).scalars().all()
+            if request_ids != initial_request_ids:
+                raise RuntimeError("source deletion raced with a request; retry the deletion")
+            if request_ids:
+                refs = connection.execute(text(
+                    "SELECT DISTINCT import_id,quarantine_record_id,source_id,source_revision "
+                    "FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=ANY(:ids)"
+                ), {"tenant": tenant_id, "ids": request_ids}).mappings().all()
+                connection.execute(text(
+                    "SELECT request_id FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=ANY(:ids) ORDER BY request_id FOR UPDATE"
+                ), {"tenant": tenant_id, "ids": request_ids}).all()
+                connection.execute(text(
+                    "UPDATE eidos_import_requests SET status='source_deleted',updated_at=now() WHERE tenant_id=:tenant AND request_id=ANY(:ids)"
+                ), {"tenant": tenant_id, "ids": request_ids})
+                # A revoked multi-item request loses every read/reference handle.
+                connection.execute(text(
+                    "DELETE FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=ANY(:ids)"
+                ), {"tenant": tenant_id, "ids": request_ids})
+                for ref in refs:
+                    if ref["import_id"]:
+                        live = connection.execute(text(
+                            "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r USING(tenant_id,request_id) "
+                            "WHERE i.tenant_id=:tenant AND i.import_id=:id AND r.status IN ('received','completed','quarantined') LIMIT 1"
+                        ), {"tenant": tenant_id, "id": ref["import_id"]}).first()
+                        if not live and (ref["source_id"], ref["source_revision"]) != (source_id, source_revision):
+                            connection.execute(text("DELETE FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"),
+                                               {"tenant": tenant_id, "id": ref["import_id"]})
+                    if ref["quarantine_record_id"]:
+                        live = connection.execute(text(
+                            "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r USING(tenant_id,request_id) "
+                            "WHERE i.tenant_id=:tenant AND i.quarantine_record_id=:id AND r.status IN ('received','completed','quarantined') LIMIT 1"
+                        ), {"tenant": tenant_id, "id": ref["quarantine_record_id"]}).first()
+                        if not live and (ref["source_id"], ref["source_revision"]) != (source_id, source_revision):
+                            connection.execute(text("DELETE FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND quarantine_record_id=:id"),
+                                               {"tenant": tenant_id, "id": ref["quarantine_record_id"]})
+            connection.execute(text(
+                "DELETE FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision})
+            connection.execute(text(
+                "DELETE FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision})
+            connection.execute(text(
+                "DELETE FROM eidos_source_identity_fences WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision})
+            for identity in all_identities:
+                self._clear_empty_fence(connection, tenant_id, identity["source_id"], identity["source_revision"])
+            return True
+
+    def get_request(self, tenant_id: str, request_id: str) -> dict[str, Any] | None:
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in identities])
+            request = connection.execute(text(
+                "SELECT request_id,fingerprint,status,created_at,updated_at FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if request is None:
+                return None
+            items = connection.execute(text(
+                "SELECT item_order,source_id,source_revision,source_sha256,import_intent,import_id,quarantine_record_id "
+                "FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request ORDER BY item_order"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            summaries = []
+            for item in items:
+                reason = None
+                if item["quarantine_record_id"]:
+                    reason = connection.execute(text(
+                        "SELECT reason FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND quarantine_record_id=:id"
+                    ), {"tenant": tenant_id, "id": item["quarantine_record_id"]}).scalar_one_or_none()
+                item_status = "quarantined" if item["quarantine_record_id"] else None
+                if item["import_id"]:
+                    imported = connection.execute(text(
+                        "SELECT status,quarantine_reason FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"
+                    ), {"tenant": tenant_id, "id": item["import_id"]}).mappings().first()
+                    if imported:
+                        item_status = imported["status"]
+                        reason = imported["quarantine_reason"]
+                summaries.append({**dict(item), "item_status": item_status, "quarantine_reason": reason})
+            return {"request": dict(request), "items": summaries}
+
+    def get_request_import(self, tenant_id: str, request_id: str, item_order: int) -> dict[str, Any] | None:
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in identities])
+            request = connection.execute(text(
+                "SELECT status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if request is None or request["status"] != "completed":
+                return None
+            item = connection.execute(text(
+                "SELECT import_id FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().first()
+            if item is None or item["import_id"] is None:
+                return None
+            imported = connection.execute(text(
+                "SELECT status FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"
+            ), {"tenant": tenant_id, "id": item["import_id"]}).scalar_one_or_none()
+            if imported != "accepted":
+                return None
+            return _get_import(connection, tenant_id, item["import_id"])
+
+    def get_request_evidence(self, tenant_id: str, request_id: str, item_order: int) -> list[dict[str, Any]] | None:
+        """Return only validated evidence for an active completed request item."""
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            _lock_identities(connection, [(tenant_id, r["source_id"], r["source_revision"]) for r in identities])
+            request = connection.execute(text(
+                "SELECT status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().first()
+            if request is None or request["status"] != "completed":
+                return None
+            item = connection.execute(text(
+                "SELECT import_id FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().first()
+            if item is None or item["import_id"] is None:
+                return None
+            status = connection.execute(text(
+                "SELECT status FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"
+            ), {"tenant": tenant_id, "id": item["import_id"]}).scalar_one_or_none()
+            if status != "accepted":
+                return None
+            return [dict(row) for row in connection.execute(text(
+                "SELECT evidence_id,source_message_id,source_role,content_part_id,start_offset,end_offset,exact_text,text_sha256 "
+                "FROM eidos_evidence_spans WHERE tenant_id=:tenant AND import_id=:id ORDER BY evidence_id"
+            ), {"tenant": tenant_id, "id": item["import_id"]}).mappings().all()]
 
     def persist_parser_quarantines(
         self, tenant_id: str, records: Sequence[QuarantineRecord]
@@ -123,7 +459,47 @@ class PostgresRepository:
         tenant_id = _required_tenant(tenant_id)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
+            identities = sorted({(tenant_id, r.source_id, r.source_revision) for r in records
+                                 if r.source_id is not None and r.source_revision is not None})
+            for lock_tenant, source_id, revision in identities:
+                _lock_identity(connection, lock_tenant, source_id, revision)
+            for record in records:
+                self._observe_identity_digest(connection, tenant_id, record.source_id,
+                                              record.source_revision, record.source_sha256_utf8)
             return tuple(self._record_quarantine(connection, tenant_id, record) for record in records)
+
+    @staticmethod
+    def _observe_identity_digest(connection: Any, tenant_id: str, source_id: str | None,
+                                 revision: str | None, digest: str) -> None:
+        if not source_id or not revision or not _valid_digest(digest):
+            return
+        row = connection.execute(text(
+            "SELECT source_sha256, conflicted FROM eidos_source_identity_fences "
+            "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision FOR UPDATE"
+        ), {"tenant": tenant_id, "source": source_id, "revision": revision}).mappings().first()
+        if row is None:
+            connection.execute(text(
+                "INSERT INTO eidos_source_identity_fences (tenant_id,source_id,source_revision,source_sha256) "
+                "VALUES (:tenant,:source,:revision,:digest)"
+            ), {"tenant": tenant_id, "source": source_id, "revision": revision, "digest": digest})
+        elif row["source_sha256"] != digest:
+            connection.execute(text(
+                "UPDATE eidos_source_identity_fences SET source_sha256=NULL,conflicted=true "
+                "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision"
+            ), {"tenant": tenant_id, "source": source_id, "revision": revision})
+
+    @staticmethod
+    def _clear_empty_fence(connection: Any, tenant_id: str, source_id: str | None, revision: str | None) -> None:
+        if not source_id or not revision:
+            return
+        remaining = connection.execute(text(
+            "SELECT EXISTS(SELECT 1 FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision) "
+            "OR EXISTS(SELECT 1 FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision)"
+        ), {"tenant": tenant_id, "source": source_id, "revision": revision}).scalar_one()
+        if not remaining:
+            connection.execute(text(
+                "DELETE FROM eidos_source_identity_fences WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision"
+            ), {"tenant": tenant_id, "source": source_id, "revision": revision})
 
     @staticmethod
     def _record_quarantine(connection: Any, tenant_id: str, record: QuarantineRecord) -> QuarantineResult:
@@ -187,6 +563,11 @@ class PostgresRepository:
         tenant_id = _required_tenant(tenant_id)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
+            identity = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND quarantine_record_id=:id"
+            ), {"tenant": tenant_id, "id": record_id}).mappings().first()
+            if identity:
+                _lock_identities(connection, [(tenant_id, identity["source_id"], identity["source_revision"] )])
             row = connection.execute(
                 text(
                     "SELECT source_id, source_revision, source_sha256_utf8, reason "
@@ -207,6 +588,12 @@ class PostgresRepository:
         tenant_id = _required_tenant(tenant_id)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
+            identity = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_parser_quarantine_records "
+                "WHERE tenant_id=:tenant AND quarantine_record_id=:id"
+            ), {"tenant": tenant_id, "id": record_id}).mappings().first()
+            if identity:
+                _lock_identities(connection, [(tenant_id, identity["source_id"], identity["source_revision"] )])
             deleted = connection.execute(
                 text(
                     "DELETE FROM eidos_parser_quarantine_records "
@@ -214,18 +601,32 @@ class PostgresRepository:
                 ),
                 {"tenant_id": tenant_id, "record_id": record_id},
             )
+            if deleted.rowcount and identity:
+                self._clear_empty_fence(connection, tenant_id, identity["source_id"], identity["source_revision"])
             return deleted.rowcount == 1
 
-    def _quarantine_conflict(self, connection: Any, tenant_id: str, conversation: IngestedConversation) -> ImportResult:
+    def _quarantine_conflict(self, connection: Any, tenant_id: str, conversation: IngestedConversation,
+                             reason: str = "conflicting payload for existing source ID and revision") -> ImportResult:
         provenance = conversation.provenance
+        time_digest = _canonical_sha256(_source_time_metadata(conversation))
+        previous = connection.execute(text(
+            "SELECT import_id FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source "
+            "AND source_revision=:revision AND source_sha256=:digest AND import_intent=:intent "
+            "AND parser_version=:parser AND contract_version=:contract AND source_time_metadata_sha256=:time_digest "
+            "AND status='quarantined'"
+        ), {"tenant": tenant_id, "source": provenance.source_id, "revision": provenance.source_revision,
+            "digest": provenance.source_sha256_utf8, "intent": provenance.import_intent,
+            "parser": provenance.parser_version, "contract": provenance.contract_version,
+            "time_digest": time_digest}).scalar_one_or_none()
+        if previous:
+            return ImportResult(previous, "quarantined", True, reason)
         import_id = uuid4()
-        reason = "conflicting payload for existing source ID and revision"
         connection.execute(
             text(
                 "INSERT INTO eidos_imports (tenant_id, import_id, source_id, source_revision, source_kind, "
-                "source_locator, source_sha256, import_intent, contract_version, parser_version, conversation_id, status, quarantine_reason) "
+                "source_locator, source_sha256, import_intent, contract_version, parser_version, conversation_id, status, quarantine_reason, source_time_metadata_sha256) "
                 "VALUES (:tenant_id, :import_id, :source_id, :source_revision, :source_kind, :source_locator, "
-                ":source_sha256, :import_intent, :contract_version, :parser_version, :conversation_id, 'quarantined', :reason)"
+                ":source_sha256, :import_intent, :contract_version, :parser_version, :conversation_id, 'quarantined', :reason, :time_digest)"
             ),
             {
                 "tenant_id": tenant_id,
@@ -240,6 +641,7 @@ class PostgresRepository:
                 "parser_version": provenance.parser_version,
                 "conversation_id": conversation.conversation_id,
                 "reason": reason,
+                "time_digest": time_digest,
             },
         )
         connection.execute(
@@ -348,40 +750,35 @@ class PostgresRepository:
         tenant_id = _required_tenant(tenant_id)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
+            identity = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"
+            ), {"tenant": tenant_id, "id": import_id}).mappings().first()
+            if identity:
+                _lock_identities(connection, [(tenant_id, identity["source_id"], identity["source_revision"] )])
             result = connection.execute(
                 text("DELETE FROM eidos_imports WHERE tenant_id = :tenant_id AND import_id = :import_id"),
                 {"tenant_id": tenant_id, "import_id": import_id},
             )
+            if result.rowcount and identity:
+                self._clear_empty_fence(connection, tenant_id, identity["source_id"], identity["source_revision"])
             return result.rowcount == 1
 
     def get_import(self, tenant_id: str, import_id: UUID) -> dict[str, Any] | None:
         tenant_id = _required_tenant(tenant_id)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
+            identity = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"
+            ), {"tenant": tenant_id, "id": import_id}).mappings().first()
+            if identity:
+                _lock_identities(connection, [(tenant_id, identity["source_id"], identity["source_revision"] )])
             imported = connection.execute(
                 text("SELECT * FROM eidos_imports WHERE tenant_id = :tenant_id AND import_id = :import_id"),
                 {"tenant_id": tenant_id, "import_id": import_id},
             ).mappings().first()
             if imported is None:
                 return None
-            messages = connection.execute(
-                text(
-                    "SELECT m.*, p.content_part_id, p.part_order, p.part_type, p.text_content, p.part_data "
-                    "FROM eidos_messages AS m LEFT JOIN eidos_content_parts AS p USING (tenant_id, import_id, source_message_id) "
-                    "WHERE m.tenant_id = :tenant_id AND m.import_id = :import_id ORDER BY m.message_order, p.part_order"
-                ),
-                {"tenant_id": tenant_id, "import_id": import_id},
-            ).mappings().all()
-            evidence = connection.execute(
-                text("SELECT * FROM eidos_evidence_spans WHERE tenant_id = :tenant_id AND import_id = :import_id ORDER BY evidence_id"),
-                {"tenant_id": tenant_id, "import_id": import_id},
-            ).mappings().all()
-            quarantine = connection.execute(
-                text("SELECT * FROM eidos_quarantine_records WHERE tenant_id = :tenant_id AND import_id = :import_id ORDER BY record_order"),
-                {"tenant_id": tenant_id, "import_id": import_id},
-            ).mappings().all()
-            return {"import": dict(imported), "messages": [dict(row) for row in messages],
-                    "evidence": [dict(row) for row in evidence], "quarantine": [dict(row) for row in quarantine]}
+            return _get_import(connection, tenant_id, import_id, imported=imported)
 
 
 def _set_tenant(connection: Any, tenant_id: str) -> None:
@@ -392,6 +789,152 @@ def _required_tenant(tenant_id: str) -> str:
     if not isinstance(tenant_id, str) or not tenant_id.strip():
         raise ValueError("tenant_id must be a non-empty trusted tenant identifier")
     return tenant_id
+
+
+def _required_request_id(request_id: str) -> str:
+    if not isinstance(request_id, str) or not request_id.strip():
+        raise ValueError("request_id must be a non-empty stable identifier")
+    return request_id
+
+
+def _valid_digest(value: str) -> bool:
+    return len(value) == 64 and all(char in "0123456789abcdef" for char in value)
+
+
+def _lock_identity(connection: Any, tenant_id: str, source_id: str | None, revision: str | None) -> None:
+    if source_id is None or revision is None:
+        return
+    key = "\x1f".join((tenant_id, source_id, revision))
+    connection.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"), {"key": key})
+
+
+def _lock_identities(connection: Any, identities: Sequence[tuple[str, str | None, str | None]]) -> None:
+    for tenant_id, source_id, revision in sorted({item for item in identities if item[1] and item[2]}):
+        _lock_identity(connection, tenant_id, source_id, revision)
+
+
+def _source_time_metadata(conversation: IngestedConversation) -> list[dict[str, str | None]]:
+    return [{
+        "source_message_id": message.source_message_id,
+        "original": message.source_time_original,
+        "zone": message.source_time_zone,
+        "utc": message.source_time_utc,
+    } for message in conversation.messages]
+
+
+def _prepare_items(payloads: Sequence[bytes], intents: Sequence[str] | None) -> list[_RequestItem]:
+    if intents is None:
+        intents = ["development"] * len(payloads)
+    if len(payloads) != len(intents):
+        raise ValueError("import_intents must have exactly one value per input")
+    conflicts: dict[str, set[tuple[str, str]]] = {}
+    grouped: dict[str, list[bytes]] = {}
+    for payload, intent in zip(payloads, intents, strict=True):
+        grouped.setdefault(intent, []).append(payload)
+    for intent, group in grouped.items():
+        _, group_quarantines = parse_documents(group, import_intent=intent)
+        conflicts[intent] = {
+            (record.source_id, record.source_revision)
+            for record in group_quarantines
+            if record.source_id is not None and record.source_revision is not None
+            and "conflicting payloads for same source ID and revision" in record.reason
+        }
+
+    prepared: list[_RequestItem] = []
+    for order, (payload, intent) in enumerate(zip(payloads, intents, strict=True)):
+        accepted, quarantined = parse_documents([payload], import_intent=intent)
+        conversation = accepted[0] if accepted else None
+        quarantine = quarantined[0] if quarantined else None
+        identity = ((conversation.provenance.source_id, conversation.provenance.source_revision)
+                    if conversation else ((quarantine.source_id, quarantine.source_revision) if quarantine else None))
+        if identity is not None and identity in conflicts[intent]:
+            digest = conversation.provenance.source_sha256_utf8 if conversation else quarantine.source_sha256_utf8
+            quarantine = QuarantineRecord(identity[0], identity[1],
+                "conflicting payloads for same source ID and revision", digest)
+            # Keep valid source-time/version metadata in the fingerprint, but
+            # classify the item as parser quarantine for persistence.
+            original_conversation = conversation
+            conversation = None
+        else:
+            original_conversation = conversation
+        if conversation is not None:
+            provenance = conversation.provenance
+            source_id, revision, digest = provenance.source_id, provenance.source_revision, provenance.source_sha256_utf8
+            contract, parser = provenance.contract_version, provenance.parser_version
+            metadata = _source_time_metadata(conversation)
+        else:
+            assert quarantine is not None
+            source_id, revision, digest = quarantine.source_id, quarantine.source_revision, quarantine.source_sha256_utf8
+            if original_conversation is not None:
+                contract = original_conversation.provenance.contract_version
+                parser = original_conversation.provenance.parser_version
+                metadata = _source_time_metadata(original_conversation)
+            else:
+                contract, parser = CONTRACT_VERSION, PARSER_VERSION
+                metadata = []
+        if not isinstance(intent, str) or not intent.strip():
+            raise ValueError("import_intent must be a non-empty string")
+        prepared.append(_RequestItem(order, source_id, revision, digest, intent, parser, contract,
+                                     metadata, conversation, quarantine))
+    if not prepared:
+        raise ValueError("an import request must contain at least one input")
+    return prepared
+
+
+def _canonical_json(value: Any) -> str:
+    """Canonicalize the contract's string/null/list/object envelope (RFC 8785 subset)."""
+    if value is None or isinstance(value, (str, bool)):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(value, list):
+        return "[" + ",".join(_canonical_json(item) for item in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ",".join(
+            json.dumps(key, ensure_ascii=False) + ":" + _canonical_json(value[key])
+            for key in sorted(value)
+        ) + "}"
+    raise TypeError("request fingerprint envelope supports only string/null values, arrays, and objects")
+
+
+def _canonical_sha256(value: Any) -> str:
+    return sha256(_canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _request_fingerprint(items: Sequence[_RequestItem]) -> str:
+    envelope = {
+        "contract": "eidos-request/v1",
+        "items": [{
+            "source_id": item.source_id,
+            "source_revision": item.source_revision,
+            "sha256": item.source_sha256,
+            "intent": item.import_intent,
+            "time": item.source_time_metadata,
+            "parser_version": item.parser_version,
+            "contract_version": item.contract_version,
+        } for item in items],
+    }
+    return _canonical_sha256(envelope)
+
+
+def _get_import(connection: Any, tenant_id: str, import_id: UUID, imported: Any = None) -> dict[str, Any] | None:
+    if imported is None:
+        imported = connection.execute(text(
+            "SELECT * FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"
+        ), {"tenant": tenant_id, "id": import_id}).mappings().first()
+    if imported is None:
+        return None
+    messages = connection.execute(text(
+        "SELECT m.*,p.content_part_id,p.part_order,p.part_type,p.text_content,p.part_data "
+        "FROM eidos_messages m LEFT JOIN eidos_content_parts p USING(tenant_id,import_id,source_message_id) "
+        "WHERE m.tenant_id=:tenant AND m.import_id=:id ORDER BY m.message_order,p.part_order"
+    ), {"tenant": tenant_id, "id": import_id}).mappings().all()
+    evidence = connection.execute(text(
+        "SELECT * FROM eidos_evidence_spans WHERE tenant_id=:tenant AND import_id=:id ORDER BY evidence_id"
+    ), {"tenant": tenant_id, "id": import_id}).mappings().all()
+    quarantine = connection.execute(text(
+        "SELECT * FROM eidos_quarantine_records WHERE tenant_id=:tenant AND import_id=:id ORDER BY record_order"
+    ), {"tenant": tenant_id, "id": import_id}).mappings().all()
+    return {"import": dict(imported), "messages": [dict(row) for row in messages],
+            "evidence": [dict(row) for row in evidence], "quarantine": [dict(row) for row in quarantine]}
 
 
 def _parse_utc(value: str | None) -> datetime | None:

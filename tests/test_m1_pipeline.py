@@ -9,13 +9,14 @@ import sys
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 from eidos.storage import PostgresRepository
 
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/m1_synthetic.json"
+_TEST_TENANTS: set[str] = set()
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
 
@@ -27,12 +28,39 @@ def database_url() -> str:
     return values["EIDOS_DATABASE_URL"]
 
 
-def _run_entrypoint(database_url: str, tenant_id: str, *inputs: Path) -> dict[str, object]:
+@pytest.fixture(autouse=True)
+def clean_pipeline_tenants(database_url: str):
+    yield
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        with engine.begin() as connection:
+            for tenant_id in tuple(_TEST_TENANTS):
+                connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant_id})
+                connection.execute(text("DELETE FROM eidos_import_request_items WHERE tenant_id=:tenant"), {"tenant": tenant_id})
+                connection.execute(text("DELETE FROM eidos_import_requests WHERE tenant_id=:tenant"), {"tenant": tenant_id})
+                connection.execute(text("DELETE FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant"), {"tenant": tenant_id})
+                connection.execute(text("DELETE FROM eidos_imports WHERE tenant_id=:tenant"), {"tenant": tenant_id})
+                connection.execute(text("DELETE FROM eidos_source_identity_fences WHERE tenant_id=:tenant"), {"tenant": tenant_id})
+    finally:
+        engine.dispose()
+        _TEST_TENANTS.clear()
+
+
+def _run_entrypoint(database_url: str, tenant_id: str, *inputs: Path, action: str = "run",
+                    request_id: str | None = None, intents: list[str] | None = None,
+                    item_order: int | None = None) -> dict[str, object]:
+    _TEST_TENANTS.add(tenant_id)
     env = os.environ.copy()
     env["EIDOS_DATABASE_URL"] = database_url
-    command = [sys.executable, "-m", "eidos", "--tenant-id", tenant_id]
+    command = [sys.executable, "-m", "eidos", "--tenant-id", tenant_id, "--action", action]
+    if request_id is not None:
+        command.extend(("--request-id", request_id))
     for path in inputs:
         command.extend(("--input", str(path)))
+    for intent in intents or []:
+        command.extend(("--import-intent", intent))
+    if item_order is not None:
+        command.extend(("--item-order", str(item_order)))
     completed = subprocess.run(
         command,
         cwd=ROOT,
@@ -178,3 +206,87 @@ def test_python_module_pipeline_preserves_missing_identity_quarantine(database_u
         assert "UTF-8 JSON" in stored.reason
     finally:
         engine.dispose()
+
+
+def test_python_module_groups_conflicts_by_intent_in_either_input_order(database_url: str, tmp_path: Path) -> None:
+    valid = FIXTURE.read_bytes()
+    invalid_doc = json.loads(valid)
+    invalid_doc["contract_version"] = "unsupported"
+    invalid = json.dumps(invalid_doc, ensure_ascii=False, separators=(",", ":")).encode()
+    valid_path, invalid_path = tmp_path / "valid.json", tmp_path / "invalid.json"
+    valid_path.write_bytes(valid)
+    invalid_path.write_bytes(invalid)
+    for paths in ((valid_path, invalid_path), (invalid_path, valid_path)):
+        result = _run_entrypoint(database_url, f"pipeline-conflict-{uuid4()}", *paths)
+        assert result["imports"] == []
+        assert len(result["quarantined"]) == 2
+
+
+def test_python_module_lifecycle_and_request_scoped_evidence(database_url: str, tmp_path: Path) -> None:
+    tenant_id, request_id = f"cli-lifecycle-{uuid4()}", f"cli-{uuid4()}"
+    input_path = tmp_path / "valid.json"
+    input_path.write_bytes(FIXTURE.read_bytes())
+    prepared = _run_entrypoint(database_url, tenant_id, input_path, action="prepare", request_id=request_id)
+    assert prepared["status"] == "received"
+    completed = _run_entrypoint(database_url, tenant_id, input_path, action="process", request_id=request_id)
+    assert completed["status"] == "completed"
+    evidence = _run_entrypoint(database_url, tenant_id, action="read", request_id=request_id, item_order=0)
+    assert len(evidence["evidence"]) == 5
+    assert all(row["source_role"] == "user" for row in evidence["evidence"])
+    deleted = _run_entrypoint(database_url, tenant_id, action="delete", request_id=request_id)
+    assert deleted["succeeded"] is True
+    stale = _run_entrypoint(database_url, tenant_id, action="read", request_id=request_id, item_order=0)
+    assert stale["evidence"] is None
+
+
+def test_python_module_cancellation_is_real_before_commit(database_url: str, tmp_path: Path) -> None:
+    tenant_id, request_id = f"cli-cancel-{uuid4()}", f"cancel-{uuid4()}"
+    input_path = tmp_path / "valid.json"
+    input_path.write_bytes(FIXTURE.read_bytes())
+    prepared = _run_entrypoint(database_url, tenant_id, input_path, action="prepare", request_id=request_id)
+    assert prepared["status"] == "received"
+    cancelled = _run_entrypoint(database_url, tenant_id, action="cancel", request_id=request_id)
+    assert cancelled["succeeded"] is True
+    command = [sys.executable, "-m", "eidos", "--tenant-id", tenant_id, "--action", "process",
+               "--request-id", request_id, "--input", str(input_path)]
+    env = os.environ.copy()
+    env["EIDOS_DATABASE_URL"] = database_url
+    completed = subprocess.run(command, cwd=ROOT, env=env, check=False, capture_output=True, text=True)
+    assert completed.returncode == 1
+    assert "ValueError" in completed.stderr
+
+
+def test_python_module_request_preserves_same_bytes_under_distinct_intents(database_url: str, tmp_path: Path) -> None:
+    tenant_id, request_id = f"cli-intents-{uuid4()}", f"intents-{uuid4()}"
+    input_path = tmp_path / "valid.json"
+    input_path.write_bytes(FIXTURE.read_bytes())
+    _run_entrypoint(database_url, tenant_id, input_path, input_path, action="prepare", request_id=request_id,
+                    intents=["intent-a", "intent-b"])
+    _run_entrypoint(database_url, tenant_id, input_path, input_path, action="process", request_id=request_id,
+                    intents=["intent-a", "intent-b"])
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        items = PostgresRepository(engine).get_request(tenant_id, request_id)["items"]
+        assert items[0]["import_id"] != items[1]["import_id"]
+    finally:
+        engine.dispose()
+
+
+def test_python_module_quarantined_request_read_exposes_metadata_and_reason_only(
+    database_url: str, tmp_path: Path
+) -> None:
+    tenant_id, request_id = f"cli-quarantine-{uuid4()}", f"quarantine-{uuid4()}"
+    invalid_doc = json.loads(FIXTURE.read_bytes())
+    invalid_doc["contract_version"] = "unsupported"
+    input_path = tmp_path / "invalid.json"
+    input_path.write_text(json.dumps(invalid_doc, ensure_ascii=False), encoding="utf-8")
+    _run_entrypoint(database_url, tenant_id, input_path, action="prepare", request_id=request_id)
+    result = _run_entrypoint(database_url, tenant_id, input_path, action="process", request_id=request_id)
+    assert result["status"] == "quarantined"
+    summary = _run_entrypoint(database_url, tenant_id, action="read", request_id=request_id)
+    assert summary["request"]["status"] == "quarantined"
+    assert summary["items"][0]["quarantine_reason"]
+    assert "음악을" not in str(summary)
+    assert "text_content" not in str(summary)
+    evidence = _run_entrypoint(database_url, tenant_id, action="read", request_id=request_id, item_order=0)
+    assert evidence["evidence"] is None

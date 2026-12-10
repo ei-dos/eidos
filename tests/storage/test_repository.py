@@ -5,6 +5,9 @@ import json
 import os
 from pathlib import Path
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -57,11 +60,23 @@ def clean_test_tenant_rows(request):
                 {"tenant_id": tenant_id},
             )
             connection.execute(
+                text("DELETE FROM eidos_import_request_items WHERE tenant_id = :tenant_id"),
+                {"tenant_id": tenant_id},
+            )
+            connection.execute(
+                text("DELETE FROM eidos_import_requests WHERE tenant_id = :tenant_id"),
+                {"tenant_id": tenant_id},
+            )
+            connection.execute(
                 text("DELETE FROM eidos_parser_quarantine_records WHERE tenant_id = :tenant_id"),
                 {"tenant_id": tenant_id},
             )
             connection.execute(
                 text("DELETE FROM eidos_imports WHERE tenant_id = :tenant_id"),
+                {"tenant_id": tenant_id},
+            )
+            connection.execute(
+                text("DELETE FROM eidos_source_identity_fences WHERE tenant_id = :tenant_id"),
                 {"tenant_id": tenant_id},
             )
     _TEST_TENANTS.clear()
@@ -87,7 +102,7 @@ def test_migration_is_applied_and_checksum_is_recorded(engine) -> None:
             text("SELECT sha256 FROM eidos_migration_checksums WHERE revision = :revision"),
             {"revision": revision},
         ).scalar_one()
-    assert revision == "0002_parser_quarantine_records"
+    assert revision == "0003_m3_import_lifecycle"
     migration = ROOT / "migrations/versions" / f"{revision}.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     assert checksum == hashlib.sha256(migration.read_bytes()).hexdigest()
@@ -226,3 +241,284 @@ def test_nonempty_digest_dedup_includes_source_identity(repo) -> None:
 
 def test_empty_quarantine_batch_is_noop(repo) -> None:
     assert repo.persist_parser_quarantines(_tenant(), []) == ()
+
+
+def test_same_bytes_under_distinct_intents_create_distinct_imports(repo) -> None:
+    tenant = _tenant()
+    first = repo.import_conversation(tenant, parse_document(_payload(), import_intent="intent-a"))
+    second = repo.import_conversation(tenant, parse_document(_payload(), import_intent="intent-b"))
+    assert first.status == second.status == "accepted"
+    assert first.import_id != second.import_id
+
+
+def test_changed_digest_under_different_intent_conflicts_and_quarantines(repo) -> None:
+    tenant = _tenant()
+    accepted = repo.import_conversation(tenant, parse_document(_payload(), import_intent="intent-a"))
+    conflict = repo.import_conversation(tenant, parse_document(_payload(changed=True), import_intent="intent-b"))
+    assert accepted.status == "accepted"
+    assert conflict.status == "quarantined"
+    assert repo.get_import(tenant, conflict.import_id)["messages"] == []
+
+
+def test_same_digest_with_changed_source_time_metadata_quarantines(repo) -> None:
+    tenant = _tenant()
+    original = parse_document(_payload(), import_intent="same-intent")
+    changed_messages = list(original.messages)
+    changed_messages[0] = replace(
+        changed_messages[0], source_time_original="2026-01-01T10:00:00Z",
+        source_time_utc="2026-01-01T10:00:00Z",
+    )
+    changed = replace(original, messages=tuple(changed_messages))
+    accepted = repo.import_conversation(tenant, original)
+    rejected = repo.import_conversation(tenant, changed)
+    replay = repo.import_conversation(tenant, changed)
+    assert accepted.status == "accepted"
+    assert rejected.status == "quarantined" and not rejected.replayed
+    assert replay.import_id == rejected.import_id and replay.replayed
+
+
+def test_prepare_fingerprint_binds_ordered_multiple_items_and_changed_payload(repo) -> None:
+    tenant, request_id = _tenant(), f"fingerprint-{uuid4()}"
+    first = _payload()
+    second_doc = json.loads(first)
+    second_doc["source"]["source_id"] = "synthetic:ordered-second"
+    second_doc["conversation_id"] = "C-second"
+    second = json.dumps(second_doc, ensure_ascii=False, separators=(",", ":")).encode()
+    prepared = repo.prepare_request(tenant, request_id, [first, second])
+    replay = repo.prepare_request(tenant, request_id, [first, second])
+    reverse = repo.prepare_request(tenant, f"reverse-{uuid4()}", [second, first])
+    assert prepared.fingerprint == replay.fingerprint
+    assert replay.replayed
+    assert reverse.fingerprint != prepared.fingerprint
+    with pytest.raises(ValueError, match="different fingerprint"):
+        repo.prepare_request(tenant, request_id, [first, _payload(changed=True)])
+
+
+def test_quarantined_first_fences_identity_against_later_different_valid_bytes(repo) -> None:
+    tenant = _tenant()
+    invalid = json.loads(_payload())
+    invalid["contract_version"] = "unsupported"
+    bad_bytes = json.dumps(invalid, separators=(",", ":")).encode()
+    _, bad_records = parse_documents([bad_bytes])
+    repo.persist_parser_quarantines(tenant, bad_records)
+    later = repo.import_conversation(tenant, parse_document(_payload(), import_intent="fresh-intent"))
+    assert later.status == "quarantined"
+    assert repo.get_import(tenant, later.import_id)["messages"] == []
+
+
+def test_disagreeing_recovered_quarantines_mark_identity_fence_conflicted(repo, engine) -> None:
+    tenant = _tenant()
+    source_id, revision = "synthetic:conflicted-quarantine", "7"
+    records = [
+        QuarantineRecord(source_id, revision, "invalid A", "a" * 64),
+        QuarantineRecord(source_id, revision, "invalid B", "b" * 64),
+    ]
+    stored = repo.persist_parser_quarantines(tenant, records)
+    assert len(stored) == 2
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        fence = connection.execute(text(
+            "SELECT source_sha256,conflicted FROM eidos_source_identity_fences "
+            "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision"
+        ), {"tenant": tenant, "source": source_id, "revision": revision}).one()
+    assert fence.source_sha256 is None and fence.conflicted is True
+    data = json.loads(_payload())
+    data["source"]["source_id"] = source_id
+    data["source"]["revision"] = revision
+    result = repo.import_conversation(tenant, parse_document(json.dumps(data).encode()))
+    assert result.status == "quarantined"
+
+
+def test_request_lifecycle_prepare_process_cancel_and_evidence_read(repo) -> None:
+    tenant, request_id = _tenant(), f"request-{uuid4()}"
+    payload = _payload()
+    prepared = repo.prepare_request(tenant, request_id, [payload])
+    assert prepared.status == "received" and not prepared.replayed
+    assert repo.prepare_request(tenant, request_id, [payload]).replayed
+    assert repo.get_request(tenant, request_id)["request"]["status"] == "received"
+    assert repo.get_request_evidence(tenant, request_id, 0) is None
+    completed = repo.process_request(tenant, request_id, [payload])
+    assert completed.status == "completed"
+    assert len(repo.get_request_evidence(tenant, request_id, 0)) == 5
+    assert repo.cancel_request(tenant, request_id) is False
+    assert repo.delete_request(tenant, request_id) is True
+    assert repo.get_request(tenant, request_id)["request"]["status"] == "deleted"
+    assert repo.get_request_evidence(tenant, request_id, 0) is None
+    with pytest.raises(ValueError, match="tombstoned"):
+        repo.prepare_request(tenant, request_id, [payload])
+
+
+def test_cancel_received_request_prevents_later_process(repo) -> None:
+    tenant, request_id = _tenant(), f"cancel-{uuid4()}"
+    payload = _payload()
+    repo.prepare_request(tenant, request_id, [payload])
+    assert repo.cancel_request(tenant, request_id) is True
+    with pytest.raises(ValueError, match="terminal or tombstoned"):
+        repo.process_request(tenant, request_id, [payload])
+    assert repo.get_request(tenant, request_id)["request"]["status"] == "cancelled"
+
+
+def test_cancel_process_race_has_one_winner_and_no_writes_if_cancel_wins(repo, engine) -> None:
+    tenant, request_id = _tenant(), f"race-{uuid4()}"
+    payload = _payload()
+    repo.prepare_request(tenant, request_id, [payload])
+    barrier = Barrier(2)
+
+    def cancel():
+        barrier.wait()
+        return repo.cancel_request(tenant, request_id)
+
+    def process():
+        barrier.wait()
+        return repo.process_request(tenant, request_id, [payload])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        cancelled = pool.submit(cancel)
+        processed = pool.submit(process)
+        cancel_result = cancelled.result(timeout=10)
+        try:
+            process_result = processed.result(timeout=10)
+        except ValueError as exc:
+            assert "terminal or tombstoned" in str(exc)
+            process_result = None
+    if cancel_result:
+        assert process_result is None
+        assert repo.get_request(tenant, request_id)["request"]["status"] == "cancelled"
+        with engine.begin() as connection:
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+            assert connection.execute(text(
+                "SELECT count(*) FROM eidos_imports WHERE tenant_id=:tenant"
+            ), {"tenant": tenant}).scalar_one() == 0
+    else:
+        assert process_result is not None and process_result.status == "completed"
+        assert repo.get_request(tenant, request_id)["request"]["status"] == "completed"
+
+
+def test_mixed_valid_and_parser_quarantine_request_completes_with_metadata_only_for_invalid(repo) -> None:
+    tenant, request_id = _tenant(), f"mixed-{uuid4()}"
+    valid = _payload()
+    invalid = b"\xff"
+    repo.prepare_request(tenant, request_id, [valid, invalid])
+    result = repo.process_request(tenant, request_id, [valid, invalid])
+    assert result.status == "completed"
+    assert repo.get_request_evidence(tenant, request_id, 0)
+    assert repo.get_request_evidence(tenant, request_id, 1) is None
+    summary = repo.get_request(tenant, request_id)
+    assert summary["items"][1]["item_status"] == "quarantined"
+    assert "UTF-8 JSON" in summary["items"][1]["quarantine_reason"]
+
+
+def test_request_delete_retains_fence_while_another_intent_is_live(repo, engine) -> None:
+    tenant = _tenant()
+    request_a, request_b = f"a-{uuid4()}", f"b-{uuid4()}"
+    payload = _payload()
+    repo.prepare_request(tenant, request_a, [payload], import_intents=["intent-a"])
+    repo.process_request(tenant, request_a, [payload], import_intents=["intent-a"])
+    repo.prepare_request(tenant, request_b, [payload], import_intents=["intent-b"])
+    repo.process_request(tenant, request_b, [payload], import_intents=["intent-b"])
+    assert repo.delete_request(tenant, request_a)
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_source_identity_fences WHERE tenant_id=:tenant"
+        ), {"tenant": tenant}).scalar_one() == 1
+    assert repo.get_request_evidence(tenant, request_b, 0)
+
+
+def test_source_delete_revokes_multi_item_request_and_all_reads(repo) -> None:
+    tenant, request_id = _tenant(), f"multi-{uuid4()}"
+    first = _payload()
+    second_doc = json.loads(first)
+    second_doc["source"]["source_id"] = "synthetic:second-source"
+    second_doc["conversation_id"] = "C-second"
+    second = json.dumps(second_doc, ensure_ascii=False, separators=(",", ":")).encode()
+    repo.prepare_request(tenant, request_id, [first, second], import_intents=["a", "b"])
+    repo.process_request(tenant, request_id, [first, second], import_intents=["a", "b"])
+    assert repo.get_request_evidence(tenant, request_id, 1)
+    assert repo.delete_source(tenant, "synthetic:canonical-conversation", "1")
+    assert repo.get_request(tenant, request_id)["request"]["status"] == "source_deleted"
+    assert repo.get_request_evidence(tenant, request_id, 1) is None
+
+
+def test_prepare_group_quarantines_same_intent_conflicts_in_both_orders(repo) -> None:
+    tenant = _tenant()
+    payload_a = _payload()
+    invalid = json.loads(payload_a)
+    invalid["contract_version"] = "unsupported"
+    payload_b = json.dumps(invalid, separators=(",", ":")).encode()
+    for inputs in ([payload_a, payload_b], [payload_b, payload_a]):
+        request_id = f"conflict-{uuid4()}"
+        repo.prepare_request(tenant, request_id, inputs)
+        result = repo.process_request(tenant, request_id, inputs)
+        assert result.status == "quarantined"
+        details = repo.get_request(tenant, request_id)
+        assert len(details["items"]) == 2
+        assert all(item["quarantine_record_id"] for item in details["items"])
+
+
+def test_request_delete_serializes_with_same_identity_prepare(repo) -> None:
+    tenant, old_id, new_id = _tenant(), f"old-{uuid4()}", f"new-{uuid4()}"
+    payload = _payload()
+    repo.prepare_request(tenant, old_id, [payload])
+    barrier = Barrier(2)
+
+    def delete_old():
+        barrier.wait()
+        return repo.delete_request(tenant, old_id)
+
+    def prepare_new():
+        barrier.wait()
+        return repo.prepare_request(tenant, new_id, [payload]).status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        deleted = pool.submit(delete_old)
+        prepared = pool.submit(prepare_new)
+        assert deleted.result(timeout=10) is True
+        assert prepared.result(timeout=10) == "received"
+    assert repo.get_request(tenant, old_id)["request"]["status"] == "deleted"
+    assert repo.get_request(tenant, new_id)["request"]["status"] == "received"
+
+
+def test_source_delete_serializes_with_same_identity_prepare(repo) -> None:
+    tenant, request_id = _tenant(), f"concurrent-{uuid4()}"
+    payload = _payload()
+    barrier = Barrier(2)
+
+    def delete_identity():
+        barrier.wait()
+        return repo.delete_source(tenant, "synthetic:canonical-conversation", "1")
+
+    def prepare_identity():
+        barrier.wait()
+        return repo.prepare_request(tenant, request_id, [payload]).status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        deleted = pool.submit(delete_identity)
+        prepared = pool.submit(prepare_identity)
+        assert deleted.result(timeout=10) is True
+        assert prepared.result(timeout=10) == "received"
+    status = repo.get_request(tenant, request_id)["request"]["status"]
+    assert status in {"received", "source_deleted"}
+
+
+def test_request_evidence_read_cannot_survive_completed_delete(repo) -> None:
+    tenant, request_id = _tenant(), f"read-delete-{uuid4()}"
+    payload = _payload()
+    repo.prepare_request(tenant, request_id, [payload])
+    repo.process_request(tenant, request_id, [payload])
+    barrier = Barrier(2)
+
+    def read():
+        barrier.wait()
+        return repo.get_request_evidence(tenant, request_id, 0)
+
+    def delete():
+        barrier.wait()
+        return repo.delete_request(tenant, request_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reader = pool.submit(read)
+        deleter = pool.submit(delete)
+        reader.result(timeout=10)
+        assert deleter.result(timeout=10)
+    assert repo.get_request_evidence(tenant, request_id, 0) is None

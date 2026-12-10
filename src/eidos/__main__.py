@@ -10,16 +10,23 @@ import sys
 
 from sqlalchemy import create_engine
 
-from eidos.pipeline import run_pipeline, serialize_result
+from eidos.pipeline import run_pipeline, serialize_request_result, serialize_request_summary, serialize_result
 from eidos.storage import PostgresRepository
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--action", choices=("run", "prepare", "process", "cancel", "delete", "source-delete", "read"),
+                        default="run", help="synchronous import lifecycle action")
     parser.add_argument("--tenant-id", required=True, help="trusted tenant selected by the caller")
     parser.add_argument(
-        "--input", action="append", required=True, help="input JSON file; repeat for a batch"
+        "--input", action="append", default=[], help="input JSON file; repeat for a batch"
     )
+    parser.add_argument("--request-id", help="stable tenant-scoped lifecycle request identifier")
+    parser.add_argument("--import-intent", action="append", help="approved intent, once per input (defaults to development)")
+    parser.add_argument("--source-id", help="source identity for source-delete")
+    parser.add_argument("--source-revision", help="source revision for source-delete")
+    parser.add_argument("--item-order", type=int, help="request item order for evidence read")
     args = parser.parse_args(argv)
 
     database_url = os.environ.get("EIDOS_DATABASE_URL")
@@ -33,12 +40,40 @@ def main(argv: list[str] | None = None) -> int:
     engine = None
     try:
         engine = create_engine(database_url, pool_pre_ping=True)
-        result = run_pipeline(
-            payloads,
-            tenant_id=args.tenant_id,
-            repository=PostgresRepository(engine),
-        )
-        print(json.dumps(serialize_result(result), ensure_ascii=False, sort_keys=True))
+        repository = PostgresRepository(engine)
+        intents = args.import_intent or ["development"] * len(payloads)
+        if args.action in {"prepare", "process"}:
+            if not args.request_id or not payloads:
+                parser.error("prepare/process require --request-id and at least one --input")
+            result = (repository.prepare_request(args.tenant_id, args.request_id, payloads, import_intents=intents)
+                      if args.action == "prepare" else
+                      repository.process_request(args.tenant_id, args.request_id, payloads, import_intents=intents))
+            output = serialize_request_result(result)
+        elif args.action in {"cancel", "delete"}:
+            if not args.request_id:
+                parser.error("cancel/delete require --request-id")
+            success = (repository.cancel_request(args.tenant_id, args.request_id) if args.action == "cancel"
+                       else repository.delete_request(args.tenant_id, args.request_id))
+            output = {"request_id": args.request_id, "action": args.action, "succeeded": success}
+        elif args.action == "source-delete":
+            if not args.source_id or not args.source_revision:
+                parser.error("source-delete requires --source-id and --source-revision")
+            output = {"source_id": args.source_id, "source_revision": args.source_revision,
+                      "deleted": repository.delete_source(args.tenant_id, args.source_id, args.source_revision)}
+        elif args.action == "read":
+            if not args.request_id:
+                parser.error("read requires --request-id")
+            if args.item_order is None:
+                output = serialize_request_summary(repository.get_request(args.tenant_id, args.request_id))
+            else:
+                output = {"request_id": args.request_id, "item_order": args.item_order,
+                          "evidence": repository.get_request_evidence(args.tenant_id, args.request_id, args.item_order)}
+        else:
+            if not payloads:
+                parser.error("run requires at least one --input")
+            result = run_pipeline(payloads, tenant_id=args.tenant_id, repository=repository, import_intents=intents)
+            output = serialize_result(result)
+        print(json.dumps(output, ensure_ascii=False, sort_keys=True))
         return 0
     except Exception as exc:
         print(f"EIDOS pipeline failed ({type(exc).__name__}).", file=sys.stderr)
