@@ -1,0 +1,218 @@
+import json
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+
+from eidos.ingestion import ContractError, EvidenceSpan, parse_document, parse_documents, validate_evidence_span
+
+
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "m1_synthetic.json"
+
+
+def _document(*, messages=None, source=None):
+    return {
+        "contract_version": "m1",
+        "conversation_id": "conversation-1",
+        "source": source or {
+            "source_id": "source-1",
+            "revision": "1",
+            "kind": "synthetic_fixture",
+            "locator": "fixture.json",
+        },
+        "messages": messages if messages is not None else [
+            {
+                "source_message_id": "message-1",
+                "order": 0,
+                "role": "user",
+                "locator": "messages/0",
+                "source_time": None,
+                "source_time_zone": None,
+                "content_parts": [{
+                    "content_part_id": "message-1-part-1", "type": "text", "text": "same text"
+                }],
+            }
+        ],
+        "evidence_spans": [],
+    }
+
+
+def _bytes(document):
+    return json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def test_fixture_preserves_canonical_messages_lineage_and_exact_source_digest():
+    raw = FIXTURE.read_bytes()
+    result = parse_document(raw, import_intent="m1-acceptance")
+
+    assert result.conversation_id == "C1"
+    assert result.provenance.source_id == "synthetic:canonical-conversation"
+    assert result.provenance.source_revision == "1"
+    assert result.provenance.source_sha256_utf8 == sha256(raw).hexdigest()
+    assert result.provenance.import_intent == "m1-acceptance"
+    assert [message.source_message_id for message in result.messages] == ["M1", "M2", "M3", "M4", "M5"]
+    assert [message.role for message in result.messages] == ["user", "user", "user", "user", "assistant"]
+    assert [message.content_parts[0]["content_part_id"] for message in result.messages] == [
+        "M1-P1", "M2-P1", "M3-P1", "M4-P1", "M5-P1"
+    ]
+    assert [message.content_parts[0]["text"] for message in result.messages] == [
+        "음악을 좋아해. 데이터 엔지니어가 되고 싶어.",
+        "음악을 좋아해.",
+        "좋아.",
+        "음악을 좋아해.",
+        "운동을 좋아하는군요.",
+    ]
+    assert [message.source_time_utc for message in result.messages] == [
+        "2026-01-01T09:00:00Z",
+        "2026-01-02T09:00:00Z",
+        "2026-01-02T10:00:00Z",
+        None,
+        "2026-01-02T11:00:00Z",
+    ]
+
+    assert [span.evidence_id for span in result.evidence_spans] == ["E1", "E2", "E3", "E4", "E5"]
+    assert [(span.source_message_id, span.content_part_id, span.start, span.end, span.text)
+            for span in result.evidence_spans] == [
+        ("M1", "M1-P1", 0, 8, "음악을 좋아해."),
+        ("M1", "M1-P1", 9, 25, "데이터 엔지니어가 되고 싶어."),
+        ("M2", "M2-P1", 0, 8, "음악을 좋아해."),
+        ("M3", "M3-P1", 0, 3, "좋아."),
+        ("M4", "M4-P1", 0, 8, "음악을 좋아해."),
+    ]
+    assert [span.sha256_utf8 for span in result.evidence_spans] == [
+        "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350",
+        "5f7a81bdbc1f31a58159d87f91b4071e792753e147412502614cdb90e944248b",
+        "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350",
+        "efd74d1b23b20a8832dbc931758efb4767593923e34eb9fd31d67a80736c91de",
+        "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350",
+    ]
+    assert result.quarantined_evidence == ()
+
+
+def test_unknown_source_time_stays_unknown():
+    parsed = parse_document(_bytes(_document()))
+    assert parsed.messages[0].source_time_original is None
+    assert parsed.messages[0].source_time_utc is None
+
+
+def test_replay_keeps_identical_source_once_but_does_not_dedup_text_across_sources():
+    first = _bytes(_document())
+    second = _bytes(_document(source={
+        "source_id": "source-2", "revision": "1", "kind": "synthetic_fixture", "locator": "other.json"
+    }))
+    accepted, quarantine = parse_documents([first, first, second])
+    assert len(accepted) == 2
+    assert quarantine == ()
+    assert accepted[0].messages[0].content_parts == accepted[1].messages[0].content_parts
+
+
+def test_replay_normalizes_known_source_time_deterministically():
+    doc = _document()
+    doc["messages"][0]["source_time"] = "2026-01-02T15:04:05"
+    doc["messages"][0]["source_time_zone"] = "America/Los_Angeles"
+    payload = _bytes(doc)
+    first = parse_document(payload)
+    replay = parse_document(payload)
+    assert first.messages[0].source_time_utc == replay.messages[0].source_time_utc
+    assert first.messages[0].source_time_utc == "2026-01-02T23:04:05Z"
+
+
+def test_same_source_revision_with_different_bytes_is_quarantined():
+    a = _document()
+    b = _document()
+    b["messages"][0]["content_parts"][0]["text"] = "changed"
+    accepted, quarantine = parse_documents([_bytes(a), _bytes(b)])
+    assert accepted == ()
+    assert len(quarantine) == 2
+    assert all("conflicting payloads" in item.reason for item in quarantine)
+
+
+@pytest.mark.parametrize("timestamp,reason", [
+    ("2026-11-01T01:30:00", "ambiguous"),
+    ("2026-03-08T02:30:00", "nonexistent"),
+])
+def test_dst_ambiguous_and_nonexistent_local_times_are_rejected(timestamp, reason):
+    doc = _document()
+    doc["messages"][0]["source_time"] = timestamp
+    doc["messages"][0]["source_time_zone"] = "America/New_York"
+    with pytest.raises(ContractError, match=reason):
+        parse_document(_bytes(doc))
+
+
+def test_explicit_offset_normalizes_to_utc_and_keeps_original_zone_provenance():
+    doc = _document()
+    doc["messages"][0]["source_time"] = "2026-06-01T12:00:00-04:00"
+    doc["messages"][0]["source_time_zone"] = "America/New_York"
+    message = parse_document(_bytes(doc)).messages[0]
+    assert message.source_time_original == "2026-06-01T12:00:00-04:00"
+    assert message.source_time_zone == "America/New_York"
+    assert message.source_time_utc == "2026-06-01T16:00:00Z"
+
+
+def test_invalid_zone_and_missing_zone_for_local_time_are_rejected():
+    doc = _document()
+    doc["messages"][0]["source_time"] = "2026-06-01T12:00:00"
+    with pytest.raises(ContractError, match="requires its IANA"):
+        parse_document(_bytes(doc))
+    doc["messages"][0]["source_time_zone"] = "Mars/Olympus"
+    with pytest.raises(ContractError, match="unknown IANA"):
+        parse_document(_bytes(doc))
+
+
+def test_malformed_utf8_json_and_duplicate_ids_are_quarantined():
+    malformed = b"\xff"
+    duplicate = _document()
+    duplicate["messages"].append(dict(duplicate["messages"][0]))
+    accepted, quarantine = parse_documents([malformed, _bytes(duplicate)])
+    assert accepted == ()
+    assert len(quarantine) == 2
+
+
+def test_evidence_uses_unicode_code_point_offsets_exact_text_digest_and_user_role():
+    text = "A🌙e\u0301Z"
+    excerpt = text[1:4]
+    span = EvidenceSpan("E1", "M1", "P1", 1, 4, excerpt, sha256(excerpt.encode("utf-8")).hexdigest())
+    assert excerpt == "🌙e\u0301"
+    assert validate_evidence_span(text, span, role="user")
+    assert not validate_evidence_span(text, span, role="assistant")
+    invalid = EvidenceSpan("E2", "M1", "P1", 0, 1, "wrong", "bad")
+    assert not validate_evidence_span(text, invalid, role="user")
+
+
+def test_parser_returns_validated_evidence_and_quarantines_invalid_or_non_user_spans():
+    document = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    document["evidence_spans"].extend([
+        {
+            "evidence_id": "E-invalid",
+            "source_message_id": "M1",
+            "content_part_id": "M1-P1",
+            "start": 0,
+            "end": 8,
+            "text": "음악을 좋아해.",
+            "sha256_utf8": "0" * 64,
+        },
+        {
+            "evidence_id": "E-assistant",
+            "source_message_id": "M5",
+            "content_part_id": "M5-P1",
+            "start": 0,
+            "end": len("운동을 좋아하는군요."),
+            "text": "운동을 좋아하는군요.",
+            "sha256_utf8": sha256("운동을 좋아하는군요.".encode("utf-8")).hexdigest(),
+        },
+        {
+            "evidence_id": "E-wrong-part",
+            "source_message_id": "M1",
+            "content_part_id": "M2-P1",
+            "start": 0,
+            "end": 8,
+            "text": "음악을 좋아해.",
+            "sha256_utf8": "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350",
+        },
+    ])
+    result = parse_document(_bytes(document))
+    assert [span.evidence_id for span in result.evidence_spans] == ["E1", "E2", "E3", "E4", "E5"]
+    quarantined = {item.evidence_id: item.reason for item in result.quarantined_evidence}
+    assert "digest" in quarantined["E-invalid"]
+    assert "non-user" in quarantined["E-assistant"]
+    assert "does not belong" in quarantined["E-wrong-part"]
