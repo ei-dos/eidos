@@ -21,6 +21,7 @@ from eidos.api.schemas import (
     EvidenceSearchResponse,
     EvidenceSearchSpanResponse,
     EvidenceSpanResponse,
+    RequestItemStatusResponse,
     SnapshotCellLineageResponse,
     SnapshotSummary,
 )
@@ -107,6 +108,35 @@ def create_app() -> FastAPI:
             response = JSONResponse({"detail": "internal error"}, status_code=500)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.get(
+        "/v1/requests/{request_id}/items/{item_order}/status",
+        response_model=RequestItemStatusResponse,
+    )
+    def read_request_item_status(
+        request_id: str = Path(min_length=1, max_length=256),
+        item_order: int = Path(ge=0),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> RequestItemStatusResponse:
+        status = repository.get_request_item_status(
+            principal.tenant_id, request_id, item_order
+        )
+        if status is None:
+            raise HTTPException(404, "request item not found")
+        return RequestItemStatusResponse(
+            request_id=status.request_id,
+            item_order=status.item_order,
+            request_phase=status.request_phase,
+            job_phase=status.job_phase,
+            item_outcome=status.item_outcome,
+            reason_code=status.reason_code,
+            selected=status.selected,
+            selection_generation=status.selection_generation,
+            import_id=status.import_id,
+            contract_version=status.contract_version,
+            parser_version=status.parser_version,
+        )
 
     @app.get(
         "/v1/snapshots/{stored_snapshot_id}",

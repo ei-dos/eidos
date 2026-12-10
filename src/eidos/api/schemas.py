@@ -37,6 +37,27 @@ class SnapshotSummary(BaseModel):
     cell_states: tuple[CellSummary, ...]
 
 
+class RequestItemStatusResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    request_id: str
+    item_order: int
+    request_phase: Literal[
+        "received", "completed", "completed_with_errors", "quarantined", "cancelled"
+    ]
+    job_phase: Literal[
+        "not_started", "not_recorded", "claimed", "retryable",
+        "completed", "completed_with_errors", "quarantined", "cancelled",
+    ]
+    item_outcome: Literal["pending", "accepted", "quarantined", "cancelled"]
+    reason_code: Literal["parser_quarantine", "identity_conflict"] | None
+    selected: bool
+    selection_generation: int | None
+    import_id: str | None
+    contract_version: str | None
+    parser_version: str | None
+
+
 class EvidenceSpanResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 

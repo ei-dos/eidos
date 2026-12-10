@@ -97,6 +97,28 @@ class ActiveImportSelection:
 
 
 @dataclass(frozen=True)
+class RequestItemStatus:
+    """Sanitized tenant-scoped status for one persisted request item."""
+
+    request_id: str
+    item_order: int
+    request_phase: Literal[
+        "received", "completed", "completed_with_errors", "quarantined", "cancelled"
+    ]
+    job_phase: Literal[
+        "not_started", "not_recorded", "claimed", "retryable",
+        "completed", "completed_with_errors", "quarantined", "cancelled",
+    ]
+    item_outcome: Literal["pending", "accepted", "quarantined", "cancelled"]
+    reason_code: Literal["parser_quarantine", "identity_conflict"] | None
+    selected: bool
+    selection_generation: int | None
+    import_id: str | None
+    contract_version: str | None
+    parser_version: str | None
+
+
+@dataclass(frozen=True)
 class EvidenceSearchResult:
     """Grounded result for the fixed synthetic music-preference search."""
 
@@ -838,6 +860,109 @@ class PostgresRepository:
             for identity in all_identities:
                 self._clear_empty_fence(connection, tenant_id, identity["source_id"], identity["source_revision"])
             return True
+
+    def get_request_item_status(
+        self, tenant_id: str, request_id: str, item_order: int
+    ) -> RequestItemStatus | None:
+        """Read one sanitized request/item phase and current selection in one transaction."""
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
+            raise ValueError("item_order must be a non-negative integer")
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request ORDER BY source_id,source_revision"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().all()
+            _lock_identities(connection, [
+                (tenant_id, row["source_id"], row["source_revision"]) for row in identities
+            ])
+            request = connection.execute(text(
+                "SELECT status FROM eidos_import_requests "
+                "WHERE tenant_id=:tenant AND request_id=:request FOR SHARE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
+            if request is None or request["status"] in {"deleted", "source_deleted"}:
+                return None
+            job = connection.execute(text(
+                "SELECT state,lease_expires_at>clock_timestamp() AS lease_live "
+                "FROM eidos_import_jobs WHERE tenant_id=:tenant AND request_id=:request FOR SHARE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
+            item = connection.execute(text(
+                "SELECT item_order,import_id,quarantine_record_id,source_id,source_revision,source_sha256,"
+                "contract_version,parser_version FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order FOR SHARE"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().one_or_none()
+            if item is None:
+                return None
+            selection = connection.execute(text(
+                "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR SHARE"
+            ), {"tenant": tenant_id}).mappings().one_or_none()
+            selected_import_id = None
+            if selection is not None:
+                selected_import_id = connection.execute(text(
+                    "SELECT import_id FROM eidos_active_import_selection_refs "
+                    "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+                ), {"tenant": tenant_id, "request": request_id, "order": item_order}).scalar_one_or_none()
+
+            imported = None
+            if item["import_id"] is not None:
+                imported = connection.execute(text(
+                    "SELECT status FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:import_id "
+                    "AND source_id=:source AND source_revision=:revision AND source_sha256=:digest"
+                ), {
+                    "tenant": tenant_id,
+                    "import_id": item["import_id"],
+                    "source": item["source_id"],
+                    "revision": item["source_revision"],
+                    "digest": item["source_sha256"],
+                }).mappings().one_or_none()
+
+            request_phase = request["status"]
+            if request_phase not in {
+                "received", "completed", "completed_with_errors", "quarantined", "cancelled"
+            }:
+                raise ValueError("stored request status is invalid")
+            if job is None:
+                job_phase = "not_started" if request_phase == "received" else "not_recorded"
+            elif job["state"] == "claimed":
+                job_phase = "claimed" if job["lease_live"] else "retryable"
+            else:
+                job_phase = job["state"]
+
+            if request_phase == "cancelled":
+                item_outcome = "cancelled"
+                reason_code = None
+            elif item["quarantine_record_id"] is not None:
+                item_outcome = "quarantined"
+                reason_code = "parser_quarantine"
+            elif imported is not None and imported["status"] == "quarantined":
+                item_outcome = "quarantined"
+                reason_code = "identity_conflict"
+            elif imported is not None and imported["status"] == "accepted":
+                item_outcome = "accepted"
+                reason_code = None
+            else:
+                item_outcome = "pending"
+                reason_code = None
+
+            selected = (
+                item_outcome == "accepted"
+                and item["import_id"] is not None
+                and selected_import_id == item["import_id"]
+            )
+            return RequestItemStatus(
+                request_id=request_id,
+                item_order=item_order,
+                request_phase=request_phase,
+                job_phase=job_phase,
+                item_outcome=item_outcome,
+                reason_code=reason_code,
+                selected=selected,
+                selection_generation=selection["generation"] if selection is not None else None,
+                import_id=str(item["import_id"]) if selected else None,
+                contract_version=item["contract_version"] if selected else None,
+                parser_version=item["parser_version"] if selected else None,
+            )
 
     def get_request(self, tenant_id: str, request_id: str) -> dict[str, Any] | None:
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
