@@ -1,0 +1,31 @@
+name: eidos_m1
+
+services:
+  db:
+    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    environment:
+      POSTGRES_DB: ${EIDOS_DB_NAME:?copy .env.example to .env first}
+      POSTGRES_USER: ${EIDOS_DB_ADMIN_USER:?copy .env.example to .env first}
+      POSTGRES_PASSWORD: ${EIDOS_DB_ADMIN_PASSWORD:?copy .env.example to .env first}
+      EIDOS_DB_NAME: ${EIDOS_DB_NAME:?copy .env.example to .env first}
+      EIDOS_DB_USER: ${EIDOS_DB_USER:?copy .env.example to .env first}
+      EIDOS_DB_PASSWORD: ${EIDOS_DB_PASSWORD:?copy .env.example to .env first}
+    ports:
+      - "127.0.0.1:${EIDOS_DB_PORT:?copy .env.example to .env first}:5432"
+    volumes:
+      - eidos_m1_pgdata:/var/lib/postgresql
+      - ./tests/environment/init_app_role.sh:/docker-entrypoint-initdb.d/10-create-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+
+volumes:
+  eidos_m1_pgdata:
+    name: eidos_m1_pgdata
+    labels:
+      io.eidos.owner: EIDOS
+      io.eidos.project: eidos_m1
+      io.eidos.volume: eidos_m1_pgdata

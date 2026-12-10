@@ -1,0 +1,19 @@
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+
+# Python environments and generated files
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Local environment state
+.worktrees/
+.DS_Store
