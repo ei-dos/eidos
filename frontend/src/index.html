@@ -74,6 +74,21 @@
         </div>
         <p id="live-status" class="live-status" role="status" aria-live="polite">Enter access, source, and date details, then project the range.</p>
         <div id="summary" class="summary" hidden></div>
+        <section class="sphere-section" aria-labelledby="sphere-heading">
+          <h3 id="sphere-heading">Fixed-slot Moonphase sphere</h3>
+          <div class="sphere-layout">
+            <svg id="moonphase-sphere" class="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
+              <title id="sphere-title">Moonphase fixed-slot sphere</title>
+              <desc id="sphere-description">The sphere shows slots with API-provided coordinates. Active marker size and opacity represent brightness; muted markers have no active observation currently displayed.</desc>
+              <circle class="sphere-body" cx="140" cy="140" r="106"></circle>
+              <ellipse class="sphere-latitude" cx="140" cy="140" rx="106" ry="38"></ellipse>
+              <ellipse class="sphere-latitude sphere-latitude-inner" cx="140" cy="140" rx="106" ry="76"></ellipse>
+              <path class="sphere-longitude" d="M140 34 C82 67 82 213 140 246 C198 213 198 67 140 34Z"></path>
+              <g id="sphere-slots"></g>
+            </svg>
+            <p id="sphere-status" class="sphere-status" aria-live="polite">Project a date range to show its fixed slots.</p>
+          </div>
+        </section>
         <div id="cells" class="cells" aria-live="polite"></div>
         <div id="evidence" class="evidence" aria-live="polite"></div>
       </section>
