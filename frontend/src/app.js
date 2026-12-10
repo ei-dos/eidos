@@ -7,6 +7,9 @@ const endInput = document.querySelector("#end-date");
 const timezoneInput = document.querySelector("#timezone-name");
 const projectButton = document.querySelector("#project-button");
 const resetButton = document.querySelector("#reset-button");
+const snapshotLoadForm = document.querySelector("#snapshot-load-form");
+const storedSnapshotIdInput = document.querySelector("#stored-snapshot-id");
+const snapshotLoadButton = document.querySelector("#snapshot-load-button");
 const liveStatus = document.querySelector("#live-status");
 const statusPill = document.querySelector("#snapshot-status");
 const summaryRoot = document.querySelector("#summary");
@@ -14,6 +17,7 @@ const sphereSlotsRoot = document.querySelector("#sphere-slots");
 const sphereStatus = document.querySelector("#sphere-status");
 const cellsRoot = document.querySelector("#cells");
 const evidenceRoot = document.querySelector("#evidence");
+const lineageRoot = document.querySelector("#lineage");
 const evidenceSearchForm = document.querySelector("#evidence-search-form");
 const sourceIdInput = document.querySelector("#source-id");
 const sourceRevisionInput = document.querySelector("#source-revision");
@@ -32,6 +36,9 @@ let currentSourceKey;
 const knownSlots = new Map();
 let searchController;
 let searchGeneration = 0;
+let lineageController;
+let lineageGeneration = 0;
+let currentLineageKey;
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -51,6 +58,19 @@ function clearGeometry() {
   currentSourceKey = undefined;
 }
 
+function clearLineage() {
+  lineageGeneration += 1;
+  lineageController?.abort();
+  lineageController = undefined;
+  currentLineageKey = undefined;
+  for (const button of evidenceRoot.querySelectorAll(".lineage-toggle")) {
+    button.disabled = false;
+    button.setAttribute("aria-expanded", "false");
+    button.textContent = "View snapshot lineage";
+  }
+  lineageRoot.replaceChildren();
+}
+
 function clearEvidenceSearch() {
   searchGeneration += 1;
   searchController?.abort();
@@ -65,6 +85,7 @@ function clearResults({ forgetGeometry = false } = {}) {
   summaryRoot.hidden = true;
   cellsRoot.replaceChildren();
   clearEvidenceSearch();
+  clearLineage();
   if (forgetGeometry) clearGeometry();
   renderSphere([], "Projection cleared. Project dates to show authorized fixed slots.");
   statusPill.textContent = "Not projected";
@@ -170,6 +191,7 @@ function evidenceButton(cell, snapshot, request, order, token, requestGeneration
   button.addEventListener("click", async () => {
     if (requestGeneration !== generation) return;
     clearEvidenceSearch();
+    clearLineage();
     currentController?.abort();
     const controller = new AbortController();
     currentController = controller;
@@ -190,15 +212,22 @@ function evidenceButton(cell, snapshot, request, order, token, requestGeneration
       if (!response.ok) throw Object.assign(new Error("evidence"), { status: response.status });
       const result = await response.json();
       if (requestGeneration !== generation) return;
-      renderEvidence(result, cell.slot_id);
+      renderEvidence(result, cell.slot_id, { cell, snapshot, request, order, token, requestGeneration });
       setStatus(result.status === "unobserved" ? "No source evidence is available for this cell." : "Evidence disclosed for the selected cell.", "success");
     } catch (error) {
       if (error.name === "AbortError" || requestGeneration !== generation) return;
-      if (error.status === 404) {
+      if (error.status === 401 || error.status === 403) {
+        tokenInput.value = "";
+        storedSnapshotIdInput.value = "";
+        clearResults({ forgetGeometry: true });
+        setStatus("Access was not authorized. Check the bearer token and try again.", "error");
+      } else if (error.status === 404) {
+        storedSnapshotIdInput.value = "";
         clearResults({ forgetGeometry: true });
         setStatus("This projection or cell is no longer available. Select the date range again.", "error");
       } else {
         evidenceRoot.replaceChildren();
+        clearLineage();
         setStatus(friendlyError(error.status), "error");
       }
     } finally {
@@ -207,6 +236,176 @@ function evidenceButton(cell, snapshot, request, order, token, requestGeneration
         currentController = undefined;
         currentOperation = undefined;
       }
+    }
+  });
+  return button;
+}
+
+function lineageValue(value) {
+  if (value === null || value === undefined || value === "") return "Not recorded";
+  if (Array.isArray(value)) return value.length ? value.map(lineageValue).join(", ") : "None";
+  return String(value);
+}
+
+function renderLineageSection(title, entries) {
+  const section = element("section", "lineage-section");
+  section.append(element("h4", "", title));
+  const fields = element("dl", "lineage-fields");
+  for (const [label, value] of entries) {
+    const field = element("div", "lineage-field");
+    field.append(element("dt", "", label), element("dd", "", lineageValue(value)));
+    fields.append(field);
+  }
+  section.append(fields);
+  return section;
+}
+
+function renderSnapshotLineage(result, slotId) {
+  lineageRoot.replaceChildren();
+  const panel = element("section", "lineage-panel");
+  panel.setAttribute("aria-label", `Snapshot lineage for ${slotId}`);
+  panel.setAttribute("role", "region");
+  panel.append(
+    element("h3", "", `Snapshot lineage · ${slotId}`),
+    element("p", "lineage-note", "Metadata only. Source text is not included."),
+    renderLineageSection("Request and import", [
+      ["Request ID", result.request?.request_id],
+      ["Item order", result.request?.item_order],
+      ["Request status", result.request?.status],
+      ["Import ID", result.imported?.import_id],
+      ["Import status", result.imported?.status],
+      ["Intent", result.imported?.intent],
+      ["Source kind", result.imported?.source_kind],
+      ["Source ID", result.imported?.source_id],
+      ["Source revision", result.imported?.source_revision],
+      ["Source SHA-256", result.imported?.source_sha256],
+      ["Contract version", result.imported?.contract_version],
+      ["Parser version", result.imported?.parser_version],
+    ]),
+    renderLineageSection("Source message and time", [
+      ["Message ID", result.message?.source_message_id],
+      ["Message order", result.message?.message_order],
+      ["Role", result.message?.role],
+      ["Locator", result.message?.locator],
+      ["Time state", result.message?.source_time_state],
+      ["Original source time", result.message?.source_time_original],
+      ["Source timezone", result.message?.source_time_zone],
+      ["Source time UTC", result.message?.source_time_utc],
+    ]),
+    renderLineageSection("Exact evidence identity", [
+      ["Evidence ID", result.evidence?.evidence_id],
+      ["Content part ID", result.evidence?.content_part_id],
+      ["Offsets · half-open", `[${result.evidence?.start_offset}, ${result.evidence?.end_offset})`],
+      ["Text SHA-256", result.evidence?.text_sha256],
+    ]),
+    renderLineageSection("HLM decision and versions", [
+      ["Resolution ID", result.hlm?.resolution_id],
+      ["Decision", result.hlm?.decision],
+      ["Concept ID", result.hlm?.concept_id],
+      ["Candidate IDs", result.hlm?.candidate_ids],
+      ["Reason code", result.hlm?.reason_code],
+      ["Catalog version", result.hlm?.catalog_version],
+      ["Resolver version", result.hlm?.resolver_version],
+    ]),
+    renderLineageSection("PDM observation, rules and membership", [
+      ["Observation ID", result.pdm?.observation_id],
+      ["Observation version", result.pdm?.observation_version],
+      ["Observation type", result.pdm?.observation_type],
+      ["Source ID", result.pdm?.observation_source_id],
+      ["Source revision", result.pdm?.observation_source_revision],
+      ["Message ID · locator", `${result.pdm?.observation_message_id || "Not recorded"} · ${result.pdm?.observation_message_locator || "Not recorded"}`],
+      ["Role · content part", `${result.pdm?.observation_role || "Not recorded"} · ${result.pdm?.observation_part_id || "Not recorded"}`],
+      ["Offsets · half-open", `[${result.pdm?.observation_start_offset}, ${result.pdm?.observation_end_offset})`],
+      ["Observation text SHA-256", result.pdm?.observation_text_sha256],
+      ["Observation time state", result.pdm?.observation_time_state],
+      ["Original observation time", result.pdm?.observation_time_original],
+      ["Observation timezone", result.pdm?.observation_time_zone],
+      ["Observation time UTC", result.pdm?.observation_time_utc],
+      ["Map version", result.pdm?.map_version],
+      ["Crosswalk version", result.pdm?.crosswalk_version],
+      ["Membership reason", result.pdm?.membership_reason],
+      ["Membership weight", result.pdm?.membership_weight],
+    ]),
+    renderLineageSection("Moonphase snapshot and selection", [
+      ["Stored snapshot ID", result.snapshot?.stored_snapshot_id],
+      ["Snapshot ID", result.snapshot?.snapshot_id],
+      ["Active selection generation", result.snapshot?.active_selection_generation],
+      ["Active aliases", result.snapshot?.active_aliases?.map((alias) => `${alias.request_id} · item ${alias.item_order} · import ${alias.import_id}`)],
+      ["Selection version", result.snapshot?.selection_version],
+      ["Observation rule versions", result.snapshot?.observation_rule_versions],
+      ["Map version", result.snapshot?.map_version],
+      ["Crosswalk version", result.snapshot?.crosswalk_version],
+      ["Formula version", result.snapshot?.formula_version],
+      ["Geometry version", result.snapshot?.geometry_version],
+    ]),
+  );
+  lineageRoot.append(panel);
+}
+
+function lineageButton(span, slotId, context) {
+  const button = element("button", "button button-secondary lineage-toggle", "View snapshot lineage");
+  button.type = "button";
+  button.setAttribute("aria-expanded", "false");
+  button.setAttribute("aria-label", `View metadata lineage for evidence ${span.evidence_id}`);
+  button.addEventListener("click", async () => {
+    if (context.requestGeneration !== generation) return;
+    const lineageKey = `${context.snapshot.stored_snapshot_id}\u0000${slotId}\u0000${span.evidence_id}`;
+    if (currentLineageKey === lineageKey) {
+      clearLineage();
+      setStatus(`Metadata lineage hidden for evidence ${span.evidence_id}.`, "success");
+      return;
+    }
+    clearLineage();
+    const requestGeneration = lineageGeneration;
+    const controller = new AbortController();
+    lineageController = controller;
+    button.disabled = true;
+    setStatus(`Loading metadata lineage for evidence ${span.evidence_id}…`);
+    try {
+      const query = new URLSearchParams({
+        request_id: context.request,
+        item_order: context.order,
+        evidence_id: span.evidence_id,
+      });
+      const url = `/v1/snapshots/${encodeURIComponent(context.snapshot.stored_snapshot_id)}/cells/${encodeURIComponent(slotId)}/lineage?${query}`;
+      const response = await fetch(url, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${context.token}`, Accept: "application/json" },
+        cache: "no-store",
+        credentials: "same-origin",
+        signal: controller.signal,
+      });
+      if (!response.ok) throw Object.assign(new Error("lineage"), { status: response.status });
+      const result = await response.json();
+      if (
+        requestGeneration !== lineageGeneration
+        || context.requestGeneration !== generation
+        || currentSnapshot?.stored_snapshot_id !== context.snapshot.stored_snapshot_id
+      ) return;
+      renderSnapshotLineage(result, slotId);
+      currentLineageKey = lineageKey;
+      button.setAttribute("aria-expanded", "true");
+      setStatus(`Metadata lineage loaded for evidence ${span.evidence_id}. No source text is included.`, "success");
+    } catch (error) {
+      if (error.name === "AbortError" || requestGeneration !== lineageGeneration) return;
+      if (error.status === 401 || error.status === 403) {
+        tokenInput.value = "";
+        storedSnapshotIdInput.value = "";
+        clearResults({ forgetGeometry: true });
+        setStatus("Access was not authorized. Check the bearer token and try again.", "error");
+      } else if (error.status === 404) {
+        storedSnapshotIdInput.value = "";
+        clearResults({ forgetGeometry: true });
+        setStatus("This projection or evidence is stale or unavailable. Select the date range again.", "error");
+      } else {
+        clearLineage();
+        setStatus(error.status
+          ? `Lineage request failed (HTTP ${error.status}). Check the service and try again.`
+          : "The API could not be reached. Confirm that the local EIDOS service is running.", "error");
+      }
+    } finally {
+      if (requestGeneration === lineageGeneration) button.disabled = false;
+      if (lineageController === controller) lineageController = undefined;
     }
   });
   return button;
@@ -251,7 +450,7 @@ function renderCells(cells, snapshot, request, order, token, requestGeneration) 
   }
 }
 
-function renderEvidence(result, slotId) {
+function renderEvidence(result, slotId, context) {
   evidenceRoot.replaceChildren();
   const panel = element("section", "evidence-panel");
   panel.setAttribute("aria-label", `Evidence for ${slotId}`);
@@ -261,7 +460,11 @@ function renderEvidence(result, slotId) {
     for (const span of result.evidence) {
       const item = element("article", "evidence-item");
       const metadata = element("p", "evidence-meta", `Evidence ${span.evidence_id} · offsets [${span.start_offset}, ${span.end_offset}) · SHA-256 ${span.text_sha256}`);
-      item.append(metadata, element("blockquote", "evidence-quote", span.exact_text));
+      item.append(
+        metadata,
+        element("blockquote", "evidence-quote", span.exact_text),
+        lineageButton(span, slotId, context),
+      );
       list.append(item);
     }
     panel.append(list);
@@ -366,6 +569,7 @@ evidenceSearchForm.addEventListener("submit", async (event) => {
   projectButton.disabled = false;
   resetButton.disabled = false;
   clearEvidenceSearch();
+  clearLineage();
   const requestGeneration = ++searchGeneration;
   const token = tokenInput.value;
   const requestId = requestInput.value.trim();
@@ -417,9 +621,11 @@ evidenceSearchForm.addEventListener("submit", async (event) => {
     if (error.name === "AbortError" || requestGeneration !== searchGeneration) return;
     if (error.status === 401 || error.status === 403) {
       tokenInput.value = "";
+      storedSnapshotIdInput.value = "";
       clearResults({ forgetGeometry: true });
       setStatus("Access was not authorized. Check the bearer token and try again.", "error");
     } else if (error.status === 404) {
+      storedSnapshotIdInput.value = "";
       clearResults({ forgetGeometry: true });
       setStatus("The selected request or source is no longer available.", "error");
     } else if (error.status === 422) {
@@ -444,12 +650,130 @@ evidenceSearchForm.addEventListener("input", () => {
     currentOperation = undefined;
   }
   clearEvidenceSearch();
+  clearLineage();
   if (hadResults) setStatus("Search inputs changed. Search again to refresh evidence.");
+});
+
+function localDateInZone(instant, timezoneName) {
+  const date = new Date(instant);
+  if (!Number.isFinite(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezoneName,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+snapshotLoadForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const storedSnapshotId = storedSnapshotIdInput.value.trim();
+  const token = tokenInput.value;
+  const requestId = requestInput.value.trim();
+  const itemOrder = orderInput.value;
+  currentController?.abort();
+  const controller = new AbortController();
+  currentController = controller;
+  currentOperation = "snapshot-load";
+  const requestGeneration = ++generation;
+  projectionPending = false;
+  projectButton.disabled = false;
+  resetButton.disabled = true;
+  snapshotLoadButton.disabled = true;
+  clearResults({ forgetGeometry: true });
+  if (!storedSnapshotId || !token || !requestId || !/^\d+$/.test(itemOrder) || !Number.isSafeInteger(Number(itemOrder))) {
+    setStatus("Enter a stored snapshot ID, bearer token, selected request, and valid item order.", "error");
+    snapshotLoadButton.disabled = false;
+    resetButton.disabled = false;
+    if (currentController === controller) {
+      currentController = undefined;
+      currentOperation = undefined;
+    }
+    return;
+  }
+
+  setStatus("Checking the saved snapshot for the selected current request and item…");
+  try {
+    const query = new URLSearchParams({ request_id: requestId, item_order: itemOrder });
+    const url = `/v1/snapshots/${encodeURIComponent(storedSnapshotId)}?${query}`;
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw Object.assign(new Error("snapshot load"), { status: response.status });
+    const result = await response.json();
+    if (requestGeneration !== generation) return;
+    if (result.stored_snapshot_id !== storedSnapshotId) {
+      throw Object.assign(new Error("snapshot identity mismatch"), { status: 404 });
+    }
+
+    const snapshot = { ...result, stored_snapshot_id: storedSnapshotId };
+    currentSnapshot = snapshot;
+    currentSourceKey = `${requestId}\u0000${itemOrder}`;
+    timezoneInput.value = snapshot.timezone_name;
+    startInput.value = localDateInZone(snapshot.start_utc, snapshot.timezone_name);
+    const lastIncluded = new Date(new Date(snapshot.end_utc).getTime() - 1);
+    endInput.value = localDateInZone(lastIncluded.toISOString(), snapshot.timezone_name);
+    rememberSlotCoordinates(snapshot);
+    statusPill.textContent = snapshot.status === "empty" ? "Empty range" : "Saved snapshot ready";
+    statusPill.className = "pill";
+    renderSummary(snapshot);
+    renderSphere(snapshot.cell_states);
+    renderCells(snapshot.cell_states, snapshot, requestId, itemOrder, token, requestGeneration);
+    setStatus("Saved snapshot verified for the selected current request and item.", "success");
+  } catch (error) {
+    if (error.name === "AbortError" || requestGeneration !== generation) return;
+    if (error.status === 401 || error.status === 403) {
+      tokenInput.value = "";
+      storedSnapshotIdInput.value = "";
+      clearResults({ forgetGeometry: true });
+      setStatus("Access was not authorized. Check the bearer token and try again.", "error");
+    } else if (error.status === 404) {
+      storedSnapshotIdInput.value = "";
+      clearResults({ forgetGeometry: true });
+      setStatus("The saved snapshot is stale or unavailable for this request and item.", "error");
+    } else {
+      clearResults({ forgetGeometry: true });
+      setStatus(error.status
+        ? `Snapshot load failed (HTTP ${error.status}). Check the service and try again.`
+        : "The API could not be reached. Confirm that the local EIDOS service is running.", "error");
+    }
+  } finally {
+    if (requestGeneration === generation) {
+      resetButton.disabled = false;
+      snapshotLoadButton.disabled = false;
+    }
+    if (currentController === controller) {
+      currentController = undefined;
+      currentOperation = undefined;
+    }
+  }
+});
+
+snapshotLoadForm.addEventListener("input", () => {
+  const hadSnapshot = Boolean(currentSnapshot);
+  generation += 1;
+  currentController?.abort();
+  currentController = undefined;
+  currentOperation = undefined;
+  projectionPending = false;
+  clearResults({ forgetGeometry: true });
+  projectButton.disabled = false;
+  resetButton.disabled = false;
+  snapshotLoadButton.disabled = false;
+  if (hadSnapshot) setStatus("Stored snapshot selection changed. Load and verify it again.");
 });
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   currentController?.abort();
+  snapshotLoadButton.disabled = false;
+  storedSnapshotIdInput.value = "";
   const controller = new AbortController();
   currentController = controller;
   currentOperation = "projection";
@@ -526,11 +850,13 @@ form.addEventListener("reset", () => {
   currentOperation = undefined;
   projectionPending = false;
   evidenceSearchForm.reset();
+  snapshotLoadForm.reset();
   clearResults({ forgetGeometry: true });
   queueMicrotask(() => {
     tokenInput.value = "";
     projectButton.disabled = false;
     resetButton.disabled = false;
+    snapshotLoadButton.disabled = false;
     setStatus("Form and evidence cleared. Enter new projection details when ready.");
   });
 });
@@ -542,7 +868,10 @@ form.addEventListener("input", (event) => {
   currentController?.abort();
   currentController = undefined;
   currentOperation = undefined;
+  snapshotLoadButton.disabled = false;
   clearEvidenceSearch();
+  clearLineage();
+  storedSnapshotIdInput.value = "";
   projectionPending = false;
   const sourceChanged = event.target === tokenInput || event.target === requestInput || event.target === orderInput;
   if (sourceChanged) clearGeometry();

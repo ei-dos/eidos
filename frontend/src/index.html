@@ -62,6 +62,15 @@
           </div>
         </form>
         <p class="support-note">The server interprets both dates in the selected timezone and uses an exclusive UTC end boundary after the inclusive end date.</p>
+        <section class="saved-snapshot-controls" aria-labelledby="saved-snapshot-heading">
+          <h3 id="saved-snapshot-heading">Load a saved current snapshot</h3>
+          <p class="support-note">The selected request and item must still be an active alias of this snapshot.</p>
+          <form id="snapshot-load-form" autocomplete="off">
+            <label for="stored-snapshot-id">Stored snapshot ID</label>
+            <input id="stored-snapshot-id" name="stored-snapshot-id" autocomplete="off" spellcheck="false" required>
+            <button class="button button-secondary" id="snapshot-load-button" type="submit">Load current snapshot</button>
+          </form>
+        </section>
         <section class="search-controls" aria-labelledby="evidence-search-heading">
           <h3 id="evidence-search-heading">Fixed evidence search</h3>
           <p class="support-note">Uses the request ID and item order above. Set both UTC bounds to filter by time, or leave both empty.</p>
@@ -123,6 +132,7 @@
         </section>
         <div id="cells" class="cells" aria-live="polite"></div>
         <div id="evidence" class="evidence" aria-live="polite"></div>
+        <div id="lineage" class="lineage" aria-live="polite"></div>
       </section>
     </main>
     <footer class="site-footer">Exact source text appears only after an explicit evidence request.</footer>
