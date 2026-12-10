@@ -292,6 +292,37 @@ def test_pipeline_cli_validation_summary_is_versioned_for_m2_and_keeps_m1_shape(
     }
 
 
+def test_m2_unknown_zone_quarantine_reason_does_not_echo_payload_value():
+    sentinel = "PRIVATE_SENTINEL_ZONE"
+    document = _m2_fixture_document()
+    document["messages"][0]["source_time"] = "2026-06-01T12:00:00"
+    document["messages"][0]["source_time_zone"] = sentinel
+    payload = _bytes(document)
+
+    accepted, quarantined = parse_documents([payload])
+
+    assert accepted == ()
+    assert len(quarantined) == 1
+    assert quarantined[0].reason.startswith("messages.0.source_time_zone:")
+    assert "unknown IANA time zone" in quarantined[0].reason
+    assert sentinel not in quarantined[0].reason
+
+    class RepositoryStub:
+        def import_conversation(self, tenant_id, conversation):
+            return ImportResult(uuid4(), "accepted", False)
+
+        def persist_parser_quarantines(self, tenant_id, records):
+            return tuple(QuarantineResult(uuid4(), "stored", False) for _ in records)
+
+    output = serialize_result(
+        run_pipeline([payload], tenant_id="tenant", repository=RepositoryStub())
+    )
+    reason = output["quarantined"][0]["validation_reason"]
+    assert "messages.0.source_time_zone" in reason
+    assert "unknown IANA time zone" in reason
+    assert sentinel not in reason
+
+
 def test_unknown_source_time_stays_unknown():
     parsed = parse_document(_bytes(_document()))
     assert parsed.messages[0].source_time_original is None

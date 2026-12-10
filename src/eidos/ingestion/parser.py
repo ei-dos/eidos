@@ -435,8 +435,9 @@ def _parse_m2_document(
                 field = "source_time_zone"
             else:
                 field = "source_time"
+            safe_message = "unknown IANA time zone" if "unknown IANA time zone" in message else message
             path = f"{message_path}.{field}"
-            raise ContractError(f"{path}: {exc}", field_path=path) from exc
+            raise ContractError(f"{path}: {safe_message}", field_path=path) from exc
 
         messages.append(
             IngestedMessage(
