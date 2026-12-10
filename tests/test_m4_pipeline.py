@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -26,6 +26,9 @@ from eidos.pipeline import (
     project_stored_pdm_request,
 )
 from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
+    ALTERNATE_MUSIC_SLOT,
     CAREER_DATA_ENGINEERING_SLOT,
     CROSSWALK_VERSION,
     MAP_VERSION,
@@ -384,13 +387,22 @@ def test_other_valid_source_reusing_e1_abstains_without_losing_observation(
     assert projection.memberships == ()
 
 
-def _active_projection(repo: PostgresRepository, tenant: str, start: date, end: date):
+def _active_projection(
+    repo: PostgresRepository,
+    tenant: str,
+    start: date,
+    end: date,
+    *,
+    fixture_mode: str = "v0.1.0",
+    timezone_name: str = "Asia/Seoul",
+):
     return project_active_stored_pdm_selection(
         repo,
         tenant_id=tenant,
         start_date=start,
         end_date=end,
-        timezone_name="Asia/Seoul",
+        timezone_name=timezone_name,
+        fixture_mode=fixture_mode,
     )
 
 
@@ -415,7 +427,9 @@ def test_active_selection_deduplicates_shared_pdm_replays_and_preserves_pdm(
     selection_replay = repo.set_active_import_selection(tenant, [(request_b, 0), (request_a, 0)])
     assert selection_replay.replayed is True
     assert selection_replay.generation == selected.generation
-    first = _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2))
+    first = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC"
+    )
     assert first.replayed is False
     assert first.generation == selected.generation
     assert first.aliases == tuple(sorted((
@@ -470,12 +484,119 @@ def test_active_selection_deduplicates_shared_pdm_replays_and_preserves_pdm(
             for item in projection.observations
         )
 
-    replay = _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2))
+    replay = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC"
+    )
     assert replay.replayed is True
     assert replay.generation == first.generation
     assert replay.stored_snapshot_id == first.stored_snapshot_id
     assert replay.snapshot == first.snapshot
     assert (_pdm_storage_state(repo, tenant, import_a), _pdm_storage_state(repo, tenant, import_b)) == before
+
+    before_remap = (_pdm_storage_state(repo, tenant, import_a), _pdm_storage_state(repo, tenant, import_b))
+    v01_projections = tuple(repo.get_pdm_projection(tenant, import_id) for import_id in (import_a, import_b))
+    assert all(projection is not None for projection in v01_projections)
+    alternate = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), fixture_mode="v0.2.0", timezone_name="UTC"
+    )
+    after_first_remap = (_pdm_storage_state(repo, tenant, import_a), _pdm_storage_state(repo, tenant, import_b))
+    assert alternate.stored_snapshot_id != first.stored_snapshot_id
+    assert alternate.generation == first.generation
+    assert alternate.aliases == first.aliases
+    assert repo.get_moonphase_snapshot(
+        tenant, first.stored_snapshot_id, request_a, 0
+    ) == first.snapshot
+    assert repo.get_snapshot_cell_lineage(
+        tenant, first.stored_snapshot_id, request_b, 0, MUSIC_PREFERENCE_SLOT, "E1"
+    ) is not None
+    assert len(repo.get_snapshot_cell_evidence(
+        tenant, first.stored_snapshot_id, request_b, 0, MUSIC_PREFERENCE_SLOT
+    )) == 2
+    assert repo.get_moonphase_snapshot(
+        tenant, alternate.stored_snapshot_id, request_b, 0
+    ) == alternate.snapshot
+    assert (alternate.observation_count, alternate.membership_count, alternate.unassigned_count) == (5, 4, 1)
+    assert alternate.snapshot.unknown_time_observation_count == 1
+    assert [item.observation_id for item in alternate.snapshot.unassigned] == ["pdm-observation:E4"]
+    alternate_cells = {cell.slot_id: cell for cell in alternate.snapshot.cell_states}
+    assert set(alternate_cells) == {ALTERNATE_MUSIC_SLOT, CAREER_DATA_ENGINEERING_SLOT}
+    assert alternate_cells[ALTERNATE_MUSIC_SLOT].frequency == 2.0
+    assert alternate_cells[ALTERNATE_MUSIC_SLOT].brightness == 0.6667
+    assert alternate_cells[ALTERNATE_MUSIC_SLOT].observation_ids == (
+        "pdm-observation:E1", "pdm-observation:E3"
+    )
+    assert alternate_cells[CAREER_DATA_ENGINEERING_SLOT].frequency == 1.0
+    assert alternate_cells[CAREER_DATA_ENGINEERING_SLOT].brightness == 0.5
+    assert alternate.snapshot.map_version == ALTERNATE_MAP_VERSION
+    assert alternate.snapshot.crosswalk_version == ALTERNATE_CROSSWALK_VERSION
+    assert alternate.snapshot.start_utc == datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert alternate.snapshot.end_utc == datetime(2026, 1, 3, tzinfo=timezone.utc)
+    assert alternate.snapshot.timezone_name == "UTC"
+    assert repo.get_snapshot_cell_lineage(
+        tenant, alternate.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT, "E1"
+    )["pdm"]["map_version"] == ALTERNATE_MAP_VERSION
+    assert repo.get_snapshot_cell_lineage(
+        tenant, first.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT, "E1"
+    ) is None
+    assert len(repo.get_snapshot_cell_evidence(
+        tenant, alternate.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT
+    )) == 2
+    assert repo.get_snapshot_cell_evidence(
+        tenant, first.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT
+    ) is None
+
+    alternate_replay = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), fixture_mode="v0.2.0", timezone_name="UTC"
+    )
+    assert alternate_replay.replayed is True
+    assert alternate_replay.stored_snapshot_id == alternate.stored_snapshot_id
+    assert alternate_replay.snapshot == alternate.snapshot
+    after_remap = (_pdm_storage_state(repo, tenant, import_a), _pdm_storage_state(repo, tenant, import_b))
+    assert after_remap == after_first_remap
+    assert after_remap != before
+    for old_state, new_state in zip(before_remap, after_remap, strict=True):
+        assert old_state[0] == new_state[0], "remap must keep observation IDs and row identities"
+        assert set(old_state[2]).issubset(set(new_state[2]))
+        assert set(old_state[4]).issubset(set(new_state[4]))
+    for import_id in (import_a, import_b):
+        assert repo.get_pdm_projection(tenant, import_id) is not None
+        assert repo.get_pdm_projection(
+            tenant, import_id,
+            map_version=ALTERNATE_MAP_VERSION,
+            crosswalk_version=ALTERNATE_CROSSWALK_VERSION,
+        ) is not None
+    assert tuple(repo.get_pdm_projection(tenant, import_id) for import_id in (import_a, import_b)) == v01_projections
+
+    excluded = repo.set_active_import_selection(tenant, [(request_b, 0)])
+    assert excluded.generation == first.generation + 1
+    assert repo.get_moonphase_snapshot(tenant, alternate.stored_snapshot_id, request_b, 0) is None
+    assert repo.get_snapshot_cell_evidence(
+        tenant, alternate.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT
+    ) is None
+    assert repo.get_snapshot_cell_lineage(
+        tenant, alternate.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT, "E1"
+    ) is None
+
+    reselected = repo.set_active_import_selection(tenant, [(request_a, 0), (request_b, 0)])
+    assert reselected.generation == excluded.generation + 1
+    assert repo.get_snapshot_cell_lineage(
+        tenant, alternate.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT, "E1"
+    ) is None
+    reprojected = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), fixture_mode="v0.2.0", timezone_name="UTC"
+    )
+    assert reprojected.generation == reselected.generation
+    assert reprojected.stored_snapshot_id != alternate.stored_snapshot_id
+    assert (reprojected.observation_count, reprojected.membership_count, reprojected.unassigned_count) == (5, 4, 1)
+    assert reprojected.snapshot.cell_states == alternate.snapshot.cell_states
+    assert repo.delete_source(tenant, "synthetic:canonical-conversation", "1")
+    assert repo.get_moonphase_snapshot(tenant, reprojected.stored_snapshot_id, request_b, 0) is None
+    assert repo.get_snapshot_cell_evidence(
+        tenant, reprojected.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT
+    ) is None
+    assert repo.get_snapshot_cell_lineage(
+        tenant, reprojected.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT, "E1"
+    ) is None
 
 
 def test_active_selection_delete_a_stales_snapshot_and_reprojects_b_then_last_delete_stales(

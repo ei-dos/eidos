@@ -22,6 +22,8 @@ from eidos.ingestion.parser import (
 from eidos.moonphase import Snapshot, aggregate_fixture, utc_bounds_for_local_dates
 from eidos.pdm import Membership, Observation, Unassigned, observation_from_evidence
 from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
     CROSSWALK_VERSION,
     MAP_VERSION,
     OBSERVATION_RULE_VERSION,
@@ -494,7 +496,8 @@ def project_stored_request(
 
 
 def _validate_canonical_stored_projection(
-    projection, *, import_source_id: str, import_source_revision: str
+    projection, *, import_source_id: str, import_source_revision: str,
+    fixture_mode: str = "v0.1.0",
 ) -> None:
     expected_time = {
         "E1": ("known", "2026-01-01T09:00:00Z", "UTC", "2026-01-01T09:00:00Z"),
@@ -564,11 +567,17 @@ def _validate_canonical_stored_projection(
         if not valid_resolution:
             raise StoredProjectionUnavailable("canonical stored projection is unavailable")
 
+    if fixture_mode not in {"v0.1.0", "v0.2.0"}:
+        raise StoredProjectionUnavailable("canonical stored projection is unavailable")
+    alternate = fixture_mode == "v0.2.0"
+    map_version = ALTERNATE_MAP_VERSION if alternate else MAP_VERSION
+    crosswalk_version = ALTERNATE_CROSSWALK_VERSION if alternate else CROSSWALK_VERSION
+    music_slot = "pdm:slot:fixture:alternate:music" if alternate else "pdm:slot:fixture:preferences:music"
     expected_slots = {
-        "E1": "pdm:slot:fixture:preferences:music",
+        "E1": music_slot,
         "E2": "pdm:slot:fixture:goals_aspirations:career:data-engineering",
-        "E3": "pdm:slot:fixture:preferences:music",
-        "E5": "pdm:slot:fixture:preferences:music",
+        "E3": music_slot,
+        "E5": music_slot,
     }
     membership_rows = {
         (
@@ -585,8 +594,8 @@ def _validate_canonical_stored_projection(
         (
             f"pdm-observation:{evidence_id}",
             slot_id,
-            MAP_VERSION,
-            CROSSWALK_VERSION,
+            map_version,
+            crosswalk_version,
             "fixture_direct_support",
             1.0,
         )
@@ -756,8 +765,11 @@ def project_active_stored_pdm_selection(
     start_date: date,
     end_date: date,
     timezone_name: str,
+    fixture_mode: str = "v0.1.0",
 ) -> ActivePdmSnapshotResult:
-    """Aggregate selected canonical stored PDM without mutating PDM rows."""
+    """Aggregate selected canonical stored PDM, optionally persisting fixture v0.2 remap rows."""
+    if fixture_mode not in {"v0.1.0", "v0.2.0"}:
+        raise InvalidSnapshotSelection("unsupported fixture mode")
     try:
         start_utc, end_utc = utc_bounds_for_local_dates(start_date, end_date, timezone_name)
     except (TypeError, ValueError) as error:
@@ -771,6 +783,7 @@ def project_active_stored_pdm_selection(
         raise StoredProjectionUnavailable("active stored projection selection was not found")
 
     projections = []
+    alternate_remaps = []
     for request_id, item_order, selected_import_id in aliases:
         request = repository.get_request(tenant_id, request_id)
         if request is None or request["request"]["status"] not in {"completed", "completed_with_errors"}:
@@ -810,6 +823,44 @@ def project_active_stored_pdm_selection(
             import_source_id=imported["source_id"],
             import_source_revision=imported["source_revision"],
         )
+        if fixture_mode == "v0.2.0":
+            alternate_projection = project_fixture_crosswalk(
+                projection.observations, fixture_mode="v0.2.0"
+            )
+            _validate_canonical_stored_projection(
+                alternate_projection,
+                import_source_id=imported["source_id"],
+                import_source_revision=imported["source_revision"],
+                fixture_mode="v0.2.0",
+            )
+            alternate_remaps.append((imported, alternate_projection))
+        else:
+            projections.append(projection)
+
+    # Validate every selected alias before adding any v0.2 membership rows. The
+    # observations and per-import source identities remain the existing v0.1 rows.
+    for imported, alternate_projection in alternate_remaps:
+        repository.persist_pdm_projection(
+            tenant_id,
+            imported["import_id"],
+            alternate_projection,
+            map_version=ALTERNATE_MAP_VERSION,
+            crosswalk_version=ALTERNATE_CROSSWALK_VERSION,
+        )
+        projection = repository.get_pdm_projection(
+            tenant_id,
+            imported["import_id"],
+            map_version=ALTERNATE_MAP_VERSION,
+            crosswalk_version=ALTERNATE_CROSSWALK_VERSION,
+        )
+        if projection is None:
+            raise StoredProjectionUnavailable("active alternate projection was not found")
+        _validate_canonical_stored_projection(
+            projection,
+            import_source_id=imported["source_id"],
+            import_source_revision=imported["source_revision"],
+            fixture_mode="v0.2.0",
+        )
         projections.append(projection)
 
     observations, memberships, unassigned = _merge_shared_stored_projections(projections)
@@ -821,6 +872,7 @@ def project_active_stored_pdm_selection(
         start_utc=start_utc,
         end_utc=end_utc,
         timezone_name=timezone_name,
+        fixture_mode=fixture_mode,
     )
     try:
         saved = repository.persist_moonphase_snapshot(

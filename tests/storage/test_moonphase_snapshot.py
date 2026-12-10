@@ -17,7 +17,14 @@ from sqlalchemy import create_engine, text
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture
 from eidos.pdm import observation_from_evidence
-from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, OBSERVATION_RULE_VERSION, project_fixture_crosswalk
+from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    OBSERVATION_RULE_VERSION,
+    project_fixture_crosswalk,
+)
 from eidos.storage.repository import PostgresRepository
 
 
@@ -121,6 +128,39 @@ def test_roundtrip_replay_selected_aliases_and_tenant_isolation(repo, tenant) ->
     assert repo.get_moonphase_snapshot(tenant, first.stored_snapshot_id, a, 0) is None
     assert repo.get_moonphase_snapshot(tenant, overlap.stored_snapshot_id, b, 0) is None
     assert repo.get_moonphase_snapshot(tenant, second.stored_snapshot_id, b, 0) == snapshot
+
+
+def test_v02_snapshot_is_versioned_and_does_not_replace_v01_snapshot(repo, tenant) -> None:
+    request_id = f"snapshot-version-{uuid4()}"
+    v01_snapshot, import_id = _snapshot_and_import(repo, tenant, (request_id,))
+    v01 = repo.persist_moonphase_snapshot(tenant, v01_snapshot, [(request_id, 0)])
+    stored_v01 = repo.get_pdm_projection(tenant, import_id)
+    assert stored_v01 is not None
+
+    v02_projection = project_fixture_crosswalk(stored_v01.observations, fixture_mode="v0.2.0")
+    repo.persist_pdm_projection(
+        tenant,
+        import_id,
+        v02_projection,
+        map_version=ALTERNATE_MAP_VERSION,
+        crosswalk_version=ALTERNATE_CROSSWALK_VERSION,
+    )
+    v02_snapshot = aggregate_fixture(
+        v02_projection.observations,
+        v02_projection.memberships,
+        v02_projection.unassigned,
+        selection_version="pdm-selection:m2-fixture:v0.1.0",
+        start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        end_utc=datetime(2026, 1, 3, tzinfo=timezone.utc),
+        fixture_mode="v0.2.0",
+    )
+    v02 = repo.persist_moonphase_snapshot(tenant, v02_snapshot, [(request_id, 0)])
+    assert v02.stored_snapshot_id != v01.stored_snapshot_id
+    assert repo.get_moonphase_snapshot(tenant, v01.stored_snapshot_id, request_id, 0) == v01_snapshot
+    assert repo.get_moonphase_snapshot(tenant, v02.stored_snapshot_id, request_id, 0) == v02_snapshot
+    replay = repo.persist_moonphase_snapshot(tenant, v02_snapshot, [(request_id, 0)])
+    assert replay.stored_snapshot_id == v02.stored_snapshot_id
+    assert replay.replayed is True
 
 
 def test_source_delete_invalidates_every_selected_alias(repo, engine, tenant) -> None:

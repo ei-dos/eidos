@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -14,12 +14,18 @@ from sqlalchemy import JSON, Engine, bindparam, create_engine, text
 
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION, HLMResolution
 from eidos.moonphase import CellState, Snapshot
-from eidos.moonphase.domain import SLOT_COORDINATES
+from eidos.moonphase.domain import (
+    ALTERNATE_GEOMETRY_VERSION,
+    COORDINATES_BY_GEOMETRY,
+    GEOMETRY_VERSION,
+)
 from eidos.ingestion.parser import CONTRACT_VERSION, PARSER_VERSION, IngestedConversation, QuarantineRecord, parse_documents
 from eidos.pdm import Membership, Observation, Unassigned, validate_memberships
 from eidos.pdm.crosswalk import (
     CROSSWALK_VERSION,
     MAP_VERSION,
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
     MUSIC_PREFERENCE_SLOT,
     OBSERVATION_RULE_VERSION,
     CrosswalkProjection,
@@ -99,6 +105,21 @@ class EvidenceSearchResult:
     evidence: tuple[dict[str, Any], ...]
     unknown_time_evidence: tuple[dict[str, Any], ...]
     reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None
+
+
+_SNAPSHOT_PROJECTION_GEOMETRY = {
+    (MAP_VERSION, CROSSWALK_VERSION): GEOMETRY_VERSION,
+    (ALTERNATE_MAP_VERSION, ALTERNATE_CROSSWALK_VERSION): ALTERNATE_GEOMETRY_VERSION,
+}
+
+
+def _snapshot_slots(snapshot: Any) -> Mapping[str, tuple[float, float, float]] | None:
+    """Return fixed geometry slots only for a recognized map/crosswalk pair."""
+    pair = (snapshot["map_version"], snapshot["crosswalk_version"])
+    geometry = _SNAPSHOT_PROJECTION_GEOMETRY.get(pair)
+    if geometry is None or snapshot["geometry_version"] != geometry:
+        return None
+    return COORDINATES_BY_GEOMETRY[geometry]
 
 
 @dataclass(frozen=True)
@@ -1290,9 +1311,18 @@ class PostgresRepository:
                     replayed = False
             return PdmPersistenceResult(len(observations), len(memberships), len(unassigned), replayed)
 
-    def get_pdm_projection(self, tenant_id: str, import_id: UUID) -> CrosswalkProjection | None:
-        """Read projection and per-import aliases without reading any source text."""
+    def get_pdm_projection(
+        self,
+        tenant_id: str,
+        import_id: UUID,
+        *,
+        map_version: str = MAP_VERSION,
+        crosswalk_version: str = CROSSWALK_VERSION,
+    ) -> CrosswalkProjection | None:
+        """Read one versioned projection and per-import aliases without source text."""
         tenant_id = _required_tenant(tenant_id)
+        if not map_version or not crosswalk_version:
+            raise ValueError("projection versions must be non-empty")
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             identity = connection.execute(text(
@@ -1343,13 +1373,16 @@ class PostgresRepository:
                     crosswalk_version=item["crosswalk_version"], reason=item["reason"], weight=item["weight"],
                 ) for item in connection.execute(text(
                     "SELECT slot_id,map_version,crosswalk_version,reason,weight FROM eidos_pdm_memberships "
-                    "WHERE tenant_id=:tenant AND observation_row_id=:row_id ORDER BY map_version,crosswalk_version,slot_id"
-                ), {"tenant": tenant_id, "row_id": row["observation_row_id"]}).mappings().all())
+                    "WHERE tenant_id=:tenant AND observation_row_id=:row_id "
+                    "AND map_version=:map AND crosswalk_version=:crosswalk ORDER BY slot_id"
+                ), {"tenant": tenant_id, "row_id": row["observation_row_id"],
+                    "map": map_version, "crosswalk": crosswalk_version}).mappings().all())
                 unassigned.extend(Unassigned(observation_id=observation.observation_id, reason=item["reason"])
                     for item in connection.execute(text(
                         "SELECT reason FROM eidos_pdm_unassigned WHERE tenant_id=:tenant AND observation_row_id=:row_id "
-                        "ORDER BY map_version,crosswalk_version"
-                    ), {"tenant": tenant_id, "row_id": row["observation_row_id"]}).mappings().all())
+                        "AND map_version=:map AND crosswalk_version=:crosswalk"
+                    ), {"tenant": tenant_id, "row_id": row["observation_row_id"],
+                        "map": map_version, "crosswalk": crosswalk_version}).mappings().all())
             return CrosswalkProjection(tuple(observations), tuple(memberships), tuple(unassigned))
 
     def persist_moonphase_snapshot(
@@ -1541,7 +1574,7 @@ class PostgresRepository:
         request_id = _required_request_id(request_id)
         if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
             raise ValueError("item_order must be a non-negative integer")
-        if slot_id not in SLOT_COORDINATES:
+        if not isinstance(slot_id, str) or not slot_id:
             return None
 
         with self._engine.begin() as connection:
@@ -1575,10 +1608,17 @@ class PostgresRepository:
                 return None
 
             snapshot = connection.execute(text(
-                "SELECT map_version,crosswalk_version,active_selection_generation FROM eidos_moonphase_snapshots "
+                "SELECT map_version,crosswalk_version,geometry_version,active_selection_generation "
+                "FROM eidos_moonphase_snapshots "
                 "WHERE tenant_id=:tenant AND stored_snapshot_id=:id FOR SHARE"
             ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().one_or_none()
-            if snapshot is None or not _snapshot_selection_is_current(connection, tenant_id, snapshot, refs):
+            geometry_slots = None if snapshot is None else _snapshot_slots(snapshot)
+            if (
+                snapshot is None
+                or geometry_slots is None
+                or slot_id not in geometry_slots
+                or not _snapshot_selection_is_current(connection, tenant_id, snapshot, refs)
+            ):
                 return None
             cell = connection.execute(text(
                 "SELECT slot_id FROM eidos_moonphase_cells "
@@ -1712,10 +1752,7 @@ class PostgresRepository:
         request_id = _required_request_id(request_id)
         if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
             raise ValueError("item_order must be a non-negative integer")
-        if (
-            not isinstance(slot_id, str) or slot_id not in SLOT_COORDINATES
-            or not isinstance(evidence_id, str) or not evidence_id.strip()
-        ):
+        if not isinstance(slot_id, str) or not slot_id or not isinstance(evidence_id, str) or not evidence_id.strip():
             return None
 
         with self._engine.begin() as connection:
@@ -1753,6 +1790,9 @@ class PostgresRepository:
                 or snapshot["active_selection_generation"] is None
                 or not _snapshot_selection_is_current(connection, tenant_id, snapshot, refs)
             ):
+                return None
+            geometry_slots = _snapshot_slots(snapshot)
+            if geometry_slots is None or slot_id not in geometry_slots:
                 return None
             selected_import_id = next(
                 (row["import_id"] for row in refs

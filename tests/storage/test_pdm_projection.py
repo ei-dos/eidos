@@ -14,6 +14,8 @@ from sqlalchemy import create_engine, text
 from eidos.ingestion import parse_document
 from eidos.pdm import observation_from_evidence
 from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
     CrosswalkProjection,
     CROSSWALK_VERSION,
     MAP_VERSION,
@@ -119,6 +121,30 @@ def test_fixture_projection_roundtrip_replay_and_lineage(repo, engine) -> None:
     assert replay.replayed is True
     assert repo.get_pdm_projection(tenant, imported.import_id) == projection
 
+    alternate = project_fixture_crosswalk(projection.observations, fixture_mode="v0.2.0")
+    saved_alternate = repo.persist_pdm_projection(
+        tenant, imported.import_id, alternate,
+        map_version=ALTERNATE_MAP_VERSION,
+        crosswalk_version=ALTERNATE_CROSSWALK_VERSION,
+    )
+    alternate_replay = repo.persist_pdm_projection(
+        tenant, imported.import_id, alternate,
+        map_version=ALTERNATE_MAP_VERSION,
+        crosswalk_version=ALTERNATE_CROSSWALK_VERSION,
+    )
+    assert saved_alternate.observation_count == 5
+    assert saved_alternate.membership_count == 4
+    assert saved_alternate.unassigned_count == 1
+    assert saved_alternate.replayed is False
+    assert alternate_replay.replayed is True
+    # The default read remains frozen to v0.1 after an explicit v0.2 remap.
+    assert repo.get_pdm_projection(tenant, imported.import_id) == projection
+    assert repo.get_pdm_projection(
+        tenant, imported.import_id,
+        map_version=ALTERNATE_MAP_VERSION,
+        crosswalk_version=ALTERNATE_CROSSWALK_VERSION,
+    ) == alternate
+
     with engine.begin() as connection:
         connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant})
         rows = connection.execute(text(
@@ -147,6 +173,13 @@ def test_fixture_projection_roundtrip_replay_and_lineage(repo, engine) -> None:
             "SELECT count(*) FROM eidos_pdm_memberships m JOIN eidos_pdm_observations o USING(tenant_id,observation_row_id) "
             "WHERE m.tenant_id=:tenant AND o.observation_type='quoted_context'"
         ), {"tenant": tenant}).scalar_one() == 0
+        versions = connection.execute(text(
+            "SELECT map_version,count(*) AS count FROM eidos_pdm_memberships "
+            "WHERE tenant_id=:tenant GROUP BY map_version ORDER BY map_version"
+        ), {"tenant": tenant}).all()
+        assert [(row.map_version, row.count) for row in versions] == [
+            (MAP_VERSION, 4), (ALTERNATE_MAP_VERSION, 4),
+        ]
 
 
 def test_tenant_isolation_and_last_import_delete_purges_projection(repo) -> None:

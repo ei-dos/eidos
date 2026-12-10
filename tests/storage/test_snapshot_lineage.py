@@ -15,6 +15,9 @@ from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
 from eidos.ingestion import parse_document
 from eidos.pdm import observation_from_evidence
 from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
+    ALTERNATE_MUSIC_SLOT,
     CROSSWALK_VERSION,
     MAP_VERSION,
     OBSERVATION_RULE_VERSION,
@@ -279,6 +282,43 @@ def test_snapshot_lineage_requires_current_generation_selected_cell_and_tenant(
     assert repo.get_snapshot_cell_lineage(*args) is None
     assert repo.delete_source(tenant, SOURCE_ID, SOURCE_REVISION)
     assert repo.get_snapshot_cell_lineage(*args) is None
+
+
+def test_v02_cell_lineage_is_bound_to_alternate_snapshot_versions(repo: PostgresRepository) -> None:
+    tenant = _tenant()
+    other_tenant = _tenant()
+    request_a, request_b, v01 = _seed_selected_snapshot(repo, tenant)
+    v02 = project_active_stored_pdm_selection(
+        repo,
+        tenant_id=tenant,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 2),
+        timezone_name="Asia/Seoul",
+        fixture_mode="v0.2.0",
+    )
+    assert v02.stored_snapshot_id != v01.stored_snapshot_id
+    assert repo.get_moonphase_snapshot(tenant, v01.stored_snapshot_id, request_a, 0) is not None
+    assert repo.get_snapshot_cell_lineage(
+        tenant, v01.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT, "E1"
+    ) is None
+    lineage = repo.get_snapshot_cell_lineage(
+        tenant, v02.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT, "E1"
+    )
+    assert lineage is not None
+    assert lineage["pdm"]["observation_id"] == "pdm-observation:E1"
+    assert lineage["pdm"]["map_version"] == ALTERNATE_MAP_VERSION
+    assert lineage["pdm"]["crosswalk_version"] == ALTERNATE_CROSSWALK_VERSION
+    assert lineage["pdm"]["observation_source_id"] == SOURCE_ID
+    evidence = repo.get_snapshot_cell_evidence(
+        tenant, v02.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT
+    )
+    assert evidence is not None and {item["evidence_id"] for item in evidence} == {"E1", "E3"}
+    assert repo.get_snapshot_cell_lineage(
+        other_tenant, v02.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT, "E1"
+    ) is None
+    assert repo.get_snapshot_cell_evidence(
+        other_tenant, v02.stored_snapshot_id, request_b, 0, ALTERNATE_MUSIC_SLOT
+    ) is None
 
 
 def test_snapshot_lineage_unobserved_cell_and_read_delete_lock_order(
