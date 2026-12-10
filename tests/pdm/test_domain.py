@@ -13,7 +13,7 @@ from eidos.pdm import Membership, Observation, Unassigned, observation_from_evid
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "m1_synthetic.json"
-OBSERVATION_VERSION = "pdm-observation:m2-fixture:v0.1.0"
+OBSERVATION_VERSION = "pdm-observation-rule:m2-fixture:v0.1.0"
 MAP_VERSION = "pdm-map:m2-fixture:v0.1.0"
 CROSSWALK_VERSION = "pdm-crosswalk:m2-fixture:v0.1.0"
 
