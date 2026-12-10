@@ -1691,6 +1691,305 @@ class PostgresRepository:
                 })
             return evidence
 
+    def get_snapshot_cell_lineage(
+        self,
+        tenant_id: str,
+        stored_snapshot_id: str,
+        request_id: str,
+        item_order: int,
+        slot_id: str,
+        evidence_id: str,
+    ) -> dict[str, Any] | None:
+        """Read versioned metadata for one current snapshot-cell evidence span.
+
+        Unlike the explicit evidence endpoint, this response never includes source
+        text. The selected alias, exact snapshot generation, PDM membership, and
+        source span are verified inside the same tenant-scoped transaction.
+        """
+        tenant_id = _required_tenant(tenant_id)
+        if not isinstance(stored_snapshot_id, str) or not stored_snapshot_id:
+            raise ValueError("stored_snapshot_id must be a non-empty string")
+        request_id = _required_request_id(request_id)
+        if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
+            raise ValueError("item_order must be a non-negative integer")
+        if (
+            not isinstance(slot_id, str) or slot_id not in SLOT_COORDINATES
+            or not isinstance(evidence_id, str) or not evidence_id.strip()
+        ):
+            return None
+
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            refs = connection.execute(text(
+                "SELECT request_id,item_order,import_id FROM eidos_moonphase_selection_refs "
+                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY request_id,item_order"
+            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().all()
+            ref_keys = {(row["request_id"], row["item_order"]) for row in refs}
+            if not refs or (request_id, item_order) not in ref_keys:
+                return None
+
+            request_ids = sorted({row["request_id"] for row in refs})
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
+            ), {"tenant": tenant_id, "requests": request_ids}).mappings().all()
+            _lock_identities(connection, [
+                (tenant_id, row["source_id"], row["source_revision"]) for row in identities
+            ])
+            locked_aliases = [
+                (row["request_id"], row["item_order"], row["import_id"]) for row in refs
+            ]
+            if not _lock_active_snapshot_aliases(connection, tenant_id, locked_aliases):
+                return None
+
+            snapshot = connection.execute(text(
+                "SELECT stored_snapshot_id,content_snapshot_id,active_selection_generation,"
+                "selection_version,observation_rule_versions,map_version,crosswalk_version,"
+                "formula_version,geometry_version FROM eidos_moonphase_snapshots "
+                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id FOR SHARE"
+            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().one_or_none()
+            if (
+                snapshot is None
+                or snapshot["active_selection_generation"] is None
+                or not _snapshot_selection_is_current(connection, tenant_id, snapshot, refs)
+            ):
+                return None
+            selected_import_id = next(
+                (row["import_id"] for row in refs
+                 if (row["request_id"], row["item_order"]) == (request_id, item_order)),
+                None,
+            )
+            if selected_import_id is None:
+                return None
+
+            rows = connection.execute(text(
+                "SELECT req.request_id,req.status AS request_status,item.item_order,item.import_id AS item_import_id,"
+                "item.import_intent AS item_intent,item.source_id AS item_source_id,"
+                "item.source_revision AS item_source_revision,item.source_sha256 AS item_source_sha256,"
+                "item.contract_version AS item_contract_version,item.parser_version AS item_parser_version,"
+                "i.import_id,i.status AS import_status,i.import_intent,i.source_kind,i.source_id,i.source_revision,i.source_sha256,"
+                "i.contract_version,i.parser_version,"
+                "selected_alias.observation_id,selected_alias.evidence_id AS alias_evidence_id,"
+                "selected_alias.source_message_locator,selected_alias.hlm_resolution_id,"
+                "o.observation_version,o.observation_type,o.source_id AS observation_source_id,"
+                "o.source_revision AS observation_source_revision,o.source_message_id AS observation_message_id,"
+                "o.content_part_id AS observation_part_id,o.source_role AS observation_role,"
+                "o.evidence_start AS observation_start,o.evidence_end AS observation_end,"
+                "o.evidence_sha256_utf8 AS observation_digest,o.source_time_state AS observation_time_state,"
+                "o.source_time_original AS observation_time_original,o.source_time_zone AS observation_time_zone,"
+                "o.source_time_utc AS observation_time_utc,o.hlm_catalog_version,o.hlm_resolver_version,"
+                "o.hlm_decision,o.hlm_concept_id,o.hlm_candidate_ids,o.hlm_reason_code,"
+                "membership.slot_id AS membership_slot_id,membership.map_version,"
+                "membership.crosswalk_version,membership.reason AS membership_reason,membership.weight,"
+                "e.evidence_id,e.source_message_id AS evidence_message_id,e.source_role AS evidence_role,"
+                "e.content_part_id AS evidence_part_id,e.start_offset,e.end_offset,e.exact_text,e.text_sha256,"
+                "msg.source_message_id AS message_source_id,msg.message_order,msg.role AS message_role,msg.locator,msg.source_time_state,"
+                "msg.source_time_original,msg.source_time_zone,msg.source_time_utc,"
+                "part.content_part_id AS part_id,part.part_type,part.text_content,"
+                "snapshot.stored_snapshot_id,snapshot.content_snapshot_id,snapshot.active_selection_generation,"
+                "snapshot.selection_version,snapshot.observation_rule_versions,snapshot.map_version AS snapshot_map_version,"
+                "snapshot.crosswalk_version AS snapshot_crosswalk_version,snapshot.formula_version,snapshot.geometry_version "
+                "FROM eidos_pdm_import_observation_refs selected_alias "
+                "JOIN eidos_pdm_observations o ON o.tenant_id=selected_alias.tenant_id "
+                "AND o.observation_row_id=selected_alias.observation_row_id "
+                "JOIN eidos_pdm_memberships membership ON membership.tenant_id=o.tenant_id "
+                "AND membership.observation_row_id=o.observation_row_id "
+                "AND membership.slot_id=:slot AND membership.map_version=:map_version "
+                "AND membership.crosswalk_version=:crosswalk_version AND membership.weight>0 "
+                "JOIN eidos_evidence_spans e ON e.tenant_id=selected_alias.tenant_id "
+                "AND e.import_id=selected_alias.import_id AND e.evidence_id=selected_alias.evidence_id "
+                "JOIN eidos_messages msg ON msg.tenant_id=e.tenant_id AND msg.import_id=e.import_id "
+                "AND msg.source_message_id=e.source_message_id "
+                "JOIN eidos_content_parts part ON part.tenant_id=e.tenant_id AND part.import_id=e.import_id "
+                "AND part.source_message_id=e.source_message_id AND part.content_part_id=e.content_part_id "
+                "JOIN eidos_imports i ON i.tenant_id=selected_alias.tenant_id "
+                "AND i.import_id=selected_alias.import_id "
+                "JOIN eidos_import_request_items item ON item.tenant_id=selected_alias.tenant_id "
+                "AND item.request_id=:request AND item.item_order=:item_order "
+                "AND item.import_id=selected_alias.import_id "
+                "JOIN eidos_import_requests req ON req.tenant_id=item.tenant_id AND req.request_id=item.request_id "
+                "JOIN eidos_moonphase_snapshots snapshot ON snapshot.tenant_id=selected_alias.tenant_id "
+                "AND snapshot.stored_snapshot_id=:snapshot_id "
+                "WHERE selected_alias.tenant_id=:tenant AND selected_alias.import_id=:selected_import "
+                "AND selected_alias.evidence_id=:evidence_id "
+                "AND membership.map_version=snapshot.map_version "
+                "AND membership.crosswalk_version=snapshot.crosswalk_version "
+                "AND EXISTS (SELECT 1 FROM eidos_moonphase_cell_observations cell_ref "
+                "JOIN eidos_pdm_import_observation_refs cell_alias ON cell_alias.tenant_id=cell_ref.tenant_id "
+                "AND cell_alias.import_id=cell_ref.import_id AND cell_alias.observation_id=cell_ref.observation_id "
+                "WHERE cell_ref.tenant_id=:tenant AND cell_ref.stored_snapshot_id=:snapshot_id "
+                "AND cell_ref.slot_id=:slot AND cell_ref.import_id=ANY(:active_import_ids) "
+                "AND cell_ref.observation_id=selected_alias.observation_id "
+                "AND cell_alias.observation_row_id=selected_alias.observation_row_id "
+                "AND cell_alias.evidence_id=selected_alias.evidence_id "
+                "AND cell_alias.source_message_locator=selected_alias.source_message_locator "
+                "AND cell_alias.hlm_resolution_id IS NOT DISTINCT FROM selected_alias.hlm_resolution_id)"
+            ), {
+                "tenant": tenant_id,
+                "request": request_id,
+                "item_order": item_order,
+                "snapshot_id": stored_snapshot_id,
+                "selected_import": selected_import_id,
+                "active_import_ids": [row["import_id"] for row in refs],
+                "evidence_id": evidence_id,
+                "slot": slot_id,
+                "map_version": snapshot["map_version"],
+                "crosswalk_version": snapshot["crosswalk_version"],
+            }).mappings().all()
+            if len(rows) != 1:
+                return None
+            row = rows[0]
+
+            if (
+                row["request_status"] not in {"completed", "completed_with_errors"}
+                or row["import_status"] != "accepted"
+                or row["item_import_id"] != selected_import_id
+                or row["item_intent"] != row["import_intent"]
+                or row["item_source_id"] != row["source_id"]
+                or row["item_source_revision"] != row["source_revision"]
+                or row["item_source_sha256"] != row["source_sha256"]
+                or row["item_contract_version"] != row["contract_version"]
+                or row["item_parser_version"] != row["parser_version"]
+                or row["alias_evidence_id"] != row["evidence_id"]
+                or row["source_id"] != row["observation_source_id"]
+                or row["source_revision"] != row["observation_source_revision"]
+                or row["message_source_id"] != row["observation_message_id"]
+                or row["message_source_id"] != row["evidence_message_id"]
+                or row["source_message_locator"] != row["locator"]
+                or row["message_role"] != "user"
+                or row["observation_role"] != "user"
+                or row["evidence_role"] != "user"
+                or row["observation_part_id"] != row["evidence_part_id"]
+                or row["observation_part_id"] != row["part_id"]
+                or row["observation_start"] != row["start_offset"]
+                or row["observation_end"] != row["end_offset"]
+                or row["observation_digest"] != row["text_sha256"]
+                or row["observation_time_state"] != row["source_time_state"]
+                or row["observation_time_original"] != row["source_time_original"]
+                or row["observation_time_zone"] != row["source_time_zone"]
+                or row["observation_time_utc"] != row["source_time_utc"]
+                or (row["hlm_resolution_id"] is None) != (row["hlm_catalog_version"] is None)
+                or (row["hlm_resolution_id"] is None) != (row["hlm_resolver_version"] is None)
+                or (row["hlm_resolution_id"] is None) != (row["hlm_decision"] is None)
+                or (
+                    row["hlm_resolution_id"] is not None
+                    and row["hlm_resolution_id"]
+                    != f"hlm-resolution:{row['hlm_resolver_version']}:{row['evidence_id']}"
+                )
+                or row["membership_slot_id"] != slot_id
+                or row["map_version"] != snapshot["map_version"]
+                or row["crosswalk_version"] != snapshot["crosswalk_version"]
+                or row["observation_version"] not in snapshot["observation_rule_versions"]
+                or (
+                    row["hlm_candidate_ids"] is not None
+                    and (
+                        not isinstance(row["hlm_candidate_ids"], list)
+                        or any(not isinstance(candidate, str) for candidate in row["hlm_candidate_ids"])
+                    )
+                )
+                or row["part_type"] != "text"
+                or not isinstance(row["text_content"], str)
+            ):
+                return None
+            start, end = row["start_offset"], row["end_offset"]
+            exact_text = row["exact_text"]
+            if (
+                isinstance(start, bool)
+                or not isinstance(start, int)
+                or isinstance(end, bool)
+                or not isinstance(end, int)
+                or start < 0
+                or end <= start
+                or end > len(row["text_content"])
+                or not isinstance(exact_text, str)
+                or row["text_content"][start:end] != exact_text
+                or sha256(exact_text.encode("utf-8")).hexdigest() != row["text_sha256"]
+            ):
+                return None
+
+            return {
+                "request": {
+                    "request_id": row["request_id"],
+                    "item_order": row["item_order"],
+                    "status": row["request_status"],
+                },
+                "imported": {
+                    "import_id": str(row["import_id"]),
+                    "status": row["import_status"],
+                    "intent": row["import_intent"],
+                    "source_kind": row["source_kind"],
+                    "source_id": row["source_id"],
+                    "source_revision": row["source_revision"],
+                    "source_sha256": row["source_sha256"],
+                    "contract_version": row["contract_version"],
+                    "parser_version": row["parser_version"],
+                },
+                "message": {
+                    "source_message_id": row["message_source_id"],
+                    "message_order": row["message_order"],
+                    "role": row["message_role"],
+                    "locator": row["locator"],
+                    "source_time_state": row["source_time_state"],
+                    "source_time_original": row["source_time_original"],
+                    "source_time_zone": row["source_time_zone"],
+                    "source_time_utc": row["source_time_utc"],
+                },
+                "evidence": {
+                    "evidence_id": row["evidence_id"],
+                    "content_part_id": row["evidence_part_id"],
+                    "start_offset": start,
+                    "end_offset": end,
+                    "text_sha256": row["text_sha256"],
+                },
+                "hlm": {
+                    "resolution_id": row["hlm_resolution_id"],
+                    "catalog_version": row["hlm_catalog_version"],
+                    "resolver_version": row["hlm_resolver_version"],
+                    "decision": row["hlm_decision"],
+                    "concept_id": row["hlm_concept_id"],
+                    "candidate_ids": tuple(row["hlm_candidate_ids"]) if row["hlm_candidate_ids"] is not None else None,
+                    "reason_code": row["hlm_reason_code"],
+                },
+                "pdm": {
+                    "observation_id": row["observation_id"],
+                    "observation_version": row["observation_version"],
+                    "observation_type": row["observation_type"],
+                    "observation_source_id": row["observation_source_id"],
+                    "observation_source_revision": row["observation_source_revision"],
+                    "observation_message_id": row["observation_message_id"],
+                    "observation_message_locator": row["source_message_locator"],
+                    "observation_role": row["observation_role"],
+                    "observation_part_id": row["observation_part_id"],
+                    "observation_start_offset": row["observation_start"],
+                    "observation_end_offset": row["observation_end"],
+                    "observation_text_sha256": row["observation_digest"],
+                    "observation_time_state": row["observation_time_state"],
+                    "observation_time_original": row["observation_time_original"],
+                    "observation_time_zone": row["observation_time_zone"],
+                    "observation_time_utc": row["observation_time_utc"],
+                    "map_version": row["map_version"],
+                    "crosswalk_version": row["crosswalk_version"],
+                    "membership_reason": row["membership_reason"],
+                    "membership_weight": row["weight"],
+                },
+                "snapshot": {
+                    "stored_snapshot_id": row["stored_snapshot_id"],
+                    "snapshot_id": row["content_snapshot_id"],
+                    "active_selection_generation": row["active_selection_generation"],
+                    "active_aliases": tuple({
+                        "request_id": ref["request_id"],
+                        "item_order": ref["item_order"],
+                        "import_id": str(ref["import_id"]),
+                    } for ref in refs),
+                    "selection_version": row["selection_version"],
+                    "observation_rule_versions": tuple(row["observation_rule_versions"]),
+                    "map_version": row["snapshot_map_version"],
+                    "crosswalk_version": row["snapshot_crosswalk_version"],
+                    "formula_version": row["formula_version"],
+                    "geometry_version": row["geometry_version"],
+                },
+            }
+
     def persist_parser_quarantines(
         self, tenant_id: str, records: Sequence[QuarantineRecord]
     ) -> tuple[QuarantineResult, ...]:

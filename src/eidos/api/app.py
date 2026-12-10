@@ -21,6 +21,7 @@ from eidos.api.schemas import (
     EvidenceSearchResponse,
     EvidenceSearchSpanResponse,
     EvidenceSpanResponse,
+    SnapshotCellLineageResponse,
     SnapshotSummary,
 )
 from eidos.moonphase import Snapshot
@@ -179,6 +180,31 @@ def create_app() -> FastAPI:
             status="observed" if evidence else "unobserved",
             evidence=tuple(EvidenceSpanResponse(**item) for item in evidence),
         )
+
+    @app.get(
+        "/v1/snapshots/{stored_snapshot_id}/cells/{slot_id}/lineage",
+        response_model=SnapshotCellLineageResponse,
+    )
+    def read_cell_lineage(
+        stored_snapshot_id: str = Path(min_length=1, max_length=160),
+        slot_id: str = Path(min_length=1, max_length=200),
+        request_id: str = Query(min_length=1, max_length=256),
+        item_order: int = Query(ge=0),
+        evidence_id: str = Query(min_length=1, max_length=200),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> SnapshotCellLineageResponse:
+        lineage = repository.get_snapshot_cell_lineage(
+            principal.tenant_id,
+            stored_snapshot_id,
+            request_id,
+            item_order,
+            slot_id,
+            evidence_id,
+        )
+        if lineage is None:
+            raise HTTPException(404, "snapshot cell lineage not found")
+        return SnapshotCellLineageResponse(**lineage)
 
     @app.get(
         "/v1/evidence/music-preference",

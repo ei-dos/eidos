@@ -84,3 +84,120 @@ class EvidenceSearchResponse(BaseModel):
     evidence: tuple[EvidenceSearchSpanResponse, ...]
     unknown_time_evidence: tuple[EvidenceSearchSpanResponse, ...]
     reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None
+
+
+class SnapshotLineageRequest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    request_id: str
+    item_order: int
+    status: Literal["completed", "completed_with_errors"]
+
+
+class SnapshotLineageAlias(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    request_id: str
+    item_order: int
+    import_id: str
+
+
+class SnapshotLineageImport(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    import_id: str
+    status: Literal["accepted"]
+    intent: str
+    source_kind: str
+    source_id: str
+    source_revision: str
+    source_sha256: str
+    contract_version: str
+    parser_version: str
+
+
+class SnapshotLineageMessage(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    source_message_id: str
+    message_order: int
+    role: Literal["user"]
+    locator: str
+    source_time_state: Literal["known", "unknown"]
+    source_time_original: str | None
+    source_time_zone: str | None
+    source_time_utc: datetime | None
+
+
+class SnapshotLineageEvidence(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    evidence_id: str
+    content_part_id: str
+    start_offset: int
+    end_offset: int
+    text_sha256: str
+
+
+class SnapshotLineageHlm(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    resolution_id: str | None
+    catalog_version: str | None
+    resolver_version: str | None
+    decision: Literal["mapped", "broader", "abstain"] | None
+    concept_id: str | None
+    candidate_ids: tuple[str, ...] | None
+    reason_code: str | None
+
+
+class SnapshotLineagePdm(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    observation_id: str
+    observation_version: str
+    observation_type: str
+    observation_source_id: str
+    observation_source_revision: str
+    observation_message_id: str
+    observation_message_locator: str
+    observation_role: Literal["user"]
+    observation_part_id: str
+    observation_start_offset: int
+    observation_end_offset: int
+    observation_text_sha256: str
+    observation_time_state: Literal["known", "unknown"]
+    observation_time_original: str | None
+    observation_time_zone: str | None
+    observation_time_utc: datetime | None
+    map_version: str
+    crosswalk_version: str
+    membership_reason: str
+    membership_weight: float
+
+
+class SnapshotLineageSnapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    stored_snapshot_id: str
+    snapshot_id: str
+    active_selection_generation: int
+    active_aliases: tuple[SnapshotLineageAlias, ...]
+    selection_version: str
+    observation_rule_versions: tuple[str, ...]
+    map_version: str
+    crosswalk_version: str
+    formula_version: str
+    geometry_version: str
+
+
+class SnapshotCellLineageResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    request: SnapshotLineageRequest
+    imported: SnapshotLineageImport
+    message: SnapshotLineageMessage
+    evidence: SnapshotLineageEvidence
+    hlm: SnapshotLineageHlm
+    pdm: SnapshotLineagePdm
+    snapshot: SnapshotLineageSnapshot
