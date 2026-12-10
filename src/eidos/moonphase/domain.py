@@ -13,15 +13,24 @@ from eidos.pdm.domain import Unassigned
 
 FORMULA_VERSION = "moonphase-formula:m2-fixture:v0.1.0"
 GEOMETRY_VERSION = "moonphase-geometry:m2-fixture:v0.1.0"
+ALTERNATE_GEOMETRY_VERSION = "moonphase-geometry:m2-fixture:v0.2.0"
 
 SLOT_A = "pdm:slot:fixture:preferences:music"
 SLOT_B = "pdm:slot:fixture:goals_aspirations:career:data-engineering"
+SLOT_C = "pdm:slot:fixture:alternate:music"
 SLOT_COORDINATES: Mapping[str, tuple[float, float, float]] = MappingProxyType(
     {
         SLOT_A: (0.0, 0.525731, 0.850651),
         SLOT_B: (0.525731, 0.850651, 0.0),
     }
 )
+ALTERNATE_SLOT_COORDINATES: Mapping[str, tuple[float, float, float]] = MappingProxyType(
+    {SLOT_B: SLOT_COORDINATES[SLOT_B], SLOT_C: (0.850651, 0.0, 0.525731)}
+)
+COORDINATES_BY_GEOMETRY = MappingProxyType({
+    GEOMETRY_VERSION: SLOT_COORDINATES,
+    ALTERNATE_GEOMETRY_VERSION: ALTERNATE_SLOT_COORDINATES,
+})
 
 
 def _required_text(value: object, label: str) -> None:
@@ -62,7 +71,8 @@ class CellState:
             "geometry_version",
         ):
             _required_text(getattr(self, label), label)
-        if self.slot_id not in SLOT_COORDINATES or self.coordinates != SLOT_COORDINATES[self.slot_id]:
+        geometry = COORDINATES_BY_GEOMETRY.get(self.geometry_version, {})
+        if self.slot_id not in geometry or self.coordinates != geometry[self.slot_id]:
             raise ValueError("cell coordinates must match the fixed fixture geometry")
         if isinstance(self.frequency, bool) or not isinstance(self.frequency, (int, float)) or not math.isfinite(self.frequency) or self.frequency <= 0:
             raise ValueError("active cell frequency must be finite and positive")

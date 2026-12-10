@@ -9,6 +9,9 @@ from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
 from eidos.ingestion import parse_document
 from eidos.pdm import Observation, observation_from_evidence, validate_memberships
 from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
+    ALTERNATE_MUSIC_SLOT,
     CAREER_DATA_ENGINEERING_SLOT,
     CROSSWALK_VERSION,
     MAP_VERSION,
@@ -70,6 +73,26 @@ def test_fixed_fixture_maps_only_reviewed_direct_support_and_preserves_observati
 def test_projection_is_deterministic():
     observations = _fixture_observations()
     assert project_fixture_crosswalk(observations) == project_fixture_crosswalk(observations)
+
+
+def test_explicit_alternate_fixture_remaps_only_music_and_preserves_observations():
+    observations = _fixture_observations()
+    alternate = project_fixture_crosswalk(observations, fixture_mode="v0.2.0")
+    default = project_fixture_crosswalk(observations)
+
+    assert all(actual is original for actual, original in zip(alternate.observations, observations))
+    assert {item.evidence_id for item in observations} == {"E1", "E2", "E3", "E4", "E5"}
+    assert {item.observation_id: item.slot_id for item in alternate.memberships} == {
+        "pdm-observation:E1": ALTERNATE_MUSIC_SLOT,
+        "pdm-observation:E2": CAREER_DATA_ENGINEERING_SLOT,
+        "pdm-observation:E3": ALTERNATE_MUSIC_SLOT,
+        "pdm-observation:E5": ALTERNATE_MUSIC_SLOT,
+    }
+    assert all(item.map_version == ALTERNATE_MAP_VERSION for item in alternate.memberships)
+    assert all(item.crosswalk_version == ALTERNATE_CROSSWALK_VERSION for item in alternate.memberships)
+    assert alternate.unassigned == default.unassigned
+    assert alternate.unassigned[0].reason == "ambiguous"
+    assert project_fixture_crosswalk(observations, fixture_mode="v0.2.0") == alternate
 
 
 @pytest.mark.parametrize(

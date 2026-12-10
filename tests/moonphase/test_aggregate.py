@@ -9,15 +9,19 @@ import pytest
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture, utc_bounds_for_local_dates
 from eidos.moonphase.domain import (
+    ALTERNATE_GEOMETRY_VERSION,
     FORMULA_VERSION,
     GEOMETRY_VERSION,
     SLOT_A,
     SLOT_B,
+    SLOT_C,
     SLOT_COORDINATES,
     Snapshot,
 )
 from eidos.pdm import Observation, observation_from_evidence
-from eidos.pdm.crosswalk import MAP_VERSION, project_fixture_crosswalk
+from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION, ALTERNATE_MAP_VERSION, MAP_VERSION, project_fixture_crosswalk,
+)
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "m1_synthetic.json"
@@ -131,6 +135,37 @@ def test_jan_1_through_2_counts_e1_e3_e5_unknown_time_and_preserves_coordinates(
         "pdm-observation:E3",
     )
     assert snapshot.unknown_time_observation_count == 1
+
+
+def test_alternate_fixture_c_has_distinct_snapshot_and_preserves_default_gold():
+    observations, default_links, unassigned = _fixture_inputs()
+    alternate = project_fixture_crosswalk(observations, fixture_mode="v0.2.0")
+    bounds = dict(selection_version=SELECTION_VERSION,
+                  start_utc=datetime(2026, 1, 1, tzinfo=UTC),
+                  end_utc=datetime(2026, 1, 3, tzinfo=UTC))
+    original = aggregate_fixture(observations, default_links, unassigned, **bounds)
+    remapped = aggregate_fixture(observations, alternate.memberships, alternate.unassigned,
+                                 fixture_mode="v0.2.0", **bounds)
+
+    assert remapped.snapshot_id != original.snapshot_id
+    assert remapped == aggregate_fixture(observations, alternate.memberships,
+                                         alternate.unassigned, fixture_mode="v0.2.0", **bounds)
+    assert {cell.slot_id: (cell.frequency, cell.brightness) for cell in remapped.cell_states} == {
+        SLOT_C: (2, 0.6667), SLOT_B: (1, 0.5),
+    }
+    assert _cell(remapped, SLOT_C).coordinates == (0.850651, 0.0, 0.525731)
+    assert remapped.map_version == ALTERNATE_MAP_VERSION
+    assert remapped.crosswalk_version == ALTERNATE_CROSSWALK_VERSION
+    assert remapped.geometry_version == ALTERNATE_GEOMETRY_VERSION
+    assert remapped.formula_version == original.formula_version
+    assert remapped.observation_rule_versions == original.observation_rule_versions
+    assert remapped.unknown_time_count == 1
+    assert remapped.unassigned == original.unassigned
+    assert {cell.slot_id: cell.frequency for cell in original.cell_states} == {SLOT_A: 2, SLOT_B: 1}
+
+    with pytest.raises(ValueError, match="map_version"):
+        aggregate_fixture(observations, default_links, unassigned,
+                          fixture_mode="v0.2.0", **bounds)
 
 
 def test_unknown_time_is_not_in_a_dated_cell_and_e6_is_absent():
@@ -263,7 +298,7 @@ def test_source_identity_and_evidence_digest_are_part_of_snapshot_identity():
         ("map_version", "map:other"),
         ("crosswalk_version", "crosswalk:other"),
         ("formula_version", "formula:other"),
-        ("geometry_version", "geometry:other"),
+        ("geometry_version", ALTERNATE_GEOMETRY_VERSION),
     ],
 )
 def test_cell_state_lineage_must_match_parent_snapshot(field, bad_value):

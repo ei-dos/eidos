@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Literal
 
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
 from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
@@ -13,15 +14,13 @@ from eidos.pdm.domain import Membership, Observation, Unassigned, validate_membe
 OBSERVATION_RULE_VERSION = "pdm-observation-rule:m2-fixture:v0.1.0"
 MAP_VERSION = "pdm-map:m2-fixture:v0.1.0"
 CROSSWALK_VERSION = "pdm-crosswalk:m2-fixture:v0.1.0"
+ALTERNATE_MAP_VERSION = "pdm-map:m2-fixture:v0.2.0"
+ALTERNATE_CROSSWALK_VERSION = "pdm-crosswalk:m2-fixture:v0.2.0"
+FixtureMode = Literal["v0.1.0", "v0.2.0"]
 
 MUSIC_PREFERENCE_SLOT = "pdm:slot:fixture:preferences:music"
 CAREER_DATA_ENGINEERING_SLOT = "pdm:slot:fixture:goals_aspirations:career:data-engineering"
-
-_SLOT_BY_CONCEPT = {
-    MUSIC_PREFERENCE: MUSIC_PREFERENCE_SLOT,
-    CAREER_DATA_ENGINEERING: CAREER_DATA_ENGINEERING_SLOT,
-}
-
+ALTERNATE_MUSIC_SLOT = "pdm:slot:fixture:alternate:music"
 
 @dataclass(frozen=True, slots=True)
 class CrosswalkProjection:
@@ -49,13 +48,22 @@ def _unassigned_reason(observation: Observation) -> str:
     return "unreviewed"
 
 
-def project_fixture_crosswalk(observations: Iterable[Observation]) -> CrosswalkProjection:
+def project_fixture_crosswalk(
+    observations: Iterable[Observation], *, fixture_mode: FixtureMode = "v0.1.0"
+) -> CrosswalkProjection:
     """Project validated observations through the versioned M2 fixture crosswalk.
 
     This function is deterministic and pure. It never changes an Observation;
     its observation-rule version remains on the original value in the result.
     """
     retained = tuple(observations)
+    if fixture_mode not in ("v0.1.0", "v0.2.0"):
+        raise ValueError("unsupported fixture_mode")
+    alternate = fixture_mode == "v0.2.0"
+    slots = {
+        MUSIC_PREFERENCE: ALTERNATE_MUSIC_SLOT if alternate else MUSIC_PREFERENCE_SLOT,
+        CAREER_DATA_ENGINEERING: CAREER_DATA_ENGINEERING_SLOT,
+    }
     if any(not isinstance(item, Observation) for item in retained):
         raise TypeError("crosswalk inputs must be Observation values")
 
@@ -76,14 +84,14 @@ def project_fixture_crosswalk(observations: Iterable[Observation]) -> CrosswalkP
             and resolution.resolver_version == RESOLVER_VERSION
             and resolution.decision == "mapped"
             and resolution.reason_code == "direct_support"
-            and resolution.concept_id in _SLOT_BY_CONCEPT
+            and resolution.concept_id in slots
         ):
             memberships.append(
                 Membership(
                     observation_id=observation.observation_id,
-                    slot_id=_SLOT_BY_CONCEPT[resolution.concept_id],
-                    map_version=MAP_VERSION,
-                    crosswalk_version=CROSSWALK_VERSION,
+                    slot_id=slots[resolution.concept_id],
+                    map_version=ALTERNATE_MAP_VERSION if alternate else MAP_VERSION,
+                    crosswalk_version=ALTERNATE_CROSSWALK_VERSION if alternate else CROSSWALK_VERSION,
                     reason="fixture_direct_support",
                     weight=1.0,
                 )

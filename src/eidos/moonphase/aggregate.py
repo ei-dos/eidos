@@ -9,12 +9,17 @@ import json
 import math
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION
+from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION, ALTERNATE_MAP_VERSION, CROSSWALK_VERSION, MAP_VERSION,
+    FixtureMode,
+)
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
 
 from eidos.moonphase.domain import (
     FORMULA_VERSION,
     GEOMETRY_VERSION,
+    ALTERNATE_GEOMETRY_VERSION,
+    ALTERNATE_SLOT_COORDINATES,
     SLOT_COORDINATES,
     CellState,
     Snapshot,
@@ -102,15 +107,17 @@ def _snapshot_id(
     observations: tuple[Observation, ...],
     memberships: tuple[Membership, ...],
     unassigned: tuple[Unassigned, ...],
+    map_version: str,
+    geometry_version: str,
 ) -> str:
     manifest = {
         "selection_version": selection_version,
         "start_utc": start_utc.isoformat(),
         "end_utc": end_utc.isoformat(),
         "timezone_name": timezone_name,
-        "map_version": MAP_VERSION,
+        "map_version": map_version,
         "formula_version": FORMULA_VERSION,
-        "geometry_version": GEOMETRY_VERSION,
+        "geometry_version": geometry_version,
         "observations": sorted(
             (
                 item.observation_id,
@@ -162,6 +169,7 @@ def aggregate_fixture(
     start_utc: datetime,
     end_utc: datetime,
     timezone_name: str = "UTC",
+    fixture_mode: FixtureMode = "v0.1.0",
 ) -> Snapshot:
     """Aggregate selected fixture observations into immutable active CellStates.
 
@@ -171,6 +179,13 @@ def aggregate_fixture(
     """
     if not isinstance(selection_version, str) or not selection_version.strip():
         raise ValueError("selection_version must be a non-empty string")
+    if fixture_mode not in ("v0.1.0", "v0.2.0"):
+        raise ValueError("unsupported fixture_mode")
+    alternate = fixture_mode == "v0.2.0"
+    map_version = ALTERNATE_MAP_VERSION if alternate else MAP_VERSION
+    crosswalk_version = ALTERNATE_CROSSWALK_VERSION if alternate else CROSSWALK_VERSION
+    geometry_version = ALTERNATE_GEOMETRY_VERSION if alternate else GEOMETRY_VERSION
+    coordinates = ALTERNATE_SLOT_COORDINATES if alternate else SLOT_COORDINATES
     if not isinstance(timezone_name, str) or not timezone_name.strip():
         raise ValueError("timezone_name must be a non-empty IANA zone name")
     try:
@@ -206,11 +221,11 @@ def aggregate_fixture(
     ):
         raise ValueError("membership and unassigned values must reference supplied observations")
     validate_memberships(links, unassigned=unassigned_items)
-    if any(item.map_version != MAP_VERSION for item in links):
+    if any(item.map_version != map_version for item in links):
         raise ValueError("membership map_version does not match the approved fixture map")
-    if any(item.crosswalk_version != CROSSWALK_VERSION for item in links):
+    if any(item.crosswalk_version != crosswalk_version for item in links):
         raise ValueError("membership crosswalk_version does not match the approved fixture crosswalk")
-    if any(item.slot_id not in SLOT_COORDINATES for item in links):
+    if any(item.slot_id not in coordinates for item in links):
         raise ValueError("membership slot is outside the approved fixture geometry")
 
     unknown_observation_ids = {
@@ -245,6 +260,8 @@ def aggregate_fixture(
         observations=retained,
         memberships=normalized_memberships,
         unassigned=normalized_unassigned,
+        map_version=map_version,
+        geometry_version=geometry_version,
     )
     cells: list[CellState] = []
     for slot_id, contributions in sorted(frequencies.items()):
@@ -255,26 +272,26 @@ def aggregate_fixture(
         cells.append(
             CellState(
                 slot_id=slot_id,
-                coordinates=SLOT_COORDINATES[slot_id],
+                coordinates=coordinates[slot_id],
                 frequency=frequency,
                 brightness=round(frequency / (frequency + 1.0), 4),
                 observation_count=len(observation_ids),
                 observation_ids=observation_ids,
                 selection_version=selection_version,
                 snapshot_id=snapshot_id,
-                map_version=MAP_VERSION,
-                crosswalk_version=CROSSWALK_VERSION,
+                map_version=map_version,
+                crosswalk_version=crosswalk_version,
                 formula_version=FORMULA_VERSION,
-                geometry_version=GEOMETRY_VERSION,
+                geometry_version=geometry_version,
             )
         )
     return Snapshot(
         snapshot_id=snapshot_id,
         selection_version=selection_version,
-        map_version=MAP_VERSION,
-        crosswalk_version=CROSSWALK_VERSION,
+        map_version=map_version,
+        crosswalk_version=crosswalk_version,
         formula_version=FORMULA_VERSION,
-        geometry_version=GEOMETRY_VERSION,
+        geometry_version=geometry_version,
         start_utc=start,
         end_utc=end,
         timezone_name=timezone_name,
