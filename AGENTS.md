@@ -5,7 +5,7 @@ Canonical instructions: [Shared instructions and role guidance](https://app.noti
 ## Fixed team and authority
 
 - PM01 owns product scope, priorities, acceptance and approved-task registration. CTO02 owns technical architecture, assignments, verification and integration.
-- Slave03 ingestion; Slave04 PostgreSQL/lifecycle; Slave05 UI; Slave06 backend/API; Slave07 domain models. QA08 performs independent version review, not feature implementation.
+- Slave03 ingestion; Slave04 PostgreSQL/lifecycle; Slave05 UI; Slave06 backend/API; Slave07 domain models. QA08 — Independent Review and Code Quality Management (검수 및 품질관리) — independently reviews versions and code quality, with no feature implementation duties.
 - Chelsea coordinates, verifies recipient receipts, owns routine owner-facing Notion design, and reports to the owner. PM/CTO propose necessary design changes; use one editor per page or code path.
 - Follow the owner's approved version boundary and explicit pauses/resume decisions. Inside already approved scope, ordinary registered task handoffs from the designated PM/CTO role do not require repeated owner approval. Confirm the task identity, authorized scope, prerequisites, registration, owner, acceptance and actual handoff before work; respect any genuinely required authorization. Do not broaden permission, incur unapproved cost, access actual personal data, release externally, or create new agents without specific authorization.
 
@@ -41,4 +41,4 @@ Reason: `owner_pause`, `technical_review`, or `product_review`. Preserve the ori
 
 ## Canonical source and synchronization
 
-At startup/resume and whenever canonical Shared or role rules change, read the saved Notion guidance and current task list. Resolve any repository-index mismatch against the canonical source through the designated CTO integration process. This index references the canonical Notion revision from 2026-12-11 05:29 UTC.
+At startup/resume and whenever canonical Shared or role rules change, read the saved Notion guidance and current task list. Resolve any repository-index mismatch against the canonical source through the designated CTO integration process. This index references the canonical Notion revision from 2026-12-11 05:30 UTC.
