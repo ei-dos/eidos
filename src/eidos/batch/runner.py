@@ -8,13 +8,54 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from contextlib import contextmanager
 from typing import Any, Callable
+
+import fcntl
 
 from .release import validate_release
 
 
 class BatchError(ValueError):
     """A batch attempt failed closed before publishing."""
+
+
+class BatchCancelled(BatchError):
+    """A cooperative cancellation was accepted before publication."""
+
+
+def _safe_run_id(run_id: str) -> str:
+    return sha256(run_id.encode("utf-8")).hexdigest()
+
+
+@contextmanager
+def _publication_lock(output_root: Path, safe_run_id: str):
+    lock_path = output_root / "locks" / f"{safe_run_id}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as stream:
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+def request_cancellation(*, output_root: Path, run_id: str) -> dict[str, Any]:
+    """Accept cancellation only before publication, synchronized with commit."""
+    safe_id = _safe_run_id(run_id)
+    with _publication_lock(output_root, safe_id):
+        current_path = output_root / "current.json"
+        if current_path.exists():
+            current = json.loads(current_path.read_bytes())
+            if current.get("run_id") == run_id:
+                return {"accepted": False, "reason": "already_published"}
+        if list((output_root / "lineage").glob(f"{safe_id}-*.json")):
+            return {"accepted": False, "reason": "already_published"}
+        cancel_path = output_root / "cancellations" / f"{safe_id}.json"
+        cancel_path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write(cancel_path, (json.dumps({"run_id": run_id, "accepted": True},
+                                               sort_keys=True, separators=(",", ":")) + "\n").encode())
+        return {"accepted": True, "reason": "cancelled_before_publish"}
 
 
 def validate_input(payload: bytes) -> dict[str, Any]:
@@ -77,7 +118,7 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
         raise BatchError("logical_date must be ISO-8601") from exc
     quality(transformed)
     digest = sha256(transformed).hexdigest()
-    safe_run_id = sha256(run_id.encode("utf-8")).hexdigest()
+    safe_run_id = _safe_run_id(run_id)
     intent_path = output_root / "intents" / f"{safe_run_id}.json"
     intent = {"run_id": run_id, "logical_date": incoming_dt.isoformat(),
               "release_id": manifest.release_id,
@@ -88,48 +129,52 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
     if intent_path.exists() and intent_path.read_bytes() != intent_bytes:
         raise BatchError("run_id is already bound to a different immutable intent")
     artifact = output_root / "batches" / f"{safe_run_id}-{digest}.json"
-    artifact.parent.mkdir(parents=True, exist_ok=True)
-    if artifact.exists():
-        if artifact.read_bytes() != transformed:
-            raise BatchError("same run intent resolved to inconsistent artifact bytes")
-    else:
-        try:
-            with artifact.open("xb") as stream:
-                stream.write(transformed)
-                stream.flush()
-                os.fsync(stream.fileno())
-        except FileExistsError:
-            if artifact.read_bytes() != transformed:
-                raise BatchError("published artifact digest collision")
     lineage = {"release_id": manifest.release_id, "release_sha256": manifest.payload_sha256,
                "run_id": run_id, "attempt": attempt, "logical_date": logical_date,
                "code_version": code_version, "schema_version": schema_version,
                "config_sha256": config_sha256, "artifact_sha256": digest,
                "artifact": str(artifact.relative_to(output_root))}
     encoded = (json.dumps(lineage, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    if not intent_path.exists():
-        try:
-            intent_path.parent.mkdir(parents=True, exist_ok=True)
-            with intent_path.open("xb") as stream:
-                stream.write(intent_bytes)
-                stream.flush()
-                os.fsync(stream.fileno())
-        except FileExistsError:
-            if intent_path.read_bytes() != intent_bytes:
-                raise BatchError("run_id is already bound to a different immutable intent")
-    lineage_path = output_root / "lineage" / f"{safe_run_id}-{attempt}.json"
-    _atomic_write(lineage_path, encoded)
-    current_path = output_root / "current.json"
-    if not current_path.exists():
-        _atomic_write(current_path, encoded)
-    else:
-        current = json.loads(current_path.read_bytes())
-        try:
-            current_dt = datetime.fromisoformat(current["logical_date"].replace("Z", "+00:00")).astimezone(timezone.utc)
-        except (KeyError, ValueError) as exc:
-            raise BatchError("current publication lineage has invalid logical_date") from exc
-        if incoming_dt >= current_dt:
+    with _publication_lock(output_root, safe_run_id):
+        cancel_path = output_root / "cancellations" / f"{safe_run_id}.json"
+        if cancel_path.exists():
+            raise BatchCancelled("batch run was cancelled before publication")
+        if not intent_path.exists():
+            try:
+                intent_path.parent.mkdir(parents=True, exist_ok=True)
+                with intent_path.open("xb") as stream:
+                    stream.write(intent_bytes)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            except FileExistsError:
+                if intent_path.read_bytes() != intent_bytes:
+                    raise BatchError("run_id is already bound to a different immutable intent")
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        if artifact.exists():
+            if artifact.read_bytes() != transformed:
+                raise BatchError("same run intent resolved to inconsistent artifact bytes")
+        else:
+            try:
+                with artifact.open("xb") as stream:
+                    stream.write(transformed)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            except FileExistsError:
+                if artifact.read_bytes() != transformed:
+                    raise BatchError("published artifact digest collision")
+        lineage_path = output_root / "lineage" / f"{safe_run_id}-{attempt}.json"
+        _atomic_write(lineage_path, encoded)
+        current_path = output_root / "current.json"
+        if not current_path.exists():
             _atomic_write(current_path, encoded)
+        else:
+            current = json.loads(current_path.read_bytes())
+            try:
+                current_dt = datetime.fromisoformat(current["logical_date"].replace("Z", "+00:00")).astimezone(timezone.utc)
+            except (KeyError, ValueError) as exc:
+                raise BatchError("current publication lineage has invalid logical_date") from exc
+            if incoming_dt >= current_dt:
+                _atomic_write(current_path, encoded)
     return lineage
 
 

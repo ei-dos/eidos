@@ -89,3 +89,27 @@ def test_older_logical_date_backfill_does_not_promote_current(tmp_path: Path) ->
                   schema_version="v1", config_sha256="cfg")
     assert (root / "current.json").read_bytes() == current
     assert len(list((root / "batches").glob("*.json"))) == 2
+
+
+def test_cooperative_cancel_before_publish_preserves_last_success(tmp_path: Path) -> None:
+    from eidos.batch.release import validate_release
+    from eidos.batch.runner import BatchCancelled, publish_batch, request_cancellation, transform, validate_input
+    payload, manifest_path = _release(tmp_path)
+    manifest, raw = validate_release(payload, manifest_path)
+    transformed = transform(validate_input(raw))
+    root = tmp_path / "out"
+    prior = publish_batch(transformed=transformed, output_root=root, manifest=manifest,
+                          run_id="prior", attempt=1, logical_date="2026-12-11T00:00:00Z",
+                          code_version="abc", schema_version="v1", config_sha256="cfg")
+    pointer_before = (root / "current.json").read_bytes()
+    cancelled = request_cancellation(output_root=root, run_id="cancel-me")
+    assert cancelled == {"accepted": True, "reason": "cancelled_before_publish"}
+    with pytest.raises(BatchCancelled, match="cancelled"):
+        publish_batch(transformed=transformed, output_root=root, manifest=manifest,
+                      run_id="cancel-me", attempt=1, logical_date="2026-12-12T00:00:00Z",
+                      code_version="abc", schema_version="v1", config_sha256="cfg")
+    assert (root / "current.json").read_bytes() == pointer_before
+    assert not list((root / "lineage").glob("*cancel-me*"))
+    assert len(list((root / "batches").glob("*.json"))) == 1
+    assert request_cancellation(output_root=root, run_id=prior["run_id"]) == {
+        "accepted": False, "reason": "already_published"}
