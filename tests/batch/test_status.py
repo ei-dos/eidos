@@ -38,14 +38,14 @@ def test_airflow_state_action_matrix_and_publication_is_separate(state, actions)
     assert status.published == last
 
 
-def test_failed_attempt_and_retry_keep_last_success_for_same_release():
-    success = BatchStatus("release-1", "run-1", 1, "success", None).with_success(artifact_sha256="a" * 64)
-    failed = success.with_attempt(run_id="run-2", attempt=1, task_state="failed")
-    retry = failed.with_attempt(run_id="run-2", attempt=2, task_state="up_for_retry")
-    assert failed.published == retry.published == success.published
-    assert (retry.run_id, retry.attempt, retry.published.run_id) == ("run-2", 2, "run-1")
-    completed = retry.with_success(artifact_sha256="b" * 64)
-    assert completed.published == PublishedArtifact("release-1", "run-2", 2, "b" * 64)
+def test_failed_attempt_model_keeps_publication_separate():
+    success = PublishedArtifact("release-1", "run-1", 1, "a" * 64)
+    failed = BatchStatus("release-1", "run-2", 0, "upstream_failed", success,
+                         dag_run_state="failed", failed_task_id="validate_release_task",
+                         failed_task_attempt=1)
+    assert failed.published == success
+    assert (failed.run_id, failed.attempt, failed.failed_task_id, failed.failed_task_attempt) == (
+        "run-2", 0, "validate_release_task", 1)
 
 
 def test_release_boundary_rejects_cross_release_publication():
@@ -56,8 +56,9 @@ def test_release_boundary_rejects_cross_release_publication():
 
 def test_read_adapter_separates_airflow_attempt_from_current_publication(tmp_path):
     pointer, _, digest = _published_pointer(tmp_path)
-    run = SimpleNamespace(run_id="run-failed", state="failed")
-    tasks = [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="failed", try_number=2)]
+    run = SimpleNamespace(dag_id="dag", run_id="run-failed", state="failed")
+    tasks = [SimpleNamespace(dag_id="dag", run_id=run.run_id, task_id="publish_task", state="failed", try_number=2),
+             SimpleNamespace(dag_id="other", run_id=run.run_id, task_id="publish_task", state="running", try_number=9)]
     status = read_batch_status(run, tasks, pointer, release_id="release-1")
     assert (status.run_id, status.attempt, status.task_state) == ("run-failed", 2, "failed")
     assert status.published == PublishedArtifact("release-1", "last-success", 1, digest)
@@ -70,10 +71,10 @@ def test_read_adapter_separates_airflow_attempt_from_current_publication(tmp_pat
 
 def test_failed_upstream_task_keeps_unattempted_publish_try_zero_and_last_success(tmp_path):
     pointer, _, digest = _published_pointer(tmp_path)
-    run = SimpleNamespace(run_id="run-failed", state="failed")
+    run = SimpleNamespace(dag_id="dag", run_id="run-failed", state="failed")
     tasks = [
-        SimpleNamespace(run_id=run.run_id, task_id="validate_release_task", state="failed", try_number=1),
-        SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="upstream_failed", try_number=0),
+        SimpleNamespace(dag_id="dag", run_id=run.run_id, task_id="validate_release_task", state="failed", try_number=1),
+        SimpleNamespace(dag_id="dag", run_id=run.run_id, task_id="publish_task", state="upstream_failed", try_number=0),
     ]
     status = read_batch_status(run, tasks, pointer, release_id="release-1")
     assert status.dag_run_state == "failed"
@@ -89,17 +90,17 @@ def test_failed_upstream_task_keeps_unattempted_publish_try_zero_and_last_succes
 def test_read_adapter_fails_closed_for_corrupt_or_incomplete_pointer(tmp_path, contents):
     pointer = tmp_path / "current.json"
     pointer.write_text(contents)
-    run = SimpleNamespace(run_id="run-1", state="running")
+    run = SimpleNamespace(dag_id="dag", run_id="run-1", state="running")
     with pytest.raises((ValueError, KeyError)):
-        read_batch_status(run, [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="queued", try_number=1)],
+        read_batch_status(run, [SimpleNamespace(dag_id="dag", run_id=run.run_id, task_id="publish_task", state="queued", try_number=1)],
                           pointer, release_id="release-1")
 
 
 def test_read_adapter_rejects_missing_or_tampered_artifact(tmp_path):
     pointer, artifact, _ = _published_pointer(tmp_path)
     artifact.unlink()
-    run = SimpleNamespace(run_id="run-1", state="success")
-    tasks = [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="success", try_number=1)]
+    run = SimpleNamespace(dag_id="dag", run_id="run-1", state="success")
+    tasks = [SimpleNamespace(dag_id="dag", run_id=run.run_id, task_id="publish_task", state="success", try_number=1)]
     with pytest.raises(ValueError, match="missing or has a digest mismatch"):
         read_batch_status(run, tasks, pointer, release_id="release-1")
     pointer, artifact, _ = _published_pointer(tmp_path / "tampered")
@@ -113,8 +114,8 @@ def test_read_adapter_rejects_artifact_escape_and_missing_lineage(tmp_path):
     data = json.loads(pointer.read_text())
     data["artifact"] = "../outside.json"
     pointer.write_text(json.dumps(data))
-    run = SimpleNamespace(run_id="run-1", state="success")
-    tasks = [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="success", try_number=1)]
+    run = SimpleNamespace(dag_id="dag", run_id="run-1", state="success")
+    tasks = [SimpleNamespace(dag_id="dag", run_id=run.run_id, task_id="publish_task", state="success", try_number=1)]
     with pytest.raises(ValueError, match="escapes batches"):
         read_batch_status(run, tasks, pointer, release_id="release-1")
     pointer, _, _ = _published_pointer(tmp_path / "lineage-missing")

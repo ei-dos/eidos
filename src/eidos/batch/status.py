@@ -68,22 +68,17 @@ class BatchStatus:
             reasons["retry"] = "Retry is available only for a failed DAG run with an identified failed task; use Airflow clear."
         return reasons
 
-    def with_attempt(self, *, run_id: str, attempt: int, task_state: AirflowTaskState) -> "BatchStatus":
-        """Advance attempt state while retaining the last successful publication."""
-        return BatchStatus(self.release_id, run_id, attempt, task_state, self.published)
-
-    def with_success(self, *, artifact_sha256: str) -> "BatchStatus":
-        return BatchStatus(self.release_id, self.run_id, self.attempt, "success",
-                           PublishedArtifact(self.release_id, self.run_id, self.attempt, artifact_sha256))
-
-
 def read_batch_status(dag_run: object, task_instances: list[object], current_pointer: Path,
                       *, release_id: str) -> BatchStatus:
     """Adapt actual Airflow run/task objects and M1 current.json into the read model."""
     run_id = getattr(dag_run, "run_id", None)
+    dag_id = getattr(dag_run, "dag_id", None)
     if not isinstance(run_id, str) or not run_id:
         raise ValueError("Airflow DAG run has no run_id")
-    relevant = [ti for ti in task_instances if getattr(ti, "run_id", None) == run_id]
+    if not isinstance(dag_id, str) or not dag_id:
+        raise ValueError("Airflow DAG run has no dag_id")
+    relevant = [ti for ti in task_instances
+                if getattr(ti, "run_id", None) == run_id and getattr(ti, "dag_id", None) == dag_id]
     if not relevant:
         raise ValueError("Airflow DAG run has no task instances")
     publish_tasks = [ti for ti in relevant if getattr(ti, "task_id", None) == "publish_task"]
@@ -117,9 +112,7 @@ def read_batch_status(dag_run: object, task_instances: list[object], current_poi
         safe_run = sha256(pointer_run.encode("utf-8")).hexdigest()
         lineage_path = output_root / "lineage" / f"{safe_run}-{pointer_attempt}.json"
         lineage = json.loads(lineage_path.read_text(encoding="utf-8"))
-        if any(lineage.get(k) != v for k, v in (("release_id", release_id), ("run_id", pointer_run),
-                                                 ("attempt", pointer_attempt), ("artifact_sha256", digest),
-                                                 ("artifact", artifact_rel))):
+        if lineage != data:
             raise ValueError("current publication lineage does not match pointer")
         published = PublishedArtifact(release_id, pointer_run, pointer_attempt, digest)
     return BatchStatus(release_id, run_id, attempt, task_state, published,
