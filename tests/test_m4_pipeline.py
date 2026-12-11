@@ -22,6 +22,8 @@ from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
 from eidos.moonphase.domain import SLOT_COORDINATES
 from eidos.pipeline import (
     StoredProjectionUnavailable,
+    _contract_selector_for_digest,
+    _contract_selectors_by_digest,
     _merge_shared_stored_projections,
     _validate_shared_source_message_fingerprints,
     project_active_stored_pdm_selection,
@@ -98,6 +100,15 @@ def _fixture_payload() -> bytes:
 
 def _overlap_fixture_payload() -> bytes:
     return (ROOT / "tests/fixtures/overlap_synthetic.json").read_bytes()
+
+
+def test_batched_quarantine_selector_matches_per_record_lookup():
+    from hashlib import sha256
+
+    payloads = [b'{"contract_version":"m2"}', b"not json", b'{"contract_version":"m2"}']
+    digests = [sha256(payload).hexdigest() for payload in payloads]
+    expected = {digest: _contract_selector_for_digest(payloads, digest) for digest in set(digests)}
+    assert _contract_selectors_by_digest(payloads, digests) == expected
 
 
 def _completed_request(
