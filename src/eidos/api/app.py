@@ -14,8 +14,10 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 
 from eidos.api.auth import Principal, current_principal, load_principals
+from eidos.batch.api_status import read_operations
 from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
 from eidos.api.schemas import (
+    BatchOperationsStatusResponse,
     CellEvidenceResponse,
     CellSummary,
     EvidenceSearchResponse,
@@ -99,6 +101,26 @@ def create_app() -> FastAPI:
     app = FastAPI(title="EIDOS Read API", version="0.1.0", lifespan=lifespan)
     app.state.principals = principals
     app.state.repository = repository
+    batch_metadata_url = os.environ.get("EIDOS_BATCH_AIRFLOW_METADATA_URL")
+    batch_output_root = os.environ.get("EIDOS_BATCH_OUTPUT_ROOT")
+    batch_manifest = os.environ.get("EIDOS_BATCH_MANIFEST")
+    batch_payload = os.environ.get("EIDOS_BATCH_PAYLOAD")
+
+    @app.get("/v1/batch/operations", response_model=BatchOperationsStatusResponse)
+    def read_batch_operations(
+        principal: Principal = Depends(current_principal),
+    ) -> BatchOperationsStatusResponse:
+        # Airflow metadata access is intentionally optional; the publication
+        # pointer alone cannot establish the state of a live DAG run.
+        _ = principal
+        result = read_operations(
+            metadata_url=batch_metadata_url,
+            output_root=FilePath(batch_output_root) if batch_output_root else None,
+            manifest_path=FilePath(batch_manifest) if batch_manifest else None,
+            payload_path=FilePath(batch_payload) if batch_payload else None,
+            lineage_engine=engine,
+        )
+        return BatchOperationsStatusResponse(**result)
 
     @app.middleware("http")
     async def no_store(request: Request, call_next):

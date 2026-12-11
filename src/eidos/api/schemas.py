@@ -58,6 +58,28 @@ class RequestItemStatusResponse(BaseModel):
     parser_version: str | None
 
 
+class BatchOperationsStatusResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    availability: Literal["available", "unavailable"]
+    reason: str | None
+    release_id: str | None
+    run_id: str | None
+    run_state: str | None
+    task_state: str | None
+    attempt: int | None
+    failed_task_id: str | None
+    failed_task_attempt: int | None
+    published: bool | None
+    published_run_id: str | None
+    published_attempt: int | None
+    artifact_sha256: str | None
+    lineage_index: Literal["available", "unavailable", "unknown"]
+    lineage_index_reason: str | None
+    actions: tuple[Literal["retry", "rerun"], ...]
+    unavailable_action_reasons: dict[str, str]
+
+
 class EvidenceSpanResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
