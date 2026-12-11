@@ -105,9 +105,11 @@ def _overlap_fixture_payload() -> bytes:
 def test_batched_quarantine_selector_matches_per_record_lookup():
     from hashlib import sha256
 
-    payloads = [b'{"contract_version":"m2"}', b"not json", b'{"contract_version":"m2"}']
-    digests = [sha256(payload).hexdigest() for payload in payloads]
-    expected = {digest: _contract_selector_for_digest(payloads, digest) for digest in set(digests)}
+    payloads = [{"malformed": True}, b'{"contract_version":"m2"}', b"not json",
+                b'{"contract_version":"m1"}']
+    byte_payloads = [payload for payload in payloads if isinstance(payload, bytes)]
+    digests = [sha256(payload).hexdigest() for payload in byte_payloads]
+    expected = {digest: _contract_selector_for_digest(byte_payloads, digest) for digest in set(digests)}
     assert _contract_selectors_by_digest(payloads, digests) == expected
 
 

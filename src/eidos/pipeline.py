@@ -178,7 +178,7 @@ def run_pipeline(
 
 
 def _contract_selector_for_digest(payloads: Sequence[bytes], source_digest: str) -> str | None:
-    for payload in set(payloads):
+    for payload in payloads:
         if not isinstance(payload, bytes):
             continue
         if sha256(payload).hexdigest() != source_digest:
