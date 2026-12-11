@@ -66,7 +66,7 @@ def test_read_adapter_separates_airflow_attempt_from_current_publication(tmp_pat
     assert status.published == PublishedArtifact("release-1", "last-success", 1, digest)
     assert status.actions == {"retry", "rerun"}
     assert "retry" not in status.unavailable_action_reasons
-    assert "M3" in status.unavailable_action_reasons["cancel"]
+    assert "Operator cancel is unavailable" in status.unavailable_action_reasons["cancel"]
     assert not (tmp_path / "personal-imports").exists()
 
 
@@ -84,7 +84,7 @@ def test_failed_upstream_task_keeps_unattempted_publish_try_zero_and_last_succes
     assert status.task_state == "upstream_failed" and status.attempt == 0
     assert status.published == PublishedArtifact("release-1", "last-success", 1, digest)
     assert status.actions == {"retry", "rerun"}
-    assert "M3" in status.unavailable_action_reasons["cancel"]
+    assert "Operator cancel is unavailable" in status.unavailable_action_reasons["cancel"]
 
 
 @pytest.mark.parametrize("contents", ["{bad", '{"release_id":"release-1"}'])

@@ -112,6 +112,30 @@ def _atomic_write(path: Path, content: bytes) -> None:
             os.unlink(temporary)
 
 
+def _install_immutable(path: Path, content: bytes) -> None:
+    """Stage complete bytes then atomically install without replacing a peer."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            remaining = memoryview(content)
+            while remaining:
+                written = os.write(stream.fileno(), remaining)
+                if written <= 0:
+                    raise OSError("short write while staging immutable batch file")
+                remaining = remaining[written:]
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            if path.read_bytes() != content:
+                raise BatchError("immutable batch file exists with conflicting bytes")
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
                   run_id: str, attempt: int, logical_date: str,
                   code_version: str, schema_version: str,
@@ -145,15 +169,7 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
         if cancel_path.exists():
             raise BatchCancelled("batch run was cancelled before publication")
         if not intent_path.exists():
-            try:
-                intent_path.parent.mkdir(parents=True, exist_ok=True)
-                with intent_path.open("xb") as stream:
-                    stream.write(intent_bytes)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            except FileExistsError:
-                if intent_path.read_bytes() != intent_bytes:
-                    raise BatchError("run_id is already bound to a different immutable intent")
+            _install_immutable(intent_path, intent_bytes)
         elif intent_path.read_bytes() != intent_bytes:
             raise BatchError("run_id is already bound to a different immutable intent")
         artifact.parent.mkdir(parents=True, exist_ok=True)
@@ -161,14 +177,7 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
             if artifact.read_bytes() != transformed:
                 raise BatchError("same run intent resolved to inconsistent artifact bytes")
         else:
-            try:
-                with artifact.open("xb") as stream:
-                    stream.write(transformed)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            except FileExistsError:
-                if artifact.read_bytes() != transformed:
-                    raise BatchError("published artifact digest collision")
+            _install_immutable(artifact, transformed)
         lineage_path = output_root / "lineage" / f"{safe_run_id}-{attempt}.json"
         _atomic_write(lineage_path, encoded)
         with _publication_lock(output_root, "current-pointer"):

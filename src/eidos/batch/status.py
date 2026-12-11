@@ -10,7 +10,7 @@ from typing import Literal
 
 AirflowTaskState = Literal["none", "scheduled", "queued", "running", "success", "failed", "up_for_retry", "skipped", "upstream_failed", "deferred", "up_for_reschedule", "restarting", "removed"]
 OperatorAction = Literal["retry", "cancel", "rerun"]
-ACTION_UNAVAILABLE_REASON = "Cancel is unavailable in M2; cancellation and recovery are handled in M3."
+ACTION_UNAVAILABLE_REASON = "Operator cancel is unavailable; cooperative cancellation is internal to batch publication."
 
 _ALLOWED: dict[str, frozenset[str]] = {
     "none": frozenset({"rerun"}), "scheduled": frozenset(),

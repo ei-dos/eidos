@@ -293,3 +293,44 @@ def test_cancellation_marker_is_validated_and_idempotent(tmp_path: Path) -> None
     with pytest.raises(BatchError, match="marker is corrupt or conflicts"):
         request_cancellation(output_root=root, run_id="cancel-id")
     assert marker.read_bytes() == corrupted
+
+
+def test_partial_artifact_stage_leaves_no_final_and_retry_recovers(tmp_path: Path, monkeypatch) -> None:
+    import eidos.batch.runner as runner
+    from eidos.batch.release import validate_release
+    from eidos.batch.runner import publish_batch, transform, validate_input
+    payload, manifest_path = _release(tmp_path)
+    manifest, raw = validate_release(payload, manifest_path)
+    content = transform(validate_input(raw))
+    root = tmp_path / "out"
+    prior = publish_batch(transformed=content, output_root=root, manifest=manifest, run_id="prior",
+                          attempt=1, logical_date="2026-12-11T00:00:00Z", code_version="abc",
+                          schema_version="v1", config_sha256="cfg")
+    previous_pointer = (root / "current.json").read_bytes()
+    original_write = runner.os.write
+    immutable_write_count = 0
+
+    def fail_second_stage(fd, data):
+        nonlocal immutable_write_count
+        immutable_write_count += 1
+        if immutable_write_count == 2:
+            original_write(fd, data[: max(1, len(data) // 2)])
+            raise OSError("injected interruption during artifact staging")
+        return original_write(fd, data)
+
+    monkeypatch.setattr(runner.os, "write", fail_second_stage)
+    with pytest.raises(OSError, match="injected interruption"):
+        publish_batch(transformed=content, output_root=root, manifest=manifest,
+                      run_id="partial-run", attempt=1, logical_date="2026-12-12T00:00:00Z",
+                      code_version="abc", schema_version="v1", config_sha256="cfg")
+    monkeypatch.setattr(runner.os, "write", original_write)
+    assert (root / "current.json").read_bytes() == previous_pointer
+    assert len(list((root / "batches").glob("*.json"))) == 1
+    assert len(list((root / "lineage").glob("*.json"))) == 1
+    assert not list((root / "batches").glob(".*partial-run*"))
+
+    recovered = publish_batch(transformed=content, output_root=root, manifest=manifest,
+                              run_id="partial-run", attempt=2, logical_date="2026-12-12T00:00:00Z",
+                              code_version="abc", schema_version="v1", config_sha256="cfg")
+    assert recovered["artifact_sha256"] == prior["artifact_sha256"]
+    assert json.loads((root / "current.json").read_bytes())["run_id"] == "partial-run"
