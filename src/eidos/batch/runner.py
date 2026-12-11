@@ -79,7 +79,8 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
     digest = sha256(transformed).hexdigest()
     safe_run_id = sha256(run_id.encode("utf-8")).hexdigest()
     intent_path = output_root / "intents" / f"{safe_run_id}.json"
-    intent = {"run_id": run_id, "release_id": manifest.release_id,
+    intent = {"run_id": run_id, "logical_date": incoming_dt.isoformat(),
+              "release_id": manifest.release_id,
               "release_sha256": manifest.payload_sha256, "code_version": code_version,
               "schema_version": schema_version, "config_sha256": config_sha256,
               "artifact_sha256": digest}
