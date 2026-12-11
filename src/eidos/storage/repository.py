@@ -1651,14 +1651,19 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().one_or_none()
             if row is None or not _snapshot_selection_is_current(connection, tenant_id, row, refs):
                 return None
-            cells = []
-            for cell in connection.execute(text(
+            cell_rows = connection.execute(text(
                 "SELECT * FROM eidos_moonphase_cells WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY slot_id"
-            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings():
-                ids = tuple(connection.execute(text(
-                    "SELECT observation_id FROM eidos_moonphase_cell_observations "
-                    "WHERE tenant_id=:tenant AND stored_snapshot_id=:id AND slot_id=:slot ORDER BY observation_id"
-                ), {"tenant": tenant_id, "id": stored_snapshot_id, "slot": cell["slot_id"]}).scalars())
+            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().all()
+            observation_rows = connection.execute(text(
+                "SELECT slot_id, observation_id FROM eidos_moonphase_cell_observations "
+                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY slot_id, observation_id"
+            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().all()
+            observations_by_slot: dict[str, list[str]] = {}
+            for observation in observation_rows:
+                observations_by_slot.setdefault(observation["slot_id"], []).append(observation["observation_id"])
+            cells = []
+            for cell in cell_rows:
+                ids = tuple(observations_by_slot.get(cell["slot_id"], ()))
                 cells.append(CellState(
                     slot_id=cell["slot_id"], coordinates=(cell["coordinate_x"], cell["coordinate_y"], cell["coordinate_z"]),
                     frequency=cell["frequency"], brightness=cell["brightness"], observation_count=cell["observation_count"],
