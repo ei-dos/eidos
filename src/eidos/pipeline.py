@@ -157,8 +157,11 @@ def run_pipeline(
         if parser_quarantines:
             persisted = repository.persist_parser_quarantines(tenant_id, parser_quarantines)
             quarantined_list.extend(persisted)
+            selectors_by_digest = _contract_selectors_by_digest(
+                intent_payloads, (record.source_sha256_utf8 for record in parser_quarantines)
+            )
             for record, outcome in zip(parser_quarantines, persisted, strict=True):
-                selector = _contract_selector_for_digest(intent_payloads, record.source_sha256_utf8)
+                selector = selectors_by_digest[record.source_sha256_utf8]
                 if selector == "m1":
                     continue
                 contract_version, parser_version = _versions_for_selector(selector)
@@ -186,6 +189,27 @@ def _contract_selector_for_digest(payloads: Sequence[bytes], source_digest: str)
             return None
         return document.get("contract_version") if isinstance(document, dict) else None
     return None
+
+
+def _contract_selectors_by_digest(
+    payloads: Sequence[bytes], source_digests: Iterable[str]
+) -> dict[str, str | None]:
+    """Resolve contract selectors once per quarantined payload digest."""
+    needed = set(source_digests)
+    selectors: dict[str, str | None] = {}
+    for payload in payloads:
+        if not isinstance(payload, bytes):
+            continue
+        digest = sha256(payload).hexdigest()
+        if digest not in needed or digest in selectors:
+            continue
+        try:
+            document = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            selectors[digest] = None
+            continue
+        selectors[digest] = document.get("contract_version") if isinstance(document, dict) else None
+    return {digest: selectors.get(digest) for digest in needed}
 
 
 def _versions_for_selector(selector: str | None) -> tuple[str | None, str | None]:
@@ -436,11 +460,11 @@ def _stored_message_fingerprints(stored: Mapping[str, object]) -> dict[tuple[str
 
 
 def _validate_shared_source_message_fingerprints(
-    imports: Sequence[Mapping[str, object]],
+    fingerprints_by_import: Sequence[Mapping[tuple[str, str, str, str], tuple[object, ...]]],
 ) -> None:
     shared: dict[tuple[str, str, str, str], tuple[object, ...]] = {}
-    for stored in imports:
-        for identity, fingerprint in _stored_message_fingerprints(stored).items():
+    for source_fingerprints in fingerprints_by_import:
+        for identity, fingerprint in source_fingerprints.items():
             previous = shared.get(identity)
             if previous is not None and previous != fingerprint:
                 raise StoredProjectionUnavailable("conflicting shared source message")
@@ -888,7 +912,7 @@ def project_active_stored_pdm_selection(
 
     projections = []
     alternate_remaps = []
-    stored_sources = []
+    source_fingerprints = []
     for request_id, item_order, selected_import_id in aliases:
         request = repository.get_request(tenant_id, request_id)
         if request is None or request["request"]["status"] not in {"completed", "completed_with_errors"}:
@@ -921,8 +945,7 @@ def project_active_stored_pdm_selection(
             or imported["source_sha256"] != selected_item["source_sha256"]
         ):
             raise StoredProjectionUnavailable("active stored projection was not found")
-        _stored_message_fingerprints(stored_import)
-        stored_sources.append(stored_import)
+        source_fingerprints.append(_stored_message_fingerprints(stored_import))
         projection = repository.get_pdm_projection(tenant_id, imported["import_id"])
         if projection is None:
             raise StoredProjectionUnavailable("active stored projection was not found")
@@ -945,7 +968,7 @@ def project_active_stored_pdm_selection(
         else:
             projections.append(projection)
 
-    _validate_shared_source_message_fingerprints(stored_sources)
+    _validate_shared_source_message_fingerprints(source_fingerprints)
 
     # Validate every selected alias before adding any v0.2 membership rows. The
     # observations and per-import source identities remain the existing v0.1 rows.
