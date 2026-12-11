@@ -307,6 +307,7 @@ def test_partial_artifact_stage_leaves_no_final_and_retry_recovers(tmp_path: Pat
                           attempt=1, logical_date="2026-12-11T00:00:00Z", code_version="abc",
                           schema_version="v1", config_sha256="cfg")
     previous_pointer = (root / "current.json").read_bytes()
+    hidden_before = {path.relative_to(root) for path in root.rglob(".*") if path.is_file()}
     original_write = runner.os.write
     immutable_write_count = 0
 
@@ -327,10 +328,40 @@ def test_partial_artifact_stage_leaves_no_final_and_retry_recovers(tmp_path: Pat
     assert (root / "current.json").read_bytes() == previous_pointer
     assert len(list((root / "batches").glob("*.json"))) == 1
     assert len(list((root / "lineage").glob("*.json"))) == 1
-    assert not list((root / "batches").glob(".*partial-run*"))
+    hidden_after = {path.relative_to(root) for path in root.rglob(".*") if path.is_file()}
+    assert hidden_after == hidden_before
 
     recovered = publish_batch(transformed=content, output_root=root, manifest=manifest,
                               run_id="partial-run", attempt=2, logical_date="2026-12-12T00:00:00Z",
                               code_version="abc", schema_version="v1", config_sha256="cfg")
     assert recovered["artifact_sha256"] == prior["artifact_sha256"]
     assert json.loads((root / "current.json").read_bytes())["run_id"] == "partial-run"
+
+
+def test_partial_intent_stage_leaves_no_final_and_retry_recovers(tmp_path: Path, monkeypatch) -> None:
+    import eidos.batch.runner as runner
+    from eidos.batch.release import validate_release
+    from eidos.batch.runner import publish_batch, transform, validate_input
+    payload, manifest_path = _release(tmp_path)
+    manifest, raw = validate_release(payload, manifest_path)
+    content = transform(validate_input(raw))
+    root = tmp_path / "out"
+    original_write = runner.os.write
+    def interrupt(fd, data):
+        original_write(fd, data[: max(1, len(data) // 2)])
+        raise OSError("injected interruption during intent staging")
+    monkeypatch.setattr(runner.os, "write", interrupt)
+    with pytest.raises(OSError, match="intent staging"):
+        publish_batch(transformed=content, output_root=root, manifest=manifest,
+                      run_id="partial-intent", attempt=1, logical_date="2026-12-12T00:00:00Z",
+                      code_version="abc", schema_version="v1", config_sha256="cfg")
+    monkeypatch.setattr(runner.os, "write", original_write)
+    assert not list((root / "intents").glob("*.json"))
+    assert not list((root / "batches").glob("*.json"))
+    assert not list((root / "lineage").glob("*.json"))
+    assert {path for path in root.rglob(".*") if path.is_file()} == set()
+    result = publish_batch(transformed=content, output_root=root, manifest=manifest,
+                           run_id="partial-intent", attempt=2, logical_date="2026-12-12T00:00:00Z",
+                           code_version="abc", schema_version="v1", config_sha256="cfg")
+    assert (root / result["artifact"]).is_file()
+    assert json.loads((root / "current.json").read_bytes())["run_id"] == "partial-intent"
