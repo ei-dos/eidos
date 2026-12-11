@@ -35,7 +35,7 @@ h3 { margin-bottom: 4px; font-size: 1rem; }
 .access-panel summary { cursor:pointer; list-style:none; margin:-8px; padding:4px; }
 .access-panel summary::-webkit-details-marker { display:none; }
 .access-panel[open] summary { margin-bottom:20px; }
-.results-panel { display: grid; grid-template-columns: minmax(170px, .7fr) minmax(280px, 1.2fr) minmax(250px, 1fr); grid-template-areas: "heading heading heading" "status status status" "summary summary summary" "axes moon cells" "axes moon evidence" "axes moon lineage"; gap: 16px; }
+.results-panel { display: grid; grid-template-columns: minmax(170px, .7fr) minmax(280px, 1.2fr) minmax(250px, 1fr); grid-template-areas: "heading heading heading" "status status status" "axes moon summary" "axes moon cells" "axes moon evidence" "axes moon lineage"; gap: 16px; }
 .results-panel > .section-heading { grid-area: heading; }
 .results-panel > #live-status { grid-area: status; }
 .results-panel > #summary { grid-area: summary; }
@@ -139,7 +139,7 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
   .site-header, .layout, .site-footer, .top-nav { width: min(100% - 28px, 680px); }
   .site-header { padding-top: 32px; }
   .layout { grid-template-columns: 1fr; gap: 14px; }
-  .results-panel { display: grid; grid-template-columns: 1fr; grid-template-areas: "heading" "status" "summary" "moon" "axes" "cells" "evidence" "lineage"; }
+  .results-panel { display: grid; grid-template-columns: 1fr; grid-template-areas: "heading" "status" "moon" "summary" "axes" "cells" "evidence" "lineage"; }
   .results-panel > .axis-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .panel { padding: 18px; border-radius: 14px; }
   .sphere-layout { grid-template-columns: minmax(0, 280px); justify-content: center; }
