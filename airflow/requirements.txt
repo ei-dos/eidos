@@ -1,0 +1,2 @@
+# Separate Airflow environment; does not alter the runtime dependency set.
+apache-airflow==3.1.5
