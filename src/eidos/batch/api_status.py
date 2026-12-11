@@ -33,7 +33,7 @@ def read_operations(*, metadata_url: str | None, output_root: Path | None,
     try:
         with metadata.connect() as connection:
             run = connection.execute(text(
-                "SELECT run_id, state FROM dag_run WHERE dag_id=:dag ORDER BY logical_date DESC, id DESC LIMIT 1"
+                "SELECT run_id, state FROM dag_run WHERE dag_id=:dag ORDER BY id DESC LIMIT 1"
             ), {"dag": DAG_ID}).mappings().one_or_none()
             if run is None:
                 return {"availability": "unavailable", "reason": "No Airflow run is available",
@@ -47,6 +47,15 @@ def read_operations(*, metadata_url: str | None, output_root: Path | None,
                 "SELECT dag_id, run_id, task_id, state, try_number FROM task_instance "
                 "WHERE dag_id=:dag AND run_id=:run"
             ), {"dag": DAG_ID, "run": run["run_id"]}).mappings().all()
+            if not tasks:
+                return {"availability": "unavailable", "reason": "Airflow task state is unavailable",
+                        "release_id": manifest.release_id, "run_id": run["run_id"],
+                        "run_state": run["state"], "task_state": None, "attempt": None,
+                        "failed_task_id": None, "failed_task_attempt": None, "published": None,
+                        "published_run_id": None, "published_attempt": None,
+                        "artifact_sha256": None, "lineage_index": "unknown",
+                        "lineage_index_reason": "Airflow task state is unavailable", "actions": (),
+                        "unavailable_action_reasons": {"cancel": "Operator cancel is unavailable."}}
         state = read_batch_status(SimpleNamespace(dag_id=DAG_ID, run_id=run["run_id"], state=run["state"]),
             [SimpleNamespace(**dict(row)) for row in tasks], pointer, release_id=manifest.release_id)
         published = state.published

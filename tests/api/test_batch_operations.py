@@ -89,7 +89,7 @@ def test_authenticated_operations_api_and_index_outage(tmp_path: Path, monkeypat
               code_version="test", schema_version="v1", config_sha256="a" * 64)
     db = tmp_path / "airflow-api.db"
     connection = sqlite3.connect(db)
-    connection.executescript("CREATE TABLE dag_run(id INTEGER PRIMARY KEY,dag_id TEXT,run_id TEXT,state TEXT,logical_date TEXT); CREATE TABLE task_instance(dag_id TEXT,run_id TEXT,task_id TEXT,state TEXT,try_number INTEGER); INSERT INTO dag_run VALUES(1,'eidos_synthetic_batch_v1','manual__api','success','2026-01-01'); INSERT INTO task_instance VALUES('eidos_synthetic_batch_v1','manual__api','publish_task','success',1);")
+    connection.executescript("CREATE TABLE dag_run(id INTEGER PRIMARY KEY,dag_id TEXT,run_id TEXT,state TEXT,logical_date TEXT); CREATE TABLE task_instance(dag_id TEXT,run_id TEXT,task_id TEXT,state TEXT,try_number INTEGER); INSERT INTO dag_run VALUES(1,'eidos_synthetic_batch_v1','manual__api','success','2026-01-03'); INSERT INTO dag_run VALUES(2,'eidos_synthetic_batch_v1','backfill__older','running','2026-01-01'); INSERT INTO task_instance VALUES('eidos_synthetic_batch_v1','manual__api','publish_task','success',1); INSERT INTO task_instance VALUES('eidos_synthetic_batch_v1','backfill__older','publish_task','running',2);")
     connection.commit(); connection.close()
     lineage_engine = create_engine(values["EIDOS_DATABASE_URL"])
     pointer = json.loads((output / "current.json").read_text())
@@ -107,6 +107,8 @@ def test_authenticated_operations_api_and_index_outage(tmp_path: Path, monkeypat
         assert response.status_code == 200
         assert response.json()["availability"] == "available"
         assert response.json()["published"] is True
+        assert response.json()["run_id"] == "backfill__older"
+        assert response.json()["published_run_id"] == "manual__api"
         assert response.json()["artifact_sha256"] == pointer["artifact_sha256"]
         assert response.json()["lineage_index"] == "available"
     monkeypatch.setenv("EIDOS_DATABASE_URL", "postgresql+psycopg://invalid:invalid@127.0.0.1:1/invalid")
