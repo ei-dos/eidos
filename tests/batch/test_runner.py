@@ -113,3 +113,46 @@ def test_cooperative_cancel_before_publish_preserves_last_success(tmp_path: Path
     assert len(list((root / "batches").glob("*.json"))) == 1
     assert request_cancellation(output_root=root, run_id=prior["run_id"]) == {
         "accepted": False, "reason": "already_published"}
+
+
+def test_concurrent_conflicting_publish_has_one_immutable_intent(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from eidos.batch.release import validate_release
+    from eidos.batch.runner import publish_batch, transform, validate_input
+    payload, manifest_path = _release(tmp_path)
+    manifest, raw = validate_release(payload, manifest_path)
+    content = transform(validate_input(raw))
+    root = tmp_path / "out"
+    def publish(config):
+        try:
+            return publish_batch(transformed=content, output_root=root, manifest=manifest,
+                                 run_id="shared-run", attempt=1, logical_date="2026-12-11T00:00:00Z",
+                                 code_version="abc", schema_version="v1", config_sha256=config)
+        except BatchError:
+            return "conflict"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(publish, ("cfg-a", "cfg-b")))
+    assert sum(result == "conflict" for result in results) == 1
+    assert len(list((root / "intents").glob("*.json"))) == 1
+    assert len(list((root / "batches").glob("*.json"))) == 1
+    assert len(list((root / "lineage").glob("*.json"))) == 1
+
+
+def test_concurrent_backfill_cannot_replace_newer_current(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from eidos.batch.release import validate_release
+    from eidos.batch.runner import publish_batch, transform, validate_input
+    payload, manifest_path = _release(tmp_path)
+    manifest, raw = validate_release(payload, manifest_path)
+    content = transform(validate_input(raw))
+    root = tmp_path / "out"
+    def publish(run_id, date):
+        return publish_batch(transformed=content, output_root=root, manifest=manifest,
+                             run_id=run_id, attempt=1, logical_date=date,
+                             code_version="abc", schema_version="v1", config_sha256="cfg")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(publish, "new", "2026-12-11T00:00:00Z"),
+                   pool.submit(publish, "old", "2026-12-10T00:00:00Z")]
+        [future.result() for future in futures]
+    current = json.loads((root / "current.json").read_bytes())
+    assert current["run_id"] == "new"

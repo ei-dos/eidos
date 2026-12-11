@@ -126,8 +126,6 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
               "schema_version": schema_version, "config_sha256": config_sha256,
               "artifact_sha256": digest}
     intent_bytes = (json.dumps(intent, sort_keys=True, separators=(",", ":")) + "\n").encode()
-    if intent_path.exists() and intent_path.read_bytes() != intent_bytes:
-        raise BatchError("run_id is already bound to a different immutable intent")
     artifact = output_root / "batches" / f"{safe_run_id}-{digest}.json"
     lineage = {"release_id": manifest.release_id, "release_sha256": manifest.payload_sha256,
                "run_id": run_id, "attempt": attempt, "logical_date": logical_date,
@@ -149,6 +147,8 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
             except FileExistsError:
                 if intent_path.read_bytes() != intent_bytes:
                     raise BatchError("run_id is already bound to a different immutable intent")
+        elif intent_path.read_bytes() != intent_bytes:
+            raise BatchError("run_id is already bound to a different immutable intent")
         artifact.parent.mkdir(parents=True, exist_ok=True)
         if artifact.exists():
             if artifact.read_bytes() != transformed:
@@ -164,17 +164,18 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
                     raise BatchError("published artifact digest collision")
         lineage_path = output_root / "lineage" / f"{safe_run_id}-{attempt}.json"
         _atomic_write(lineage_path, encoded)
-        current_path = output_root / "current.json"
-        if not current_path.exists():
-            _atomic_write(current_path, encoded)
-        else:
-            current = json.loads(current_path.read_bytes())
-            try:
-                current_dt = datetime.fromisoformat(current["logical_date"].replace("Z", "+00:00")).astimezone(timezone.utc)
-            except (KeyError, ValueError) as exc:
-                raise BatchError("current publication lineage has invalid logical_date") from exc
-            if incoming_dt >= current_dt:
+        with _publication_lock(output_root, "current-pointer"):
+            current_path = output_root / "current.json"
+            if not current_path.exists():
                 _atomic_write(current_path, encoded)
+            else:
+                current = json.loads(current_path.read_bytes())
+                try:
+                    current_dt = datetime.fromisoformat(current["logical_date"].replace("Z", "+00:00")).astimezone(timezone.utc)
+                except (KeyError, ValueError) as exc:
+                    raise BatchError("current publication lineage has invalid logical_date") from exc
+                if incoming_dt >= current_dt:
+                    _atomic_write(current_path, encoded)
     return lineage
 
 
