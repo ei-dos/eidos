@@ -115,14 +115,33 @@ def test_cooperative_cancel_before_publish_preserves_last_success(tmp_path: Path
         "accepted": False, "reason": "already_published"}
 
 
-def test_concurrent_conflicting_publish_has_one_immutable_intent(tmp_path: Path) -> None:
+def test_concurrent_conflicting_publish_has_one_immutable_intent(tmp_path: Path, monkeypatch) -> None:
     from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+    from threading import Event, current_thread
+    import eidos.batch.runner as runner
     from eidos.batch.release import validate_release
     from eidos.batch.runner import publish_batch, transform, validate_input
     payload, manifest_path = _release(tmp_path)
     manifest, raw = validate_release(payload, manifest_path)
     content = transform(validate_input(raw))
     root = tmp_path / "out"
+    first_in_lock = Event()
+    second_waiting = Event()
+    release_first = Event()
+    original_lock = runner._publication_lock
+
+    @contextmanager
+    def controlled_lock(output_root, key):
+        if key == runner._safe_run_id("shared-run") and current_thread().name.endswith("_1"):
+            second_waiting.set()
+        with original_lock(output_root, key):
+            if key == runner._safe_run_id("shared-run") and current_thread().name.endswith("_0"):
+                first_in_lock.set()
+                assert release_first.wait(timeout=5)
+            yield
+
+    monkeypatch.setattr(runner, "_publication_lock", controlled_lock)
     def publish(config):
         try:
             return publish_batch(transformed=content, output_root=root, manifest=manifest,
@@ -130,8 +149,13 @@ def test_concurrent_conflicting_publish_has_one_immutable_intent(tmp_path: Path)
                                  code_version="abc", schema_version="v1", config_sha256=config)
         except BatchError:
             return "conflict"
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(publish, ("cfg-a", "cfg-b")))
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="intent") as pool:
+        first = pool.submit(publish, "cfg-a")
+        assert first_in_lock.wait(timeout=5)
+        second = pool.submit(publish, "cfg-b")
+        assert second_waiting.wait(timeout=5)
+        release_first.set()
+        results = [first.result(timeout=5), second.result(timeout=5)]
     assert sum(result == "conflict" for result in results) == 1
     assert len(list((root / "intents").glob("*.json"))) == 1
     assert len(list((root / "batches").glob("*.json"))) == 1
