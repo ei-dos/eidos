@@ -21,6 +21,8 @@ Canonical instructions: [Shared instructions and role guidance](https://app.noti
 
 Follow the approved system design, roadmap and role scope. Use existing responsibility-based modules/tests, one cumulative product runtime, approved isolated synthetic fixtures and separate authorized batch/portfolio paths. Verify affected behavior and preserve meaningful regression coverage. CTO alone integrates verified changes from current main using isolated worktrees and non-force Git; preserve other commits, active work, recovery copies and unrelated files. Never fabricate evidence or relax actual acceptance, privacy, integrity or rights controls.
 
+PM/CTO may approve bounded, reproducible synthetic portfolio exercises for learning value independently of product necessity. Keep them isolated from the product runtime and complete priority exercises by their assigned milestone; optional tools need a concrete benefit and need not be added.
+
 At every version M8, QA08 independently reviews the pinned candidate once for code quality, including module boundaries, dependencies, duplication, SQL query plans, batch and memory scaling, regression coverage and unnecessary complexity. Resolve material integrity, maintainability or required-performance defects with minimal scoped fixes and affected rechecks before acceptance; assign lower-risk debt an owner and due milestone. Do not impose arbitrary line limits, wholesale rewrites or unmeasured performance claims.
 
 All eight roles use English in authored prompts, handoffs, labels, status and internal reports; preserve original diagnostics, quotations, identifiers and designated Korean product content. Chelsea reports to the owner in Korean.
@@ -41,4 +43,4 @@ Reason: `owner_pause`, `technical_review`, or `product_review`. Preserve the ori
 
 ## Canonical source and synchronization
 
-At startup/resume and whenever canonical Shared or role rules change, read the saved Notion guidance and current task list. Resolve any repository-index mismatch against the canonical source through the designated CTO integration process. This index references the canonical Notion revision from 2026-12-11 05:30 UTC.
+At startup/resume and whenever canonical Shared or role rules change, read the saved Notion guidance and current task list. Resolve any repository-index mismatch against the canonical source through the designated CTO integration process. This index references the canonical Notion revision from 2026-12-11 06:59 UTC.
