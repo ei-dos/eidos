@@ -209,3 +209,67 @@ def test_concurrent_backfill_cannot_replace_newer_current(tmp_path: Path, monkey
         new.result(timeout=5)
     current = json.loads((root / "current.json").read_bytes())
     assert current["run_id"] == "new"
+
+
+def test_cancel_and_publish_lock_order_is_fail_closed(tmp_path: Path, monkeypatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+    from threading import Event, current_thread
+    import eidos.batch.runner as runner
+    from eidos.batch.release import validate_release
+    from eidos.batch.runner import BatchCancelled, publish_batch, request_cancellation, transform, validate_input
+    payload, manifest_path = _release(tmp_path)
+    manifest, raw = validate_release(payload, manifest_path)
+    content = transform(validate_input(raw))
+    original_lock = runner._publication_lock
+
+    def exercise(root: Path, run_id: str, winner: str) -> None:
+        winner_inside = Event()
+        loser_waiting = Event()
+        release_winner = Event()
+        safe_id = runner._safe_run_id(run_id)
+
+        @contextmanager
+        def controlled_lock(output_root, key):
+            name = current_thread().name
+            if key == safe_id and name.endswith("_1"):
+                loser_waiting.set()
+            with original_lock(output_root, key):
+                if key == safe_id and name.endswith("_0"):
+                    winner_inside.set()
+                    assert release_winner.wait(timeout=5)
+                yield
+
+        monkeypatch.setattr(runner, "_publication_lock", controlled_lock)
+
+        def publish():
+            return publish_batch(transformed=content, output_root=root, manifest=manifest,
+                                 run_id=run_id, attempt=1, logical_date="2026-12-11T00:00:00Z",
+                                 code_version="abc", schema_version="v1", config_sha256="cfg")
+
+        def cancel():
+            return request_cancellation(output_root=root, run_id=run_id)
+
+        first_action, second_action = (cancel, publish) if winner == "cancel" else (publish, cancel)
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="race") as pool:
+            first = pool.submit(first_action)
+            assert winner_inside.wait(timeout=5)
+            second = pool.submit(second_action)
+            assert loser_waiting.wait(timeout=5)
+            release_winner.set()
+            if winner == "cancel":
+                first.result(timeout=5)
+                with pytest.raises(BatchCancelled):
+                    second.result(timeout=5)
+                assert not (root / "current.json").exists()
+                assert not list((root / "batches").glob("*.json"))
+                assert not list((root / "lineage").glob("*.json"))
+            else:
+                first.result(timeout=5)
+                assert second.result(timeout=5) == {"accepted": False, "reason": "already_published"}
+                assert json.loads((root / "current.json").read_bytes())["run_id"] == run_id
+                assert len(list((root / "batches").glob("*.json"))) == 1
+                assert len(list((root / "lineage").glob("*.json"))) == 1
+
+    exercise(tmp_path / "cancel-first", "cancel-first", "cancel")
+    exercise(tmp_path / "publish-first", "publish-first", "publish")
