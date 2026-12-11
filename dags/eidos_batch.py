@@ -49,7 +49,7 @@ def eidos_synthetic_batch_v1():
     @task(retries=1, retry_delay=timedelta(seconds=20))
     def publish_task(result: dict[str, str], **context) -> dict[str, str]:
         from eidos.batch.release import validate_release
-        from eidos.batch.runner import publish_batch
+        from eidos.batch.runner import BatchCancelled, publish_batch
         root = Path(os.environ["EIDOS_BATCH_OUTPUT"])
         frozen, _ = validate_release(Path(os.environ["EIDOS_BATCH_PAYLOAD"]),
                                      Path(os.environ["EIDOS_BATCH_MANIFEST"]))
@@ -62,13 +62,17 @@ def eidos_synthetic_batch_v1():
         ti = context["ti"]
         run = context["dag_run"]
         logical_date = context["logical_date"].isoformat()
-        lineage = publish_batch(
-            transformed=content, output_root=root, manifest=frozen,
-            run_id=run.run_id, attempt=ti.try_number, logical_date=logical_date,
-            code_version=os.environ["EIDOS_BATCH_CODE_VERSION"],
-            schema_version=os.environ["EIDOS_BATCH_SCHEMA_VERSION"],
-            config_sha256=os.environ["EIDOS_BATCH_CONFIG_SHA256"],
-        )
+        try:
+            lineage = publish_batch(
+                transformed=content, output_root=root, manifest=frozen,
+                run_id=run.run_id, attempt=ti.try_number, logical_date=logical_date,
+                code_version=os.environ["EIDOS_BATCH_CODE_VERSION"],
+                schema_version=os.environ["EIDOS_BATCH_SCHEMA_VERSION"],
+                config_sha256=os.environ["EIDOS_BATCH_CONFIG_SHA256"],
+            )
+        except BatchCancelled as exc:
+            from airflow.sdk.exceptions import AirflowFailException
+            raise AirflowFailException(str(exc)) from exc
         return {"run_id": lineage["run_id"], "artifact_sha256": lineage["artifact_sha256"]}
 
     release = validate_release_task()

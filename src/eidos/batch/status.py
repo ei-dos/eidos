@@ -43,6 +43,7 @@ class BatchStatus:
     dag_run_state: str = "running"
     failed_task_id: str | None = None
     failed_task_attempt: int | None = None
+    cancellation_requested: bool = False
 
     def __post_init__(self) -> None:
         if not self.release_id.strip() or not self.run_id.strip() or self.attempt < 0:
@@ -53,7 +54,7 @@ class BatchStatus:
     @property
     def actions(self) -> frozenset[OperatorAction]:
         actions = set(_ALLOWED[self.task_state])
-        if self.dag_run_state == "failed" and self.failed_task_id is not None:
+        if self.dag_run_state == "failed" and self.failed_task_id is not None and not self.cancellation_requested:
             actions.add("retry")
         else:
             actions.discard("retry")
@@ -65,7 +66,11 @@ class BatchStatus:
     def unavailable_action_reasons(self) -> dict[str, str]:
         reasons = {"cancel": ACTION_UNAVAILABLE_REASON}
         if "retry" not in self.actions:
-            reasons["retry"] = "Retry is available only for a failed DAG run with an identified failed task; use Airflow clear."
+            reasons["retry"] = (
+                "This run has an accepted cancellation request; retry is unavailable. Trigger a distinct run."
+                if self.cancellation_requested else
+                "Retry is available only for a failed DAG run with an identified failed task; use Airflow clear."
+            )
         if "rerun" not in self.actions:
             reasons["rerun"] = "Rerun is available only after a terminal DAG run; trigger a distinct Airflow run."
         return reasons
@@ -117,7 +122,16 @@ def read_batch_status(dag_run: object, task_instances: list[object], current_poi
         if lineage != data:
             raise ValueError("current publication lineage does not match pointer")
         published = PublishedArtifact(release_id, pointer_run, pointer_attempt, digest)
+    safe_run = sha256(run_id.encode("utf-8")).hexdigest()
+    cancellation_path = current_pointer.parent / "cancellations" / f"{safe_run}.json"
+    cancellation_requested = False
+    if cancellation_path.exists():
+        marker = json.loads(cancellation_path.read_text(encoding="utf-8"))
+        if marker != {"accepted": True, "run_id": run_id}:
+            raise ValueError("batch cancellation marker is corrupt or belongs to another run")
+        cancellation_requested = True
     return BatchStatus(release_id, run_id, attempt, task_state, published,
                        dag_run_state=state or "unknown",
                        failed_task_id=getattr(failed, "task_id", None),
-                       failed_task_attempt=(int(getattr(failed, "try_number", 0) or 0) if failed else None))
+                       failed_task_attempt=(int(getattr(failed, "try_number", 0) or 0) if failed else None),
+                       cancellation_requested=cancellation_requested)

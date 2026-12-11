@@ -123,3 +123,24 @@ def test_read_adapter_rejects_artifact_escape_and_missing_lineage(tmp_path):
     next((tmp_path / "lineage-missing" / "lineage").glob("*.json")).unlink()
     with pytest.raises(FileNotFoundError):
         read_batch_status(run, tasks, pointer, release_id="release-1")
+
+
+def test_cancelled_failed_run_suppresses_retry_and_corrupt_marker_fails_closed(tmp_path):
+    from hashlib import sha256
+
+    pointer, _, _ = _published_pointer(tmp_path)
+    run = SimpleNamespace(dag_id="dag", run_id="cancelled-run", state="failed")
+    tasks = [SimpleNamespace(dag_id="dag", run_id=run.run_id, task_id="publish_task",
+                             state="failed", try_number=1)]
+    safe = sha256(run.run_id.encode()).hexdigest()
+    cancellation = tmp_path / "cancellations" / f"{safe}.json"
+    cancellation.parent.mkdir()
+    cancellation.write_text(json.dumps({"accepted": True, "run_id": run.run_id}))
+    status = read_batch_status(run, tasks, pointer, release_id="release-1")
+    assert status.cancellation_requested is True
+    assert "retry" not in status.actions
+    assert "rerun" in status.actions
+    assert "cancellation" in status.unavailable_action_reasons["retry"]
+    cancellation.write_text(json.dumps({"accepted": True, "run_id": "another-run"}))
+    with pytest.raises(ValueError, match="cancellation marker is corrupt"):
+        read_batch_status(run, tasks, pointer, release_id="release-1")
