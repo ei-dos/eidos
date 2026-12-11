@@ -9,13 +9,13 @@ Evidence-grounded exploration of language traces and their changes over time. Th
 - Docker 29.8.2 with Compose 5.6.0
 - PostgreSQL 18.7 using the image and digest pinned in `compose.yaml`
 - FastAPI with the pinned Uvicorn ASGI server
-- Node 24.21.0 is required to build the authored static browser UI; the build uses Node built-ins and installs no npm packages
+- Node 24.21.0 builds the browser UI with the React, ReactDOM, and esbuild versions pinned in `frontend/package-lock.json`
 
 ## Clean local run
 
 Use a local Docker context. The database helper accepts only the loopback `eidos_m1_test` database, the non-superuser `eidos_m1_app` role, and the project-owned `eidos_m1_pgdata` volume. It checks ownership labels before using or removing the volume. Do not point it at a personal database.
 
-Install CPython 3.14.7, uv 0.13.13, Docker 29.8.2, Compose 5.6.0, and Node 24.21.0 before running these commands. Node builds the static UI without installing npm packages.
+Install CPython 3.14.7, uv 0.13.13, Docker 29.8.2, Compose 5.6.0, and Node 24.21.0 before running these commands. The frontend has a separate pinned npm install.
 
 From the repository root:
 
@@ -56,10 +56,13 @@ Both endpoints are read-only and set `Cache-Control: no-store`. Missing, cross-t
 
 ## Browser UI (M5)
 
-Build the authored static assets with the installed Node runtime; no npm packages are required:
+Build the authored same-origin React assets from the committed lockfile:
 
 ```sh
-node frontend/build.mjs
+cd frontend
+npm ci
+npm run build
+cd ..
 ```
 
 Start the local API as described above with `EIDOS_API_PRINCIPALS_JSON` configured in the server process environment, then open `http://127.0.0.1:8000/ui/` on that same origin. Enter the bearer token, inclusive local start and end dates, IANA timezone, request ID, and item order. The UI sends those fields to `POST /v1/snapshots/project` and displays the returned stored snapshot ID, UTC half-open bounds, counts, cell coordinates, and brightness. The server interprets the selected dates in the supplied timezone. The token stays in page memory and Reset clears the form and results. Projection summaries contain no source text; exact evidence is fetched only after selecting Request evidence on a cell.
@@ -68,7 +71,7 @@ UI acceptance uses a headless browser against the real loopback API and guarded 
 
 ## M7 replay and reset smoke
 
-Run the guarded v0.1 compatibility path from the repository root after installing the pinned tools above. This is the default scenario:
+Run the guarded v0.1 compatibility path from the repository root after installing the pinned tools and completing `npm ci` in `frontend` as shown above. This is the default scenario:
 
 ```sh
 uv run --locked python tests/environment/local_runtime_smoke.py
@@ -110,4 +113,4 @@ Reset removes only the labeled EIDOS M1 test container and volume:
 uv run --locked --no-sync python tests/environment/db.py reset
 ```
 
-The v0.1 runtime includes the local authenticated browser UI described above; the static assets are copied from `frontend/src` by `node frontend/build.mjs` and served by the same-origin API. Use only the approved synthetic fixture. Keep `.env`, bearer tokens, personal exports, and generated data out of Git. The runtime does not use external models or cloud services. API-only checks do not replace the required headless browser acceptance against the real loopback service.
+The runtime includes the local authenticated browser UI described above; the assets are built from `frontend/src` using the pinned frontend lockfile and served by the same-origin API. Use only the approved synthetic fixture. Keep `.env`, bearer tokens, personal exports, and generated data out of Git. The runtime does not use external models or cloud services. API-only checks do not replace the required headless browser acceptance against the real loopback service.

@@ -19,6 +19,7 @@ const sphereSlotsRoot = document.querySelector("#sphere-slots");
 const sphereStatus = document.querySelector("#sphere-status");
 const cellsRoot = document.querySelector("#cells");
 const evidenceRoot = document.querySelector("#evidence");
+const selectedEvidenceRoot = document.querySelector("#selected-evidence");
 const lineageRoot = document.querySelector("#lineage");
 const evidenceSearchForm = document.querySelector("#evidence-search-form");
 const sourceIdInput = document.querySelector("#source-id");
@@ -30,6 +31,10 @@ const searchButton = document.querySelector("#search-button");
 const batchRefreshButton = document.querySelector("#batch-refresh");
 const batchStatusRoot = document.querySelector("#batch-status");
 const axisNav = document.querySelector("#axis-nav");
+const axisDetailRoot = document.querySelector("#axis-detail");
+selectedEvidenceRoot.addEventListener("evidence:lineage", (event) => {
+  lineageButton(event.detail.span, event.detail.slotId, event.detail.context, event.detail.button);
+});
 const axes = [
   ["interest_topics", "Interest topics"], ["inquiry_depth", "Inquiry depth"],
   ["preferences", "Preferences"], ["aesthetics_expression", "Aesthetics & expression"],
@@ -39,31 +44,15 @@ const axes = [
   ["behavior_patterns", "Behavior patterns"], ["relationship_style", "Relationships"],
 ];
 let selectedAxis;
-for (const [id, label] of axes) {
-  const button = element("button", "axis-button", label);
-  button.type = "button";
-  button.dataset.axisId = id;
-  button.setAttribute("aria-pressed", "false");
-  button.addEventListener("click", () => {
-    selectedAxis = id;
-    for (const item of axisNav.querySelectorAll("button")) item.setAttribute("aria-pressed", String(item === button));
-    if (currentOperation === "cell-evidence") {
-      currentController?.abort();
-      currentController = undefined;
-      currentOperation = undefined;
-    }
-    clearEvidenceSearch();
-    clearLineage();
-    setStatus(`${label} selected. Request evidence for a cell to reveal it.`);
-    if (!currentSnapshot) {
-      renderSphere([], `${label}: Unknown until projected.`);
-      cellsRoot.replaceChildren(element("p", "empty-state", `${label}: Unknown until projected.`));
-      return;
-    }
-    renderAxisCells(currentSnapshot, requestInput.value, orderInput.value, tokenInput.value, generation);
-  });
-  axisNav.append(button);
-}
+axisNav.addEventListener("axis-select", (event) => {
+  const { id, label, button } = event.detail;
+  selectedAxis = id;
+  if (currentOperation === "cell-evidence") { currentController?.abort(); currentController = undefined; currentOperation = undefined; }
+  clearEvidenceSearch(); clearLineage();
+  setStatus(`${label} selected. Request evidence for a cell to reveal it.`);
+  if (!currentSnapshot) { axisDetailRoot.dispatchEvent(new CustomEvent("axis:detail", { detail: { id, projected: false, cells: [] } })); renderSphere([], `${label}: Unknown until projected.`); cellsRoot.replaceChildren(element("p", "empty-state", `${label}: Unknown until projected.`)); return; }
+  renderAxisCells(currentSnapshot, requestInput.value, orderInput.value, tokenInput.value, generation);
+});
 
 let currentController;
 let currentOperation;
@@ -83,47 +72,20 @@ let lineageGeneration = 0;
 let currentLineageKey;
 
 function renderBatchStatus(status) {
-  const field = (label, value) => {
-    const row = element("div", "request-status-field");
-    row.append(element("dt", "", label), element("dd", "", value));
-    return row;
-  };
-  const known = (value, labels) => labels[value] || "Unknown";
-  const phases = { queued: "Queued", running: "Running", success: "Succeeded", failed: "Failed" };
-  const index = { available: "Available", unavailable: "Unavailable", unknown: "Unknown" };
-  const rows = [
-    field("Latest run", status.run_id || "Unavailable"),
-    field("Run state", known(status.run_state, phases)),
-    field("Stage state", known(status.task_state, phases)),
-    field("Attempt", Number.isSafeInteger(status.attempt) ? status.attempt : "Unavailable"),
-    field("Current publication", status.published === true ? `${status.published_run_id || "Published run"} · attempt ${status.published_attempt ?? "unknown"}` : status.published === false ? "None" : "Unknown"),
-    field("SQL lineage index", known(status.lineage_index, index)),
-  ];
-  if (status.artifact_sha256) rows.push(field("Published artifact SHA-256", status.artifact_sha256));
-  const actions = Array.isArray(status.actions) ? status.actions.filter((action) => action === "retry" || action === "rerun") : [];
-  rows.push(field("Available actions", actions.length ? actions.join(" · ") : "None"));
-  const unavailable = status.unavailable_action_reasons && typeof status.unavailable_action_reasons === "object"
-    ? Object.entries(status.unavailable_action_reasons).filter(([action, reason]) => action !== "cancel" && typeof reason === "string")
-    : [];
-  if (unavailable.length) rows.push(field("Unavailable action guidance", unavailable.map(([action, reason]) => `${action}: ${reason}`).join(" · ")));
-  if (status.unavailable_action_reasons?.cancel) rows.push(field("Cancel", status.unavailable_action_reasons.cancel));
-  if (status.failed_task_id) rows.push(field("Failed stage", status.failed_task_id));
-  if (status.reason) rows.push(field("Availability reason", status.reason));
-  if (status.lineage_index_reason) rows.push(field("Index status", status.lineage_index_reason));
-  batchStatusRoot.replaceChildren(...rows);
+  batchStatusRoot.dispatchEvent(new CustomEvent("batch:status", { detail: status }));
 }
 
 batchRefreshButton.addEventListener("click", async () => {
   const token = tokenInput.value;
-  if (!token) { batchStatusRoot.replaceChildren(requestStatusMessage("Enter an authorized token first.")); return; }
+  if (!token) { batchStatusRoot.dispatchEvent(new CustomEvent("batch:message", { detail: "Enter an authorized token first." })); return; }
   batchRefreshButton.disabled = true;
-  batchStatusRoot.replaceChildren(requestStatusMessage("Loading batch status…"));
+  batchStatusRoot.dispatchEvent(new CustomEvent("batch:message", { detail: "Loading batch status…" }));
   try {
     const response = await fetch("/v1/batch/operations", { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store", credentials: "same-origin" });
     if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? "Batch status is not authorized." : "Batch status is unavailable.");
     renderBatchStatus(await response.json());
   } catch (error) {
-    batchStatusRoot.replaceChildren(requestStatusMessage(error.message || "Batch status is unavailable."));
+    batchStatusRoot.dispatchEvent(new CustomEvent("batch:message", { detail: error.message || "Batch status is unavailable." }));
   } finally { batchRefreshButton.disabled = false; }
 });
 
@@ -217,7 +179,7 @@ function clearLineage() {
   lineageController?.abort();
   lineageController = undefined;
   currentLineageKey = undefined;
-  for (const button of evidenceRoot.querySelectorAll(".lineage-toggle")) {
+  for (const button of document.querySelectorAll("#evidence .lineage-toggle, #selected-evidence .lineage-toggle")) {
     button.disabled = false;
     button.setAttribute("aria-expanded", "false");
     button.textContent = "View snapshot lineage";
@@ -230,6 +192,7 @@ function clearEvidenceSearch() {
   searchController?.abort();
   searchController = undefined;
   evidenceRoot.replaceChildren();
+  selectedEvidenceRoot.dispatchEvent(new Event("evidence:clear"));
   searchButton.disabled = false;
 }
 
@@ -238,6 +201,7 @@ function clearResults({ forgetGeometry = false } = {}) {
   summaryRoot.replaceChildren();
   summaryRoot.hidden = true;
   cellsRoot.replaceChildren();
+  axisDetailRoot.dispatchEvent(new CustomEvent("axis:detail", { detail: { id: selectedAxis, projected: false, cells: [] } }));
   clearEvidenceSearch();
   clearLineage();
   if (forgetGeometry) clearGeometry();
@@ -257,26 +221,27 @@ function makeMetric(label, value, wide = false) {
 }
 
 function renderSummary(snapshot) {
-  summaryRoot.replaceChildren(
+  const provenance = element("details", "snapshot-provenance");
+  provenance.append(element("summary", "", "Snapshot provenance"));
+  const fields = element("div", "snapshot-provenance-fields");
+  fields.append(
     makeMetric("Stored snapshot ID", snapshot.stored_snapshot_id, true),
+    makeMetric("Timezone", snapshot.timezone_name || "Unavailable"),
+    makeMetric("Date window · half-open UTC", `${snapshot.start_utc || "Unavailable"} → ${snapshot.end_utc || "Unavailable"}`, true),
+  );
+  provenance.append(fields);
+  summaryRoot.replaceChildren(
     makeMetric("Snapshot state", snapshot.status),
     makeMetric("Mapped active cells", safeCount(snapshot.active_cell_count)),
     makeMetric("Unknown-time observations", `${safeCount(snapshot.unknown_time_observation_count)} · outside the dated interval`),
     makeMetric("Unassigned observations", safeCount(snapshot.unassigned_count)),
-    makeMetric("Timezone", snapshot.timezone_name || "Unavailable"),
-    makeMetric("Date window · half-open UTC", `${snapshot.start_utc || "Unavailable"} → ${snapshot.end_utc || "Unavailable"}`, true),
+    provenance,
   );
   summaryRoot.hidden = false;
 }
 
 function formatNumber(value, digits = 3) {
   return typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "Unavailable";
-}
-
-function svgElement(tag, attributes = {}) {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
-  return node;
 }
 
 function rememberSlotCoordinates(snapshot) {
@@ -303,31 +268,17 @@ function spherePosition(coordinates) {
 }
 
 function renderSphere(activeCells, message) {
-  sphereSlotsRoot.replaceChildren();
   const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
+  const markers = [];
   for (const [slotId, coordinates] of knownSlots) {
     if (selectedAxis && !slotId.startsWith(`pdm:slot:fixture:${selectedAxis}:`)) continue;
     const active = activeById.get(slotId);
     const { cx, cy } = spherePosition(coordinates);
-    const marker = svgElement("circle", {
-      class: active ? "sphere-slot" : "sphere-slot sphere-slot-inactive",
-      cx: cx.toFixed(2),
-      cy: cy.toFixed(2),
-      r: active ? (5 + 9 * active.brightness).toFixed(2) : 5,
-      "data-slot-id": slotId,
-      "data-cx": cx.toFixed(2),
-      "data-cy": cy.toFixed(2),
-      "data-brightness": active ? active.brightness : "",
-      "data-coordinates": coordinates.join(","),
-      "fill-opacity": active ? (0.28 + 0.72 * active.brightness).toFixed(3) : "0.5",
-    });
-    const title = svgElement("title");
-    title.textContent = active
-      ? `${slotId}; brightness ${formatNumber(active.brightness, 4)}`
-      : `${slotId}; no active observations in this date range`;
-    marker.append(title);
-    sphereSlotsRoot.append(marker);
+    markers.push({ slotId, cx, cy, radius: active ? 2.5 + 4 * active.brightness : 2.5,
+      brightness: active?.brightness ?? null, coordinates,
+      opacity: active ? 0.28 + 0.72 * active.brightness : 0.5 });
   }
+  sphereSlotsRoot.dispatchEvent(new CustomEvent("sphere:update", { detail: markers }));
   if (message) {
     sphereStatus.textContent = message;
   } else if (activeById.size) {
@@ -351,7 +302,7 @@ function evidenceButton(cell, snapshot, request, order, token, requestGeneration
     const controller = new AbortController();
     currentController = controller;
     currentOperation = "cell-evidence";
-    evidenceRoot.replaceChildren();
+    selectedEvidenceRoot.dispatchEvent(new Event("evidence:clear"));
     setStatus(`Requesting evidence for ${cell.slot_id}…`);
     button.disabled = true;
     try {
@@ -383,7 +334,7 @@ function evidenceButton(cell, snapshot, request, order, token, requestGeneration
         clearResults({ forgetGeometry: true });
         setStatus("This projection or cell is no longer available. Select the date range again.", "error");
       } else {
-        evidenceRoot.replaceChildren();
+        selectedEvidenceRoot.dispatchEvent(new Event("evidence:clear"));
         clearLineage();
         setStatus(friendlyError(error.status), "error");
       }
@@ -499,12 +450,12 @@ function renderSnapshotLineage(result, slotId) {
   lineageRoot.append(panel);
 }
 
-function lineageButton(span, slotId, context) {
-  const button = element("button", "button button-secondary lineage-toggle", "View snapshot lineage");
+function lineageButton(span, slotId, context, existingButton) {
+  const button = existingButton || element("button", "button button-secondary lineage-toggle", "View snapshot lineage");
   button.type = "button";
   button.setAttribute("aria-expanded", "false");
   button.setAttribute("aria-label", `View metadata lineage for evidence ${span.evidence_id}`);
-  button.addEventListener("click", async () => {
+  const run = async () => {
     if (context.requestGeneration !== generation) return;
     const lineageKey = `${context.snapshot.stored_snapshot_id}\u0000${slotId}\u0000${span.evidence_id}`;
     if (currentLineageKey === lineageKey) {
@@ -566,7 +517,9 @@ function lineageButton(span, slotId, context) {
       if (requestGeneration === lineageGeneration) button.disabled = false;
       if (lineageController === controller) lineageController = undefined;
     }
-  });
+  };
+  if (existingButton) void run();
+  else button.addEventListener("click", run);
   return button;
 }
 
@@ -621,30 +574,13 @@ function renderAxisCells(snapshot, requestId, itemOrder, token, requestGeneratio
   const message = label
     ? (axisCells.length ? `${label}: ${axisCells.length} active cell${axisCells.length === 1 ? "" : "s"}.` : `${label}: Unobserved in selected period.`)
     : undefined;
+  axisDetailRoot.dispatchEvent(new CustomEvent("axis:detail", { detail: { id: selectedAxis, projected: true, cells: axisCells } }));
   renderSphere(axisCells, message);
   renderCells(axisCells, snapshot, requestId, itemOrder, token, requestGeneration);
 }
 
 function renderEvidence(result, slotId, context) {
-  evidenceRoot.replaceChildren();
-  const panel = element("section", "evidence-panel");
-  panel.setAttribute("aria-label", `Evidence for ${slotId}`);
-  panel.append(element("h3", "", result.status === "unobserved" ? "No evidence for this cell" : `Evidence for ${slotId}`));
-  if (result.status === "observed" && Array.isArray(result.evidence)) {
-    const list = element("div", "evidence-list");
-    for (const span of result.evidence) {
-      const item = element("article", "evidence-item");
-      const metadata = element("p", "evidence-meta", `Evidence ${span.evidence_id} · offsets [${span.start_offset}, ${span.end_offset}) · SHA-256 ${span.text_sha256}`);
-      item.append(
-        metadata,
-        element("blockquote", "evidence-quote", span.exact_text),
-        lineageButton(span, slotId, context),
-      );
-      list.append(item);
-    }
-    panel.append(list);
-  }
-  evidenceRoot.append(panel);
+  selectedEvidenceRoot.dispatchEvent(new CustomEvent("evidence:requested", { detail: { result, slotId, context } }));
 }
 
 function renderSearchSpan(span, unknownTime, requestGeneration) {

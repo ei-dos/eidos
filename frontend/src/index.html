@@ -6,15 +6,15 @@
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>EIDOS · Lunar Constellation</title>
-    <link rel="stylesheet" href="/ui/styles.css">
-    <script type="module" src="/ui/app.js"></script>
+    <link rel="stylesheet" href="/ui/styles.css?v=e55-lunar">
+    <script type="module" src="/ui/app.js?v=e55-lunar"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to constellation</a>
-    <nav class="top-nav" aria-label="Primary"><a href="#main">Moonphase</a><a href="#batch-operations">Batch operations</a><a href="#access-heading">Data access</a></nav>
+    <nav class="top-nav" aria-label="Primary"><span class="brand" aria-label="EIDOS">EIDOS</span><a href="#main" aria-current="page">Moonphase</a><a href="#batch-operations">Batch operations</a><a href="#access-heading">Data access</a></nav>
     <header class="site-header">
-      <p class="eyebrow">EIDOS · M5</p>
-      <h1>Lunar Constellation</h1>
+      <p class="eyebrow">Lunar Constellation</p>
+      <h1>Moonphase</h1>
       <p class="intro">Select inclusive local dates and a timezone to view stored observations. Source evidence appears only after you request it for a cell.</p>
     </header>
 
@@ -29,6 +29,7 @@
           <span id="snapshot-status" class="pill pill-muted">Not projected</span>
         </div>
         <p id="live-status" class="live-status" role="status" aria-live="polite">Enter access, source, and date details, then project the range.</p>
+        <section id="axis-detail" class="axis-detail" aria-live="polite"></section>
         <div id="summary" class="summary" hidden></div>
         <nav class="axis-nav" id="axis-nav" aria-label="12 PDM axes"></nav>
         <section class="sphere-section" aria-labelledby="sphere-heading">
@@ -47,6 +48,7 @@
           </div>
         </section>
         <div id="cells" class="cells" aria-live="polite"></div>
+        <div id="selected-evidence" class="evidence" aria-live="polite"></div>
         <div id="evidence" class="evidence" aria-live="polite"></div>
         <div id="lineage" class="lineage" aria-live="polite"></div>
       </section>
@@ -55,7 +57,7 @@
         <div class="section-heading">
           <div>
             <p class="eyebrow">Authenticated projection</p>
-            <h2 id="access-heading">Choose dates and source</h2>
+            <h2>Choose dates and source</h2>
           </div>
           <span class="pill">Same-origin API</span>
         </div>
@@ -152,7 +154,7 @@
         </section>
       </details>
     </main>
-    <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#sphere-heading">Moon</a><a href="#batch-operations">Batch</a><a href="#evidence">Evidence</a><a href="#access-heading">Data</a></nav>
+    <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#sphere-heading">Moon</a><a href="#axis-nav">Axes</a><a href="#axis-detail">Detail</a><a href="#access-heading">Data</a></nav>
     <footer class="site-footer">Exact source text appears only after an explicit evidence request.</footer>
   </body>
 </html>
