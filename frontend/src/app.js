@@ -29,6 +29,7 @@ const searchEndInput = document.querySelector("#search-end-utc");
 const searchButton = document.querySelector("#search-button");
 const batchRefreshButton = document.querySelector("#batch-refresh");
 const batchStatusRoot = document.querySelector("#batch-status");
+document.querySelector(".results-panel").after(document.querySelector(".access-panel"));
 
 let currentController;
 let currentOperation;
