@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
-    <title>EIDOS · Moonphase date projection</title>
+    <title>EIDOS · Lunar Constellation</title>
     <link rel="stylesheet" href="/ui/styles.css">
     <script type="module" src="/ui/app.js"></script>
   </head>
@@ -19,6 +19,39 @@
     </header>
 
     <main id="main" class="layout">
+
+      <section class="panel results-panel" aria-labelledby="results-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Snapshot detail</p>
+            <h2 id="results-heading">Cells and evidence</h2>
+          </div>
+          <span id="snapshot-status" class="pill pill-muted">Not projected</span>
+        </div>
+        <p id="live-status" class="live-status" role="status" aria-live="polite">Enter access, source, and date details, then project the range.</p>
+        <div id="summary" class="summary" hidden></div>
+        <nav class="axis-nav" aria-label="12 PDM axes">
+          <a href="#sphere-heading">Interest</a><a href="#sphere-heading">Depth</a><a href="#sphere-heading">Preference</a><a href="#sphere-heading">Expression</a><a href="#sphere-heading">Values</a><a href="#sphere-heading">Decisions</a><a href="#sphere-heading">Goals</a><a href="#sphere-heading">Motivation</a><a href="#sphere-heading">Thinking</a><a href="#sphere-heading">Emotion</a><a href="#sphere-heading">Behavior</a><a href="#sphere-heading">Relations</a>
+        </nav>
+        <section class="sphere-section" aria-labelledby="sphere-heading">
+          <h3 id="sphere-heading">Fixed-slot Moonphase sphere</h3>
+          <div class="sphere-layout">
+            <svg id="moonphase-sphere" class="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
+              <title id="sphere-title">Moonphase fixed-slot sphere</title>
+              <desc id="sphere-description">The sphere shows slots with API-provided coordinates. Active marker size and opacity represent brightness; muted markers have no active observation currently displayed.</desc>
+              <circle class="sphere-body" cx="140" cy="140" r="106"></circle>
+              <ellipse class="sphere-latitude" cx="140" cy="140" rx="106" ry="38"></ellipse>
+              <ellipse class="sphere-latitude sphere-latitude-inner" cx="140" cy="140" rx="106" ry="76"></ellipse>
+              <path class="sphere-longitude" d="M140 34 C82 67 82 213 140 246 C198 213 198 67 140 34Z"></path>
+              <g id="sphere-slots"></g>
+            </svg>
+            <p id="sphere-status" class="sphere-status" aria-live="polite">Project a date range to show its fixed slots.</p>
+          </div>
+        </section>
+        <div id="cells" class="cells" aria-live="polite"></div>
+        <div id="evidence" class="evidence" aria-live="polite"></div>
+        <div id="lineage" class="lineage" aria-live="polite"></div>
+      </section>
       <details class="panel access-panel">
         <summary class="section-heading"><span><span class="eyebrow">Data controls</span><strong id="access-heading">Open authenticated data and evidence tools</strong></span></summary>
         <div class="section-heading">
@@ -120,39 +153,6 @@
           </form>
         </section>
       </details>
-
-      <section class="panel results-panel" aria-labelledby="results-heading">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Snapshot detail</p>
-            <h2 id="results-heading">Cells and evidence</h2>
-          </div>
-          <span id="snapshot-status" class="pill pill-muted">Not projected</span>
-        </div>
-        <p id="live-status" class="live-status" role="status" aria-live="polite">Enter access, source, and date details, then project the range.</p>
-        <div id="summary" class="summary" hidden></div>
-        <nav class="axis-nav" aria-label="12 PDM axes">
-          <a href="#sphere-heading">Interest</a><a href="#sphere-heading">Depth</a><a href="#sphere-heading">Preference</a><a href="#sphere-heading">Expression</a><a href="#sphere-heading">Values</a><a href="#sphere-heading">Decisions</a><a href="#sphere-heading">Goals</a><a href="#sphere-heading">Motivation</a><a href="#sphere-heading">Thinking</a><a href="#sphere-heading">Emotion</a><a href="#sphere-heading">Behavior</a><a href="#sphere-heading">Relations</a>
-        </nav>
-        <section class="sphere-section" aria-labelledby="sphere-heading">
-          <h3 id="sphere-heading">Fixed-slot Moonphase sphere</h3>
-          <div class="sphere-layout">
-            <svg id="moonphase-sphere" class="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
-              <title id="sphere-title">Moonphase fixed-slot sphere</title>
-              <desc id="sphere-description">The sphere shows slots with API-provided coordinates. Active marker size and opacity represent brightness; muted markers have no active observation currently displayed.</desc>
-              <circle class="sphere-body" cx="140" cy="140" r="106"></circle>
-              <ellipse class="sphere-latitude" cx="140" cy="140" rx="106" ry="38"></ellipse>
-              <ellipse class="sphere-latitude sphere-latitude-inner" cx="140" cy="140" rx="106" ry="76"></ellipse>
-              <path class="sphere-longitude" d="M140 34 C82 67 82 213 140 246 C198 213 198 67 140 34Z"></path>
-              <g id="sphere-slots"></g>
-            </svg>
-            <p id="sphere-status" class="sphere-status" aria-live="polite">Project a date range to show its fixed slots.</p>
-          </div>
-        </section>
-        <div id="cells" class="cells" aria-live="polite"></div>
-        <div id="evidence" class="evidence" aria-live="polite"></div>
-        <div id="lineage" class="lineage" aria-live="polite"></div>
-      </section>
     </main>
     <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#sphere-heading">Moon</a><a href="#batch-operations">Batch</a><a href="#evidence">Evidence</a><a href="#access-heading">Data</a></nav>
     <footer class="site-footer">Exact source text appears only after an explicit evidence request.</footer>
