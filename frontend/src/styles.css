@@ -199,30 +199,32 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .top-nav a { padding: 7px 3px; color: var(--muted); font-size: .83rem; font-weight: 500; text-decoration: none; }
 .top-nav a[aria-current="page"] { color: var(--ink); border-bottom: 2px solid var(--accent); }
 .top-nav a:hover { color: var(--ink); }
-.site-header { padding: 22px 0 16px; text-align: center; }
+.site-header { padding: 8px 0 4px; text-align: center; }
 .site-header h1 { font-family: Georgia, serif; font-size: clamp(2.2rem, 3.2vw, 3.4rem); font-weight: 400; letter-spacing: -.035em; }
-.site-header .intro { margin-inline: auto; font-size: .82rem; }
+.site-header .intro { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .layout { width: min(1540px, calc(100% - 24px)); }
-.results-panel { grid-template-columns: minmax(190px, .72fr) minmax(340px, 1.55fr) minmax(260px, 1fr); grid-template-areas: "heading heading heading" "status status status" "axes moon detail" "axes moon summary" "axes moon cells" "axes moon selected" "axes moon evidence" "axes moon lineage"; gap: 10px 22px; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.results-panel { grid-template-columns: minmax(190px, .72fr) minmax(340px, 1.75fr) minmax(260px, .9fr); grid-template-areas: "heading heading heading" "status status status" "axes moon detail" "axes moon summary" "axes moon cells" "axes moon selected" "axes moon evidence" "axes moon lineage"; gap: 7px 18px; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .results-panel > #axis-detail { grid-area: detail; min-width: 0; padding: 20px; border: 1px solid #24324e; border-radius: 16px 16px 0 0; background: #131d32e8; }
 .axis-detail h3 { margin: 15px 0 0; font-family: Georgia, serif; font-size: 1.6rem; font-weight: 400; }
-.detail-animal { display: grid; place-items: center; height: 150px; margin: 15px 0; border-bottom: 1px solid var(--line); }
-.detail-animal .axis-glyph { width: 245px; height: 140px; }
+.detail-animal { display: grid; place-items: center; height: 170px; margin: 10px 0 14px; border-bottom: 1px solid var(--line); }
+.detail-animal .axis-glyph { width: 270px; height: 160px; }
 .detail-state { margin: 13px 0; font-size: .9rem; }
+.detail-counts { color: var(--muted); font-size: .76rem; }
+.detail-evidence-button { width: 100%; margin: 3px 0 14px; border-color: #ae9dcb; }
 .detail-note { margin-bottom: 0; color: var(--muted); font-size: .75rem; }
 .results-panel > #selected-evidence { grid-area: selected; }
 .results-panel > #evidence { grid-area: evidence; }
 .results-panel > .axis-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 7px; align-content: start; margin: 0; padding: 18px 13px; border: 1px solid #24324e; border-radius: 17px; background: #131d32e8; }
-.results-panel > .sphere-section { margin: 0; min-height: 460px; padding: 14px 12px; border: 0; background: transparent; }
+.results-panel > .sphere-section { margin: 0; min-height: 0; padding: 0; border: 0; background: transparent; }
 .results-panel > .sphere-section h3 { color: var(--muted); font-size: .78rem; font-weight: 600; text-align: center; letter-spacing: .1em; text-transform: uppercase; }
 .sphere-layout { grid-template-columns: 1fr; justify-items: center; gap: 5px; }
-.moonphase-sphere { width: min(100%, 470px); filter: drop-shadow(0 0 16px #a8897738); }
+.moonphase-sphere { width: min(100%, 650px); filter: drop-shadow(0 0 19px #e2b58a48); }
 .sphere-body { fill: #0d1830; stroke: #9d8b7855; stroke-width: .7; }
 .sphere-latitude, .sphere-longitude { stroke: #bdad9b32; stroke-width: .55; }
 .moon-dust { fill: #f8dfbf; filter: none; }
 .sphere-slot { fill: #f1d4b7; stroke: #fff3de; stroke-width: 1.2; filter: drop-shadow(0 0 3px #f6d9b6); }
 .sphere-slot-inactive { fill: #b6bed0; stroke: #526075; }
-.sphere-status { max-width: 50ch; text-align: center; font-size: .77rem; }
+.sphere-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .axis-button { min-height: 82px; border-radius: 9px; font-weight: 400; }
 .axis-button:hover { background: #25304a; }
 .axis-button[aria-pressed="true"] { background: #292c49; box-shadow: 0 0 0 1px #d4b6ed6b inset; }
@@ -230,28 +232,30 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .axis-glyph circle { fill: #f0d8bd; opacity: .86; }
 .axis-animal { font-size: .75rem; }
 .axis-button > span:last-child { color: var(--muted); font-size: .66rem; }
-.results-panel > #summary, .results-panel > #cells, .results-panel > #selected-evidence, .results-panel > #evidence, .results-panel > #lineage { min-width: 0; }
-.results-panel > #summary { padding: 14px; border: 1px solid #24324e; border-radius: 0; background: #131d32e8; }
-.results-panel > #cells, .results-panel > #selected-evidence, .results-panel > #evidence, .results-panel > #lineage { padding-inline: 12px; background: #131d32e8; }
+.results-panel > #summary, .results-panel > .cell-details, .results-panel > #selected-evidence, .results-panel > #evidence, .results-panel > #lineage { min-width: 0; }
+.results-panel > #summary { padding: 0; border: 0; background: transparent; }
+.results-panel > .cell-details { grid-area: cells; padding: 10px 14px; border: 1px solid #24324e; border-radius: 12px; background: #131d32e8; }
+.cell-details > summary { color: var(--muted); cursor: pointer; font-size: .8rem; }
+.cell-details .cells { margin-top: 10px; }
+.results-panel > #selected-evidence, .results-panel > #evidence, .results-panel > #lineage { padding-inline: 12px; background: #131d32e8; }
 .results-panel > #lineage { border-radius: 0 0 16px 16px; }
-.snapshot-provenance { grid-column: 1 / -1; padding: 8px 2px; border-top: 1px solid var(--line); }
+.snapshot-provenance { grid-column: 1 / -1; padding: 10px 14px; border: 1px solid #24324e; border-radius: 12px; background: #131d32e8; }
 .snapshot-provenance > summary { color: var(--muted); cursor: pointer; font-size: .78rem; }
 .snapshot-provenance-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .snapshot-provenance .metric { padding: 9px; }
-.results-panel > #live-status { margin-bottom: 0; text-align: center; font-size: .79rem; }
+.results-panel > #live-status { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+.results-panel > #live-status[data-kind="error"] { position: static; grid-area: status; width: auto; height: auto; padding: 6px; clip-path: none; text-align: center; }
 .results-panel > .section-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .results-panel > .section-heading .eyebrow { margin-bottom: 0; }
 .results-panel > .section-heading h2 { font-size: 1rem; }
 .access-panel { margin-top: 18px; }
 @media (min-width: 941px) {
-  .site-header { padding: 13px 0 12px; }
-  .site-header .intro { max-width: 80ch; font-size: .76rem; }
-  .results-panel > #live-status { min-height: 20px; }
+  .site-header { padding: 8px 0 4px; }
   .axis-button { min-height: 77px; padding: 4px 3px; }
   .axis-glyph { height: 45px; }
   .axis-animal { font-size: .71rem; }
   .axis-button > span:last-child { font-size: .59rem; }
-  .moonphase-sphere { width: min(100%, 530px); }
+  .moonphase-sphere { width: min(100%, 650px); }
 }
 @media (max-width: 940px) {
   .results-panel { grid-template-columns: minmax(175px, .7fr) minmax(0, 1.4fr); grid-template-areas: "heading heading" "status status" "axes moon" "detail detail" "summary summary" "cells cells" "selected selected" "evidence evidence" "lineage lineage"; }

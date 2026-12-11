@@ -32,6 +32,11 @@ const batchRefreshButton = document.querySelector("#batch-refresh");
 const batchStatusRoot = document.querySelector("#batch-status");
 const axisNav = document.querySelector("#axis-nav");
 const axisDetailRoot = document.querySelector("#axis-detail");
+axisDetailRoot.addEventListener("axis:request-evidence", (event) => {
+  const button = [...cellsRoot.querySelectorAll("button[data-slot-id]")]
+    .find((candidate) => candidate.dataset.slotId === event.detail.slotId);
+  button?.click();
+});
 selectedEvidenceRoot.addEventListener("evidence:lineage", (event) => {
   lineageButton(event.detail.span, event.detail.slotId, event.detail.context, event.detail.button);
 });
@@ -222,21 +227,19 @@ function makeMetric(label, value, wide = false) {
 
 function renderSummary(snapshot) {
   const provenance = element("details", "snapshot-provenance");
-  provenance.append(element("summary", "", "Snapshot provenance"));
+  provenance.append(element("summary", "", "Snapshot status and provenance"));
   const fields = element("div", "snapshot-provenance-fields");
   fields.append(
+    makeMetric("Snapshot state", snapshot.status),
+    makeMetric("Mapped active cells", safeCount(snapshot.active_cell_count)),
+    makeMetric("Unknown-time observations", `${safeCount(snapshot.unknown_time_observation_count)} · outside the dated interval`),
+    makeMetric("Unassigned observations", safeCount(snapshot.unassigned_count)),
     makeMetric("Stored snapshot ID", snapshot.stored_snapshot_id, true),
     makeMetric("Timezone", snapshot.timezone_name || "Unavailable"),
     makeMetric("Date window · half-open UTC", `${snapshot.start_utc || "Unavailable"} → ${snapshot.end_utc || "Unavailable"}`, true),
   );
   provenance.append(fields);
-  summaryRoot.replaceChildren(
-    makeMetric("Snapshot state", snapshot.status),
-    makeMetric("Mapped active cells", safeCount(snapshot.active_cell_count)),
-    makeMetric("Unknown-time observations", `${safeCount(snapshot.unknown_time_observation_count)} · outside the dated interval`),
-    makeMetric("Unassigned observations", safeCount(snapshot.unassigned_count)),
-    provenance,
-  );
+  summaryRoot.replaceChildren(provenance);
   summaryRoot.hidden = false;
 }
 
@@ -264,7 +267,7 @@ function spherePosition(coordinates) {
   // A fixed orthographic view along the cube diagonal uses every API axis.
   const horizontal = (x - y) / Math.SQRT2;
   const vertical = (x + y - 2 * z) / Math.sqrt(6);
-  return { cx: 140 + horizontal * 104, cy: 140 - vertical * 104 };
+  return { cx: 140 + horizontal * 120, cy: 140 - vertical * 120 };
 }
 
 function renderSphere(activeCells, message) {
@@ -294,6 +297,7 @@ function evidenceButton(cell, snapshot, request, order, token, requestGeneration
   const button = element("button", "button button-secondary", "Request evidence");
   button.type = "button";
   button.setAttribute("aria-label", `Request source evidence for ${cell.slot_id}`);
+  button.dataset.slotId = cell.slot_id;
   button.addEventListener("click", async () => {
     if (requestGeneration !== generation) return;
     clearEvidenceSearch();
@@ -574,7 +578,9 @@ function renderAxisCells(snapshot, requestId, itemOrder, token, requestGeneratio
   const message = label
     ? (axisCells.length ? `${label}: ${axisCells.length} active cell${axisCells.length === 1 ? "" : "s"}.` : `${label}: Unobserved in selected period.`)
     : undefined;
-  axisDetailRoot.dispatchEvent(new CustomEvent("axis:detail", { detail: { id: selectedAxis, projected: true, cells: axisCells } }));
+  axisDetailRoot.dispatchEvent(new CustomEvent("axis:detail", { detail: { id: selectedAxis, projected: true, cells: axisCells,
+    activeCount: snapshot.active_cell_count, unknownTimeCount: snapshot.unknown_time_observation_count,
+    unassignedCount: snapshot.unassigned_count } }));
   renderSphere(axisCells, message);
   renderCells(axisCells, snapshot, requestId, itemOrder, token, requestGeneration);
 }

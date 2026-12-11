@@ -3,26 +3,26 @@ import { createRoot } from "react-dom/client";
 import "./app.js";
 
 const axes = [
-  ["interest_topics", "Collector", "Raven", "M20 37 Q24 13 42 18 L62 8 56 25 Q52 36 43 41 L31 38 23 47Z"],
-  ["inquiry_depth", "Explorer", "Fox", "M15 42 Q12 25 25 20 L20 9 34 16 Q47 13 56 21 L67 11 64 27 Q61 43 46 43 L38 38 29 49Z"],
-  ["preferences", "Connoisseur", "Cat", "M20 48 L22 23 31 31 42 31 52 20 59 46 Q45 56 31 50Z"],
-  ["aesthetics_expression", "Creator", "Peacock", "M42 45 Q35 33 19 28 Q23 16 37 24 Q32 10 45 8 Q56 15 49 26 Q65 14 68 29 Q59 43 47 47 L47 57 38 57Z"],
-  ["core_values", "Guardian", "Lion", "M18 39 Q13 29 22 22 L18 16 28 18 34 12 39 19 48 15 48 23 Q60 28 54 39 L50 48 45 42 39 50 33 42 26 48Z"],
-  ["decision_criteria", "Balancer", "Elephant", "M18 29 Q22 17 40 20 L52 25 60 20 58 34 Q55 43 45 42 L45 56 38 56 36 43 27 42 24 54 18 54Z"],
-  ["goals_aspirations", "Navigator", "Sea turtle", "M12 33 Q20 17 39 20 Q55 19 65 33 L53 38 47 50 39 42 29 51 25 39Z"],
-  ["motivation_drivers", "Driver", "Horse", "M17 42 L19 32 35 29 43 18 54 20 62 14 59 27 52 33 49 48 44 48 43 36 32 37 28 49 23 49 24 37Z"],
-  ["thinking_style", "Thinker", "Owl", "M19 46 Q15 31 24 21 L19 14 31 18 Q39 11 47 18 L59 14 54 23 Q63 34 56 46 L46 42 40 49 33 42Z"],
-  ["emotional_responses", "Resonator", "Deer", "M16 43 Q17 27 33 26 L28 13 20 8 M29 17 L34 8 M34 28 Q46 20 54 28 L63 15 71 12 66 21 72 25 59 31 57 46 50 42 43 51 36 43 27 50Z"],
-  ["behavior_patterns", "Shaper", "Squirrel", "M24 46 Q16 34 27 30 Q38 25 42 37 L38 48 30 50 29 43 M42 34 Q51 14 64 23 Q73 32 61 40 Q54 44 48 36 M24 31 Q16 23 23 18"],
-  ["relationship_style", "Connector", "Wolf", "M17 41 Q15 27 28 24 L26 12 38 20 49 20 61 11 58 26 Q64 39 50 43 L44 51 38 44 30 50 27 41Z"],
+  ["interest_topics", "Collector", "Raven", "M7 41 L18 38 Q24 27 39 27 L45 20 Q52 16 58 20 L63 17 L64 23 L77 27 L64 29 Q61 41 48 43 L44 55 L39 55 L39 44 L31 45 L26 55 L21 55 L23 44 L12 48Z"],
+  ["inquiry_depth", "Explorer", "Fox", "M9 41 Q15 33 25 32 L34 28 L38 17 L34 9 L46 18 L57 9 L57 22 L71 27 L79 33 L65 37 L57 42 L50 54 L44 54 L46 42 L33 44 L27 54 L21 54 L23 43 L13 49Z"],
+  ["preferences", "Connoisseur", "Cat", "M15 51 Q10 45 14 36 L20 31 L21 17 L31 25 Q38 21 45 25 L55 15 L58 33 Q67 38 64 49 L58 54 L33 54 Q26 58 20 54 Q10 59 8 52 L10 46Z"],
+  ["aesthetics_expression", "Creator", "Peacock", "M40 51 Q25 52 11 45 Q19 42 27 38 Q12 37 7 27 Q20 30 29 31 Q14 23 15 13 Q29 21 36 25 Q29 13 37 7 Q45 20 45 25 Q50 11 59 8 Q61 22 55 30 Q67 21 74 23 Q69 36 57 39 Q69 39 76 47 Q60 51 48 49 L50 57 L42 57 L43 43 Q38 37 35 33Z"],
+  ["core_values", "Guardian", "Lion", "M10 39 Q8 29 17 25 L18 16 L28 18 L35 10 L43 17 L54 13 L56 24 Q67 28 67 41 L61 47 L57 42 L51 52 L45 52 L46 42 L36 44 L33 54 L27 54 L27 44 L18 48 L15 54 L11 54 L12 43Z"],
+  ["decision_criteria", "Balancer", "Elephant", "M8 36 Q9 20 27 18 L47 19 Q58 17 67 24 L74 22 Q75 31 68 35 L68 48 Q69 54 76 52 L77 58 Q65 60 63 49 L58 43 L55 55 L48 55 L47 43 L31 43 L29 55 L22 55 L22 43 L15 50 L11 49Z"],
+  ["goals_aspirations", "Navigator", "Sea turtle", "M10 32 L2 23 L20 26 Q26 15 42 16 Q59 17 65 27 L79 21 L72 33 L80 43 L62 39 Q58 49 43 50 Q25 49 20 39 L4 45Z"],
+  ["motivation_drivers", "Driver", "Horse", "M8 37 L17 30 Q31 25 45 29 L52 18 L61 19 L67 13 L70 22 L78 27 L68 32 L62 40 L59 55 L53 55 L52 40 L38 39 L34 55 L28 55 L30 39 L18 43 L15 54 L10 54 L12 39 L4 46Z"],
+  ["thinking_style", "Thinker", "Owl", "M19 45 Q12 34 19 24 L16 12 L29 20 Q39 13 49 20 L63 12 L60 24 Q68 34 61 45 L53 44 L48 54 L42 48 L37 54 L31 47 L23 48Z"],
+  ["emotional_responses", "Resonator", "Deer", "M9 39 Q15 29 30 28 L31 17 L22 11 L13 14 L9 9 L20 7 L28 12 L29 4 L35 11 L41 4 L43 15 L37 22 L44 27 Q56 23 64 27 L73 20 L79 25 L68 33 L64 43 L61 56 L56 56 L55 43 L44 43 L40 56 L35 56 L36 43 L23 44 L19 55 L14 55 L15 43Z"],
+  ["behavior_patterns", "Shaper", "Squirrel", "M13 48 Q10 38 22 34 L29 22 Q39 16 45 24 L43 31 Q50 30 53 36 Q61 28 55 18 Q51 9 61 8 Q77 15 77 31 Q75 45 60 47 L53 44 L50 54 L44 54 L44 44 L34 45 L30 55 L24 55 L25 45 L19 54 L14 53Z"],
+  ["relationship_style", "Connector", "Wolf", "M7 40 Q13 31 27 30 L31 19 L27 9 L41 20 L53 17 L65 7 L65 23 L78 28 L72 35 L63 39 L59 54 L53 54 L53 42 L43 43 L39 55 L33 55 L32 43 L19 46 L15 55 L9 55 L11 42Z"],
 ];
-const moonDust = Array.from({ length: 1450 }, (_, index) => {
-  const z = 1 - 2 * (index + 0.5) / 1450;
+const moonDust = Array.from({ length: 3600 }, (_, index) => {
+  const z = 1 - 2 * (index + 0.5) / 3600;
   const angle = index * 2.399963229728653;
-  const radius = 109 * Math.sqrt(1 - z * z);
+  const radius = 124 * Math.sqrt(1 - z * z);
   return { x: 140 + Math.cos(angle) * radius, y: 140 + Math.sin(angle) * radius,
-    r: index % 53 === 0 ? 1.1 : 0.35 + (index % 7) * 0.045,
-    opacity: 0.15 + 0.6 * ((z + 1) / 2) };
+    r: index % 71 === 0 ? 1.25 : 0.38 + (index % 9) * 0.05,
+    opacity: 0.28 + 0.62 * ((z + 1) / 2) };
 });
 
 function silhouettePoints(pathData) {
@@ -63,7 +63,9 @@ function AxisDetail() {
     <h3>{axis ? `${axis[2]} · ${axis[1]}` : "Choose an archetype"}</h3>
     {axis && <div className="detail-animal"><AxisGlyph id={axis[0]} shape={axis[3]} /></div>}
     <p className="detail-state">{!detail.projected ? "Unknown until a date range is projected." : detail.cells.length ? `${detail.cells.length} observed cell${detail.cells.length === 1 ? "" : "s"} in the selected period.` : "Unobserved in the selected period."}</p>
-    <p className="detail-note">Exact source evidence appears only after you request it from an observed cell.</p>
+    {detail.projected && <p className="detail-counts">{detail.activeCount} mapped · {detail.unknownTimeCount} unknown-time · {detail.unassignedCount} unassigned</p>}
+    {axis && detail.cells.length === 1 && <button className="button button-secondary detail-evidence-button" type="button" onClick={() => document.querySelector("#axis-detail").dispatchEvent(new CustomEvent("axis:request-evidence", { detail: { slotId: detail.cells[0].slot_id } }))}>Request evidence</button>}
+    <p className="detail-note">Exact source evidence appears only after an explicit request.</p>
   </>;
 }
 

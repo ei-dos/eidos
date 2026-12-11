@@ -6,8 +6,8 @@
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>EIDOS · Lunar Constellation</title>
-    <link rel="stylesheet" href="/ui/styles.css?v=e55-lunar">
-    <script type="module" src="/ui/app.js?v=e55-lunar"></script>
+    <link rel="stylesheet" href="/ui/styles.css?v=e55-lunar-2">
+    <script type="module" src="/ui/app.js?v=e55-lunar-2"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to constellation</a>
@@ -38,16 +38,16 @@
             <svg id="moonphase-sphere" class="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
               <title id="sphere-title">Moonphase fixed-slot sphere</title>
               <desc id="sphere-description">The sphere shows slots with API-provided coordinates. Active marker size and opacity represent brightness; muted markers have no active observation currently displayed.</desc>
-              <circle class="sphere-body" cx="140" cy="140" r="106"></circle>
-              <ellipse class="sphere-latitude" cx="140" cy="140" rx="106" ry="38"></ellipse>
-              <ellipse class="sphere-latitude sphere-latitude-inner" cx="140" cy="140" rx="106" ry="76"></ellipse>
-              <path class="sphere-longitude" d="M140 34 C82 67 82 213 140 246 C198 213 198 67 140 34Z"></path>
+              <circle class="sphere-body" cx="140" cy="140" r="124"></circle>
+              <ellipse class="sphere-latitude" cx="140" cy="140" rx="124" ry="43"></ellipse>
+              <ellipse class="sphere-latitude sphere-latitude-inner" cx="140" cy="140" rx="124" ry="86"></ellipse>
+              <path class="sphere-longitude" d="M140 16 C71 51 71 229 140 264 C209 229 209 51 140 16Z"></path>
               <g id="sphere-slots"></g>
             </svg>
             <p id="sphere-status" class="sphere-status" aria-live="polite">Project a date range to show its fixed slots.</p>
           </div>
         </section>
-        <div id="cells" class="cells" aria-live="polite"></div>
+        <details class="cell-details"><summary>Observed cell details and evidence controls</summary><div id="cells" class="cells" aria-live="polite"></div></details>
         <div id="selected-evidence" class="evidence" aria-live="polite"></div>
         <div id="evidence" class="evidence" aria-live="polite"></div>
         <div id="lineage" class="lineage" aria-live="polite"></div>
