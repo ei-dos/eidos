@@ -143,7 +143,8 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
                   code_version: str, schema_version: str,
                   config_sha256: str, transform_version: str = TRANSFORM_VERSION) -> dict[str, Any]:
     """Validate and atomically publish one Airflow or local batch attempt."""
-    if attempt < 1 or not all((run_id, logical_date, code_version, schema_version, config_sha256)):
+    if attempt < 1 or not all((run_id, logical_date, code_version, schema_version, config_sha256,
+                               transform_version, manifest.source_id, manifest.revision)):
         raise BatchError("run lineage is incomplete")
     try:
         incoming_dt = datetime.fromisoformat(logical_date.replace("Z", "+00:00")).astimezone(timezone.utc)
@@ -155,7 +156,9 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
     intent_path = output_root / "intents" / f"{safe_run_id}.json"
     intent = {"run_id": run_id, "logical_date": incoming_dt.isoformat(),
               "release_id": manifest.release_id,
-              "release_sha256": manifest.payload_sha256, "code_version": code_version,
+              "release_source_id": manifest.source_id, "release_revision": manifest.revision,
+              "release_sha256": manifest.payload_sha256, "transform_version": transform_version,
+              "code_version": code_version,
               "schema_version": schema_version, "config_sha256": config_sha256,
               "artifact_sha256": digest}
     intent_bytes = (json.dumps(intent, sort_keys=True, separators=(",", ":")) + "\n").encode()

@@ -62,3 +62,18 @@ def test_projection_rejects_unvalidated_manifest_or_tampered_artifact(tmp_path, 
     artifact.write_bytes(b"changed")
     with pytest.raises(ValueError, match="digest mismatch"):
         project_publication(engine, output_root=tmp_path, lineage=lineage, manifest=manifest)
+
+
+def test_same_run_intent_binds_transform_and_source_revision_before_publication(tmp_path):
+    manifest, first = _lineage(tmp_path, run_id="fixed-run")
+    before = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    from eidos.batch.runner import BatchError
+    with pytest.raises(BatchError, match="different immutable intent"):
+        publish_batch(transformed=(tmp_path / first["artifact"]).read_bytes(), output_root=tmp_path,
+                      manifest=SimpleNamespace(**{**manifest.__dict__, "revision": "r2"}),
+                      run_id="fixed-run", attempt=1, logical_date="2026-01-01T00:00:00Z",
+                      code_version="code", schema_version="schema", config_sha256="b" * 64)
+    after = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    assert after == before
+    _, distinct = _lineage(tmp_path, run_id="distinct-run")
+    assert distinct["run_id"] != first["run_id"]
