@@ -27,6 +27,8 @@ const sourceSha256Input = document.querySelector("#source-sha256");
 const searchStartInput = document.querySelector("#search-start-utc");
 const searchEndInput = document.querySelector("#search-end-utc");
 const searchButton = document.querySelector("#search-button");
+const batchRefreshButton = document.querySelector("#batch-refresh");
+const batchStatusRoot = document.querySelector("#batch-status");
 
 let currentController;
 let currentOperation;
@@ -44,6 +46,51 @@ let searchGeneration = 0;
 let lineageController;
 let lineageGeneration = 0;
 let currentLineageKey;
+
+function renderBatchStatus(status) {
+  const field = (label, value) => {
+    const row = element("div", "request-status-field");
+    row.append(element("dt", "", label), element("dd", "", value));
+    return row;
+  };
+  const known = (value, labels) => labels[value] || "Unknown";
+  const phases = { queued: "Queued", running: "Running", success: "Succeeded", failed: "Failed" };
+  const index = { available: "Available", unavailable: "Unavailable", unknown: "Unknown" };
+  const rows = [
+    field("Latest run", status.run_id || "Unavailable"),
+    field("Run state", known(status.run_state, phases)),
+    field("Stage state", known(status.task_state, phases)),
+    field("Attempt", Number.isSafeInteger(status.attempt) ? status.attempt : "Unavailable"),
+    field("Current publication", status.published === true ? `${status.published_run_id || "Published run"} · attempt ${status.published_attempt ?? "unknown"}` : status.published === false ? "None" : "Unknown"),
+    field("SQL lineage index", known(status.lineage_index, index)),
+  ];
+  if (status.artifact_sha256) rows.push(field("Published artifact SHA-256", status.artifact_sha256));
+  const actions = Array.isArray(status.actions) ? status.actions.filter((action) => action === "retry" || action === "rerun") : [];
+  rows.push(field("Available actions", actions.length ? actions.join(" · ") : "None"));
+  const unavailable = status.unavailable_action_reasons && typeof status.unavailable_action_reasons === "object"
+    ? Object.entries(status.unavailable_action_reasons).filter(([action, reason]) => action !== "cancel" && typeof reason === "string")
+    : [];
+  if (unavailable.length) rows.push(field("Unavailable action guidance", unavailable.map(([action, reason]) => `${action}: ${reason}`).join(" · ")));
+  if (status.unavailable_action_reasons?.cancel) rows.push(field("Cancel", status.unavailable_action_reasons.cancel));
+  if (status.failed_task_id) rows.push(field("Failed stage", status.failed_task_id));
+  if (status.reason) rows.push(field("Availability reason", status.reason));
+  if (status.lineage_index_reason) rows.push(field("Index status", status.lineage_index_reason));
+  batchStatusRoot.replaceChildren(...rows);
+}
+
+batchRefreshButton.addEventListener("click", async () => {
+  const token = tokenInput.value;
+  if (!token) { batchStatusRoot.replaceChildren(requestStatusMessage("Enter an authorized token first.")); return; }
+  batchRefreshButton.disabled = true;
+  batchStatusRoot.replaceChildren(requestStatusMessage("Loading batch status…"));
+  try {
+    const response = await fetch("/v1/batch/operations", { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store", credentials: "same-origin" });
+    if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? "Batch status is not authorized." : "Batch status is unavailable.");
+    renderBatchStatus(await response.json());
+  } catch (error) {
+    batchStatusRoot.replaceChildren(requestStatusMessage(error.message || "Batch status is unavailable."));
+  } finally { batchRefreshButton.disabled = false; }
+});
 
 function element(tag, className, text) {
   const node = document.createElement(tag);

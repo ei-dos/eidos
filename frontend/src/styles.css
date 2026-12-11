@@ -1,27 +1,27 @@
 :root {
   color-scheme: light dark;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #202733;
-  background: #f4f6f9;
+  color: #e8e7dd;
+  background: #0b1020;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --surface: #fff;
-  --surface-soft: #f7f9fc;
-  --ink: #202733;
-  --muted: #5c6675;
-  --line: #dce2ea;
-  --accent: #315bc7;
-  --accent-strong: #24479f;
-  --focus: #7c3aed;
-  --success: #176641;
-  --warning: #7a4b00;
-  --danger: #9b2630;
+  --surface: #111a2d;
+  --surface-soft: #171f32;
+  --ink: #e8e7dd;
+  --muted: #bac4d5;
+  --line: #35415a;
+  --accent: #a49bcb;
+  --accent-strong: #c0b9df;
+  --focus: #e3c8ff;
+  --success: #7ed5a6;
+  --warning: #f1ca7c;
+  --danger: #ff9da4;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; color: var(--ink); background: #f4f6f9; line-height: 1.5; }
+body { margin: 0; min-width: 320px; color: var(--ink); background: #0b1020; line-height: 1.5; }
 button, input { font: inherit; }
-.site-header, .layout, .site-footer { width: min(1120px, calc(100% - 40px)); margin-inline: auto; }
+.site-header, .layout, .site-footer { width: min(1440px, calc(100% - 40px)); margin-inline: auto; }
 .site-header { padding: 48px 0 28px; }
 .eyebrow { margin: 0 0 6px; color: var(--muted); font-size: .75rem; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; }
 h1, h2, h3, p { margin-top: 0; }
@@ -29,8 +29,18 @@ h1 { margin-bottom: 8px; font-size: clamp(2rem, 4vw, 3rem); line-height: 1.08; l
 h2 { margin: 0; font-size: 1.25rem; letter-spacing: -.02em; }
 h3 { margin-bottom: 4px; font-size: 1rem; }
 .intro { max-width: 62ch; margin-bottom: 0; color: var(--muted); }
-.layout { display: grid; grid-template-columns: minmax(280px, .82fr) minmax(0, 1.5fr); gap: 20px; align-items: start; }
-.panel { min-width: 0; padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 8px 28px rgb(26 38 58 / 5%); }
+.layout { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+.access-panel { grid-row: 1; }
+.results-panel { display: grid; grid-template-columns: minmax(170px, .7fr) minmax(280px, 1.2fr) minmax(250px, 1fr); grid-template-areas: "heading heading heading" "status status status" "summary summary summary" "axes moon cells" "axes moon evidence" "axes moon lineage"; gap: 16px; }
+.results-panel > .section-heading { grid-area: heading; }
+.results-panel > #live-status { grid-area: status; }
+.results-panel > #summary { grid-area: summary; }
+.results-panel > .axis-nav { grid-area: axes; align-content: start; grid-template-columns: 1fr; }
+.results-panel > .sphere-section { grid-area: moon; align-self: start; }
+.results-panel > #cells { grid-area: cells; }
+.results-panel > #evidence { grid-area: evidence; }
+.results-panel > #lineage { grid-area: lineage; }
+.panel { min-width: 0; padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 24%); }
 .section-heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 22px; }
 .pill { display: inline-flex; align-items: center; min-height: 28px; padding: 3px 10px; border: 1px solid #c5d0eb; border-radius: 999px; color: #284b9f; background: #eff3ff; font-size: .75rem; font-weight: 700; white-space: nowrap; }
 .pill-muted { border-color: var(--line); color: var(--muted); background: var(--surface-soft); }
@@ -42,7 +52,7 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 2px; }
 .button { min-height: 42px; padding: 9px 15px; border: 1px solid transparent; border-radius: 9px; font-weight: 750; cursor: pointer; }
 .button:disabled { opacity: .58; cursor: wait; }
-.button-primary { color: #fff; background: var(--accent); }
+.button-primary { color: #111821; background: var(--accent); }
 .button-primary:hover:not(:disabled) { background: var(--accent-strong); }
 .button-secondary { border-color: var(--line); color: var(--ink); background: var(--surface); }
 .support-note, .site-footer { color: var(--muted); font-size: .8rem; }
@@ -122,9 +132,11 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
 [hidden] { display: none !important; }
 
 @media (max-width: 780px) {
-  .site-header, .layout, .site-footer { width: min(100% - 28px, 680px); }
+  .site-header, .layout, .site-footer, .top-nav { width: min(100% - 28px, 680px); }
   .site-header { padding-top: 32px; }
   .layout { grid-template-columns: 1fr; gap: 14px; }
+  .results-panel { display: grid; grid-template-columns: 1fr; grid-template-areas: "heading" "status" "summary" "moon" "axes" "cells" "evidence" "lineage"; }
+  .results-panel > .axis-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .panel { padding: 18px; border-radius: 14px; }
   .sphere-layout { grid-template-columns: minmax(0, 280px); justify-content: center; }
   .sphere-status { max-width: none; text-align: center; }
@@ -150,3 +162,10 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
   .button-primary:hover:not(:disabled) { color: #111821; }
   .skip-link { color: #111821; background: #e8edf5; }
 }
+
+.top-nav { display:flex; gap:24px; padding:14px 0; border-bottom:1px solid var(--line); }
+.top-nav a { color:var(--ink); font-weight:700; }
+.axis-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0 0 18px; }
+.axis-nav a { padding:10px; border:1px solid var(--line); border-radius:10px; color:var(--ink); background:var(--surface-soft); text-align:center; font-weight:650; }
+.mobile-nav { display:none; }
+@media(max-width:780px) { .axis-nav { grid-template-columns:repeat(3,minmax(0,1fr)); } .mobile-nav { position:sticky; z-index:5; bottom:0; display:flex; justify-content:space-around; padding:10px; border-top:1px solid var(--line); background:#111a2df2; } .mobile-nav a { color:var(--ink); padding:7px; font-weight:700; } body { padding-bottom:56px; } }
