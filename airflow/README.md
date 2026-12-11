@@ -13,11 +13,15 @@ Do not install EIDOS runtime dependencies into this environment; expose `src`
 with `PYTHONPATH` so Airflow's constrained SQLAlchemy version remains intact.
 Keep Airflow dependencies out of the runtime `pyproject.toml`.
 
-Before triggering `eidos_synthetic_batch_v1`, create a frozen manifest with
-`eidos.batch.freeze_release`. Set `EIDOS_BATCH_PAYLOAD`, `EIDOS_BATCH_MANIFEST`,
-`EIDOS_BATCH_OUTPUT`, `EIDOS_BATCH_RUN_ID`, `EIDOS_BATCH_CODE_VERSION`,
-`EIDOS_BATCH_SCHEMA_VERSION`, and `EIDOS_BATCH_CONFIG_SHA256`. Set
-`EIDOS_BATCH_ATTEMPT` to the current retry/backfill attempt. Only local synthetic
-fixtures with a `local_synthetic` rights basis are accepted. The DAG fails closed
-when the frozen bytes or manifest change. Publication writes a digest-addressed
-immutable artifact and lineage record before atomically replacing `current.json`.
+The approved frozen synthetic input and manifest are
+`tests/fixtures/batch_release.json` and
+`tests/fixtures/batch_release.manifest.json`. Set `EIDOS_BATCH_PAYLOAD`,
+`EIDOS_BATCH_MANIFEST`, `EIDOS_BATCH_OUTPUT`, `EIDOS_BATCH_CODE_VERSION`,
+`EIDOS_BATCH_SCHEMA_VERSION`, and `EIDOS_BATCH_CONFIG_SHA256`. Airflow supplies
+the run ID, task try number, and logical date from its execution context. For a
+scheduler-managed run, start the Airflow API server, DAG processor, and scheduler.
+Only local synthetic fixtures with a `local_synthetic` rights basis are accepted.
+The DAG fails closed when frozen bytes or manifest change. Publication writes a
+digest-addressed immutable artifact and lineage before atomically updating
+`current.json`; historical logical dates retain lineage without replacing a
+newer current result.
