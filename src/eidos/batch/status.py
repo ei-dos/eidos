@@ -66,6 +66,8 @@ class BatchStatus:
         reasons = {"cancel": ACTION_UNAVAILABLE_REASON}
         if "retry" not in self.actions:
             reasons["retry"] = "Retry is available only for a failed DAG run with an identified failed task; use Airflow clear."
+        if "rerun" not in self.actions:
+            reasons["rerun"] = "Rerun is available only after a terminal DAG run; trigger a distinct Airflow run."
         return reasons
 
 def read_batch_status(dag_run: object, task_instances: list[object], current_pointer: Path,

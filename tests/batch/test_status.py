@@ -36,6 +36,8 @@ def test_airflow_state_action_matrix_and_publication_is_separate(state, actions)
                          dag_run_state="success" if state == "success" else "running")
     assert status.actions == actions
     assert status.published == last
+    if state in {"queued", "running", "up_for_retry"}:
+        assert "terminal DAG run" in status.unavailable_action_reasons["rerun"]
 
 
 def test_failed_attempt_model_keeps_publication_separate():
@@ -65,7 +67,6 @@ def test_read_adapter_separates_airflow_attempt_from_current_publication(tmp_pat
     assert status.actions == {"retry", "rerun"}
     assert "retry" not in status.unavailable_action_reasons
     assert "M3" in status.unavailable_action_reasons["cancel"]
-    assert status.actions == {"retry", "rerun"}
     assert not (tmp_path / "personal-imports").exists()
 
 
