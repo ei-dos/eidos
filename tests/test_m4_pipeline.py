@@ -25,6 +25,7 @@ from eidos.pipeline import (
     _contract_selector_for_digest,
     _contract_selectors_by_digest,
     _merge_shared_stored_projections,
+    _validate_selected_fixture_source,
     _validate_shared_source_message_fingerprints,
     project_active_stored_pdm_selection,
     project_stored_pdm_request,
@@ -111,6 +112,20 @@ def test_batched_quarantine_selector_matches_per_record_lookup():
     digests = [sha256(payload).hexdigest() for payload in byte_payloads]
     expected = {digest: _contract_selector_for_digest(byte_payloads, digest) for digest in set(digests)}
     assert _contract_selectors_by_digest(payloads, digests) == expected
+
+
+def test_selected_fixture_source_validation_requires_matching_alias_identity():
+    from eidos.pipeline import _FIXTURE_SOURCE_DIGESTS, _FIXTURE_SOURCE_ID, _FIXTURE_SOURCE_KIND
+
+    item = {"item_status": "accepted", "import_id": "import-1", "source_id": _FIXTURE_SOURCE_ID,
+            "source_revision": "1", "source_sha256": _FIXTURE_SOURCE_DIGESTS["1"]}
+    stored = {"import": {"status": "accepted", "import_id": "import-1",
+                         "source_kind": _FIXTURE_SOURCE_KIND, "source_id": item["source_id"],
+                         "source_revision": item["source_revision"], "source_sha256": item["source_sha256"]}}
+    assert _validate_selected_fixture_source(item, stored) is stored["import"]
+    assert _validate_selected_fixture_source(item, stored, expected_import_id="import-1") is stored["import"]
+    with pytest.raises(StoredProjectionUnavailable):
+        _validate_selected_fixture_source(item, stored, expected_import_id="other")
 
 
 def _completed_request(
