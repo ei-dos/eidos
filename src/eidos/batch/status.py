@@ -7,14 +7,17 @@ import json
 from pathlib import Path
 from typing import Literal
 
-AirflowTaskState = Literal["none", "scheduled", "queued", "running", "success", "failed", "up_for_retry"]
+AirflowTaskState = Literal["none", "scheduled", "queued", "running", "success", "failed", "up_for_retry", "skipped", "upstream_failed", "deferred", "up_for_reschedule", "restarting", "removed"]
 OperatorAction = Literal["retry", "cancel", "rerun"]
 
 _ALLOWED: dict[str, frozenset[str]] = {
     "none": frozenset({"rerun"}), "scheduled": frozenset({"cancel"}),
     "queued": frozenset({"cancel"}), "running": frozenset({"cancel"}),
-    "up_for_retry": frozenset({"retry", "cancel"}),
+    "up_for_retry": frozenset(),
     "failed": frozenset({"retry", "rerun"}), "success": frozenset({"rerun"}),
+    "skipped": frozenset({"rerun"}), "upstream_failed": frozenset({"rerun"}),
+    "deferred": frozenset({"cancel"}), "up_for_reschedule": frozenset({"cancel"}),
+    "restarting": frozenset({"cancel"}), "removed": frozenset({"rerun"}),
 }
 
 
@@ -35,9 +38,12 @@ class BatchStatus:
     attempt: int
     task_state: AirflowTaskState
     published: PublishedArtifact | None
+    dag_run_state: str = "running"
+    failed_task_id: str | None = None
+    failed_task_attempt: int | None = None
 
     def __post_init__(self) -> None:
-        if not self.release_id.strip() or not self.run_id.strip() or self.attempt < 1:
+        if not self.release_id.strip() or not self.run_id.strip() or self.attempt < 0:
             raise ValueError("batch attempt identity is incomplete")
         if self.published is not None and self.published.release_id != self.release_id:
             raise ValueError("published artifact must belong to the same frozen release")
@@ -61,23 +67,32 @@ def read_batch_status(dag_run: object, task_instances: list[object], current_poi
     run_id = getattr(dag_run, "run_id", None)
     if not isinstance(run_id, str) or not run_id:
         raise ValueError("Airflow DAG run has no run_id")
-    relevant = [ti for ti in task_instances if getattr(ti, "dag_run", dag_run) is dag_run]
+    relevant = [ti for ti in task_instances if getattr(ti, "run_id", None) == run_id]
     if not relevant:
         raise ValueError("Airflow DAG run has no task instances")
-    order = {"none": 0, "scheduled": 1, "queued": 2, "running": 3,
-             "up_for_retry": 4, "failed": 5, "success": 6}
-    states = [getattr(ti, "state", None) or "none" for ti in relevant]
-    if any(state not in order for state in states):
-        raise ValueError("Airflow returned an unsupported task state")
-    state = next((candidate for candidate in ("failed", "up_for_retry", "running", "queued", "scheduled", "none")
-                  if candidate in states), "success")
-    attempt = max(int(getattr(ti, "try_number", 0) or 0) for ti in relevant)
-    if attempt < 1:
-        attempt = 1
+    publish_tasks = [ti for ti in relevant if getattr(ti, "task_id", None) == "publish_task"]
+    if len(publish_tasks) != 1:
+        raise ValueError("Airflow run must contain exactly one publication task instance")
+    publish_ti = publish_tasks[0]
+    state = getattr(dag_run, "state", None)
+    task_state = getattr(publish_ti, "state", None) or "none"
+    attempt = int(getattr(publish_ti, "try_number", 0) or 0)
+    failed = next((ti for ti in relevant if getattr(ti, "state", None) == "failed"), None)
     published = None
     if current_pointer.exists():
         data = json.loads(current_pointer.read_text(encoding="utf-8"))
         if data.get("release_id") == release_id:
-            published = PublishedArtifact(data["release_id"], data["run_id"],
-                                          int(data["attempt"]), data["artifact_sha256"])
-    return BatchStatus(release_id, run_id, attempt, state, published)
+            digest = data.get("artifact_sha256")
+            pointer_run = data.get("run_id")
+            pointer_attempt = data.get("attempt")
+            if (not isinstance(digest, str) or len(digest) != 64
+                    or any(c not in "0123456789abcdef" for c in digest)
+                    or not isinstance(pointer_run, str) or not pointer_run
+                    or isinstance(pointer_attempt, bool) or not isinstance(pointer_attempt, int)
+                    or pointer_attempt < 1):
+                raise ValueError("current publication pointer has invalid lineage")
+            published = PublishedArtifact(release_id, pointer_run, pointer_attempt, digest)
+    return BatchStatus(release_id, run_id, attempt, task_state, published,
+                       dag_run_state=state or "unknown",
+                       failed_task_id=getattr(failed, "task_id", None),
+                       failed_task_attempt=(int(getattr(failed, "try_number", 0) or 0) if failed else None))

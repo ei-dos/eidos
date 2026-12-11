@@ -9,7 +9,7 @@ from eidos.batch.status import BatchStatus, PublishedArtifact, read_batch_status
 
 @pytest.mark.parametrize(("state", "actions"), [
     ("none", {"rerun"}), ("scheduled", {"cancel"}), ("queued", {"cancel"}),
-    ("running", {"cancel"}), ("up_for_retry", {"retry", "cancel"}),
+    ("running", {"cancel"}), ("up_for_retry", set()),
     ("failed", {"retry", "rerun"}), ("success", {"rerun"}),
 ])
 def test_airflow_state_action_matrix_and_publication_is_separate(state, actions):
@@ -39,8 +39,8 @@ def test_read_adapter_separates_airflow_attempt_from_current_publication(tmp_pat
     pointer = tmp_path / "current.json"
     pointer.write_text('{"release_id":"release-1","run_id":"last-success","attempt":1,'
                        '"artifact_sha256":"' + "a" * 64 + '"}')
-    run = SimpleNamespace(run_id="run-failed")
-    tasks = [SimpleNamespace(dag_run=run, state="failed", try_number=2)]
+    run = SimpleNamespace(run_id="run-failed", state="failed")
+    tasks = [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="failed", try_number=2)]
     status = read_batch_status(run, tasks, pointer, release_id="release-1")
     assert (status.run_id, status.attempt, status.task_state) == ("run-failed", 2, "failed")
     assert status.published == PublishedArtifact("release-1", "last-success", 1, "a" * 64)
@@ -48,11 +48,28 @@ def test_read_adapter_separates_airflow_attempt_from_current_publication(tmp_pat
     assert not (tmp_path / "personal-imports").exists()
 
 
+def test_failed_upstream_task_keeps_unattempted_publish_try_zero_and_last_success(tmp_path):
+    pointer = tmp_path / "current.json"
+    pointer.write_text('{"release_id":"release-1","run_id":"last-success","attempt":1,'
+                       '"artifact_sha256":"' + "a" * 64 + '"}')
+    run = SimpleNamespace(run_id="run-failed", state="failed")
+    tasks = [
+        SimpleNamespace(run_id=run.run_id, task_id="validate_release_task", state="failed", try_number=1),
+        SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="upstream_failed", try_number=0),
+    ]
+    status = read_batch_status(run, tasks, pointer, release_id="release-1")
+    assert status.dag_run_state == "failed"
+    assert status.failed_task_id == "validate_release_task"
+    assert status.failed_task_attempt == 1
+    assert status.task_state == "upstream_failed" and status.attempt == 0
+    assert status.published == PublishedArtifact("release-1", "last-success", 1, "a" * 64)
+
+
 @pytest.mark.parametrize("contents", ["{bad", '{"release_id":"release-1"}'])
 def test_read_adapter_fails_closed_for_corrupt_or_incomplete_pointer(tmp_path, contents):
     pointer = tmp_path / "current.json"
     pointer.write_text(contents)
-    run = SimpleNamespace(run_id="run-1")
+    run = SimpleNamespace(run_id="run-1", state="running")
     with pytest.raises((ValueError, KeyError)):
-        read_batch_status(run, [SimpleNamespace(dag_run=run, state="queued", try_number=1)],
+        read_batch_status(run, [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="queued", try_number=1)],
                           pointer, release_id="release-1")
