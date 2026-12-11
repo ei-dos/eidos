@@ -37,7 +37,10 @@ def _lineage(root: Path, run_id="run-a", *, revision="r1", changed=False, transf
         rights_basis="local_synthetic", rights_reference="approved synthetic fixture",
         frozen_at="2026-12-11T00:00:00Z")
     manifest, raw = validate_release(payload, manifest_path)
-    transformed = transform(validate_input(raw))
+    document = validate_input(raw)
+    if transform_version.endswith("v2"):
+        document["transform_revision"] = "v2"
+    transformed = transform(document)
     result = publish_batch(transformed=transformed, output_root=root, manifest=manifest,
                            run_id=run_id, attempt=1, logical_date="2026-01-01T00:00:00Z",
                            code_version="code", schema_version="schema", config_sha256="b" * 64,
@@ -75,7 +78,7 @@ def test_projection_rejects_unvalidated_manifest_or_tampered_artifact(tmp_path, 
         project_publication(engine, output_root=tmp_path, lineage=lineage, manifest=manifest)
 
 
-def test_same_run_intent_binds_transform_and_source_revision_before_publication(tmp_path):
+def test_same_run_intent_binds_transform_and_source_revision_before_publication(tmp_path, engine):
     manifest, first = _lineage(tmp_path, run_id="fixed-run")
     before = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     from eidos.batch.runner import BatchError
@@ -99,6 +102,14 @@ def test_same_run_intent_binds_transform_and_source_revision_before_publication(
     assert revised_manifest.revision != manifest.revision
     assert revised["artifact_sha256"] != first["artifact_sha256"]
     assert transform_v2["transform_version"] != first["transform_version"]
+    assert transform_v2["artifact_sha256"] != first["artifact_sha256"]
+    project_publication(engine, output_root=tmp_path, lineage=revised, manifest=revised_manifest)
+    project_publication(engine, output_root=tmp_path, lineage=transform_v2, manifest=transform_manifest)
+    revised_rows = find_publications(engine, revised["artifact_sha256"])
+    transform_rows = find_publications(engine, transform_v2["artifact_sha256"])
+    assert [(row["release_id"], row["run_id"]) for row in revised_rows] == [("release-r2", "revised-run")]
+    assert [(row["transform_version"], row["run_id"]) for row in transform_rows] == [
+        ("eidos-batch-transform-v2", "transform-v2")]
 
 
 def test_sql_outage_keeps_publication_truthful_and_replay_indexes_sidecar(tmp_path, engine):
