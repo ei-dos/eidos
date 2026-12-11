@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
-
+from dataclasses import replace
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 
-from eidos.batch.runner import publish_batch
+from eidos.batch.release import freeze_release, validate_release
+from eidos.batch.runner import publish_batch, transform, validate_input
 from eidos.batch.sql_lineage import BatchLineageConflict, find_publications, project_publication
 
 
@@ -24,13 +25,23 @@ def engine():
     created.dispose()
 
 
-def _lineage(root: Path, run_id="run-a", transformed=b'{"records":[]}'):
-    transformed = (Path(__file__).parents[1] / "fixtures" / "batch_release.json").read_bytes()
-    manifest = SimpleNamespace(release_id="release-a", source_id="synthetic:approved",
-                               revision="r1", payload_sha256="a" * 64)
+def _lineage(root: Path, run_id="run-a", *, revision="r1", changed=False, transform_version="eidos-batch-transform-v1"):
+    source = json.loads((Path(__file__).parents[1] / "fixtures" / "batch_release.json").read_text())
+    if changed:
+        source["records"][0]["value"] = "revised synthetic value"
+    payload = root / f"{run_id}-input.json"
+    manifest_path = root / f"{run_id}-manifest.json"
+    payload.write_text(json.dumps(source, ensure_ascii=False, separators=(",", ":")))
+    manifest = freeze_release(payload, manifest_path, release_id=f"release-{revision}",
+        source_id="synthetic:approved", revision=revision, kind="synthetic_fixture",
+        rights_basis="local_synthetic", rights_reference="approved synthetic fixture",
+        frozen_at="2026-12-11T00:00:00Z")
+    manifest, raw = validate_release(payload, manifest_path)
+    transformed = transform(validate_input(raw))
     result = publish_batch(transformed=transformed, output_root=root, manifest=manifest,
                            run_id=run_id, attempt=1, logical_date="2026-01-01T00:00:00Z",
-                           code_version="code", schema_version="schema", config_sha256="b" * 64)
+                           code_version="code", schema_version="schema", config_sha256="b" * 64,
+                           transform_version=transform_version)
     return manifest, result
 
 
@@ -55,7 +66,7 @@ def test_projection_replay_conflict_and_reverse_lookup_are_deterministic(tmp_pat
 
 def test_projection_rejects_unvalidated_manifest_or_tampered_artifact(tmp_path, engine):
     manifest, lineage = _lineage(tmp_path)
-    wrong_manifest = SimpleNamespace(**{**manifest.__dict__, "revision": "r2"})
+    wrong_manifest = replace(manifest, revision="r2")
     with pytest.raises(ValueError, match="frozen release manifest"):
         project_publication(engine, output_root=tmp_path, lineage=lineage, manifest=wrong_manifest)
     artifact = tmp_path / lineage["artifact"]
@@ -70,7 +81,7 @@ def test_same_run_intent_binds_transform_and_source_revision_before_publication(
     from eidos.batch.runner import BatchError
     with pytest.raises(BatchError, match="different immutable intent"):
         publish_batch(transformed=(tmp_path / first["artifact"]).read_bytes(), output_root=tmp_path,
-                      manifest=SimpleNamespace(**{**manifest.__dict__, "revision": "r2"}),
+                      manifest=replace(manifest, revision="r2"),
                       run_id="fixed-run", attempt=1, logical_date="2026-01-01T00:00:00Z",
                       code_version="code", schema_version="schema", config_sha256="b" * 64)
     after = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
@@ -83,8 +94,11 @@ def test_same_run_intent_binds_transform_and_source_revision_before_publication(
                       transform_version="different-v2")
     after_transform = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     assert after_transform == before
-    _, distinct = _lineage(tmp_path, run_id="distinct-run")
-    assert distinct["run_id"] != first["run_id"]
+    revised_manifest, revised = _lineage(tmp_path, run_id="revised-run", revision="r2", changed=True)
+    transform_manifest, transform_v2 = _lineage(tmp_path, run_id="transform-v2", transform_version="eidos-batch-transform-v2")
+    assert revised_manifest.revision != manifest.revision
+    assert revised["artifact_sha256"] != first["artifact_sha256"]
+    assert transform_v2["transform_version"] != first["transform_version"]
 
 
 def test_sql_outage_keeps_publication_truthful_and_replay_indexes_sidecar(tmp_path, engine):
@@ -93,11 +107,13 @@ def test_sql_outage_keeps_publication_truthful_and_replay_indexes_sidecar(tmp_pa
     unavailable = create_engine("postgresql+psycopg://invalid:invalid@127.0.0.1:1/invalid",
                                 connect_args={"connect_timeout": 1})
     try:
-        with pytest.raises(Exception):
+        with pytest.raises(OperationalError):
             project_publication(unavailable, output_root=tmp_path, lineage=lineage, manifest=manifest)
     finally:
         unavailable.dispose()
     assert (tmp_path / "current.json").read_bytes() == current_before
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM eidos_batch_artifact_lineage WHERE run_id='sql-outage'")).scalar_one() == 0
     projected = project_publication(engine, output_root=tmp_path, lineage=lineage, manifest=manifest)
     assert projected["run_id"] == "sql-outage"
     assert find_publications(engine, lineage["artifact_sha256"])[0]["run_id"] == "sql-outage"
