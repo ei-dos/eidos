@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from hashlib import sha256
 from typing import Iterable, Mapping, Sequence
@@ -34,8 +34,10 @@ from eidos.storage import ImportResult, PostgresRepository, QuarantineResult
 
 
 _FIXTURE_SOURCE_ID = "synthetic:canonical-conversation"
-_FIXTURE_SOURCE_REVISION = "1"
-_FIXTURE_SOURCE_SHA256 = "cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2"
+_FIXTURE_SOURCE_DIGESTS = {
+    "1": "cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2",
+    "2": "a23c5bccc02aadca70d751880e3307348ac8c30948f19747535c0528fb410f06",
+}
 _FIXTURE_SOURCE_KIND = "synthetic_fixture"
 _SELECTION_VERSION = "pdm-selection:m2-fixture:v0.1.0"
 _FIXTURE_EVIDENCE = {
@@ -352,6 +354,99 @@ def _matches_fixture_evidence(
     )
 
 
+def _is_pinned_fixture_source(source_id: str, source_revision: str, source_digest: str) -> bool:
+    return (
+        isinstance(source_id, str)
+        and isinstance(source_revision, str)
+        and isinstance(source_digest, str)
+        and source_id == _FIXTURE_SOURCE_ID
+        and _FIXTURE_SOURCE_DIGESTS.get(source_revision) == source_digest
+    )
+
+
+def _stored_message_fingerprints(stored: Mapping[str, object]) -> dict[tuple[str, str, str, str], tuple[object, ...]]:
+    """Capture the complete persisted identity of each synthetic source message."""
+    imported = stored["import"]
+    if not isinstance(imported, Mapping):
+        raise StoredProjectionUnavailable("canonical stored source is unavailable")
+    source_id = imported.get("source_id")
+    source_revision = imported.get("source_revision")
+    source_digest = imported.get("source_sha256")
+    source_namespace = imported.get("source_kind")
+    conversation_id = imported.get("conversation_id")
+    if (source_namespace != _FIXTURE_SOURCE_KIND or not isinstance(source_id, str)
+            or not isinstance(source_revision, str) or not isinstance(source_digest, str)
+            or not isinstance(conversation_id, str)
+            or not _is_pinned_fixture_source(source_id, source_revision, source_digest)):
+        raise StoredProjectionUnavailable("canonical stored source is unavailable")
+
+    messages_by_id: dict[str, list[Mapping[str, object]]] = {}
+    for row in stored["messages"]:
+        if not isinstance(row, Mapping) or not isinstance(row.get("source_message_id"), str):
+            raise StoredProjectionUnavailable("canonical stored source is unavailable")
+        messages_by_id.setdefault(row["source_message_id"], []).append(row)
+    evidence_by_message: dict[str, list[tuple[object, ...]]] = {}
+    for row in stored["evidence"]:
+        if not isinstance(row, Mapping) or not isinstance(row.get("source_message_id"), str):
+            raise StoredProjectionUnavailable("canonical stored source is unavailable")
+        evidence_by_message.setdefault(row["source_message_id"], []).append((
+            row.get("evidence_id"), row.get("source_role"), row.get("content_part_id"),
+            row.get("start_offset"), row.get("end_offset"), row.get("exact_text"),
+            row.get("text_sha256"),
+        ))
+
+    fingerprints = {}
+    for message_id, rows in messages_by_id.items():
+        rows = sorted(rows, key=lambda row: (row.get("part_order") is None, row.get("part_order") or 0))
+        first = rows[0]
+        parts = tuple((
+            row.get("part_order"), row.get("content_part_id"), row.get("part_type"),
+            row.get("text_content"),
+        ) for row in rows if row.get("content_part_id") is not None)
+        repeated_fields = ("message_order", "role", "locator", "source_time_original",
+                           "source_time_zone", "source_time_state", "source_time_utc")
+        if any(any(row.get(field) != first.get(field) for field in repeated_fields) for row in rows[1:]):
+            raise StoredProjectionUnavailable("conflicting stored source message")
+        fingerprint = (
+            source_namespace, source_id, conversation_id, message_id,
+            first.get("message_order"), first.get("locator"), first.get("role"),
+            first.get("source_time_original"), first.get("source_time_zone"),
+            first.get("source_time_state"), _utc_text(first.get("source_time_utc")), parts,
+            tuple(sorted(evidence_by_message.get(message_id, ()))),
+        )
+        fingerprints[(source_namespace, source_id, conversation_id, message_id)] = fingerprint
+
+    if set(evidence_by_message) - set(messages_by_id):
+        raise StoredProjectionUnavailable("canonical stored source evidence is unavailable")
+    expected_messages = {"M1", "M2", "M3", "M4", "M5"} if source_revision == "1" else {"M2"}
+    expected_evidence = {"E1", "E2", "E3", "E4", "E5"} if source_revision == "1" else {"E3"}
+    if set(messages_by_id) != expected_messages or {row[0] for rows in evidence_by_message.values() for row in rows} != expected_evidence:
+        raise StoredProjectionUnavailable("canonical stored source shape is unavailable")
+    if source_revision == "2":
+        expected_m2 = (
+            _FIXTURE_SOURCE_KIND, _FIXTURE_SOURCE_ID, "C1", "M2", 1, "C1/M2", "user",
+            "2026-01-02T09:00:00Z", "UTC", "known", "2026-01-02T09:00:00Z",
+            ((0, "M2-P1", "text", "음악을 좋아해."),),
+            (("E3", "user", "M2-P1", 0, 8, "음악을 좋아해.",
+              "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350"),),
+        )
+        if fingerprints.get((_FIXTURE_SOURCE_KIND, _FIXTURE_SOURCE_ID, "C1", "M2")) != expected_m2:
+            raise StoredProjectionUnavailable("canonical partial source message is unavailable")
+    return fingerprints
+
+
+def _validate_shared_source_message_fingerprints(
+    imports: Sequence[Mapping[str, object]],
+) -> None:
+    shared: dict[tuple[str, str, str, str], tuple[object, ...]] = {}
+    for stored in imports:
+        for identity, fingerprint in _stored_message_fingerprints(stored).items():
+            previous = shared.get(identity)
+            if previous is not None and previous != fingerprint:
+                raise StoredProjectionUnavailable("conflicting shared source message")
+            shared[identity] = fingerprint
+
+
 def _unsupported_resolution(
     evidence_id: str, source_id: str, source_revision: str, source_digest: str, span: EvidenceSpan
 ) -> HLMResolution:
@@ -416,11 +511,11 @@ def project_stored_request(
     ):
         raise ValueError("stored request item identity conflicts with its active import")
 
+    if source_id == _FIXTURE_SOURCE_ID and not _is_pinned_fixture_source(source_id, source_revision, source_digest):
+        raise ValueError("synthetic fixture source revision is not pinned")
     source_is_fixture = (
         imported["source_kind"] == _FIXTURE_SOURCE_KIND
-        and source_id == _FIXTURE_SOURCE_ID
-        and source_revision == _FIXTURE_SOURCE_REVISION
-        and source_digest == _FIXTURE_SOURCE_SHA256
+        and _is_pinned_fixture_source(source_id, source_revision, source_digest)
     )
     messages, spans = _rehydrate_stored_evidence(stored)
     observations: list[Observation] = []
@@ -506,8 +601,14 @@ def _validate_canonical_stored_projection(
         "E4": ("known", "2026-01-02T10:00:00Z", "UTC", "2026-01-02T10:00:00Z"),
         "E5": ("unknown", None, None, None),
     }
+    if import_source_revision not in _FIXTURE_SOURCE_DIGESTS:
+        raise StoredProjectionUnavailable("canonical stored projection is unavailable")
+    expected_evidence = (
+        _FIXTURE_EVIDENCE if import_source_revision == "1"
+        else {"E3": _FIXTURE_EVIDENCE["E3"]}
+    )
     observations = {item.evidence_id: item for item in projection.observations}
-    if len(observations) != len(projection.observations) or set(observations) != set(_FIXTURE_EVIDENCE):
+    if len(observations) != len(projection.observations) or set(observations) != set(expected_evidence):
         raise StoredProjectionUnavailable("canonical stored projection is unavailable")
 
     expected_concepts = {
@@ -516,7 +617,7 @@ def _validate_canonical_stored_projection(
         "E3": MUSIC_PREFERENCE,
         "E5": MUSIC_PREFERENCE,
     }
-    for evidence_id, (message_id, part_id, start, end, digest) in _FIXTURE_EVIDENCE.items():
+    for evidence_id, (message_id, part_id, start, end, digest) in expected_evidence.items():
         item = observations[evidence_id]
         if (
             item.observation_id != f"pdm-observation:{evidence_id}"
@@ -579,6 +680,7 @@ def _validate_canonical_stored_projection(
         "E3": music_slot,
         "E5": music_slot,
     }
+    expected_slots = {key: value for key, value in expected_slots.items() if key in expected_evidence}
     membership_rows = {
         (
             item.observation_id,
@@ -605,8 +707,8 @@ def _validate_canonical_stored_projection(
         len(membership_rows) != len(projection.memberships)
         or membership_rows != expected_memberships
         or {(item.observation_id, item.reason) for item in projection.unassigned}
-        != {("pdm-observation:E4", "ambiguous")}
-        or len(projection.unassigned) != 1
+        != ({("pdm-observation:E4", "ambiguous")} if import_source_revision == "1" else set())
+        or len(projection.unassigned) != (1 if import_source_revision == "1" else 0)
     ):
         raise StoredProjectionUnavailable("canonical stored projection is unavailable")
 
@@ -641,14 +743,16 @@ def project_stored_pdm_request(
         or selected_item["item_status"] != "accepted"
         or selected_item["import_id"] is None
         or selected_item["source_id"] != _FIXTURE_SOURCE_ID
-        or selected_item["source_revision"] != _FIXTURE_SOURCE_REVISION
-        or selected_item["source_sha256"] != _FIXTURE_SOURCE_SHA256
+        or not _is_pinned_fixture_source(
+            selected_item["source_id"], selected_item["source_revision"], selected_item["source_sha256"]
+        )
     ):
         raise StoredProjectionUnavailable("active stored projection was not found")
 
     stored_import = repository.get_request_import(tenant_id, request_id, item_order)
     if stored_import is None:
         raise StoredProjectionUnavailable("active stored projection was not found")
+    _stored_message_fingerprints(stored_import)
     imported = stored_import["import"]
     if (
         imported["status"] != "accepted"
@@ -718,7 +822,7 @@ def _merge_shared_stored_projections(
         for item in projection.observations:
             lineage = (
                 item.source_id,
-                item.source_revision,
+                item.evidence_id,
                 item.source_message_id,
                 item.content_part_id,
                 item.evidence_start,
@@ -726,7 +830,7 @@ def _merge_shared_stored_projections(
                 item.evidence_sha256_utf8,
             )
             previous = observations_by_lineage.get(lineage)
-            if previous is not None and previous != item:
+            if previous is not None and replace(previous, source_revision=item.source_revision) != item:
                 raise StoredProjectionUnavailable("conflicting shared stored projection")
             previous_lineage = lineage_by_observation_id.get(item.observation_id)
             if previous_lineage is not None and previous_lineage != lineage:
@@ -784,6 +888,7 @@ def project_active_stored_pdm_selection(
 
     projections = []
     alternate_remaps = []
+    stored_sources = []
     for request_id, item_order, selected_import_id in aliases:
         request = repository.get_request(tenant_id, request_id)
         if request is None or request["request"]["status"] not in {"completed", "completed_with_errors"}:
@@ -797,8 +902,9 @@ def project_active_stored_pdm_selection(
             or selected_item["import_id"] is None
             or str(selected_item["import_id"]) != selected_import_id
             or selected_item["source_id"] != _FIXTURE_SOURCE_ID
-            or selected_item["source_revision"] != _FIXTURE_SOURCE_REVISION
-            or selected_item["source_sha256"] != _FIXTURE_SOURCE_SHA256
+            or not _is_pinned_fixture_source(
+                selected_item["source_id"], selected_item["source_revision"], selected_item["source_sha256"]
+            )
         ):
             raise StoredProjectionUnavailable("active stored projection was not found")
 
@@ -815,6 +921,8 @@ def project_active_stored_pdm_selection(
             or imported["source_sha256"] != selected_item["source_sha256"]
         ):
             raise StoredProjectionUnavailable("active stored projection was not found")
+        _stored_message_fingerprints(stored_import)
+        stored_sources.append(stored_import)
         projection = repository.get_pdm_projection(tenant_id, imported["import_id"])
         if projection is None:
             raise StoredProjectionUnavailable("active stored projection was not found")
@@ -836,6 +944,8 @@ def project_active_stored_pdm_selection(
             alternate_remaps.append((imported, alternate_projection))
         else:
             projections.append(projection)
+
+    _validate_shared_source_message_fingerprints(stored_sources)
 
     # Validate every selected alias before adding any v0.2 membership rows. The
     # observations and per-import source identities remain the existing v0.1 rows.

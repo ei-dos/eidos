@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from copy import deepcopy
 from datetime import date, datetime, timezone
 import json
 import os
@@ -22,6 +23,7 @@ from eidos.moonphase.domain import SLOT_COORDINATES
 from eidos.pipeline import (
     StoredProjectionUnavailable,
     _merge_shared_stored_projections,
+    _validate_shared_source_message_fingerprints,
     project_active_stored_pdm_selection,
     project_stored_pdm_request,
 )
@@ -92,6 +94,10 @@ def _tenant() -> str:
 
 def _fixture_payload() -> bytes:
     return (ROOT / "tests/fixtures/m1_synthetic.json").read_bytes()
+
+
+def _overlap_fixture_payload() -> bytes:
+    return (ROOT / "tests/fixtures/overlap_synthetic.json").read_bytes()
 
 
 def _completed_request(
@@ -404,6 +410,192 @@ def _active_projection(
         timezone_name=timezone_name,
         fixture_mode=fixture_mode,
     )
+
+
+def test_revision_two_partial_overlap_and_identical_full_export_are_aggregated_once(
+    repo: PostgresRepository, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant = _tenant()
+    full_payload = _fixture_payload()
+    partial_payload = _overlap_fixture_payload()
+    request_i1 = _completed_request(repo, tenant, full_payload)
+    request_i1_copy = _completed_request(repo, tenant, full_payload, intent="import-retry")
+    request_i2 = _completed_request(repo, tenant, partial_payload)
+    replay = repo.process_request(tenant, request_i2, [partial_payload])
+    assert replay.status == "completed" and replay.replayed is True
+
+    for request_id in (request_i1, request_i1_copy, request_i2):
+        _project(database_url, tenant, request_id)
+    imported_i1 = repo.get_request_import(tenant, request_i1, 0)
+    imported_copy = repo.get_request_import(tenant, request_i1_copy, 0)
+    imported_i2 = repo.get_request_import(tenant, request_i2, 0)
+    assert imported_i1 is not None and imported_copy is not None and imported_i2 is not None
+    assert imported_i1["import"]["source_revision"] == imported_copy["import"]["source_revision"] == "1"
+    assert imported_i2["import"]["source_revision"] == "2"
+    assert imported_i1["import"]["import_id"] != imported_copy["import"]["import_id"]
+    i1_e3 = imported_i1["evidence"][2]
+    i2_e3 = imported_i2["evidence"][0]
+    evidence_identity = (
+        "evidence_id", "source_message_id", "source_role", "content_part_id", "start_offset",
+        "end_offset", "exact_text", "text_sha256",
+    )
+    assert tuple(i2_e3[field] for field in evidence_identity) == tuple(
+        i1_e3[field] for field in evidence_identity
+    )
+    assert i1_e3["import_id"] == imported_i1["import"]["import_id"]
+    assert i2_e3["import_id"] == imported_i2["import"]["import_id"]
+    i1_m2 = next(message for message in imported_i1["messages"] if message["source_message_id"] == "M2")
+    i2_m2 = imported_i2["messages"][0]
+    assert i2_m2["source_message_id"] == "M2"
+    assert i2_m2["text_content"] == i1_m2["text_content"]
+
+    # A separate intent creates a distinct full import but must not inflate the source count.
+    repo.set_active_import_selection(tenant, [(request_i1, 0), (request_i1_copy, 0)])
+    full_duplicate = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC"
+    )
+    assert (full_duplicate.observation_count, full_duplicate.membership_count,
+            full_duplicate.unassigned_count) == (5, 4, 1)
+    assert _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC"
+    ).stored_snapshot_id == full_duplicate.stored_snapshot_id
+
+    combined_selection = repo.set_active_import_selection(tenant, [(request_i1, 0), (request_i2, 0)])
+    combined = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC"
+    )
+    assert combined.generation == combined_selection.generation
+    assert (combined.observation_count, combined.membership_count, combined.unassigned_count) == (5, 4, 1)
+    assert combined.snapshot.unknown_time_observation_count == 1
+    assert [row.observation_id for row in combined.snapshot.unassigned] == ["pdm-observation:E4"]
+    cells = {cell.slot_id: cell for cell in combined.snapshot.cell_states}
+    assert cells[MUSIC_PREFERENCE_SLOT].frequency == 2.0
+    assert cells[MUSIC_PREFERENCE_SLOT].brightness == 0.6667
+    assert cells[MUSIC_PREFERENCE_SLOT].observation_ids == ("pdm-observation:E1", "pdm-observation:E3")
+    assert cells[CAREER_DATA_ENGINEERING_SLOT].frequency == 1.0
+    assert cells[CAREER_DATA_ENGINEERING_SLOT].brightness == 0.5
+    assert combined.snapshot.map_version == MAP_VERSION
+    assert combined.snapshot.crosswalk_version == CROSSWALK_VERSION
+
+    i1_projection = repo.get_pdm_projection(tenant, imported_i1["import"]["import_id"])
+    i2_projection = repo.get_pdm_projection(tenant, imported_i2["import"]["import_id"])
+    assert i1_projection is not None and i2_projection is not None
+    assert {item.evidence_id for item in i1_projection.observations} == {"E1", "E2", "E3", "E4", "E5"}
+    assert {item.evidence_id for item in i2_projection.observations} == {"E3"}
+    assert i1_projection.observations[2].source_revision == "1"
+    assert i2_projection.observations[0].source_revision == "2"
+    assert "E3" in {row[2] for row in _pdm_storage_state(repo, tenant, imported_i1["import"]["import_id"])[0]}
+    assert "E3" in {row[2] for row in _pdm_storage_state(repo, tenant, imported_i2["import"]["import_id"])[0]}
+
+    alternate = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2),
+        fixture_mode="v0.2.0", timezone_name="UTC",
+    )
+    assert (alternate.observation_count, alternate.membership_count, alternate.unassigned_count) == (5, 4, 1)
+    alternate_cells = {cell.slot_id: cell for cell in alternate.snapshot.cell_states}
+    assert alternate_cells[ALTERNATE_MUSIC_SLOT].frequency == 2.0
+    assert alternate_cells[ALTERNATE_MUSIC_SLOT].brightness == 0.6667
+    assert alternate_cells[CAREER_DATA_ENGINEERING_SLOT].brightness == 0.5
+    assert alternate.snapshot.map_version == ALTERNATE_MAP_VERSION
+    assert alternate.snapshot.crosswalk_version == ALTERNATE_CROSSWALK_VERSION
+
+    # A changed persisted full-message fingerprint fails before aggregation.
+    original_get_import = repo.get_request_import
+    stored_i1 = original_get_import(tenant, request_i1, 0)
+    stored_i2 = original_get_import(tenant, request_i2, 0)
+    assert stored_i1 is not None and stored_i2 is not None
+    variants = ("text", "role", "time", "part_id", "part_type", "offset", "digest", "source")
+    for variant in variants:
+        altered = deepcopy(stored_i2)
+        if variant == "text":
+            altered["messages"][0]["text_content"] += " altered remainder"
+        elif variant == "role":
+            altered["messages"][0]["role"] = "assistant"
+        elif variant == "time":
+            altered["messages"][0]["source_time_original"] = "2026-01-02T09:01:00Z"
+        elif variant == "part_id":
+            altered["messages"][0]["content_part_id"] = "M2-P2"
+        elif variant == "part_type":
+            altered["messages"][0]["part_type"] = "markdown"
+        elif variant == "offset":
+            altered["evidence"][0]["start_offset"] = 1
+        elif variant == "digest":
+            altered["evidence"][0]["text_sha256"] = "0" * 64
+        else:
+            altered["import"]["source_id"] = "synthetic:other-source"
+        monkeypatch.setattr(
+            repo, "get_request_import",
+            lambda _tenant, request_id, _order, *, _original=original_get_import,
+                   _altered=altered, _variant=variant:
+                _altered if request_id == request_i2 else _original(_tenant, request_id, _order),
+        )
+        with pytest.raises(StoredProjectionUnavailable):
+            _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC")
+    monkeypatch.setattr(repo, "get_request_import", original_get_import)
+
+    # Excluding revision 1 makes its old snapshot stale and leaves only I2's E3.
+    i2_only_selection = repo.set_active_import_selection(tenant, [(request_i2, 0)])
+    assert repo.get_moonphase_snapshot(tenant, combined.stored_snapshot_id, request_i2, 0) is None
+    assert repo.get_snapshot_cell_evidence(
+        tenant, combined.stored_snapshot_id, request_i2, 0, MUSIC_PREFERENCE_SLOT
+    ) is None
+    i2_only = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC"
+    )
+    assert i2_only.generation == i2_only_selection.generation
+    assert (i2_only.observation_count, i2_only.membership_count, i2_only.unassigned_count) == (1, 1, 0)
+    assert i2_only.snapshot.unknown_time_observation_count == 0
+    assert len(i2_only.snapshot.cell_states) == 1
+    assert i2_only.snapshot.cell_states[0].slot_id == MUSIC_PREFERENCE_SLOT
+    assert i2_only.snapshot.cell_states[0].frequency == 1.0
+    assert i2_only.snapshot.cell_states[0].brightness == 0.5
+
+    # Reinclude I1, then delete its request while preserving I2's source lineage.
+    reinclude = repo.set_active_import_selection(tenant, [(request_i1, 0), (request_i2, 0)])
+    assert reinclude.generation == i2_only_selection.generation + 1
+    assert repo.get_moonphase_snapshot(tenant, i2_only.stored_snapshot_id, request_i2, 0) is None
+    reincluded = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC"
+    )
+    assert (reincluded.observation_count, reincluded.membership_count, reincluded.unassigned_count) == (5, 4, 1)
+    assert reincluded.snapshot.unknown_time_observation_count == 1
+    assert repo.delete_request(tenant, request_i1)
+    current = repo.get_active_import_selection(tenant)
+    assert current is not None and [(row[0], row[1]) for row in current.aliases] == [(request_i2, 0)]
+    assert repo.get_moonphase_snapshot(tenant, reincluded.stored_snapshot_id, request_i2, 0) is None
+    assert repo.get_snapshot_cell_evidence(
+        tenant, reincluded.stored_snapshot_id, request_i2, 0, MUSIC_PREFERENCE_SLOT
+    ) is None
+    after_i1_delete = _active_projection(
+        repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC"
+    )
+    assert (after_i1_delete.observation_count, after_i1_delete.membership_count,
+            after_i1_delete.unassigned_count) == (1, 1, 0)
+    assert after_i1_delete.snapshot.unknown_time_observation_count == 0
+    assert after_i1_delete.snapshot.cell_states[0].frequency == 1.0
+    assert after_i1_delete.snapshot.cell_states[0].brightness == 0.5
+
+    assert repo.delete_request(tenant, request_i2)
+    assert repo.delete_source(tenant, "synthetic:canonical-conversation", "2")
+    assert repo.get_moonphase_snapshot(tenant, after_i1_delete.stored_snapshot_id, request_i2, 0) is None
+    empty = repo.get_active_import_selection(tenant)
+    assert empty is not None and empty.aliases == ()
+    assert repo.get_moonphase_snapshot(tenant, combined.stored_snapshot_id, request_i1, 0) is None
+    with pytest.raises(StoredProjectionUnavailable):
+        _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC")
+
+    # Exercise the unchanged-revision conflict only after all canonical I1/I2 reads/deletes.
+    changed_document = json.loads(full_payload)
+    changed_document["messages"][1]["content_parts"][0]["text"] += " (changed body)"
+    changed_payload = json.dumps(changed_document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    changed_request = f"m8-changed-revision-{uuid4()}"
+    prepared_conflict = repo.prepare_request(tenant, changed_request, [changed_payload])
+    changed_result = repo.process_request(tenant, changed_request, [changed_payload])
+    assert prepared_conflict.status == "received"
+    assert changed_result.status == "quarantined"
+    changed_item = repo.get_request(tenant, changed_request)["items"][0]
+    assert changed_item["source_revision"] == "1" and changed_item["item_status"] == "quarantined"
+    assert changed_item["quarantine_reason"] == "conflicting source identity digest"
 
 
 def test_active_selection_deduplicates_shared_pdm_replays_and_preserves_pdm(

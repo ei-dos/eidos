@@ -76,13 +76,25 @@ uv run --locked python tests/environment/local_runtime_smoke.py
 
 The smoke refuses to run if the owned EIDOS test container or volume already exists, so it cannot reset another run's database. It creates the guarded database, verifies the target, migrates a fresh volume, imports the fixed synthetic fixture with a stable request ID, replays it, and checks stored IDs and counts. It builds the UI, starts the authenticated API on `127.0.0.1:8000`, and pauses for the CTO-coordinated headless browser to project the same request, search its exact source identity, request a cell's evidence, and reveal a span. A 0600 temporary bearer-token file is shown by path only and removed by the script. The CTO records browser evidence separately; continuing the script does not count as that evidence. After the browser check, the smoke deletes the request while the API is live and verifies old snapshot, evidence, search, and status handles return 404. It then stops the API, runs the guarded reset, and checks that the EIDOS container and volume are gone. The script removes a temporary `.env` only when it created that file from `.env.example`.
 
-The explicit v0.2 scenario adds a single M1 active selection (generation 1), stores and replays its PDM/Moonphase projection, then imports one mixed M2 request with a valid item and a missing-`source_time` quarantined item. It checks that the M1 alias remains selected, the invalid item has no eligible evidence or PDM observation, and API status and lineage retain the expected identifiers and versions. At the browser checkpoint, the CTO verifies the live API/UI and exact selected evidence metadata. Deleting the selected M1 request must make its old API handles return 404 and remove its source and derived rows before guarded reset. This smoke does not treat a changed-digest M2 import as the canonical M4 projection and does not cover M8.
+The explicit v0.2 scenario adds a single M1 active selection (generation 1), stores and replays its PDM/Moonphase projection, then imports one mixed M2 request with a valid item and a missing-`source_time` quarantined item. It checks that the M1 alias remains selected, the invalid item has no eligible evidence or PDM observation, and API status and lineage retain the expected identifiers and versions. At the browser checkpoint, the CTO verifies the live API/UI and exact selected evidence metadata. Deleting the selected M1 request must make its old API handles return 404 and remove its source and derived rows before guarded reset. The separate M8 scenario below covers partial overlap and cumulative active selection.
 
 Run it explicitly with:
 
 ```sh
 uv run --locked python tests/environment/local_runtime_smoke.py --scenario v0.2
 ```
+
+## M8 partial-overlap cumulative smoke
+
+Run the M8 scenario once against one fresh guarded PostgreSQL 18.7 database. It imports the unchanged I1 fixture, a distinct-intent identical full export, and the byte-pinned M2/E3-only revision-2 fixture. It checks same-request replay, the mixed accepted/quarantined M2 case, same-revision changed-body quarantine, retained per-import E3 references, and the I1+I2 aggregate (E3 once, A F2/.6667, B F1/.5, E4 unassigned as ambiguous, E5 unknown-time count 1, and assistant E6 absent/ineligible). The identical full export must create a distinct import without increasing counts.
+
+```sh
+uv run --locked python tests/environment/local_runtime_smoke.py --scenario m8
+```
+
+The script persists the active-selection snapshot through `project_active_stored_pdm_selection`; the existing single-request `POST /v1/snapshots/project` check runs separately and does not create the combined snapshot. At each live browser checkpoint, use **Load a saved current snapshot** with the printed snapshot ID and active request/item alias. Do not click **Project date range** for the combined result. The checkpoints cover combined I1+I2, I1 exclusion with I2-only A F1/.5, B inactive, unknown-time 0, unassigned 0, and E6 absent; I1 reinclusion; I1 request deletion with I2-only values; and final I2 source deletion with empty selection. Combined and re-included views must show E4 unassigned=1 (ambiguous), E5 unknown-time=1, and E6 absent/ineligible. Each selection change must stale the prior snapshot/evidence/lineage handles.
+
+The combined cell evidence row has one persisted import owner. The script reads that owner from PostgreSQL and uses its matching active alias for combined E18/E35 evidence; it does not claim both aliases can expose the same physical cell row at once. After I1 is excluded or deleted, the I2-only snapshot must expose E3 through I2 revision 2. The fixed M6 music-preference search remains pinned to I1 revision 1; M8 verifies I2 E3 using E18 cell evidence and E35 lineage. The API summary contains no source text; text is returned only on the explicit evidence request. A second synthetic tenant checks RLS and no-store 404 behavior. Continue each prompt only after the CTO has completed that browser checkpoint; entering `CONTINUE` is teardown control, not browser evidence. The owned database and volume, temporary environment file and token are reset or removed by the script.
 
 ## Tests and cleanup
 
