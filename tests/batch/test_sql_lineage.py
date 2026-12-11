@@ -85,3 +85,19 @@ def test_same_run_intent_binds_transform_and_source_revision_before_publication(
     assert after_transform == before
     _, distinct = _lineage(tmp_path, run_id="distinct-run")
     assert distinct["run_id"] != first["run_id"]
+
+
+def test_sql_outage_keeps_publication_truthful_and_replay_indexes_sidecar(tmp_path, engine):
+    manifest, lineage = _lineage(tmp_path, run_id="sql-outage")
+    current_before = (tmp_path / "current.json").read_bytes()
+    unavailable = create_engine("postgresql+psycopg://invalid:invalid@127.0.0.1:1/invalid",
+                                connect_args={"connect_timeout": 1})
+    try:
+        with pytest.raises(Exception):
+            project_publication(unavailable, output_root=tmp_path, lineage=lineage, manifest=manifest)
+    finally:
+        unavailable.dispose()
+    assert (tmp_path / "current.json").read_bytes() == current_before
+    projected = project_publication(engine, output_root=tmp_path, lineage=lineage, manifest=manifest)
+    assert projected["run_id"] == "sql-outage"
+    assert find_publications(engine, lineage["artifact_sha256"])[0]["run_id"] == "sql-outage"
