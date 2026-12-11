@@ -388,18 +388,14 @@ def _is_pinned_fixture_source(source_id: str, source_revision: str, source_diges
     )
 
 
-def _validate_selected_fixture_source(
+def _validate_selected_fixture_item(
     selected_item: Mapping[str, object] | None,
-    stored_import: Mapping[str, object] | None,
     *,
     expected_import_id: str | None = None,
-) -> Mapping[str, object]:
-    """Validate selected alias/import identity and its pinned fixture source."""
+) -> None:
+    """Validate the selected alias before retrieving its stored import."""
     unavailable = StoredProjectionUnavailable("active stored projection was not found")
-    if selected_item is None or stored_import is None:
-        raise unavailable
-    imported = stored_import.get("import")
-    if not isinstance(imported, Mapping):
+    if selected_item is None:
         raise unavailable
     import_id = selected_item.get("import_id")
     if (
@@ -411,9 +407,29 @@ def _validate_selected_fixture_source(
             selected_item.get("source_id"), selected_item.get("source_revision"),
             selected_item.get("source_sha256"),
         )
-        or imported.get("status") != "accepted"
+    ):
+        raise unavailable
+
+
+def _validate_selected_fixture_import(
+    selected_item: Mapping[str, object],
+    stored_import: Mapping[str, object] | None,
+    *,
+    exact_import_id: bool = False,
+) -> Mapping[str, object]:
+    """Validate stored import metadata against an already validated alias."""
+    unavailable = StoredProjectionUnavailable("active stored projection was not found")
+    if stored_import is None:
+        raise unavailable
+    imported = stored_import.get("import")
+    if not isinstance(imported, Mapping):
+        raise unavailable
+    import_id = selected_item.get("import_id")
+    if (
+        imported.get("status") != "accepted"
         or imported.get("source_kind") != _FIXTURE_SOURCE_KIND
-        or str(imported.get("import_id")) != str(import_id)
+        or (imported.get("import_id") != import_id if exact_import_id
+            else str(imported.get("import_id")) != str(import_id))
         or any(imported.get(key) != selected_item.get(key) for key in
                ("source_id", "source_revision", "source_sha256"))
     ):
@@ -795,9 +811,12 @@ def project_stored_pdm_request(
     selected_item = next(
         (item for item in request["items"] if item["item_order"] == item_order), None
     )
+    _validate_selected_fixture_item(selected_item)
     stored_import = repository.get_request_import(tenant_id, request_id, item_order)
-    imported = _validate_selected_fixture_source(selected_item, stored_import)
+    if stored_import is None:
+        raise StoredProjectionUnavailable("active stored projection was not found")
     _stored_message_fingerprints(stored_import)
+    imported = _validate_selected_fixture_import(selected_item, stored_import, exact_import_id=True)
 
     projection = repository.get_pdm_projection(tenant_id, imported["import_id"])
     if projection is None:
@@ -931,10 +950,9 @@ def project_active_stored_pdm_selection(
         selected_item = next((
             item for item in request["items"] if item["item_order"] == item_order
         ), None)
+        _validate_selected_fixture_item(selected_item, expected_import_id=selected_import_id)
         stored_import = repository.get_request_import(tenant_id, request_id, item_order)
-        imported = _validate_selected_fixture_source(
-            selected_item, stored_import, expected_import_id=selected_import_id
-        )
+        imported = _validate_selected_fixture_import(selected_item, stored_import)
         source_fingerprints.append(_stored_message_fingerprints(stored_import))
         projection = repository.get_pdm_projection(tenant_id, imported["import_id"])
         if projection is None:
