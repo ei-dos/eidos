@@ -21,6 +21,8 @@ The approved frozen synthetic input and manifest are
 `EIDOS_BATCH_LINEAGE_DATABASE_URL` for the derived SQL index. Airflow supplies
 the run ID, task try number, and logical date from its execution context. For a
 scheduler-managed run, start the Airflow API server, DAG processor, and scheduler.
+Use a `postgresql+psycopg://` URL for the isolated SQL index: this profile pins
+psycopg 3, while a plain `postgresql://` URL selects the uninstalled psycopg2 driver.
 Only local synthetic fixtures with a `local_synthetic` rights basis are accepted.
 The DAG fails closed when frozen bytes or manifest change. Publication writes a
 digest-addressed immutable artifact and lineage before atomically updating
