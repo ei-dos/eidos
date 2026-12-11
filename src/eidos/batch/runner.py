@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from hashlib import sha256
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -63,6 +64,74 @@ def _atomic_write(path: Path, content: bytes) -> None:
             os.unlink(temporary)
 
 
+def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
+                  run_id: str, attempt: int, logical_date: str,
+                  code_version: str, schema_version: str,
+                  config_sha256: str) -> dict[str, Any]:
+    """Validate and atomically publish one Airflow or local batch attempt."""
+    if attempt < 1 or not all((run_id, logical_date, code_version, schema_version, config_sha256)):
+        raise BatchError("run lineage is incomplete")
+    try:
+        incoming_dt = datetime.fromisoformat(logical_date.replace("Z", "+00:00")).astimezone(timezone.utc)
+    except ValueError as exc:
+        raise BatchError("logical_date must be ISO-8601") from exc
+    quality(transformed)
+    digest = sha256(transformed).hexdigest()
+    safe_run_id = sha256(run_id.encode("utf-8")).hexdigest()
+    intent_path = output_root / "intents" / f"{safe_run_id}.json"
+    intent = {"run_id": run_id, "release_id": manifest.release_id,
+              "release_sha256": manifest.payload_sha256, "code_version": code_version,
+              "schema_version": schema_version, "config_sha256": config_sha256,
+              "artifact_sha256": digest}
+    intent_bytes = (json.dumps(intent, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    if intent_path.exists() and intent_path.read_bytes() != intent_bytes:
+        raise BatchError("run_id is already bound to a different immutable intent")
+    artifact = output_root / "batches" / f"{safe_run_id}-{digest}.json"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    if artifact.exists():
+        if artifact.read_bytes() != transformed:
+            raise BatchError("same run intent resolved to inconsistent artifact bytes")
+    else:
+        try:
+            with artifact.open("xb") as stream:
+                stream.write(transformed)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except FileExistsError:
+            if artifact.read_bytes() != transformed:
+                raise BatchError("published artifact digest collision")
+    lineage = {"release_id": manifest.release_id, "release_sha256": manifest.payload_sha256,
+               "run_id": run_id, "attempt": attempt, "logical_date": logical_date,
+               "code_version": code_version, "schema_version": schema_version,
+               "config_sha256": config_sha256, "artifact_sha256": digest,
+               "artifact": str(artifact.relative_to(output_root))}
+    encoded = (json.dumps(lineage, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    if not intent_path.exists():
+        try:
+            intent_path.parent.mkdir(parents=True, exist_ok=True)
+            with intent_path.open("xb") as stream:
+                stream.write(intent_bytes)
+                stream.flush()
+                os.fsync(stream.fileno())
+        except FileExistsError:
+            if intent_path.read_bytes() != intent_bytes:
+                raise BatchError("run_id is already bound to a different immutable intent")
+    lineage_path = output_root / "lineage" / f"{safe_run_id}-{attempt}.json"
+    _atomic_write(lineage_path, encoded)
+    current_path = output_root / "current.json"
+    if not current_path.exists():
+        _atomic_write(current_path, encoded)
+    else:
+        current = json.loads(current_path.read_bytes())
+        try:
+            current_dt = datetime.fromisoformat(current["logical_date"].replace("Z", "+00:00")).astimezone(timezone.utc)
+        except (KeyError, ValueError) as exc:
+            raise BatchError("current publication lineage has invalid logical_date") from exc
+        if incoming_dt >= current_dt:
+            _atomic_write(current_path, encoded)
+    return lineage
+
+
 def run_batch(*, payload_path: Path, manifest_path: Path, output_root: Path,
               run_id: str, attempt: int, code_version: str, schema_version: str,
               config_sha256: str, transform_fn: Callable[[dict[str, Any]], bytes] = transform) -> dict[str, Any]:
@@ -73,33 +142,7 @@ def run_batch(*, payload_path: Path, manifest_path: Path, output_root: Path,
     validate_input(source_bytes)
     transformed = transform_fn(json.loads(source_bytes.decode("utf-8")))
     quality(transformed)
-    digest = sha256(transformed).hexdigest()
-    batch_dir = output_root / "batches"
-    artifact = batch_dir / f"{run_id}-{digest}.json"
-    if artifact.exists() and artifact.read_bytes() != transformed:
-        raise BatchError("same run intent resolved to inconsistent artifact bytes")
-    if not artifact.exists():
-        # Artifact names include content digest, so an existing artifact is immutable.
-        fd = os.open(artifact.parent, os.O_RDONLY) if artifact.parent.exists() else None
-        if fd is not None:
-            os.close(fd)
-        artifact.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with artifact.open("xb") as stream:
-                stream.write(transformed)
-                stream.flush()
-                os.fsync(stream.fileno())
-        except FileExistsError:
-            if artifact.read_bytes() != transformed:
-                raise BatchError("published artifact digest collision")
-    lineage = {
-        "release_id": manifest.release_id, "release_sha256": manifest.payload_sha256,
-        "run_id": run_id, "attempt": attempt, "code_version": code_version,
-        "schema_version": schema_version, "config_sha256": config_sha256,
-        "artifact_sha256": digest, "artifact": str(artifact.relative_to(output_root)),
-    }
-    lineage_path = output_root / "lineage" / f"{run_id}-{attempt}.json"
-    _atomic_write(lineage_path, (json.dumps(lineage, sort_keys=True, separators=(",", ":")) + "\n").encode())
-    # This is the sole mutable publication pointer; it changes only after all checks and writes succeed.
-    _atomic_write(output_root / "current.json", (json.dumps(lineage, sort_keys=True, separators=(",", ":")) + "\n").encode())
-    return lineage
+    return publish_batch(transformed=transformed, output_root=output_root, manifest=manifest,
+                         run_id=run_id, attempt=attempt, logical_date="2026-01-01T00:00:00Z",
+                         code_version=code_version, schema_version=schema_version,
+                         config_sha256=config_sha256)

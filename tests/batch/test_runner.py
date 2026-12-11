@@ -54,3 +54,37 @@ def test_retry_and_backfill_same_intent_reuse_artifact_and_preserve_last_success
                   config_sha256="cfg", transform_fn=fail)
     assert (root / "current.json").read_bytes() == previous
 
+
+def test_conflicting_run_intent_leaves_publication_unchanged(tmp_path: Path) -> None:
+    payload, manifest = _release(tmp_path)
+    root = tmp_path / "out"
+    first = run_batch(payload_path=payload, manifest_path=manifest, output_root=root,
+                      run_id="unsafe/run:1", attempt=1, code_version="abc", schema_version="v1",
+                      config_sha256="cfg")
+    before = {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    with pytest.raises(BatchError, match="different immutable intent"):
+        run_batch(payload_path=payload, manifest_path=manifest, output_root=root,
+                  run_id="unsafe/run:1", attempt=2, code_version="abc", schema_version="v1",
+                  config_sha256="changed")
+    after = {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    assert before == after
+    assert first["run_id"] == "unsafe/run:1"
+
+
+def test_older_logical_date_backfill_does_not_promote_current(tmp_path: Path) -> None:
+    from eidos.batch.release import validate_release
+    from eidos.batch.runner import publish_batch, transform, validate_input
+    payload, manifest_path = _release(tmp_path)
+    manifest, raw = validate_release(payload, manifest_path)
+    transformed = transform(validate_input(raw))
+    root = tmp_path / "out"
+    publish_batch(transformed=transformed, output_root=root, manifest=manifest, run_id="later",
+                  attempt=1, logical_date="2026-12-11T00:00:00Z", code_version="abc",
+                  schema_version="v1", config_sha256="cfg")
+    current = (root / "current.json").read_bytes()
+    publish_batch(transformed=transformed, output_root=root, manifest=manifest, run_id="historical",
+                  attempt=1, logical_date="2026-12-10T00:00:00Z", code_version="abc",
+                  schema_version="v1", config_sha256="cfg")
+    assert (root / "current.json").read_bytes() == current
+    assert len(list((root / "batches").glob("*.json"))) == 2
+

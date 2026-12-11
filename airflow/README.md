@@ -1,9 +1,17 @@
 # EIDOS synthetic batch DAG
 
 This orchestration environment is separate from the core EIDOS runtime. Install
-Airflow 3.1.5 using its official constraints file for the selected Python version,
-then install this repository in editable mode. Keep Airflow dependencies out of
-the runtime `pyproject.toml`.
+Airflow 3.2.1 using its official Python 3.14 constraints, in a separate virtual
+environment. For example:
+
+```sh
+python3.14 -m venv .venv-airflow
+.venv-airflow/bin/pip install 'apache-airflow==3.2.1' --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.2.1/constraints-3.14.txt
+```
+
+Do not install EIDOS runtime dependencies into this environment; expose `src`
+with `PYTHONPATH` so Airflow's constrained SQLAlchemy version remains intact.
+Keep Airflow dependencies out of the runtime `pyproject.toml`.
 
 Before triggering `eidos_synthetic_batch_v1`, create a frozen manifest with
 `eidos.batch.freeze_release`. Set `EIDOS_BATCH_PAYLOAD`, `EIDOS_BATCH_MANIFEST`,

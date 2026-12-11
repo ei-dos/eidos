@@ -47,42 +47,29 @@ def eidos_synthetic_batch_v1():
                 "transformed": transformed}
 
     @task
-    def publish_task(result: dict[str, str]) -> dict[str, str]:
-        import hashlib
-        import json
+    def publish_task(result: dict[str, str], **context) -> dict[str, str]:
         from eidos.batch.release import validate_release
-        from eidos.batch.runner import _atomic_write
+        from eidos.batch.runner import publish_batch
         root = Path(os.environ["EIDOS_BATCH_OUTPUT"])
         frozen, _ = validate_release(Path(os.environ["EIDOS_BATCH_PAYLOAD"]),
                                      Path(os.environ["EIDOS_BATCH_MANIFEST"]))
         if frozen.release_id != result["release_id"] or frozen.payload_sha256 != result["source_sha256"]:
             raise ValueError("release changed before publish")
         content = result["transformed"].encode("utf-8")
-        digest = hashlib.sha256(content).hexdigest()
-        if digest != result["artifact_sha256"]:
+        import hashlib
+        if hashlib.sha256(content).hexdigest() != result["artifact_sha256"]:
             raise ValueError("transformed artifact digest changed")
-        run_id = os.environ["EIDOS_BATCH_RUN_ID"]
-        attempt = int(os.environ.get("EIDOS_BATCH_ATTEMPT", "1"))
-        artifact = root / "batches" / f"{run_id}-{digest}.json"
-        if not artifact.exists():
-            artifact.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                with artifact.open("xb") as stream:
-                    stream.write(content)
-                    stream.flush()
-            except FileExistsError:
-                if artifact.read_bytes() != content:
-                    raise ValueError("artifact name collision")
-        lineage = {"release_id": frozen.release_id, "release_sha256": frozen.payload_sha256,
-                   "run_id": run_id, "attempt": attempt,
-                   "code_version": os.environ["EIDOS_BATCH_CODE_VERSION"],
-                   "schema_version": os.environ["EIDOS_BATCH_SCHEMA_VERSION"],
-                   "config_sha256": os.environ["EIDOS_BATCH_CONFIG_SHA256"],
-                   "artifact_sha256": digest, "artifact": str(artifact.relative_to(root))}
-        encoded = (json.dumps(lineage, sort_keys=True, separators=(",", ":")) + "\n").encode()
-        _atomic_write(root / "lineage" / f"{run_id}-{attempt}.json", encoded)
-        _atomic_write(root / "current.json", encoded)
-        return {"run_id": run_id, "artifact_sha256": digest}
+        ti = context["ti"]
+        run = context["dag_run"]
+        logical_date = context["logical_date"].isoformat()
+        lineage = publish_batch(
+            transformed=content, output_root=root, manifest=frozen,
+            run_id=run.run_id, attempt=ti.try_number, logical_date=logical_date,
+            code_version=os.environ["EIDOS_BATCH_CODE_VERSION"],
+            schema_version=os.environ["EIDOS_BATCH_SCHEMA_VERSION"],
+            config_sha256=os.environ["EIDOS_BATCH_CONFIG_SHA256"],
+        )
+        return {"run_id": lineage["run_id"], "artifact_sha256": lineage["artifact_sha256"]}
 
     release = validate_release_task()
     output = transform_task(release)
