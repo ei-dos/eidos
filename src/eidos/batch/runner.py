@@ -42,6 +42,8 @@ def _publication_lock(output_root: Path, safe_run_id: str):
 
 def request_cancellation(*, output_root: Path, run_id: str) -> dict[str, Any]:
     """Accept cancellation only before publication, synchronized with commit."""
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise BatchError("run_id must be a non-empty string")
     safe_id = _safe_run_id(run_id)
     with _publication_lock(output_root, safe_id):
         current_path = output_root / "current.json"
@@ -53,8 +55,13 @@ def request_cancellation(*, output_root: Path, run_id: str) -> dict[str, Any]:
             return {"accepted": False, "reason": "already_published"}
         cancel_path = output_root / "cancellations" / f"{safe_id}.json"
         cancel_path.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(cancel_path, (json.dumps({"run_id": run_id, "accepted": True},
-                                               sort_keys=True, separators=(",", ":")) + "\n").encode())
+        marker = {"run_id": run_id, "accepted": True}
+        marker_bytes = (json.dumps(marker, sort_keys=True, separators=(",", ":")) + "\n").encode()
+        if cancel_path.exists():
+            if cancel_path.read_bytes() != marker_bytes:
+                raise BatchError("existing cancellation marker is corrupt or conflicts with this run")
+            return {"accepted": True, "reason": "cancelled_before_publish"}
+        _atomic_write(cancel_path, marker_bytes)
         return {"accepted": True, "reason": "cancelled_before_publish"}
 
 

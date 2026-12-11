@@ -273,3 +273,23 @@ def test_cancel_and_publish_lock_order_is_fail_closed(tmp_path: Path, monkeypatc
 
     exercise(tmp_path / "cancel-first", "cancel-first", "cancel")
     exercise(tmp_path / "publish-first", "publish-first", "publish")
+
+
+def test_cancellation_marker_is_validated_and_idempotent(tmp_path: Path) -> None:
+    from hashlib import sha256
+    from eidos.batch.runner import request_cancellation
+
+    root = tmp_path / "out"
+    with pytest.raises(BatchError, match="non-empty"):
+        request_cancellation(output_root=root, run_id=" ")
+    first = request_cancellation(output_root=root, run_id="cancel-id")
+    marker = root / "cancellations" / f"{sha256(b'cancel-id').hexdigest()}.json"
+    before = marker.read_bytes()
+    second = request_cancellation(output_root=root, run_id="cancel-id")
+    assert first == second == {"accepted": True, "reason": "cancelled_before_publish"}
+    assert marker.read_bytes() == before
+    marker.write_text('{"accepted":true,"run_id":"other"}\n')
+    corrupted = marker.read_bytes()
+    with pytest.raises(BatchError, match="marker is corrupt or conflicts"):
+        request_cancellation(output_root=root, run_id="cancel-id")
+    assert marker.read_bytes() == corrupted
