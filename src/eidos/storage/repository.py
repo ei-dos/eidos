@@ -169,6 +169,19 @@ def _snapshot_slots(snapshot: Any) -> Mapping[str, tuple[float, float, float]] |
     return COORDINATES_BY_GEOMETRY[geometry]
 
 
+def _exact_evidence_slice_matches(row: Mapping[str, Any]) -> bool:
+    start, end = row["start_offset"], row["end_offset"]
+    exact_text, content = row["exact_text"], row["text_content"]
+    return (
+        not isinstance(start, bool) and isinstance(start, int)
+        and not isinstance(end, bool) and isinstance(end, int)
+        and start >= 0 and end > start and isinstance(content, str)
+        and end <= len(content) and isinstance(exact_text, str)
+        and content[start:end] == exact_text
+        and sha256(exact_text.encode("utf-8")).hexdigest() == row["text_sha256"]
+    )
+
+
 @dataclass(frozen=True)
 class _RequestItem:
     item_order: int
@@ -1840,18 +1853,7 @@ class PostgresRepository:
                     raise ValueError("stored cell evidence lineage is inconsistent")
                 start, end = row["start_offset"], row["end_offset"]
                 exact_text = row["exact_text"]
-                if (
-                    isinstance(start, bool)
-                    or not isinstance(start, int)
-                    or isinstance(end, bool)
-                    or not isinstance(end, int)
-                    or start < 0
-                    or end <= start
-                    or end > len(row["text_content"])
-                    or not isinstance(exact_text, str)
-                    or row["text_content"][start:end] != exact_text
-                    or sha256(exact_text.encode("utf-8")).hexdigest() != row["text_sha256"]
-                ):
+                if not _exact_evidence_slice_matches(row):
                     raise ValueError("stored cell evidence failed exact slice/digest validation")
                 evidence.append({
                     "observation_id": row["observation_id"],
@@ -2045,18 +2047,7 @@ class PostgresRepository:
                 return None
             start, end = row["start_offset"], row["end_offset"]
             exact_text = row["exact_text"]
-            if (
-                isinstance(start, bool)
-                or not isinstance(start, int)
-                or isinstance(end, bool)
-                or not isinstance(end, int)
-                or start < 0
-                or end <= start
-                or end > len(row["text_content"])
-                or not isinstance(exact_text, str)
-                or row["text_content"][start:end] != exact_text
-                or sha256(exact_text.encode("utf-8")).hexdigest() != row["text_sha256"]
-            ):
+            if not _exact_evidence_slice_matches(row):
                 return None
 
             return {
