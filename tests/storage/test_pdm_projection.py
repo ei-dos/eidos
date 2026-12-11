@@ -358,7 +358,7 @@ def test_migration_checksum_and_projection_tables_are_current(engine) -> None:
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     assert manifest[migration.name] == hashlib.sha256(migration.read_bytes()).hexdigest()
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0007_import_job_outbox"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0008_batch_artifact_lineage"
         tables = set(connection.execute(text(
             "SELECT tablename FROM pg_tables WHERE schemaname=current_schema()"
         )).scalars())
