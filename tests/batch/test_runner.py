@@ -138,21 +138,50 @@ def test_concurrent_conflicting_publish_has_one_immutable_intent(tmp_path: Path)
     assert len(list((root / "lineage").glob("*.json"))) == 1
 
 
-def test_concurrent_backfill_cannot_replace_newer_current(tmp_path: Path) -> None:
+def test_concurrent_backfill_cannot_replace_newer_current(tmp_path: Path, monkeypatch) -> None:
     from concurrent.futures import ThreadPoolExecutor
+    from contextlib import contextmanager
+    from threading import Event, current_thread
     from eidos.batch.release import validate_release
+    import eidos.batch.runner as runner
     from eidos.batch.runner import publish_batch, transform, validate_input
     payload, manifest_path = _release(tmp_path)
     manifest, raw = validate_release(payload, manifest_path)
     content = transform(validate_input(raw))
     root = tmp_path / "out"
+    old_at_pointer = Event()
+    new_waiting_for_pointer = Event()
+    release_old = Event()
+    original_atomic_write = runner._atomic_write
+    original_lock = runner._publication_lock
+
+    def controlled_atomic_write(path, data):
+        if path.name == "current.json" and current_thread().name.endswith("_0"):
+            old_at_pointer.set()
+            assert release_old.wait(timeout=5)
+        return original_atomic_write(path, data)
+
+    @contextmanager
+    def observed_lock(output_root, key):
+        if key == "current-pointer" and current_thread().name.endswith("_1"):
+            new_waiting_for_pointer.set()
+        with original_lock(output_root, key):
+            yield
+
+    monkeypatch.setattr(runner, "_atomic_write", controlled_atomic_write)
+    monkeypatch.setattr(runner, "_publication_lock", observed_lock)
+
     def publish(run_id, date):
         return publish_batch(transformed=content, output_root=root, manifest=manifest,
                              run_id=run_id, attempt=1, logical_date=date,
                              code_version="abc", schema_version="v1", config_sha256="cfg")
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(publish, "new", "2026-12-11T00:00:00Z"),
-                   pool.submit(publish, "old", "2026-12-10T00:00:00Z")]
-        [future.result() for future in futures]
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="unused") as pool:
+        old = pool.submit(lambda: publish("old", "2026-12-10T00:00:00Z"))
+        assert old_at_pointer.wait(timeout=5)
+        new = pool.submit(lambda: publish("new", "2026-12-11T00:00:00Z"))
+        assert new_waiting_for_pointer.wait(timeout=5)
+        release_old.set()
+        old.result(timeout=5)
+        new.result(timeout=5)
     current = json.loads((root / "current.json").read_bytes())
     assert current["run_id"] == "new"
