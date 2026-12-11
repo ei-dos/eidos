@@ -21,17 +21,19 @@ def validate_input(payload: bytes) -> dict[str, Any]:
         doc = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BatchError("input must be UTF-8 JSON") from exc
-    if not isinstance(doc, dict) or doc.get("contract_version") not in {"m1", "m2"}:
-        raise BatchError("unsupported conversation contract")
-    source = doc.get("source")
-    messages = doc.get("messages")
-    if not isinstance(source, dict) or not all(isinstance(source.get(k), str) and source[k].strip()
-                                                for k in ("source_id", "revision", "kind")):
-        raise BatchError("source identity is incomplete")
-    if source["kind"] != "synthetic_fixture":
-        raise BatchError("only synthetic fixture sources are accepted")
-    if not isinstance(messages, list) or not messages:
-        raise BatchError("messages must be a non-empty array")
+    if not isinstance(doc, dict) or doc.get("batch_contract") != "eidos-batch-v1":
+        raise BatchError("unsupported batch contract")
+    if not all(isinstance(doc.get(key), str) and doc[key].strip()
+               for key in ("batch_id", "schema_version")):
+        raise BatchError("batch identity is incomplete")
+    records = doc.get("records")
+    if not isinstance(records, list) or not records:
+        raise BatchError("records must be a non-empty array")
+    identities = [item.get("record_id") for item in records if isinstance(item, dict)]
+    if len(identities) != len(records) or any(not isinstance(item, str) or not item for item in identities):
+        raise BatchError("record identity is incomplete")
+    if len(set(identities)) != len(identities):
+        raise BatchError("record IDs must be unique")
     return doc
 
 
@@ -42,11 +44,9 @@ def transform(doc: dict[str, Any]) -> bytes:
 
 def quality(payload: bytes) -> None:
     doc = validate_input(payload)
-    orders = [m.get("order") for m in doc["messages"] if isinstance(m, dict)]
-    if len(orders) != len(doc["messages"]) or any(type(n) is not int or n < 0 for n in orders):
-        raise BatchError("message order is malformed")
-    if len(set(orders)) != len(orders):
-        raise BatchError("message order values must be unique")
+    if any(not isinstance(item.get("category"), str) or not item["category"].strip()
+           or not isinstance(item.get("value"), str) for item in doc["records"]):
+        raise BatchError("record fields are malformed")
 
 
 def _atomic_write(path: Path, content: bytes) -> None:

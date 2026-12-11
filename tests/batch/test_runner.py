@@ -11,9 +11,9 @@ from eidos.batch.runner import BatchError, run_batch
 
 def _release(tmp_path: Path) -> tuple[Path, Path]:
     payload = tmp_path / "input.json"
-    payload.write_text(json.dumps({"contract_version": "m1", "source": {
-        "source_id": "synthetic:test", "revision": "r1", "kind": "synthetic_fixture"},
-        "messages": [{"order": 0, "text": "fixture"}]}))
+    payload.write_text(json.dumps({"batch_contract": "eidos-batch-v1", "batch_id": "synthetic:test",
+        "schema_version": "batch-record-v1", "records": [
+            {"record_id": "invented-1", "category": "sample", "value": "fixture"}]}))
     manifest = tmp_path / "release.json"
     freeze_release(payload, manifest, release_id="rel-1", source_id="synthetic:test",
                    revision="r1", kind="synthetic_fixture", rights_basis="local_synthetic",
