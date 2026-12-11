@@ -1,10 +1,28 @@
 from __future__ import annotations
 
 import pytest
+import hashlib
+import json
+from pathlib import Path
 
 from types import SimpleNamespace
 
 from eidos.batch.status import BatchStatus, PublishedArtifact, read_batch_status
+
+
+def _published_pointer(root: Path, *, release="release-1", run="last-success", attempt=1, content=b"artifact"):
+    digest = hashlib.sha256(content).hexdigest()
+    artifact = root / "batches" / f"{hashlib.sha256(run.encode()).hexdigest()}-{digest}.json"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_bytes(content)
+    lineage = {"release_id": release, "run_id": run, "attempt": attempt,
+               "artifact_sha256": digest, "artifact": str(artifact.relative_to(root))}
+    lineage_path = root / "lineage" / f"{hashlib.sha256(run.encode()).hexdigest()}-{attempt}.json"
+    lineage_path.parent.mkdir(parents=True, exist_ok=True)
+    lineage_path.write_text(json.dumps(lineage))
+    pointer = root / "current.json"
+    pointer.write_text(json.dumps(lineage))
+    return pointer, artifact, digest
 
 
 @pytest.mark.parametrize(("state", "actions"), [
@@ -37,14 +55,12 @@ def test_release_boundary_rejects_cross_release_publication():
 
 
 def test_read_adapter_separates_airflow_attempt_from_current_publication(tmp_path):
-    pointer = tmp_path / "current.json"
-    pointer.write_text('{"release_id":"release-1","run_id":"last-success","attempt":1,'
-                       '"artifact_sha256":"' + "a" * 64 + '"}')
+    pointer, _, digest = _published_pointer(tmp_path)
     run = SimpleNamespace(run_id="run-failed", state="failed")
     tasks = [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="failed", try_number=2)]
     status = read_batch_status(run, tasks, pointer, release_id="release-1")
     assert (status.run_id, status.attempt, status.task_state) == ("run-failed", 2, "failed")
-    assert status.published == PublishedArtifact("release-1", "last-success", 1, "a" * 64)
+    assert status.published == PublishedArtifact("release-1", "last-success", 1, digest)
     assert status.actions == {"retry", "rerun"}
     assert "retry" not in status.unavailable_action_reasons
     assert "M3" in status.unavailable_action_reasons["cancel"]
@@ -53,9 +69,7 @@ def test_read_adapter_separates_airflow_attempt_from_current_publication(tmp_pat
 
 
 def test_failed_upstream_task_keeps_unattempted_publish_try_zero_and_last_success(tmp_path):
-    pointer = tmp_path / "current.json"
-    pointer.write_text('{"release_id":"release-1","run_id":"last-success","attempt":1,'
-                       '"artifact_sha256":"' + "a" * 64 + '"}')
+    pointer, _, digest = _published_pointer(tmp_path)
     run = SimpleNamespace(run_id="run-failed", state="failed")
     tasks = [
         SimpleNamespace(run_id=run.run_id, task_id="validate_release_task", state="failed", try_number=1),
@@ -66,7 +80,7 @@ def test_failed_upstream_task_keeps_unattempted_publish_try_zero_and_last_succes
     assert status.failed_task_id == "validate_release_task"
     assert status.failed_task_attempt == 1
     assert status.task_state == "upstream_failed" and status.attempt == 0
-    assert status.published == PublishedArtifact("release-1", "last-success", 1, "a" * 64)
+    assert status.published == PublishedArtifact("release-1", "last-success", 1, digest)
     assert status.actions == {"retry", "rerun"}
     assert "M3" in status.unavailable_action_reasons["cancel"]
 
@@ -79,3 +93,31 @@ def test_read_adapter_fails_closed_for_corrupt_or_incomplete_pointer(tmp_path, c
     with pytest.raises((ValueError, KeyError)):
         read_batch_status(run, [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="queued", try_number=1)],
                           pointer, release_id="release-1")
+
+
+def test_read_adapter_rejects_missing_or_tampered_artifact(tmp_path):
+    pointer, artifact, _ = _published_pointer(tmp_path)
+    artifact.unlink()
+    run = SimpleNamespace(run_id="run-1", state="success")
+    tasks = [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="success", try_number=1)]
+    with pytest.raises(ValueError, match="missing or has a digest mismatch"):
+        read_batch_status(run, tasks, pointer, release_id="release-1")
+    pointer, artifact, _ = _published_pointer(tmp_path / "tampered")
+    artifact.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="missing or has a digest mismatch"):
+        read_batch_status(run, tasks, pointer, release_id="release-1")
+
+
+def test_read_adapter_rejects_artifact_escape_and_missing_lineage(tmp_path):
+    pointer, _, _ = _published_pointer(tmp_path)
+    data = json.loads(pointer.read_text())
+    data["artifact"] = "../outside.json"
+    pointer.write_text(json.dumps(data))
+    run = SimpleNamespace(run_id="run-1", state="success")
+    tasks = [SimpleNamespace(run_id=run.run_id, task_id="publish_task", state="success", try_number=1)]
+    with pytest.raises(ValueError, match="escapes batches"):
+        read_batch_status(run, tasks, pointer, release_id="release-1")
+    pointer, _, _ = _published_pointer(tmp_path / "lineage-missing")
+    next((tmp_path / "lineage-missing" / "lineage").glob("*.json")).unlink()
+    with pytest.raises(FileNotFoundError):
+        read_batch_status(run, tasks, pointer, release_id="release-1")

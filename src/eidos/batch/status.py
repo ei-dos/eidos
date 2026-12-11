@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
@@ -96,17 +97,31 @@ def read_batch_status(dag_run: object, task_instances: list[object], current_poi
     published = None
     if current_pointer.exists():
         data = json.loads(current_pointer.read_text(encoding="utf-8"))
-        if data.get("release_id") == release_id:
-            digest = data.get("artifact_sha256")
-            pointer_run = data.get("run_id")
-            pointer_attempt = data.get("attempt")
-            if (not isinstance(digest, str) or len(digest) != 64
-                    or any(c not in "0123456789abcdef" for c in digest)
-                    or not isinstance(pointer_run, str) or not pointer_run
-                    or isinstance(pointer_attempt, bool) or not isinstance(pointer_attempt, int)
-                    or pointer_attempt < 1):
-                raise ValueError("current publication pointer has invalid lineage")
-            published = PublishedArtifact(release_id, pointer_run, pointer_attempt, digest)
+        digest, pointer_run, pointer_attempt = (data.get("artifact_sha256"), data.get("run_id"), data.get("attempt"))
+        if (data.get("release_id") != release_id or not isinstance(digest, str) or len(digest) != 64
+                or any(c not in "0123456789abcdef" for c in digest)
+                or not isinstance(pointer_run, str) or not pointer_run
+                or isinstance(pointer_attempt, bool) or not isinstance(pointer_attempt, int) or pointer_attempt < 1):
+            raise ValueError("current publication pointer has invalid lineage")
+        artifact_rel = data.get("artifact")
+        if not isinstance(artifact_rel, str):
+            raise ValueError("current publication pointer has no artifact path")
+        output_root = current_pointer.parent.resolve()
+        artifact_path = (output_root / artifact_rel).resolve()
+        try:
+            artifact_path.relative_to((output_root / "batches").resolve())
+        except ValueError as exc:
+            raise ValueError("current publication artifact escapes batches directory") from exc
+        if not artifact_path.is_file() or sha256(artifact_path.read_bytes()).hexdigest() != digest:
+            raise ValueError("current publication artifact is missing or has a digest mismatch")
+        safe_run = sha256(pointer_run.encode("utf-8")).hexdigest()
+        lineage_path = output_root / "lineage" / f"{safe_run}-{pointer_attempt}.json"
+        lineage = json.loads(lineage_path.read_text(encoding="utf-8"))
+        if any(lineage.get(k) != v for k, v in (("release_id", release_id), ("run_id", pointer_run),
+                                                 ("attempt", pointer_attempt), ("artifact_sha256", digest),
+                                                 ("artifact", artifact_rel))):
+            raise ValueError("current publication lineage does not match pointer")
+        published = PublishedArtifact(release_id, pointer_run, pointer_attempt, digest)
     return BatchStatus(release_id, run_id, attempt, task_state, published,
                        dag_run_state=state or "unknown",
                        failed_task_id=getattr(failed, "task_id", None),
