@@ -15,6 +15,8 @@ import fcntl
 
 from .release import validate_release
 
+TRANSFORM_VERSION = "eidos-batch-transform-v1"
+
 
 class BatchError(ValueError):
     """A batch attempt failed closed before publishing."""
@@ -139,9 +141,10 @@ def _install_immutable(path: Path, content: bytes) -> None:
 def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
                   run_id: str, attempt: int, logical_date: str,
                   code_version: str, schema_version: str,
-                  config_sha256: str) -> dict[str, Any]:
+                  config_sha256: str, transform_version: str = TRANSFORM_VERSION) -> dict[str, Any]:
     """Validate and atomically publish one Airflow or local batch attempt."""
-    if attempt < 1 or not all((run_id, logical_date, code_version, schema_version, config_sha256)):
+    if attempt < 1 or not all((run_id, logical_date, code_version, schema_version, config_sha256,
+                               transform_version, manifest.source_id, manifest.revision)):
         raise BatchError("run lineage is incomplete")
     try:
         incoming_dt = datetime.fromisoformat(logical_date.replace("Z", "+00:00")).astimezone(timezone.utc)
@@ -153,12 +156,16 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
     intent_path = output_root / "intents" / f"{safe_run_id}.json"
     intent = {"run_id": run_id, "logical_date": incoming_dt.isoformat(),
               "release_id": manifest.release_id,
-              "release_sha256": manifest.payload_sha256, "code_version": code_version,
+              "release_source_id": manifest.source_id, "release_revision": manifest.revision,
+              "release_sha256": manifest.payload_sha256, "transform_version": transform_version,
+              "code_version": code_version,
               "schema_version": schema_version, "config_sha256": config_sha256,
               "artifact_sha256": digest}
     intent_bytes = (json.dumps(intent, sort_keys=True, separators=(",", ":")) + "\n").encode()
     artifact = output_root / "batches" / f"{safe_run_id}-{digest}.json"
-    lineage = {"release_id": manifest.release_id, "release_sha256": manifest.payload_sha256,
+    lineage = {"release_id": manifest.release_id, "release_source_id": manifest.source_id,
+               "release_revision": manifest.revision, "transform_version": transform_version,
+               "release_sha256": manifest.payload_sha256,
                "run_id": run_id, "attempt": attempt, "logical_date": logical_date,
                "code_version": code_version, "schema_version": schema_version,
                "config_sha256": config_sha256, "artifact_sha256": digest,
@@ -197,7 +204,8 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
 
 def run_batch(*, payload_path: Path, manifest_path: Path, output_root: Path,
               run_id: str, attempt: int, code_version: str, schema_version: str,
-              config_sha256: str, transform_fn: Callable[[dict[str, Any]], bytes] = transform) -> dict[str, Any]:
+              config_sha256: str, transform_fn: Callable[[dict[str, Any]], bytes] = transform,
+              transform_version: str = TRANSFORM_VERSION) -> dict[str, Any]:
     """Execute one idempotent intent. A rerun must reproduce the same artifact."""
     if not run_id or attempt < 1 or not code_version or not schema_version:
         raise BatchError("run lineage is incomplete")
@@ -208,4 +216,4 @@ def run_batch(*, payload_path: Path, manifest_path: Path, output_root: Path,
     return publish_batch(transformed=transformed, output_root=output_root, manifest=manifest,
                          run_id=run_id, attempt=attempt, logical_date="2026-01-01T00:00:00Z",
                          code_version=code_version, schema_version=schema_version,
-                         config_sha256=config_sha256)
+                         config_sha256=config_sha256, transform_version=transform_version)
