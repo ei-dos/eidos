@@ -73,12 +73,29 @@ def eidos_synthetic_batch_v1():
         except BatchCancelled as exc:
             from airflow.sdk.exceptions import AirflowFailException
             raise AirflowFailException(str(exc)) from exc
-        return {"run_id": lineage["run_id"], "artifact_sha256": lineage["artifact_sha256"]}
+        return lineage
+
+    @task(retries=3, retry_delay=timedelta(seconds=30))
+    def index_publication_task(lineage: dict[str, str]) -> dict[str, str]:
+        from sqlalchemy import create_engine
+        from eidos.batch.release import validate_release
+        from eidos.batch.sql_lineage import project_publication
+        root = Path(os.environ["EIDOS_BATCH_OUTPUT"])
+        frozen, _ = validate_release(Path(os.environ["EIDOS_BATCH_PAYLOAD"]),
+                                     Path(os.environ["EIDOS_BATCH_MANIFEST"]))
+        engine = create_engine(os.environ["EIDOS_BATCH_LINEAGE_DATABASE_URL"], pool_pre_ping=True)
+        try:
+            projected = project_publication(engine, output_root=root, lineage=lineage, manifest=frozen)
+        finally:
+            engine.dispose()
+        return {"release_id": projected["release_id"], "run_id": projected["run_id"],
+                "attempt": str(projected["attempt"]), "artifact_sha256": projected["artifact_sha256"]}
 
     release = validate_release_task()
     output = transform_task(release)
     checked = quality_task(output, release)
-    publish_task(checked)
+    published = publish_task(checked)
+    index_publication_task(published)
 
 
 eidos_synthetic_batch_v1()
