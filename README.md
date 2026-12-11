@@ -68,13 +68,21 @@ UI acceptance uses a headless browser against the real loopback API and guarded 
 
 ## M7 replay and reset smoke
 
-Run the single guarded M7 path from the repository root after installing the pinned tools above:
+Run the guarded v0.1 compatibility path from the repository root after installing the pinned tools above. This is the default scenario:
 
 ```sh
 uv run --locked python tests/environment/local_runtime_smoke.py
 ```
 
-The smoke first refuses to run if the owned EIDOS test container or volume already exists, so it cannot reset another run's database. It creates the guarded database, verifies the target, migrates a fresh volume, imports the fixed synthetic fixture with a stable request ID, replays it, and checks stored IDs and counts. It builds the UI, starts the authenticated API on `127.0.0.1:8000`, and pauses for the CTO-coordinated headless browser to project the same request, search its exact source identity, request a cell's evidence, and reveal a span. A 0600 temporary bearer-token file is shown by path only and removed by the script. The CTO records browser evidence separately; continuing the script does not count as that evidence. After the browser check, the smoke deletes the selected request while the API is live and verifies snapshot, evidence, and search handles return 404. It then stops the API, runs the guarded reset, and checks that the EIDOS container and volume are gone. The script removes a temporary `.env` only when it created that file from `.env.example`.
+The smoke refuses to run if the owned EIDOS test container or volume already exists, so it cannot reset another run's database. It creates the guarded database, verifies the target, migrates a fresh volume, imports the fixed synthetic fixture with a stable request ID, replays it, and checks stored IDs and counts. It builds the UI, starts the authenticated API on `127.0.0.1:8000`, and pauses for the CTO-coordinated headless browser to project the same request, search its exact source identity, request a cell's evidence, and reveal a span. A 0600 temporary bearer-token file is shown by path only and removed by the script. The CTO records browser evidence separately; continuing the script does not count as that evidence. After the browser check, the smoke deletes the request while the API is live and verifies old snapshot, evidence, search, and status handles return 404. It then stops the API, runs the guarded reset, and checks that the EIDOS container and volume are gone. The script removes a temporary `.env` only when it created that file from `.env.example`.
+
+The explicit v0.2 scenario adds a single M1 active selection (generation 1), stores and replays its PDM/Moonphase projection, then imports one mixed M2 request with a valid item and a missing-`source_time` quarantined item. It checks that the M1 alias remains selected, the invalid item has no eligible evidence or PDM observation, and API status and lineage retain the expected identifiers and versions. At the browser checkpoint, the CTO verifies the live API/UI and exact selected evidence metadata. Deleting the selected M1 request must make its old API handles return 404 and remove its source and derived rows before guarded reset. This smoke does not treat a changed-digest M2 import as the canonical M4 projection and does not cover M8.
+
+Run it explicitly with:
+
+```sh
+uv run --locked python tests/environment/local_runtime_smoke.py --scenario v0.2
+```
 
 ## Tests and cleanup
 
