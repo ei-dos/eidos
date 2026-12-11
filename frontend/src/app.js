@@ -10,6 +10,8 @@ const resetButton = document.querySelector("#reset-button");
 const snapshotLoadForm = document.querySelector("#snapshot-load-form");
 const storedSnapshotIdInput = document.querySelector("#stored-snapshot-id");
 const snapshotLoadButton = document.querySelector("#snapshot-load-button");
+const requestStatusButton = document.querySelector("#request-status-refresh");
+const requestStatusRoot = document.querySelector("#request-status");
 const liveStatus = document.querySelector("#live-status");
 const statusPill = document.querySelector("#snapshot-status");
 const summaryRoot = document.querySelector("#summary");
@@ -30,6 +32,9 @@ let currentController;
 let currentOperation;
 let generation = 0;
 let currentSnapshot;
+let statusController;
+let statusRequestGeneration = 0;
+let currentSelectionGeneration;
 let projectionPending = false;
 let currentGeometryVersion;
 let currentSourceKey;
@@ -50,6 +55,73 @@ function element(tag, className, text) {
 function setStatus(message, kind = "info") {
   liveStatus.textContent = message;
   liveStatus.dataset.kind = kind;
+}
+
+function statusLabel(value, labels) {
+  return Object.hasOwn(labels, value) ? labels[value] : "Unavailable";
+}
+
+function requestStatusMessage(message) {
+  const row = element("div", "request-status-empty");
+  row.append(element("dt", "", "Status"), element("dd", "", message));
+  return row;
+}
+
+function renderRequestStatus(status) {
+  const requestPhases = {
+    received: "Received",
+    completed: "Completed",
+    completed_with_errors: "Completed with errors",
+    quarantined: "Quarantined",
+    cancelled: "Cancelled",
+  };
+  const jobPhases = {
+    not_started: "Not started",
+    not_recorded: "Not recorded",
+    claimed: "Claimed",
+    retryable: "Retryable",
+    completed: "Completed",
+    completed_with_errors: "Completed with errors",
+    quarantined: "Quarantined",
+    cancelled: "Cancelled",
+  };
+  const outcomes = {
+    pending: "Pending",
+    accepted: "Accepted",
+    quarantined: "Quarantined",
+    cancelled: "Cancelled",
+  };
+  const reasons = {
+    parser_quarantine: "Parser quarantine · parser_quarantine",
+    identity_conflict: "Identity conflict · identity_conflict",
+  };
+  const field = (label, value) => {
+    const row = element("div", "request-status-field");
+    row.append(element("dt", "", label), element("dd", "", value));
+    return row;
+  };
+  const selected = status.selected === true ? "Selected" : status.selected === false ? "Not selected" : "Unavailable";
+  const selectionGeneration = Number.isSafeInteger(status.selection_generation)
+    && status.selection_generation >= 0
+    ? status.selection_generation
+    : "Unavailable";
+  requestStatusRoot.replaceChildren(
+    field("Request phase", statusLabel(status.request_phase, requestPhases)),
+    field("Job phase", statusLabel(status.job_phase, jobPhases)),
+    field("Item outcome", statusLabel(status.item_outcome, outcomes)),
+    field("Reason code", status.reason_code == null ? "None" : statusLabel(status.reason_code, reasons)),
+    field("Current selection", selected),
+    field("Selection generation", selectionGeneration),
+  );
+}
+
+function stopRequestStatus({ resetGeneration = false, message } = {}) {
+  statusRequestGeneration += 1;
+  statusController?.abort();
+  statusController = undefined;
+  requestStatusButton.disabled = false;
+  if (resetGeneration) currentSelectionGeneration = undefined;
+  if (message) requestStatusRoot.replaceChildren(requestStatusMessage(message));
 }
 
 function clearGeometry() {
@@ -219,10 +291,12 @@ function evidenceButton(cell, snapshot, request, order, token, requestGeneration
       if (error.status === 401 || error.status === 403) {
         tokenInput.value = "";
         storedSnapshotIdInput.value = "";
+        stopRequestStatus({ resetGeneration: true, message: "Access was not authorized. Enter a valid token and refresh." });
         clearResults({ forgetGeometry: true });
         setStatus("Access was not authorized. Check the bearer token and try again.", "error");
       } else if (error.status === 404) {
         storedSnapshotIdInput.value = "";
+        stopRequestStatus({ resetGeneration: true, message: "The request or current snapshot is unavailable." });
         clearResults({ forgetGeometry: true });
         setStatus("This projection or cell is no longer available. Select the date range again.", "error");
       } else {
@@ -391,10 +465,12 @@ function lineageButton(span, slotId, context) {
       if (error.status === 401 || error.status === 403) {
         tokenInput.value = "";
         storedSnapshotIdInput.value = "";
+        stopRequestStatus({ resetGeneration: true, message: "Access was not authorized. Enter a valid token and refresh." });
         clearResults({ forgetGeometry: true });
         setStatus("Access was not authorized. Check the bearer token and try again.", "error");
       } else if (error.status === 404) {
         storedSnapshotIdInput.value = "";
+        stopRequestStatus({ resetGeneration: true, message: "The request or current snapshot is unavailable." });
         clearResults({ forgetGeometry: true });
         setStatus("This projection or evidence is stale or unavailable. Select the date range again.", "error");
       } else {
@@ -560,6 +636,136 @@ function utcQueryBound(value) {
   return `${normalized}Z`;
 }
 
+function renderVerifiedSnapshot(snapshot, requestId, itemOrder, token, requestGeneration, { syncDates = false } = {}) {
+  currentSnapshot = snapshot;
+  currentSourceKey = `${requestId}\u0000${itemOrder}`;
+  if (syncDates) {
+    timezoneInput.value = snapshot.timezone_name;
+    startInput.value = localDateInZone(snapshot.start_utc, snapshot.timezone_name);
+    const lastIncluded = new Date(new Date(snapshot.end_utc).getTime() - 1);
+    endInput.value = localDateInZone(lastIncluded.toISOString(), snapshot.timezone_name);
+  }
+  rememberSlotCoordinates(snapshot);
+  statusPill.textContent = snapshot.status === "empty" ? "Empty range" : "Snapshot ready";
+  statusPill.className = "pill";
+  renderSummary(snapshot);
+  renderSphere(snapshot.cell_states);
+  renderCells(snapshot.cell_states, snapshot, requestId, itemOrder, token, requestGeneration);
+}
+
+async function refreshRequestStatus(options = {}) {
+  const token = options.token ?? tokenInput.value;
+  const requestId = options.requestId ?? requestInput.value.trim();
+  const itemOrder = options.itemOrder ?? orderInput.value;
+  const requestGeneration = options.requestGeneration ?? generation;
+  const syncDates = options.syncDates === true;
+  const snapshotId = Object.hasOwn(options, "expectedSnapshotId")
+    ? options.expectedSnapshotId
+    : currentSnapshot?.stored_snapshot_id || storedSnapshotIdInput.value.trim();
+  statusController?.abort();
+  const controller = new AbortController();
+  statusController = controller;
+  const statusGeneration = ++statusRequestGeneration;
+  const isCurrent = () => statusGeneration === statusRequestGeneration && requestGeneration === generation;
+  requestStatusButton.disabled = true;
+
+  if (!token || !requestId || !/^\d+$/.test(String(itemOrder)) || !Number.isSafeInteger(Number(itemOrder))) {
+    requestStatusRoot.replaceChildren(requestStatusMessage("Enter a bearer token, request ID, and valid item order to refresh status."));
+    setStatus("Enter a bearer token, request ID, and valid item order before refreshing status.", "error");
+    requestStatusButton.disabled = false;
+    if (statusController === controller) statusController = undefined;
+    return false;
+  }
+
+  setStatus(options.loadingMessage || "Refreshing request status…");
+  try {
+    const statusUrl = `/v1/requests/${encodeURIComponent(requestId)}/items/${encodeURIComponent(itemOrder)}/status`;
+    const statusResponse = await fetch(statusUrl, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+    if (!statusResponse.ok) throw Object.assign(new Error("request status"), { status: statusResponse.status });
+    const requestStatus = await statusResponse.json();
+    if (!isCurrent()) return false;
+    if (requestStatus.request_id !== requestId || requestStatus.item_order !== Number(itemOrder)) {
+      throw Object.assign(new Error("request identity mismatch"), { status: 404 });
+    }
+    renderRequestStatus(requestStatus);
+
+    const nextSelectionGeneration = requestStatus.selection_generation;
+    if (requestStatus.selected !== true) {
+      currentSelectionGeneration = Number.isSafeInteger(nextSelectionGeneration) ? nextSelectionGeneration : null;
+      storedSnapshotIdInput.value = "";
+      clearResults({ forgetGeometry: true });
+      setStatus("This request item is not selected. No current snapshot is shown.", "info");
+      return false;
+    }
+    if (!Number.isSafeInteger(nextSelectionGeneration) || nextSelectionGeneration < 0) {
+      throw Object.assign(new Error("invalid selection state"), { status: 502 });
+    }
+    if (currentSelectionGeneration !== undefined && currentSelectionGeneration !== nextSelectionGeneration) {
+      currentSelectionGeneration = nextSelectionGeneration;
+      storedSnapshotIdInput.value = "";
+      clearResults({ forgetGeometry: true });
+      setStatus("The active selection changed. Load or project the current snapshot again.", "info");
+      return false;
+    }
+    currentSelectionGeneration = nextSelectionGeneration;
+
+    if (!snapshotId) {
+      setStatus(options.successMessage || "Request status refreshed. Project dates or load a saved snapshot to show cells.", "success");
+      return true;
+    }
+
+    const query = new URLSearchParams({ request_id: requestId, item_order: String(itemOrder) });
+    const snapshotResponse = await fetch(`/v1/snapshots/${encodeURIComponent(snapshotId)}?${query}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+    if (!snapshotResponse.ok) throw Object.assign(new Error("current snapshot revalidation"), { status: snapshotResponse.status });
+    const snapshotResult = await snapshotResponse.json();
+    if (!isCurrent()) return false;
+    if (snapshotResult.stored_snapshot_id !== snapshotId) {
+      throw Object.assign(new Error("snapshot identity mismatch"), { status: 404 });
+    }
+    const snapshot = { ...snapshotResult, stored_snapshot_id: snapshotId };
+    renderVerifiedSnapshot(snapshot, requestId, String(itemOrder), token, requestGeneration, { syncDates });
+    setStatus(options.successMessage || "Request status refreshed; the current snapshot was revalidated.", "success");
+    return true;
+  } catch (error) {
+    if (error.name === "AbortError" || !isCurrent()) return false;
+    storedSnapshotIdInput.value = "";
+    clearResults({ forgetGeometry: true });
+    if (error.status === 401 || error.status === 403) {
+      tokenInput.value = "";
+      currentSelectionGeneration = undefined;
+      requestStatusRoot.replaceChildren(requestStatusMessage("Access was not authorized. Enter a valid token and refresh."));
+      setStatus("Access was not authorized. Check the bearer token and try again.", "error");
+    } else if (error.status === 404) {
+      currentSelectionGeneration = undefined;
+      requestStatusRoot.replaceChildren(requestStatusMessage("The request item or current snapshot is unavailable."));
+      setStatus("The request item or current snapshot is unavailable. Refresh status or load a current snapshot.", "error");
+    } else {
+      requestStatusRoot.replaceChildren(requestStatusMessage("Request status could not be verified. Try Refresh again."));
+      setStatus("The request status or current snapshot could not be verified. Try again or check with the service owner.", "error");
+    }
+    return false;
+  } finally {
+    if (statusGeneration === statusRequestGeneration) requestStatusButton.disabled = false;
+    if (statusController === controller) statusController = undefined;
+  }
+}
+
+requestStatusButton.addEventListener("click", () => {
+  void refreshRequestStatus();
+});
+
 evidenceSearchForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   currentController?.abort();
@@ -622,10 +828,12 @@ evidenceSearchForm.addEventListener("submit", async (event) => {
     if (error.status === 401 || error.status === 403) {
       tokenInput.value = "";
       storedSnapshotIdInput.value = "";
+      stopRequestStatus({ resetGeneration: true, message: "Access was not authorized. Enter a valid token and refresh." });
       clearResults({ forgetGeometry: true });
       setStatus("Access was not authorized. Check the bearer token and try again.", "error");
     } else if (error.status === 404) {
       storedSnapshotIdInput.value = "";
+      stopRequestStatus({ resetGeneration: true, message: "The request or current snapshot is unavailable." });
       clearResults({ forgetGeometry: true });
       setStatus("The selected request or source is no longer available.", "error");
     } else if (error.status === 422) {
@@ -682,11 +890,13 @@ snapshotLoadForm.addEventListener("submit", async (event) => {
   projectButton.disabled = false;
   resetButton.disabled = true;
   snapshotLoadButton.disabled = true;
+  requestStatusButton.disabled = true;
   clearResults({ forgetGeometry: true });
   if (!storedSnapshotId || !token || !requestId || !/^\d+$/.test(itemOrder) || !Number.isSafeInteger(Number(itemOrder))) {
     setStatus("Enter a stored snapshot ID, bearer token, selected request, and valid item order.", "error");
     snapshotLoadButton.disabled = false;
     resetButton.disabled = false;
+    requestStatusButton.disabled = false;
     if (currentController === controller) {
       currentController = undefined;
       currentOperation = undefined;
@@ -696,52 +906,20 @@ snapshotLoadForm.addEventListener("submit", async (event) => {
 
   setStatus("Checking the saved snapshot for the selected current request and item…");
   try {
-    const query = new URLSearchParams({ request_id: requestId, item_order: itemOrder });
-    const url = `/v1/snapshots/${encodeURIComponent(storedSnapshotId)}?${query}`;
-    const response = await fetch(url, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-      cache: "no-store",
-      credentials: "same-origin",
-      signal: controller.signal,
+    await refreshRequestStatus({
+      token,
+      requestId,
+      itemOrder,
+      requestGeneration,
+      expectedSnapshotId: storedSnapshotId,
+      syncDates: true,
+      loadingMessage: "Checking request status and saved snapshot…",
+      successMessage: "Saved snapshot verified against the current selection.",
     });
-    if (!response.ok) throw Object.assign(new Error("snapshot load"), { status: response.status });
-    const result = await response.json();
-    if (requestGeneration !== generation) return;
-    if (result.stored_snapshot_id !== storedSnapshotId) {
-      throw Object.assign(new Error("snapshot identity mismatch"), { status: 404 });
-    }
-
-    const snapshot = { ...result, stored_snapshot_id: storedSnapshotId };
-    currentSnapshot = snapshot;
-    currentSourceKey = `${requestId}\u0000${itemOrder}`;
-    timezoneInput.value = snapshot.timezone_name;
-    startInput.value = localDateInZone(snapshot.start_utc, snapshot.timezone_name);
-    const lastIncluded = new Date(new Date(snapshot.end_utc).getTime() - 1);
-    endInput.value = localDateInZone(lastIncluded.toISOString(), snapshot.timezone_name);
-    rememberSlotCoordinates(snapshot);
-    statusPill.textContent = snapshot.status === "empty" ? "Empty range" : "Saved snapshot ready";
-    statusPill.className = "pill";
-    renderSummary(snapshot);
-    renderSphere(snapshot.cell_states);
-    renderCells(snapshot.cell_states, snapshot, requestId, itemOrder, token, requestGeneration);
-    setStatus("Saved snapshot verified for the selected current request and item.", "success");
   } catch (error) {
-    if (error.name === "AbortError" || requestGeneration !== generation) return;
-    if (error.status === 401 || error.status === 403) {
-      tokenInput.value = "";
-      storedSnapshotIdInput.value = "";
+    if (error.name !== "AbortError" && requestGeneration === generation) {
       clearResults({ forgetGeometry: true });
-      setStatus("Access was not authorized. Check the bearer token and try again.", "error");
-    } else if (error.status === 404) {
-      storedSnapshotIdInput.value = "";
-      clearResults({ forgetGeometry: true });
-      setStatus("The saved snapshot is stale or unavailable for this request and item.", "error");
-    } else {
-      clearResults({ forgetGeometry: true });
-      setStatus(error.status
-        ? `Snapshot load failed (HTTP ${error.status}). Check the service and try again.`
-        : "The API could not be reached. Confirm that the local EIDOS service is running.", "error");
+      setStatus("The request status or current snapshot could not be verified. Try again.", "error");
     }
   } finally {
     if (requestGeneration === generation) {
@@ -758,6 +936,7 @@ snapshotLoadForm.addEventListener("submit", async (event) => {
 snapshotLoadForm.addEventListener("input", () => {
   const hadSnapshot = Boolean(currentSnapshot);
   generation += 1;
+  stopRequestStatus();
   currentController?.abort();
   currentController = undefined;
   currentOperation = undefined;
@@ -797,6 +976,7 @@ form.addEventListener("submit", async (event) => {
   currentSourceKey = sourceKey;
   projectButton.disabled = true;
   resetButton.disabled = true;
+  requestStatusButton.disabled = true;
   projectionPending = true;
   setStatus("Projecting the selected dates from stored data…");
   try {
@@ -817,24 +997,34 @@ form.addEventListener("submit", async (event) => {
     if (!response.ok) throw Object.assign(new Error("projection"), { status: response.status });
     const result = await response.json();
     if (requestGeneration !== generation) return;
-    const snapshot = { ...result.summary, stored_snapshot_id: result.stored_snapshot_id };
-    rememberSlotCoordinates(snapshot);
-    currentSnapshot = snapshot;
-    statusPill.textContent = snapshot.status === "empty" ? "Empty range" : "Projection ready";
-    statusPill.className = "pill";
-    renderSummary(snapshot);
-    renderSphere(snapshot.cell_states);
-    renderCells(snapshot.cell_states, snapshot, requestId, itemOrder, token, requestGeneration);
-    setStatus("Date range projected. Exact source text has not been requested.", "success");
+    await refreshRequestStatus({
+      token,
+      requestId,
+      itemOrder,
+      requestGeneration,
+      expectedSnapshotId: result.stored_snapshot_id,
+      successMessage: "Date range projected and current selection verified.",
+    });
   } catch (error) {
     if (error.name === "AbortError" || requestGeneration !== generation) return;
-    if (error.status === 404) clearResults({ forgetGeometry: true });
+    if (error.status === 401 || error.status === 403) {
+      tokenInput.value = "";
+      storedSnapshotIdInput.value = "";
+      currentSelectionGeneration = undefined;
+      stopRequestStatus({ resetGeneration: true, message: "Access was not authorized. Enter a valid token and refresh." });
+      clearResults({ forgetGeometry: true });
+    } else if (error.status === 404) {
+      storedSnapshotIdInput.value = "";
+      stopRequestStatus({ resetGeneration: true, message: "The request or source is unavailable." });
+      clearResults({ forgetGeometry: true });
+    }
     setStatus(friendlyError(error.status), "error");
   } finally {
     if (requestGeneration === generation) {
       projectionPending = false;
       projectButton.disabled = false;
       resetButton.disabled = false;
+      requestStatusButton.disabled = false;
     }
     if (currentController === controller) {
       currentController = undefined;
@@ -845,6 +1035,7 @@ form.addEventListener("submit", async (event) => {
 
 form.addEventListener("reset", () => {
   generation += 1;
+  stopRequestStatus({ resetGeneration: true, message: "Refresh request status to check this request and item." });
   currentController?.abort();
   currentController = undefined;
   currentOperation = undefined;
@@ -865,6 +1056,12 @@ form.addEventListener("input", (event) => {
   const hadResults = Boolean(currentSnapshot) || projectionPending;
   const hadSearchResults = evidenceRoot.childElementCount > 0 || Boolean(searchController);
   generation += 1;
+  stopRequestStatus({
+    resetGeneration: event.target === tokenInput || event.target === requestInput || event.target === orderInput,
+    message: event.target === tokenInput || event.target === requestInput || event.target === orderInput
+      ? "Refresh request status to check this request and item."
+      : undefined,
+  });
   currentController?.abort();
   currentController = undefined;
   currentOperation = undefined;

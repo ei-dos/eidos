@@ -71,6 +71,14 @@
             <button class="button button-secondary" id="snapshot-load-button" type="submit">Load current snapshot</button>
           </form>
         </section>
+        <section class="request-status-controls" aria-labelledby="request-status-heading">
+          <h3 id="request-status-heading">Request status</h3>
+          <p class="support-note">Refresh on demand to check processing and the current selection. Status also refreshes after projection or snapshot load.</p>
+          <button class="button button-secondary" id="request-status-refresh" type="button">Refresh request status</button>
+          <dl class="request-status" id="request-status" aria-live="polite" aria-atomic="true">
+            <div class="request-status-empty"><dt>Status</dt><dd>Refresh status to check this request and item.</dd></div>
+          </dl>
+        </section>
         <section class="search-controls" aria-labelledby="evidence-search-heading">
           <h3 id="evidence-search-heading">Fixed evidence search</h3>
           <p class="support-note">Uses the request ID and item order above. Set both UTC bounds to filter by time, or leave both empty.</p>
