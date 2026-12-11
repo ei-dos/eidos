@@ -135,6 +135,31 @@ _SNAPSHOT_PROJECTION_GEOMETRY = {
 }
 
 
+def _lock_snapshot_request_aliases(connection: Any, tenant_id: str, stored_snapshot_id: str,
+                                   request_id: str, item_order: int) -> tuple[list[Any], UUID] | None:
+    """Validate the requested alias and lock source identities before active aliases."""
+    refs = connection.execute(text(
+        "SELECT request_id,item_order,import_id FROM eidos_moonphase_selection_refs "
+        "WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY request_id,item_order"
+    ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().all()
+    ref_keys = {(row["request_id"], row["item_order"]) for row in refs}
+    if not refs or (request_id, item_order) not in ref_keys:
+        return None
+    request_ids = sorted({row["request_id"] for row in refs})
+    identities = connection.execute(text(
+        "SELECT source_id,source_revision FROM eidos_import_request_items "
+        "WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
+    ), {"tenant": tenant_id, "requests": request_ids}).mappings().all()
+    _lock_identities(connection, [(tenant_id, row["source_id"], row["source_revision"]) for row in identities])
+    if not _lock_active_snapshot_aliases(connection, tenant_id, [
+        (row["request_id"], row["item_order"], row["import_id"]) for row in refs
+    ]):
+        return None
+    selected_import_id = next(row["import_id"] for row in refs
+                              if (row["request_id"], row["item_order"]) == (request_id, item_order))
+    return refs, selected_import_id
+
+
 def _snapshot_slots(snapshot: Any) -> Mapping[str, tuple[float, float, float]] | None:
     """Return fixed geometry slots only for a recognized map/crosswalk pair."""
     pair = (snapshot["map_version"], snapshot["crosswalk_version"])
@@ -1709,33 +1734,13 @@ class PostgresRepository:
 
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
-            refs = connection.execute(text(
-                "SELECT request_id,item_order,import_id FROM eidos_moonphase_selection_refs "
-                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY request_id,item_order"
-            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().all()
-            ref_keys = {(row["request_id"], row["item_order"]) for row in refs}
-            selected_key = (request_id, item_order)
-            if not refs or selected_key not in ref_keys:
+            preflight = _lock_snapshot_request_aliases(
+                connection, tenant_id, stored_snapshot_id, request_id, item_order
+            )
+            if preflight is None:
                 return None
-
-            request_ids = sorted({row["request_id"] for row in refs})
-            identities = connection.execute(text(
-                "SELECT source_id,source_revision FROM eidos_import_request_items "
-                "WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
-            ), {"tenant": tenant_id, "requests": request_ids}).mappings().all()
-            _lock_identities(connection, [
-                (tenant_id, row["source_id"], row["source_revision"]) for row in identities
-            ])
-
-            if not _lock_active_snapshot_aliases(connection, tenant_id, [
-                (ref["request_id"], ref["item_order"], ref["import_id"]) for ref in refs
-            ]):
-                return None
+            refs, selected_import_id = preflight
             active_import_ids = [ref["import_id"] for ref in refs]
-            selected_import_id = next((ref["import_id"] for ref in refs
-                                       if (ref["request_id"], ref["item_order"]) == selected_key), None)
-            if selected_import_id is None:
-                return None
 
             snapshot = connection.execute(text(
                 "SELECT map_version,crosswalk_version,geometry_version,active_selection_generation "
@@ -1887,27 +1892,12 @@ class PostgresRepository:
 
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
-            refs = connection.execute(text(
-                "SELECT request_id,item_order,import_id FROM eidos_moonphase_selection_refs "
-                "WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY request_id,item_order"
-            ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().all()
-            ref_keys = {(row["request_id"], row["item_order"]) for row in refs}
-            if not refs or (request_id, item_order) not in ref_keys:
+            preflight = _lock_snapshot_request_aliases(
+                connection, tenant_id, stored_snapshot_id, request_id, item_order
+            )
+            if preflight is None:
                 return None
-
-            request_ids = sorted({row["request_id"] for row in refs})
-            identities = connection.execute(text(
-                "SELECT source_id,source_revision FROM eidos_import_request_items "
-                "WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
-            ), {"tenant": tenant_id, "requests": request_ids}).mappings().all()
-            _lock_identities(connection, [
-                (tenant_id, row["source_id"], row["source_revision"]) for row in identities
-            ])
-            locked_aliases = [
-                (row["request_id"], row["item_order"], row["import_id"]) for row in refs
-            ]
-            if not _lock_active_snapshot_aliases(connection, tenant_id, locked_aliases):
-                return None
+            refs, selected_import_id = preflight
 
             snapshot = connection.execute(text(
                 "SELECT stored_snapshot_id,content_snapshot_id,active_selection_generation,"
@@ -1924,14 +1914,6 @@ class PostgresRepository:
             geometry_slots = _snapshot_slots(snapshot)
             if geometry_slots is None or slot_id not in geometry_slots:
                 return None
-            selected_import_id = next(
-                (row["import_id"] for row in refs
-                 if (row["request_id"], row["item_order"]) == (request_id, item_order)),
-                None,
-            )
-            if selected_import_id is None:
-                return None
-
             rows = connection.execute(text(
                 "SELECT req.request_id,req.status AS request_status,item.item_order,item.import_id AS item_import_id,"
                 "item.import_intent AS item_intent,item.source_id AS item_source_id,"
