@@ -6,7 +6,7 @@ environment. For example:
 
 ```sh
 python3.14 -m venv .venv-airflow
-.venv-airflow/bin/pip install 'apache-airflow==3.2.1' --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.2.1/constraints-3.14.txt
+.venv-airflow/bin/pip install -r airflow/requirements.txt --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.2.1/constraints-3.14.txt
 ```
 
 Do not install EIDOS runtime dependencies into this environment; expose `src`
@@ -17,7 +17,8 @@ The approved frozen synthetic input and manifest are
 `tests/fixtures/batch_release.json` and
 `tests/fixtures/batch_release.manifest.json`. Set `EIDOS_BATCH_PAYLOAD`,
 `EIDOS_BATCH_MANIFEST`, `EIDOS_BATCH_OUTPUT`, `EIDOS_BATCH_CODE_VERSION`,
-`EIDOS_BATCH_SCHEMA_VERSION`, and `EIDOS_BATCH_CONFIG_SHA256`. Airflow supplies
+`EIDOS_BATCH_SCHEMA_VERSION`, `EIDOS_BATCH_CONFIG_SHA256`, and the guarded
+`EIDOS_BATCH_LINEAGE_DATABASE_URL` for the derived SQL index. Airflow supplies
 the run ID, task try number, and logical date from its execution context. For a
 scheduler-managed run, start the Airflow API server, DAG processor, and scheduler.
 Only local synthetic fixtures with a `local_synthetic` rights basis are accepted.

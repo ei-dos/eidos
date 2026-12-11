@@ -1,2 +1,3 @@
 # Separate Airflow environment; does not alter the runtime dependency set.
 apache-airflow==3.2.1
+psycopg[binary]==3.3.10
