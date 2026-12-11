@@ -2415,9 +2415,23 @@ class PostgresRepository:
 
     @staticmethod
     def _insert_evidence(connection: Any, tenant_id: str, import_id: UUID, conversation: IngestedConversation) -> None:
+        messages_by_id: dict[str, Any] = {}
+        parts_by_key: dict[tuple[str, str], Any] = {}
+        for candidate in conversation.messages:
+            if candidate.source_message_id in messages_by_id:
+                continue
+            messages_by_id[candidate.source_message_id] = candidate
+            for candidate_part in candidate.content_parts:
+                parts_by_key.setdefault(
+                    (candidate.source_message_id, candidate_part["content_part_id"]), candidate_part
+                )
         for span in conversation.evidence_spans:
-            message = next(m for m in conversation.messages if m.source_message_id == span.source_message_id)
-            part = next(p for p in message.content_parts if p["content_part_id"] == span.content_part_id)
+            message = messages_by_id.get(span.source_message_id)
+            if message is None:
+                raise StopIteration
+            part = parts_by_key.get((span.source_message_id, span.content_part_id))
+            if part is None:
+                raise StopIteration
             exact = part.get("text", "")[span.start : span.end]
             if exact != span.text or sha256(exact.encode("utf-8")).hexdigest() != span.sha256_utf8:
                 raise ValueError(f"evidence span failed storage validation: {span.evidence_id}")

@@ -167,6 +167,22 @@ def test_batched_message_parts_replay_and_transaction_rollback(repo, engine, mon
             {"tenant": failing_tenant}).scalar_one() == 0
 
 
+def test_evidence_lookup_preserves_first_duplicate_message_behavior() -> None:
+    conversation = parse_document(_payload())
+    span = conversation.evidence_spans[0]
+    original = next(message for message in conversation.messages
+                    if message.source_message_id == span.source_message_id)
+    first = replace(original, content_parts=())
+    duplicate = replace(original, order=len(conversation.messages))
+    malformed = replace(
+        conversation,
+        messages=(first, *conversation.messages[1:], duplicate),
+        evidence_spans=(span,),
+    )
+    with pytest.raises(StopIteration):
+        PostgresRepository._insert_evidence(None, "tenant", uuid4(), malformed)
+
+
 def test_same_source_identity_and_digest_replays_once(repo) -> None:
     tenant = _tenant()
     parsed = parse_document(_payload())
