@@ -29,6 +29,41 @@ const searchEndInput = document.querySelector("#search-end-utc");
 const searchButton = document.querySelector("#search-button");
 const batchRefreshButton = document.querySelector("#batch-refresh");
 const batchStatusRoot = document.querySelector("#batch-status");
+const axisNav = document.querySelector("#axis-nav");
+const axes = [
+  ["interest_topics", "Interest topics"], ["inquiry_depth", "Inquiry depth"],
+  ["preferences", "Preferences"], ["aesthetics_expression", "Aesthetics & expression"],
+  ["core_values", "Core values"], ["decision_criteria", "Decision criteria"],
+  ["goals_aspirations", "Goals & aspirations"], ["motivation_drivers", "Motivation"],
+  ["thinking_style", "Thinking style"], ["emotional_responses", "Emotional responses"],
+  ["behavior_patterns", "Behavior patterns"], ["relationship_style", "Relationships"],
+];
+let selectedAxis;
+for (const [id, label] of axes) {
+  const button = element("button", "axis-button", label);
+  button.type = "button";
+  button.dataset.axisId = id;
+  button.setAttribute("aria-pressed", "false");
+  button.addEventListener("click", () => {
+    selectedAxis = id;
+    for (const item of axisNav.querySelectorAll("button")) item.setAttribute("aria-pressed", String(item === button));
+    if (currentOperation === "cell-evidence") {
+      currentController?.abort();
+      currentController = undefined;
+      currentOperation = undefined;
+    }
+    clearEvidenceSearch();
+    clearLineage();
+    setStatus(`${label} selected. Request evidence for a cell to reveal it.`);
+    if (!currentSnapshot) {
+      renderSphere([], `${label}: Unknown until projected.`);
+      cellsRoot.replaceChildren(element("p", "empty-state", `${label}: Unknown until projected.`));
+      return;
+    }
+    renderAxisCells(currentSnapshot, requestInput.value, orderInput.value, tokenInput.value, generation);
+  });
+  axisNav.append(button);
+}
 
 let currentController;
 let currentOperation;
@@ -271,6 +306,7 @@ function renderSphere(activeCells, message) {
   sphereSlotsRoot.replaceChildren();
   const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
   for (const [slotId, coordinates] of knownSlots) {
+    if (selectedAxis && !slotId.startsWith(`pdm:slot:fixture:${selectedAxis}:`)) continue;
     const active = activeById.get(slotId);
     const { cx, cy } = spherePosition(coordinates);
     const marker = svgElement("circle", {
@@ -537,7 +573,10 @@ function lineageButton(span, slotId, context) {
 function renderCells(cells, snapshot, request, order, token, requestGeneration) {
   cellsRoot.replaceChildren();
   const activeCells = Array.isArray(cells) ? cells : [];
-  if (activeCells.length === 0) cellsRoot.append(element("p", "empty-state", "This date range has no active cells."));
+  if (activeCells.length === 0) {
+    const label = axes.find(([id]) => id === selectedAxis)?.[1];
+    cellsRoot.append(element("p", "empty-state", label ? `${label}: Unobserved in selected period.` : "This date range has no active cells."));
+  }
   for (const cell of activeCells) {
     const card = element("article", "cell-card");
     const heading = element("div", "cell-top");
@@ -562,6 +601,7 @@ function renderCells(cells, snapshot, request, order, token, requestGeneration) 
   }
   const activeIds = new Set(activeCells.map((cell) => cell.slot_id));
   for (const [slotId, coordinates] of knownSlots) {
+    if (selectedAxis && !slotId.startsWith(`pdm:slot:fixture:${selectedAxis}:`)) continue;
     if (activeIds.has(slotId)) continue;
     const card = element("article", "cell-card cell-card-inactive");
     card.append(
@@ -571,6 +611,18 @@ function renderCells(cells, snapshot, request, order, token, requestGeneration) 
     );
     cellsRoot.append(card);
   }
+}
+
+function renderAxisCells(snapshot, requestId, itemOrder, token, requestGeneration) {
+  const axisCells = selectedAxis
+    ? snapshot.cell_states.filter((cell) => cell.slot_id.startsWith(`pdm:slot:fixture:${selectedAxis}:`))
+    : snapshot.cell_states;
+  const label = axes.find(([id]) => id === selectedAxis)?.[1];
+  const message = label
+    ? (axisCells.length ? `${label}: ${axisCells.length} active cell${axisCells.length === 1 ? "" : "s"}.` : `${label}: Unobserved in selected period.`)
+    : undefined;
+  renderSphere(axisCells, message);
+  renderCells(axisCells, snapshot, requestId, itemOrder, token, requestGeneration);
 }
 
 function renderEvidence(result, slotId, context) {
@@ -696,8 +748,7 @@ function renderVerifiedSnapshot(snapshot, requestId, itemOrder, token, requestGe
   statusPill.textContent = snapshot.status === "empty" ? "Empty range" : "Snapshot ready";
   statusPill.className = "pill";
   renderSummary(snapshot);
-  renderSphere(snapshot.cell_states);
-  renderCells(snapshot.cell_states, snapshot, requestId, itemOrder, token, requestGeneration);
+  renderAxisCells(snapshot, requestId, itemOrder, token, requestGeneration);
 }
 
 async function refreshRequestStatus(options = {}) {

@@ -170,6 +170,8 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
 .top-nav { display:flex; gap:24px; padding:14px 0; border-bottom:1px solid var(--line); }
 .top-nav a { color:var(--ink); font-weight:700; }
 .axis-nav { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0 0 18px; }
-.axis-nav a { padding:10px; border:1px solid var(--line); border-radius:10px; color:var(--ink); background:var(--surface-soft); text-align:center; font-weight:650; }
+.axis-button { min-height:44px; padding:10px; border:1px solid var(--line); border-radius:10px; color:var(--ink); background:var(--surface-soft); text-align:center; font-weight:650; cursor:pointer; }
+.axis-button[aria-pressed="true"] { border-color:var(--accent); background:#292643; box-shadow:inset 0 0 0 1px var(--accent); }
+.axis-button:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 .mobile-nav { display:none; }
 @media(max-width:780px) { .axis-nav { grid-template-columns:repeat(3,minmax(0,1fr)); } .mobile-nav { position:sticky; z-index:5; bottom:0; display:flex; justify-content:space-around; padding:10px; border-top:1px solid var(--line); background:#111a2df2; } .mobile-nav a { color:var(--ink); padding:7px; font-weight:700; } body { padding-bottom:56px; } }
