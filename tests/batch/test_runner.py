@@ -17,7 +17,8 @@ def _release(tmp_path: Path) -> tuple[Path, Path]:
     manifest = tmp_path / "release.json"
     freeze_release(payload, manifest, release_id="rel-1", source_id="synthetic:test",
                    revision="r1", kind="synthetic_fixture", rights_basis="local_synthetic",
-                   rights_reference="fixture-license-v1", frozen_at="2026-12-11T00:00:00Z")
+                   rights_reference="PM01 E45 approval; self-authored synthetic unit fixture",
+                   frozen_at="2026-12-11T00:00:00Z")
     return payload, manifest
 
 
@@ -26,7 +27,8 @@ def test_release_freezes_exact_bytes_and_is_create_only(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError):
         freeze_release(payload, manifest, release_id="rel-1", source_id="synthetic:test",
                        revision="r1", kind="synthetic_fixture", rights_basis="local_synthetic",
-                       rights_reference="fixture-license-v1", frozen_at="2026-12-11T00:00:00Z")
+                       rights_reference="PM01 E45 approval; self-authored synthetic unit fixture",
+                       frozen_at="2026-12-11T00:00:00Z")
     payload.write_text(payload.read_text() + " ")
     with pytest.raises(ReleaseError, match="differs"):
         run_batch(payload_path=payload, manifest_path=manifest, output_root=tmp_path / "out",
@@ -35,7 +37,7 @@ def test_release_freezes_exact_bytes_and_is_create_only(tmp_path: Path) -> None:
     assert not (tmp_path / "out/current.json").exists()
 
 
-def test_retry_and_backfill_same_intent_reuse_artifact_and_preserve_last_success(tmp_path: Path) -> None:
+def test_same_intent_publish_replay_reuses_artifact_and_preserves_last_success(tmp_path: Path) -> None:
     payload, manifest = _release(tmp_path)
     root = tmp_path / "out"
     first = run_batch(payload_path=payload, manifest_path=manifest, output_root=root,
@@ -87,4 +89,3 @@ def test_older_logical_date_backfill_does_not_promote_current(tmp_path: Path) ->
                   schema_version="v1", config_sha256="cfg")
     assert (root / "current.json").read_bytes() == current
     assert len(list((root / "batches").glob("*.json"))) == 2
-
