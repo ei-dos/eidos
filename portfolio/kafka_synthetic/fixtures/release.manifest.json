@@ -1,0 +1,9 @@
+{
+  "author": "EIDOS",
+  "event_count": 3,
+  "fixture": "release.jsonl",
+  "rights_basis": "Self-authored invented fixture; no third-party or personal content; local demonstration only.",
+  "release_id": "eidos-synthetic-release-01",
+  "sha256": "71a89b2cebc472bd0517ac0818f7af9a91212f84b5246531ada647ab2f841396",
+  "size_bytes": 1147
+}
