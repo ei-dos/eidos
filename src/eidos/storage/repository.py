@@ -2381,16 +2381,11 @@ class PostgresRepository:
 
     @staticmethod
     def _insert_messages(connection: Any, tenant_id: str, import_id: UUID, conversation: IngestedConversation) -> None:
+        message_rows = []
+        part_rows = []
         for message in conversation.messages:
             known = message.source_time_utc is not None
-            connection.execute(
-                text(
-                    "INSERT INTO eidos_messages (tenant_id, import_id, conversation_id, source_message_id, message_order, "
-                    "role, locator, source_time_original, source_time_zone, source_time_utc, source_time_state) "
-                    "VALUES (:tenant_id, :import_id, :conversation_id, :source_message_id, :message_order, :role, :locator, "
-                    ":source_time_original, :source_time_zone, :source_time_utc, :source_time_state)"
-                ),
-                {
+            message_rows.append({
                     "tenant_id": tenant_id,
                     "import_id": import_id,
                     "conversation_id": conversation.conversation_id,
@@ -2402,25 +2397,33 @@ class PostgresRepository:
                     "source_time_zone": message.source_time_zone,
                     "source_time_utc": _parse_utc(message.source_time_utc),
                     "source_time_state": "known" if known else "unknown",
-                },
-            )
+                })
             for part_order, part in enumerate(message.content_parts):
-                connection.execute(
+                part_rows.append({
+                    "tenant_id": tenant_id,
+                    "import_id": import_id,
+                    "source_message_id": message.source_message_id,
+                    "content_part_id": part["content_part_id"],
+                    "part_order": part_order,
+                    "part_type": part["type"],
+                    "text_content": part.get("text", ""),
+                    "part_data": dict(part),
+                })
+        if message_rows:
+            connection.execute(text(
+                    "INSERT INTO eidos_messages (tenant_id, import_id, conversation_id, source_message_id, message_order, "
+                    "role, locator, source_time_original, source_time_zone, source_time_utc, source_time_state) "
+                    "VALUES (:tenant_id, :import_id, :conversation_id, :source_message_id, :message_order, :role, :locator, "
+                    ":source_time_original, :source_time_zone, :source_time_utc, :source_time_state)"
+                ), message_rows)
+        if part_rows:
+            connection.execute(
                     text(
                         "INSERT INTO eidos_content_parts (tenant_id, import_id, source_message_id, content_part_id, "
                         "part_order, part_type, text_content, part_data) VALUES (:tenant_id, :import_id, :source_message_id, "
                         ":content_part_id, :part_order, :part_type, :text_content, :part_data)"
                     ).bindparams(bindparam("part_data", type_=JSON)),
-                    {
-                        "tenant_id": tenant_id,
-                        "import_id": import_id,
-                        "source_message_id": message.source_message_id,
-                        "content_part_id": part["content_part_id"],
-                        "part_order": part_order,
-                        "part_type": part["type"],
-                        "text_content": part.get("text", ""),
-                        "part_data": dict(part),
-                    },
+                    part_rows,
                 )
 
     @staticmethod

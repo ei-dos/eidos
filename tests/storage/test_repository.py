@@ -132,6 +132,41 @@ def test_roundtrip_preserves_lineage_parts_evidence_roles_and_unknown_time(repo)
     assert stored["evidence"][0]["text_sha256"]
 
 
+def test_batched_message_parts_replay_and_transaction_rollback(repo, engine, monkeypatch) -> None:
+    tenant = _tenant()
+    parsed = parse_document(_payload())
+    first = repo.import_conversation(tenant, parsed)
+    replay = repo.import_conversation(tenant, parse_document(_payload()))
+    assert replay.import_id == first.import_id and replay.replayed
+    stored = repo.get_import(tenant, first.import_id)
+    assert len(stored["messages"]) == len(parsed.messages)
+    assert [row["source_message_id"] for row in stored["messages"]] == [
+        message.source_message_id for message in parsed.messages
+    ]
+    assert sum(len(message.content_parts) for message in parsed.messages) == sum(
+        1 for message in stored["messages"] if message["content_part_id"]
+    )
+
+    failing_tenant = _tenant()
+    def fail_after_batched_inserts(*args, **kwargs):
+        raise RuntimeError("injected evidence failure")
+    monkeypatch.setattr(PostgresRepository, "_insert_evidence", staticmethod(fail_after_batched_inserts))
+    with pytest.raises(RuntimeError, match="injected evidence failure"):
+        repo.import_conversation(failing_tenant, parse_document(_payload()))
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"),
+                           {"tenant": failing_tenant})
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_imports WHERE tenant_id=:tenant"),
+            {"tenant": failing_tenant}).scalar_one() == 0
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_messages WHERE tenant_id=:tenant"),
+            {"tenant": failing_tenant}).scalar_one() == 0
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_content_parts WHERE tenant_id=:tenant"),
+            {"tenant": failing_tenant}).scalar_one() == 0
+
+
 def test_same_source_identity_and_digest_replays_once(repo) -> None:
     tenant = _tenant()
     parsed = parse_document(_payload())
