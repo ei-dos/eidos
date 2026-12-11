@@ -30,7 +30,11 @@ h2 { margin: 0; font-size: 1.25rem; letter-spacing: -.02em; }
 h3 { margin-bottom: 4px; font-size: 1rem; }
 .intro { max-width: 62ch; margin-bottom: 0; color: var(--muted); }
 .layout { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
-.access-panel { grid-row: 1; }
+.access-panel { grid-row: 2; }
+.results-panel { grid-row: 1; }
+.access-panel summary { cursor:pointer; list-style:none; margin:-8px; padding:4px; }
+.access-panel summary::-webkit-details-marker { display:none; }
+.access-panel[open] summary { margin-bottom:20px; }
 .results-panel { display: grid; grid-template-columns: minmax(170px, .7fr) minmax(280px, 1.2fr) minmax(250px, 1fr); grid-template-areas: "heading heading heading" "status status status" "summary summary summary" "axes moon cells" "axes moon evidence" "axes moon lineage"; gap: 16px; }
 .results-panel > .section-heading { grid-area: heading; }
 .results-panel > #live-status { grid-area: status; }
