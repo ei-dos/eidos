@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 
@@ -46,7 +46,7 @@ def eidos_synthetic_batch_v1():
                 "artifact_sha256": __import__("hashlib").sha256(data).hexdigest(),
                 "transformed": transformed}
 
-    @task
+    @task(retries=1, retry_delay=timedelta(seconds=20))
     def publish_task(result: dict[str, str], **context) -> dict[str, str]:
         from eidos.batch.release import validate_release
         from eidos.batch.runner import publish_batch
