@@ -460,15 +460,10 @@ def _stored_message_fingerprints(stored: Mapping[str, object]) -> dict[tuple[str
 
 
 def _validate_shared_source_message_fingerprints(
-    imports: Sequence[Mapping[str, object]] | None = None,
-    *,
-    fingerprints_by_import: Sequence[Mapping[tuple[str, str, str, str], tuple[object, ...]]] | None = None,
+    fingerprints_by_import: Sequence[Mapping[tuple[str, str, str, str], tuple[object, ...]]],
 ) -> None:
     shared: dict[tuple[str, str, str, str], tuple[object, ...]] = {}
-    fingerprints = fingerprints_by_import if fingerprints_by_import is not None else tuple(
-        _stored_message_fingerprints(stored) for stored in (imports or ())
-    )
-    for source_fingerprints in fingerprints:
+    for source_fingerprints in fingerprints_by_import:
         for identity, fingerprint in source_fingerprints.items():
             previous = shared.get(identity)
             if previous is not None and previous != fingerprint:
@@ -973,7 +968,7 @@ def project_active_stored_pdm_selection(
         else:
             projections.append(projection)
 
-    _validate_shared_source_message_fingerprints(fingerprints_by_import=source_fingerprints)
+    _validate_shared_source_message_fingerprints(source_fingerprints)
 
     # Validate every selected alias before adding any v0.2 membership rows. The
     # observations and per-import source identities remain the existing v0.1 rows.
