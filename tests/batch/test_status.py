@@ -8,13 +8,14 @@ from eidos.batch.status import BatchStatus, PublishedArtifact, read_batch_status
 
 
 @pytest.mark.parametrize(("state", "actions"), [
-    ("none", {"rerun"}), ("scheduled", {"cancel"}), ("queued", {"cancel"}),
-    ("running", {"cancel"}), ("up_for_retry", set()),
-    ("failed", {"retry", "rerun"}), ("success", {"rerun"}),
+    ("none", set()), ("scheduled", set()), ("queued", set()),
+    ("running", set()), ("up_for_retry", set()),
+    ("failed", set()), ("success", {"rerun"}),
 ])
 def test_airflow_state_action_matrix_and_publication_is_separate(state, actions):
     last = PublishedArtifact("release-1", "prior-run", 1, "a" * 64)
-    status = BatchStatus("release-1", "current-run", 2, state, last)
+    status = BatchStatus("release-1", "current-run", 2, state, last,
+                         dag_run_state="success" if state == "success" else "running")
     assert status.actions == actions
     assert status.published == last
 
@@ -45,6 +46,9 @@ def test_read_adapter_separates_airflow_attempt_from_current_publication(tmp_pat
     assert (status.run_id, status.attempt, status.task_state) == ("run-failed", 2, "failed")
     assert status.published == PublishedArtifact("release-1", "last-success", 1, "a" * 64)
     assert status.actions == {"retry", "rerun"}
+    assert "retry" not in status.unavailable_action_reasons
+    assert "M3" in status.unavailable_action_reasons["cancel"]
+    assert status.actions == {"retry", "rerun"}
     assert not (tmp_path / "personal-imports").exists()
 
 
@@ -63,6 +67,8 @@ def test_failed_upstream_task_keeps_unattempted_publish_try_zero_and_last_succes
     assert status.failed_task_attempt == 1
     assert status.task_state == "upstream_failed" and status.attempt == 0
     assert status.published == PublishedArtifact("release-1", "last-success", 1, "a" * 64)
+    assert status.actions == {"retry", "rerun"}
+    assert "M3" in status.unavailable_action_reasons["cancel"]
 
 
 @pytest.mark.parametrize("contents", ["{bad", '{"release_id":"release-1"}'])

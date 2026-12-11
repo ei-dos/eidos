@@ -9,15 +9,16 @@ from typing import Literal
 
 AirflowTaskState = Literal["none", "scheduled", "queued", "running", "success", "failed", "up_for_retry", "skipped", "upstream_failed", "deferred", "up_for_reschedule", "restarting", "removed"]
 OperatorAction = Literal["retry", "cancel", "rerun"]
+ACTION_UNAVAILABLE_REASON = "Cancel is unavailable in M2; cancellation and recovery are handled in M3."
 
 _ALLOWED: dict[str, frozenset[str]] = {
-    "none": frozenset({"rerun"}), "scheduled": frozenset({"cancel"}),
-    "queued": frozenset({"cancel"}), "running": frozenset({"cancel"}),
+    "none": frozenset({"rerun"}), "scheduled": frozenset(),
+    "queued": frozenset(), "running": frozenset(),
     "up_for_retry": frozenset(),
     "failed": frozenset({"retry", "rerun"}), "success": frozenset({"rerun"}),
     "skipped": frozenset({"rerun"}), "upstream_failed": frozenset({"rerun"}),
-    "deferred": frozenset({"cancel"}), "up_for_reschedule": frozenset({"cancel"}),
-    "restarting": frozenset({"cancel"}), "removed": frozenset({"rerun"}),
+    "deferred": frozenset(), "up_for_reschedule": frozenset(),
+    "restarting": frozenset(), "removed": frozenset({"rerun"}),
 }
 
 
@@ -50,7 +51,21 @@ class BatchStatus:
 
     @property
     def actions(self) -> frozenset[OperatorAction]:
-        return _ALLOWED[self.task_state]
+        actions = set(_ALLOWED[self.task_state])
+        if self.dag_run_state == "failed" and self.failed_task_id is not None:
+            actions.add("retry")
+        else:
+            actions.discard("retry")
+        if self.dag_run_state not in {"success", "failed"}:
+            actions.discard("rerun")
+        return frozenset(actions)
+
+    @property
+    def unavailable_action_reasons(self) -> dict[str, str]:
+        reasons = {"cancel": ACTION_UNAVAILABLE_REASON}
+        if "retry" not in self.actions:
+            reasons["retry"] = "Retry is available only for a failed DAG run with an identified failed task; use Airflow clear."
+        return reasons
 
     def with_attempt(self, *, run_id: str, attempt: int, task_state: AirflowTaskState) -> "BatchStatus":
         """Advance attempt state while retaining the last successful publication."""
