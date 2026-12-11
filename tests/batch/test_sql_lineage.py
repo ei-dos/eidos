@@ -75,5 +75,13 @@ def test_same_run_intent_binds_transform_and_source_revision_before_publication(
                       code_version="code", schema_version="schema", config_sha256="b" * 64)
     after = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     assert after == before
+    with pytest.raises(BatchError, match="different immutable intent"):
+        publish_batch(transformed=(tmp_path / first["artifact"]).read_bytes(), output_root=tmp_path,
+                      manifest=manifest, run_id="fixed-run", attempt=1,
+                      logical_date="2026-01-01T00:00:00Z", code_version="code",
+                      schema_version="schema", config_sha256="b" * 64,
+                      transform_version="different-v2")
+    after_transform = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    assert after_transform == before
     _, distinct = _lineage(tmp_path, run_id="distinct-run")
     assert distinct["run_id"] != first["run_id"]
