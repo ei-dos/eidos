@@ -10,10 +10,11 @@
     <script type="module" src="/ui/app.js"></script>
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to date projection</a>
+    <a class="skip-link" href="#main">Skip to constellation</a>
+    <nav class="top-nav" aria-label="Primary"><a href="#main">Moonphase</a><a href="#batch-operations">Batch operations</a><a href="#access-heading">Data access</a></nav>
     <header class="site-header">
       <p class="eyebrow">EIDOS · M5</p>
-      <h1>Moonphase date projection</h1>
+      <h1>Lunar Constellation</h1>
       <p class="intro">Select inclusive local dates and a timezone to view stored observations. Source evidence appears only after you request it for a cell.</p>
     </header>
 
@@ -71,6 +72,12 @@
             <button class="button button-secondary" id="snapshot-load-button" type="submit">Load current snapshot</button>
           </form>
         </section>
+        <section class="request-status-controls" id="batch-operations" aria-labelledby="batch-operations-heading">
+          <h3 id="batch-operations-heading">Batch operations</h3>
+          <p class="support-note">Operational batch status is read separately from personal snapshots and evidence.</p>
+          <button class="button button-secondary" id="batch-refresh" type="button">Refresh batch status</button>
+          <dl id="batch-status" class="request-status" aria-live="polite" aria-atomic="true"><div class="request-status-empty"><dt>Batch status</dt><dd>Enter an authorized token and refresh.</dd></div></dl>
+        </section>
         <section class="request-status-controls" aria-labelledby="request-status-heading">
           <h3 id="request-status-heading">Request status</h3>
           <p class="support-note">Refresh on demand to check processing and the current selection. Status also refreshes after projection or snapshot load.</p>
@@ -123,6 +130,9 @@
         </div>
         <p id="live-status" class="live-status" role="status" aria-live="polite">Enter access, source, and date details, then project the range.</p>
         <div id="summary" class="summary" hidden></div>
+        <nav class="axis-nav" aria-label="12 PDM axes">
+          <a href="#sphere-heading">Interest</a><a href="#sphere-heading">Depth</a><a href="#sphere-heading">Preference</a><a href="#sphere-heading">Expression</a><a href="#sphere-heading">Values</a><a href="#sphere-heading">Decisions</a><a href="#sphere-heading">Goals</a><a href="#sphere-heading">Motivation</a><a href="#sphere-heading">Thinking</a><a href="#sphere-heading">Emotion</a><a href="#sphere-heading">Behavior</a><a href="#sphere-heading">Relations</a>
+        </nav>
         <section class="sphere-section" aria-labelledby="sphere-heading">
           <h3 id="sphere-heading">Fixed-slot Moonphase sphere</h3>
           <div class="sphere-layout">
@@ -143,6 +153,7 @@
         <div id="lineage" class="lineage" aria-live="polite"></div>
       </section>
     </main>
+    <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#sphere-heading">Moon</a><a href="#batch-operations">Batch</a><a href="#evidence">Evidence</a><a href="#access-heading">Data</a></nav>
     <footer class="site-footer">Exact source text appears only after an explicit evidence request.</footer>
   </body>
 </html>
