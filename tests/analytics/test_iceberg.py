@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import replace
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("pyiceberg")
+pytest.importorskip("pyarrow")
+
+import eidos.analytics.aggregation as aggregation
+from eidos.analytics.aggregation import AnalyticsGateError
+from eidos.analytics.iceberg import (
+    ICEBERG_IDENTIFIER,
+    _intent,
+    _catalog,
+    run_iceberg_aggregation,
+)
+from eidos.analytics.rights import RightsGateDecision
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+PAYLOAD = FIXTURES / "synthetic_observation_release.json"
+RIGHTS = FIXTURES / "synthetic_observation_rights.json"
+PROFILE = FIXTURES / "synthetic_observation_profile.json"
+EVALUATED_AT = datetime(2026, 12, 14, 6, tzinfo=timezone.utc)
+CODE = "eidos62-synthetic-iceberg-v1"
+CONFIG_A = "a" * 64
+CONFIG_B = "b" * 64
+
+
+def _paths(root: Path) -> dict[str, Path]:
+    return {
+        "catalog_path": root / "catalog.sqlite",
+        "warehouse_path": root / "warehouse",
+        "current_path": root / "current.json",
+        "lineage_dir": root / "lineage",
+    }
+
+
+def _run(root: Path, **overrides):
+    args = {
+        "payload_path": PAYLOAD,
+        "rights_manifest_path": RIGHTS,
+        "profile_path": PROFILE,
+        **_paths(root),
+        "evaluated_at": EVALUATED_AT,
+        "code_version": CODE,
+        "config_sha256": CONFIG_A,
+    }
+    args.update(overrides)
+    return run_iceberg_aggregation(**args)
+
+
+def _table(root: Path):
+    paths = _paths(root)
+    catalog = _catalog(paths["catalog_path"], paths["warehouse_path"])
+    return catalog.load_table(ICEBERG_IDENTIFIER)
+
+
+def test_local_sqlite_iceberg_replay_and_changed_config_create_expected_snapshots(tmp_path: Path) -> None:
+    first = _run(tmp_path)
+    first_current = first.current_path.read_bytes()
+    first_lineage = first.lineage_path.read_bytes()
+    assert first.snapshot_created is True
+    assert len(_table(tmp_path).snapshots()) == 1
+
+    replay = _run(tmp_path)
+    assert replay.snapshot_created is False
+    assert replay.snapshot_id == first.snapshot_id
+    assert replay.intent_sha256 == first.intent_sha256
+    assert replay.lineage_sha256 == first.lineage_sha256
+    assert len(_table(tmp_path).snapshots()) == 1
+    assert first.current_path.read_bytes() == first_current
+    assert first.lineage_path.read_bytes() == first_lineage
+
+    table = _table(tmp_path)
+    aggregate = table.scan(snapshot_id=first.snapshot_id).to_arrow()
+    assert aggregate.num_rows > 0
+    assert {"analysis_unit_id", "source_id", "evidence_span"}.isdisjoint(aggregate.column_names)
+    assert aggregate["intent_sha256"].to_pylist() == [first.intent_sha256] * aggregate.num_rows
+    assert table.snapshots()[0].summary["eidos.intent_sha256"] == first.intent_sha256
+
+    snapshot_count_before_new_intent = len(_table(tmp_path).snapshots())
+    changed_config = _run(tmp_path, config_sha256=CONFIG_B)
+    assert changed_config.snapshot_created is True
+    assert changed_config.snapshot_id != first.snapshot_id
+    assert changed_config.intent_sha256 != first.intent_sha256
+    assert changed_config.lineage_path != first.lineage_path
+    assert len(_table(tmp_path).snapshots()) == snapshot_count_before_new_intent + 1
+    active_rows = _table(tmp_path).scan(snapshot_id=changed_config.snapshot_id).to_arrow()
+    assert len(active_rows) == 2 * aggregate.num_rows
+    assert active_rows["intent_sha256"].to_pylist().count(changed_config.intent_sha256) == aggregate.num_rows
+    current_after_new_version = changed_config.current_path.read_bytes()
+
+    # Replaying an older intent is idempotent and cannot move the active
+    # pointer backward from the newer committed snapshot.
+    replay_old = _run(tmp_path)
+    assert replay_old.snapshot_created is False
+    assert len(_table(tmp_path).snapshots()) == snapshot_count_before_new_intent + 1
+    assert changed_config.current_path.read_bytes() == current_after_new_version
+    assert json.loads(current_after_new_version)["snapshot_id"] == changed_config.snapshot_id
+
+
+def test_source_and_config_changes_have_distinct_intent_fingerprints(tmp_path: Path) -> None:
+    from eidos.analytics.aggregation import _prepare_aggregate
+
+    prepared = _prepare_aggregate(
+        payload_path=PAYLOAD,
+        rights_manifest_path=RIGHTS,
+        profile_path=PROFILE,
+        evaluated_at=EVALUATED_AT,
+        code_version=CODE,
+        config_sha256=CONFIG_A,
+    )
+    aggregate_sha = "e" * 64
+    base_intent, _ = _intent(prepared, code_version=CODE, config_sha256=CONFIG_A,
+                             aggregate_sha256=aggregate_sha)
+    config_intent, _ = _intent(prepared, code_version=CODE, config_sha256=CONFIG_B,
+                               aggregate_sha256=aggregate_sha)
+    changed_profile = deepcopy(prepared.profile)
+    changed_profile["rights_binding"]["source_sha256"] = "f" * 64
+    changed_source = replace(prepared, profile=changed_profile)
+    source_intent, _ = _intent(changed_source, code_version=CODE, config_sha256=CONFIG_A,
+                               aggregate_sha256=aggregate_sha)
+
+    assert len({base_intent, config_intent, source_intent}) == 3
+
+
+def test_fault_before_iceberg_commit_preserves_current_and_creates_no_partial_snapshot(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from pyiceberg.table import Table
+
+    first = _run(tmp_path)
+    current_before = first.current_path.read_bytes()
+    snapshots_before = [snapshot.snapshot_id for snapshot in _table(tmp_path).snapshots()]
+    files_before = {path.relative_to(tmp_path / "warehouse") for path in
+                    (tmp_path / "warehouse").rglob("*") if path.is_file()}
+
+    def fail_before_commit(self, *args, **kwargs):
+        raise OSError("injected pre-commit failure")
+
+    monkeypatch.setattr(Table, "append", fail_before_commit)
+    with pytest.raises(OSError, match="injected pre-commit failure"):
+        _run(tmp_path, config_sha256=CONFIG_B)
+
+    assert first.current_path.read_bytes() == current_before
+    assert [snapshot.snapshot_id for snapshot in _table(tmp_path).snapshots()] == snapshots_before
+    assert {path.relative_to(tmp_path / "warehouse") for path in
+            (tmp_path / "warehouse").rglob("*") if path.is_file()} == files_before
+    assert len(list((tmp_path / "lineage").glob("*.json"))) == 1
+
+
+def test_m4_read_denial_prevents_source_open(tmp_path: Path, monkeypatch) -> None:
+    original_authorize = aggregation._authorize
+    payload_opened = False
+    original_read_bytes = Path.read_bytes
+
+    def deny_read(*args, **kwargs):
+        result = original_authorize(*args, **kwargs)
+        return RightsGateDecision(
+            read_transform=replace(result.read_transform, allowed=False,
+                                   reason_codes=("read_transform_not_granted",)),
+            local_publication=result.local_publication,
+        )
+
+    def track_payload(path: Path) -> bytes:
+        nonlocal payload_opened
+        if path.resolve() == PAYLOAD.resolve():
+            payload_opened = True
+        return original_read_bytes(path)
+
+    monkeypatch.setattr(aggregation, "_authorize", deny_read)
+    monkeypatch.setattr(Path, "read_bytes", track_payload)
+    with pytest.raises(AnalyticsGateError, match="M4 denied source read/transform"):
+        _run(tmp_path)
+    assert payload_opened is False
+    assert not (tmp_path / "current.json").exists()
+    assert not (tmp_path / "catalog.sqlite").exists()
+
+
+def test_manifest_change_after_calculation_blocks_iceberg_publication(tmp_path: Path, monkeypatch) -> None:
+    mutable_rights = tmp_path / "rights.json"
+    mutable_rights.write_bytes(RIGHTS.read_bytes())
+    original_statistics = aggregation._duckdb_statistics
+
+    def revoke_after_calculation(units, profile):
+        result = original_statistics(units, profile)
+        manifest = json.loads(mutable_rights.read_bytes())
+        manifest["local_publication_allowed"] = False
+        mutable_rights.write_text(json.dumps(manifest, sort_keys=True))
+        return result
+
+    monkeypatch.setattr(aggregation, "_duckdb_statistics", revoke_after_calculation)
+    with pytest.raises(AnalyticsGateError, match="M4 manifest changed before local publication"):
+        _run(tmp_path, rights_manifest_path=mutable_rights)
+
+    assert not (tmp_path / "current.json").exists()
+    assert not list((tmp_path / "lineage").glob("*.json"))
+    table = _table(tmp_path)
+    assert table.snapshots() == []
+    assert not list((tmp_path / "warehouse").rglob("*.parquet"))
+
+
+def test_m4_publication_denial_prevents_iceberg_snapshot(tmp_path: Path, monkeypatch) -> None:
+    original_authorize = aggregation._authorize
+    calls = 0
+
+    def allow_read_deny_publication(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        result = original_authorize(*args, **kwargs)
+        if calls == 1:
+            return result
+        return RightsGateDecision(
+            read_transform=result.read_transform,
+            local_publication=replace(result.local_publication, allowed=False,
+                                      reason_codes=("local_publication_not_granted",)),
+        )
+
+    monkeypatch.setattr(aggregation, "_authorize", allow_read_deny_publication)
+    with pytest.raises(AnalyticsGateError, match="M4 denied local aggregate publication"):
+        _run(tmp_path)
+
+    assert calls == 2
+    assert not (tmp_path / "current.json").exists()
+    assert not list((tmp_path / "lineage").glob("*.json"))
+    assert _table(tmp_path).snapshots() == []

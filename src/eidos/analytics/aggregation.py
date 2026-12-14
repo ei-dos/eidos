@@ -76,6 +76,15 @@ class AggregateResult:
 
 
 @dataclass(frozen=True)
+class _PreparedAggregate:
+    rows: list[dict[str, Any]]
+    profile: dict[str, Any]
+    profile_bytes: bytes
+    rights_bytes: bytes
+    duckdb_version: str
+
+
+@dataclass(frozen=True)
 class _Unit:
     unit_id: str
     category_status: str
@@ -431,32 +440,19 @@ def _write_parquet(path: Path, rows: list[dict[str, Any]]) -> str:
     return duckdb.__version__
 
 
-def run_aggregation(
+def _prepare_aggregate(
     *,
     payload_path: Path,
     rights_manifest_path: Path,
     profile_path: Path,
-    artifact_path: Path,
     evaluated_at: datetime,
     code_version: str,
     config_sha256: str,
-) -> AggregateResult:
-    """Run the frozen synthetic profile with read and publication gates.
-
-    Rights and M2 metadata are opened first. The source payload is opened only
-    after the exact M4 read/transform decision and M2 binding are accepted. A
-    second M4 decision is required before any Parquet or lineage output is
-    written. Existing outputs are never overwritten.
-    """
+) -> _PreparedAggregate:
+    """Read and calculate M2 only after the bound M4 read decision passes."""
     if not code_version.strip() or not re.fullmatch(r"[0-9a-f]{64}", config_sha256):
         raise AnalyticsGateError("code/config lineage is incomplete")
     assert_approved_payload_path(payload_path)
-    forbidden = {payload_path.resolve(), rights_manifest_path.resolve(), profile_path.resolve()}
-    artifact_path = artifact_path.resolve()
-    lineage_path = artifact_path.with_suffix(".lineage.json")
-    if artifact_path in forbidden or lineage_path in forbidden:
-        raise AnalyticsGateError("output paths must be separate from source and rights metadata")
-
     rights_bytes = rights_manifest_path.read_bytes()
     profile_bytes = profile_path.read_bytes()
     profile = _load_profile(profile_bytes)
@@ -477,7 +473,68 @@ def run_aggregation(
     duckdb_stats, duckdb_version = _duckdb_statistics(units, profile)
     if python_stats != duckdb_stats:
         raise AnalyticsParityError("DuckDB reference statistics differ from M2 calculation")
-    rows = _aggregate_rows(python_stats, profile)
+    return _PreparedAggregate(
+        rows=_aggregate_rows(python_stats, profile),
+        profile=profile,
+        profile_bytes=profile_bytes,
+        rights_bytes=rights_bytes,
+        duckdb_version=duckdb_version,
+    )
+
+
+def _authorize_current_publication(
+    *,
+    rights_manifest_path: Path,
+    accepted_rights_bytes: bytes,
+    profile: dict[str, Any],
+    evaluated_at: datetime,
+) -> None:
+    """Re-read exact M4 bytes at the publication boundary and fail closed."""
+    current_rights_bytes = rights_manifest_path.read_bytes()
+    if current_rights_bytes != accepted_rights_bytes:
+        raise AnalyticsGateError("M4 manifest changed before local publication")
+    decision = _authorize(current_rights_bytes, profile, evaluated_at)
+    if not decision.local_publication.allowed:
+        raise AnalyticsGateError("M4 denied local aggregate publication")
+
+
+def run_aggregation(
+    *,
+    payload_path: Path,
+    rights_manifest_path: Path,
+    profile_path: Path,
+    artifact_path: Path,
+    evaluated_at: datetime,
+    code_version: str,
+    config_sha256: str,
+) -> AggregateResult:
+    """Run the frozen synthetic profile with read and publication gates.
+
+    Rights and M2 metadata are opened first. The source payload is opened only
+    after the exact M4 read/transform decision and M2 binding are accepted. A
+    second M4 decision is required before any Parquet or lineage output is
+    written. Existing outputs are never overwritten.
+    """
+    forbidden = {payload_path.resolve(), rights_manifest_path.resolve(), profile_path.resolve()}
+    artifact_path = artifact_path.resolve()
+    lineage_path = artifact_path.with_suffix(".lineage.json")
+    if artifact_path in forbidden or lineage_path in forbidden:
+        raise AnalyticsGateError("output paths must be separate from source and rights metadata")
+
+    prepared = _prepare_aggregate(
+        payload_path=payload_path,
+        rights_manifest_path=rights_manifest_path,
+        profile_path=profile_path,
+        evaluated_at=evaluated_at,
+        code_version=code_version,
+        config_sha256=config_sha256,
+    )
+    rows = prepared.rows
+    profile = prepared.profile
+    profile_bytes = prepared.profile_bytes
+    rights_bytes = prepared.rights_bytes
+    duckdb_version = prepared.duckdb_version
+    binding = profile["rights_binding"]
 
     artifact_path.parent.mkdir(parents=True, exist_ok=True)
     if artifact_path.exists() or lineage_path.exists():
@@ -514,12 +571,12 @@ def run_aggregation(
         # Re-read the canonical manifest immediately before publication. The
         # read-time bytes cannot establish that rights remain current after
         # payload processing and aggregate calculation.
-        current_rights_bytes = rights_manifest_path.read_bytes()
-        if current_rights_bytes != rights_bytes:
-            raise AnalyticsGateError("M4 manifest changed before local publication")
-        second_decision = _authorize(current_rights_bytes, profile, evaluated_at)
-        if not second_decision.local_publication.allowed:
-            raise AnalyticsGateError("M4 denied local aggregate publication")
+        _authorize_current_publication(
+            rights_manifest_path=rights_manifest_path,
+            accepted_rights_bytes=rights_bytes,
+            profile=profile,
+            evaluated_at=evaluated_at,
+        )
 
         artifact_installed = False
         try:
