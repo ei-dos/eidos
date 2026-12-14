@@ -192,6 +192,9 @@ def _validate_quality_report(*, quality_report: dict[str, Any], transformed: byt
         raise BatchError("quality report release checksum does not match manifest")
     if quality_report.get("artifact_sha256") != digest:
         raise BatchError("quality report artifact checksum does not match transformed bytes")
+    artifact_schema = validate_input(transformed)["schema_version"]
+    if quality_report.get("artifact_schema_version") != artifact_schema:
+        raise BatchError("quality report artifact schema does not match transformed bytes")
     if quality_report.get("manifest_frozen_at") is None or quality_report.get("freshness_reference") is None:
         raise BatchError("quality report freshness timestamps are incomplete")
     if quality_report.get("freshness_reference_kind") not in ("data_interval_end", "logical_date"):
@@ -242,6 +245,8 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
     lineage = {"release_id": manifest.release_id, "release_source_id": manifest.source_id,
                "release_revision": manifest.revision, "transform_version": transform_version,
                "release_sha256": manifest.payload_sha256,
+               "source_schema_version": quality_report["source_schema_version"],
+               "artifact_schema_version": quality_report["artifact_schema_version"],
                "run_id": run_id, "attempt": attempt, "logical_date": logical_date,
                "code_version": code_version, "schema_version": schema_version,
                "config_sha256": config_sha256,
