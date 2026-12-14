@@ -80,10 +80,11 @@ does not require the M7 variable.
 The helper clears Docker/Compose target overrides, requires a local Docker
 context, and checks exact owner/project/volume labels before using or deleting
 any pre-existing M7 volume. `cleanup` removes only containers labeled as the
-five declared M7 services, the two exact owned M7 volumes, and the exact labeled
-`eidos_m7_batch_default` network. It refuses unknown containers carrying the
-same Compose project label and verifies the declared resources are gone. Airflow
-metadata is stored in its separate database inside the PostgreSQL volume; the
-one-shot Airflow task container and its logs are disposable. To start with fresh
-state, run `cleanup` before `up`; `up` refuses to reuse any existing M7
-container or volume, even one with valid EIDOS ownership labels.
+five declared M7 services, the four exact M7-tagged profile images when no
+non-M7 container references them, the two exact owned M7 volumes, and the exact
+labeled `eidos_m7_batch_default` network. It refuses unknown containers carrying
+the same Compose project label and verifies the declared resources are gone.
+Airflow metadata is stored in its separate database inside the PostgreSQL
+volume; the one-shot Airflow task container and its logs are disposable. To
+start with fresh state, run `cleanup` before `up`; `up` refuses to reuse any
+existing M7 container or volume, even one with valid EIDOS ownership labels.

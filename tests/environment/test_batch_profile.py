@@ -10,8 +10,10 @@ from batch import (
     PROJECT,
     VOLUMES,
     inspect_owned_containers,
+    inspect_owned_images,
     inspect_owned_volumes,
     local_environment,
+    network_is_absent,
 )
 from db_guard import UnsafeDatabaseTarget
 
@@ -102,3 +104,26 @@ def test_cleanup_does_not_use_compose_orphan_removal() -> None:
     helper = (Path(__file__).resolve().parents[2] / "tests" / "environment" / "batch.py").read_text()
     assert "--remove-orphans" not in helper
     assert '["docker", "container", "rm", "--force", container_id]' in helper
+    assert '["docker", "image", "rm", image]' in helper
+    assert "ancestor={image}" in helper
+
+
+def test_image_cleanup_refuses_shared_container_use(monkeypatch) -> None:
+    def run(args, **kwargs):
+        if args[1:3] == ["image", "inspect"]:
+            return type("R", (), {"returncode": 0, "stdout": json.dumps([args[-1]]), "stderr": ""})()
+        return type("R", (), {"returncode": 0, "stdout": "shared-container\n", "stderr": ""})()
+
+    monkeypatch.setattr("batch.subprocess.run", run)
+    with pytest.raises(UnsafeDatabaseTarget, match="non-M7 container references"):
+        inspect_owned_images({}, set())
+
+
+def test_cleanup_recognizes_only_missing_target_network() -> None:
+    from subprocess import CompletedProcess
+
+    absent = CompletedProcess(args=[], returncode=1, stdout="",
+                              stderr="Error response from daemon: network eidos_m7_batch_default not found")
+    unrelated_error = CompletedProcess(args=[], returncode=1, stdout="", stderr="daemon unavailable")
+    assert network_is_absent(absent, "eidos_m7_batch_default")
+    assert not network_is_absent(unrelated_error, "eidos_m7_batch_default")

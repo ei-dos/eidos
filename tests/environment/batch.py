@@ -17,6 +17,12 @@ from db_guard import UnsafeDatabaseTarget, is_local_docker_endpoint
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = "eidos_m7_batch"
 SERVICES = {"batch-db", "batch-volume-init", "batch-init", "batch-product-migrate", "batch-run"}
+IMAGES = {
+    "eidos_m7_batch-batch-volume-init:latest",
+    "eidos_m7_batch-batch-init:latest",
+    "eidos_m7_batch-batch-product-migrate:latest",
+    "eidos_m7_batch-batch-run:latest",
+}
 VOLUMES = {
     "eidos_m7_batch_pgdata",
     "eidos_m7_batch_artifacts",
@@ -107,9 +113,40 @@ def inspect_owned_containers(env: dict[str, str]) -> set[str]:
     return container_ids
 
 
+def inspect_owned_images(env: dict[str, str], project_containers: set[str]) -> set[str]:
+    """Return exact M7 image tags; refuse to remove an image used elsewhere."""
+    existing: set[str] = set()
+    for image in sorted(IMAGES):
+        inspected = subprocess.run(["docker", "image", "inspect", "--format", "{{json .RepoTags}}", image],
+                                   cwd=ROOT, env=env, check=False, capture_output=True, text=True, timeout=8)
+        if inspected.returncode:
+            if "no such image" in f"{inspected.stdout}\n{inspected.stderr}".lower():
+                continue
+            raise RuntimeError(f"Could not inspect exact EIDOS M7 image {image}; refusing cleanup.")
+        try:
+            tags = json.loads(inspected.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"Could not read tags for EIDOS M7 image {image}; refusing cleanup.") from exc
+        if not isinstance(tags, list) or image not in tags:
+            raise UnsafeDatabaseTarget(f"Image reference {image} does not identify its exact expected tag.")
+        users = subprocess.run(["docker", "ps", "--all", "--quiet", "--filter", f"ancestor={image}"],
+                               cwd=ROOT, env=env, check=True, capture_output=True, text=True, timeout=8)
+        user_ids = {line.strip() for line in users.stdout.splitlines() if line.strip()}
+        if user_ids - project_containers:
+            raise UnsafeDatabaseTarget(f"A non-M7 container references {image}; refusing image removal.")
+        existing.add(image)
+    return existing
+
+
+def network_is_absent(result: subprocess.CompletedProcess[str], network: str) -> bool:
+    output = f"{result.stdout}\n{result.stderr}".lower()
+    return "no such network" in output or f"network {network.lower()} not found" in output
+
+
 def cleanup_owned_resources(env: dict[str, str], existing_volumes: set[str]) -> None:
     """Delete only verified M7 containers, volumes, and the exact default network."""
     containers = inspect_owned_containers(env)
+    images = inspect_owned_images(env, containers)
     network = "eidos_m7_batch_default"
     inspected = subprocess.run(["docker", "network", "inspect", "--format", "{{json .Labels}}", network],
                                cwd=ROOT, env=env, check=False, capture_output=True, text=True, timeout=8)
@@ -123,12 +160,15 @@ def cleanup_owned_resources(env: dict[str, str], existing_volumes: set[str]) -> 
                 or labels.get("com.docker.compose.project") != PROJECT
                 or labels.get("com.docker.compose.network") != "default"):
             raise UnsafeDatabaseTarget("The M7 network name is owned by another project; refusing cleanup.")
-    elif "no such network" not in f"{inspected.stdout}\n{inspected.stderr}".lower():
+    elif not network_is_absent(inspected, network):
         raise RuntimeError("Could not inspect the exact EIDOS M7 network; refusing cleanup.")
 
     for container_id in sorted(containers):
         subprocess.run(["docker", "container", "rm", "--force", container_id], cwd=ROOT,
                        env=env, check=True, timeout=30)
+    for image in sorted(images):
+        subprocess.run(["docker", "image", "rm", image], cwd=ROOT, env=env,
+                       check=True, timeout=30)
     for volume in sorted(existing_volumes):
         subprocess.run(["docker", "volume", "rm", volume], cwd=ROOT, env=env,
                        check=True, timeout=30)
@@ -140,7 +180,12 @@ def cleanup_owned_resources(env: dict[str, str], existing_volumes: set[str]) -> 
     network_check = subprocess.run(["docker", "network", "inspect", network], cwd=ROOT, env=env,
                                    check=False, capture_output=True, text=True, timeout=8)
     network_remains = network_check.returncode == 0
-    if (inspect_owned_containers(env) or inspect_owned_volumes(env) or network_remains):
+    if not network_remains and not network_is_absent(network_check, network):
+        raise RuntimeError("Could not verify that the exact EIDOS M7 network was removed.")
+    remaining_containers = inspect_owned_containers(env)
+    remaining_volumes = inspect_owned_volumes(env)
+    remaining_images = inspect_owned_images(env, remaining_containers)
+    if remaining_containers or remaining_volumes or remaining_images or network_remains:
         raise RuntimeError("Exact M7 cleanup verification found remaining owned resources.")
 
 
