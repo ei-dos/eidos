@@ -1,0 +1,7 @@
+# Docker-only additions to the Airflow 3.2.1 image pinned in Dockerfile.
+# Wheels are pinned for the image's supported CPython 3.12 Linux architectures.
+psycopg==3.3.10 \
+    --hash=sha256:a0c6910e905c0bf28ece8a5c6374ecacdb21c32938dc376090add4b59b433440
+psycopg-binary==3.3.10 \
+    --hash=sha256:65e34b4ed6435022128c8a070ef8ae3476590ba7be4b6a4c418189791a90a8f8 \
+    --hash=sha256:96aee779e2a9b0579cbe9d32ecdabfccc7bcd3c169619fab49d182636ade5dca

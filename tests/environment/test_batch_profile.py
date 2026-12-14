@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from eidos.batch.release import freeze_release
 from batch import (
     LABELS,
     PROJECT,
@@ -29,6 +30,30 @@ def test_batch_profile_has_separate_pinned_services_and_volumes() -> None:
     assert "postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35" in compose
     assert all(volume in compose for volume in VOLUMES)
     assert "batch-run" in compose and "batch-db" in compose
+    lock = (Path(__file__).resolve().parents[2] / "airflow" / "requirements.lock").read_text()
+    assert "--require-hashes" in dockerfile
+    assert "psycopg==3.3.10" in lock and "psycopg-binary==3.3.10" in lock
+    assert lock.count("--hash=sha256:") == 3
+
+
+def test_checked_in_manifest_recreates_byte_for_byte(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    payload_path = root / "tests" / "fixtures" / "batch_release.json"
+    manifest_path = root / "tests" / "fixtures" / "batch_release.manifest.json"
+    recorded = json.loads(manifest_path.read_bytes())
+    recreated = tmp_path / "recreated.manifest.json"
+    freeze_release(
+        payload_path,
+        recreated,
+        release_id=recorded["release_id"],
+        source_id=recorded["source_id"],
+        revision=recorded["revision"],
+        kind=recorded["kind"],
+        rights_basis=recorded["rights_basis"],
+        rights_reference=recorded["rights_reference"],
+        frozen_at=recorded["frozen_at"],
+    )
+    assert recreated.read_bytes() == manifest_path.read_bytes()
 
 
 def test_batch_profile_runs_existing_product_alembic_chain_before_dag() -> None:
