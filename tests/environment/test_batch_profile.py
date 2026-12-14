@@ -29,6 +29,16 @@ def test_batch_profile_has_separate_pinned_services_and_volumes() -> None:
     assert "batch-run" in compose and "batch-db" in compose
 
 
+def test_batch_profile_runs_existing_product_alembic_chain_before_dag() -> None:
+    compose = (Path(__file__).resolve().parents[2] / "compose.yaml").read_text()
+    assert "command: [\"airflow\", \"db\", \"migrate\"]" in compose
+    assert "command: [\"alembic\", \"-c\", \"/opt/eidos/migrations/alembic.ini\", \"upgrade\", \"head\"]" in compose
+    assert "./migrations:/opt/eidos/migrations:ro" in compose
+    assert "DATABASE_URL: postgresql+psycopg://eidos_m7_index:" in compose
+    assert "batch-product-migrate:\n        condition: service_completed_successfully" in compose
+    assert "0008_batch_artifact_lineage" in (Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0008_batch_artifact_lineage.py").read_text()
+
+
 def test_batch_helper_uses_local_isolated_project(monkeypatch) -> None:
     monkeypatch.setenv("DOCKER_HOST", "tcp://remote.invalid:2376")
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "personal")

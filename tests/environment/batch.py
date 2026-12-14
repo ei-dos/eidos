@@ -16,7 +16,7 @@ from db_guard import UnsafeDatabaseTarget, is_local_docker_endpoint
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = "eidos_m7_batch"
-SERVICES = {"batch-db", "batch-volume-init", "batch-init", "batch-run"}
+SERVICES = {"batch-db", "batch-volume-init", "batch-init", "batch-product-migrate", "batch-run"}
 VOLUMES = {
     "eidos_m7_batch_pgdata",
     "eidos_m7_batch_artifacts",
@@ -146,7 +146,7 @@ def cleanup_owned_resources(env: dict[str, str], existing_volumes: set[str]) -> 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("up", "migrate", "run", "query", "cleanup"))
+    parser.add_argument("action", choices=("up", "airflow-migrate", "product-migrate", "run", "query", "cleanup"))
     args = parser.parse_args()
     try:
         env = local_environment()
@@ -172,8 +172,10 @@ def main() -> int:
         return 0
     if args.action == "up":
         command = [*compose, "up", "--detach", "--wait", "batch-db"]
-    elif args.action == "migrate":
+    elif args.action == "airflow-migrate":
         command = [*compose, "run", "--rm", "batch-init"]
+    elif args.action == "product-migrate":
+        command = [*compose, "run", "--rm", "batch-product-migrate"]
     elif args.action == "run":
         command = [*compose, "run", "--rm", "batch-run"]
     elif args.action == "query":
@@ -208,7 +210,7 @@ def main() -> int:
         return 0
     try:
         result = subprocess.run(command, cwd=ROOT, env=env, check=False,
-                                timeout=600 if args.action in {"migrate", "run"} else 60)
+                                timeout=600 if args.action in {"airflow-migrate", "product-migrate", "run"} else 60)
     except subprocess.TimeoutExpired:
         print(f"M7 {args.action} exceeded its bounded command timeout.", file=sys.stderr)
         return 124

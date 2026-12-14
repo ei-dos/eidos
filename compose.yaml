@@ -60,6 +60,21 @@ services:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://eidos_m7_airflow:${EIDOS_M7_AIRFLOW_PASSWORD:-local_only_m7_airflow_not_a_secret}@batch-db:5432/eidos_m7_airflow
     command: ["airflow", "db", "migrate"]
 
+  batch-product-migrate:
+    profiles: [batch]
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+    depends_on:
+      batch-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://eidos_m7_index:${EIDOS_M7_INDEX_PASSWORD:-local_only_m7_index_not_a_secret}@batch-db:5432/eidos_m7_batch
+    volumes:
+      - ./migrations:/opt/eidos/migrations:ro
+      - ./src:/opt/eidos/src:ro
+    command: ["alembic", "-c", "/opt/eidos/migrations/alembic.ini", "upgrade", "head"]
+
   batch-volume-init:
     profiles: [batch]
     build:
@@ -78,6 +93,8 @@ services:
       dockerfile: airflow/Dockerfile
     depends_on:
       batch-init:
+        condition: service_completed_successfully
+      batch-product-migrate:
         condition: service_completed_successfully
     environment:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
