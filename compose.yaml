@@ -22,6 +22,83 @@ services:
       retries: 20
       start_period: 3s
 
+  batch-db:
+    profiles: [batch]
+    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${EIDOS_M7_ADMIN_PASSWORD:-local_only_m7_admin_not_a_secret}
+      EIDOS_M7_INDEX_USER: eidos_m7_index
+      EIDOS_M7_INDEX_PASSWORD: ${EIDOS_M7_INDEX_PASSWORD:-local_only_m7_index_not_a_secret}
+      EIDOS_M7_AIRFLOW_USER: eidos_m7_airflow
+      EIDOS_M7_AIRFLOW_PASSWORD: ${EIDOS_M7_AIRFLOW_PASSWORD:-local_only_m7_airflow_not_a_secret}
+    ports:
+      - "127.0.0.1:${EIDOS_M7_DB_PORT:-55440}:5432"
+    volumes:
+      - eidos_m7_batch_pgdata:/var/lib/postgresql
+      - ./tests/environment/init_batch_roles.sh:/docker-entrypoint-initdb.d/10-create-batch-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+
+  batch-init:
+    profiles: [batch]
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+    depends_on:
+      batch-db:
+        condition: service_healthy
+      batch-volume-init:
+        condition: service_completed_successfully
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://eidos_m7_airflow:${EIDOS_M7_AIRFLOW_PASSWORD:-local_only_m7_airflow_not_a_secret}@batch-db:5432/eidos_m7_airflow
+    command: ["airflow", "db", "migrate"]
+
+  batch-volume-init:
+    profiles: [batch]
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+    user: "0:0"
+    entrypoint: ["/bin/bash", "-c"]
+    command: ["chown airflow:root /var/lib/eidos-batch && chmod 775 /var/lib/eidos-batch"]
+    volumes:
+      - eidos_m7_batch_artifacts:/var/lib/eidos-batch
+
+  batch-run:
+    profiles: [batch]
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+    depends_on:
+      batch-init:
+        condition: service_completed_successfully
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://eidos_m7_airflow:${EIDOS_M7_AIRFLOW_PASSWORD:-local_only_m7_airflow_not_a_secret}@batch-db:5432/eidos_m7_airflow
+      PYTHONPATH: /opt/eidos/src
+      EIDOS_BATCH_PAYLOAD: /opt/eidos/fixtures/batch_release.json
+      EIDOS_BATCH_MANIFEST: /opt/eidos/fixtures/batch_release.manifest.json
+      EIDOS_BATCH_OUTPUT: /var/lib/eidos-batch
+      EIDOS_BATCH_CODE_VERSION: ${EIDOS_M7_CODE_VERSION:-d551660763dce4ac952cbc58a25e9088100a816a}
+      EIDOS_BATCH_SCHEMA_VERSION: eidos-batch-release-v1
+      EIDOS_BATCH_CONFIG_SHA256: 7f98a421468aaedc8d7dbb8b1d0f53ed7efb4e25e202a2fc3bdc4421a7d23518
+      EIDOS_BATCH_LINEAGE_DATABASE_URL: postgresql+psycopg://eidos_m7_index:${EIDOS_M7_INDEX_PASSWORD:-local_only_m7_index_not_a_secret}@batch-db:5432/eidos_m7_batch
+    volumes:
+      - eidos_m7_batch_artifacts:/var/lib/eidos-batch
+      - ./dags:/opt/airflow/dags:ro
+      - ./src:/opt/eidos/src:ro
+      - ./tests/fixtures/batch_release.json:/opt/eidos/fixtures/batch_release.json:ro
+      - ./tests/fixtures/batch_release.manifest.json:/opt/eidos/fixtures/batch_release.manifest.json:ro
+      - ./tests/environment/batch_artifact.py:/opt/airflow/check_artifact.py:ro
+    command: ["airflow", "dags", "test", "eidos_synthetic_batch_v1", "2026-12-12T00:00:00+00:00"]
+
 volumes:
   eidos_m1_pgdata:
     name: eidos_m1_pgdata
@@ -29,3 +106,15 @@ volumes:
       io.eidos.owner: EIDOS
       io.eidos.project: eidos_m1
       io.eidos.volume: eidos_m1_pgdata
+  eidos_m7_batch_pgdata:
+    name: eidos_m7_batch_pgdata
+    labels:
+      io.eidos.owner: EIDOS
+      io.eidos.project: eidos_m7_batch
+      io.eidos.volume: eidos_m7_batch_pgdata
+  eidos_m7_batch_artifacts:
+    name: eidos_m7_batch_artifacts
+    labels:
+      io.eidos.owner: EIDOS
+      io.eidos.project: eidos_m7_batch
+      io.eidos.volume: eidos_m7_batch_artifacts
