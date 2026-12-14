@@ -14,7 +14,7 @@ from sqlalchemy import create_engine, text
 from eidos.storage import PostgresRepository
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/m1_synthetic.json"
 _TEST_TENANTS: set[str] = set()
 sys.path.insert(0, str(ROOT / "tests/environment"))

@@ -25,7 +25,7 @@ from eidos.pdm.crosswalk import (
 from eidos.storage import PostgresRepository
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/m1_synthetic.json"
 CANONICAL_SOURCE_SHA256 = "cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2"
 sys.path.insert(0, str(ROOT / "tests/environment"))

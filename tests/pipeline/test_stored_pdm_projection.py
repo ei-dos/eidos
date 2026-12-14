@@ -44,7 +44,7 @@ from eidos.pdm.crosswalk import (
 from eidos.storage import PostgresRepository
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
 
