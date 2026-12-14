@@ -214,6 +214,7 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .analytics-field dt { color:var(--muted); font-size:.72rem; font-weight:700; }
 .analytics-field dd { margin:3px 0 0; font-size:.85rem; font-weight:650; overflow-wrap:anywhere; }
 .analytics-results { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.analytics-empty { padding:18px; border:1px dashed var(--line); border-radius:10px; color:var(--muted); background:var(--surface-soft); }
 .analytics-metric { min-width:0; padding:16px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
 .analytics-metric h3 { color:var(--muted); font-size:.9rem; }
 .analytics-value { font:400 clamp(1.7rem,4vw,2.5rem)/1.1 Georgia,serif; color:var(--ink); overflow-wrap:anywhere; }
