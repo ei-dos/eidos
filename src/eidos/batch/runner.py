@@ -14,6 +14,18 @@ from typing import Any, Callable
 import fcntl
 
 from .release import validate_release
+from .quality import (
+    FRESHNESS_MAX_AGE,
+    FRESHNESS_POLICY_VERSION,
+    QUALITY_POLICY_VERSION,
+    QualityReport,
+    QualityValidationError,
+    evaluate_batch_quality,
+    normalize_utc,
+    quality_decision_id,
+    resolve_freshness_reference,
+    validate_batch_document,
+)
 
 TRANSFORM_VERSION = "eidos-batch-transform-v1"
 
@@ -24,6 +36,15 @@ class BatchError(ValueError):
 
 class BatchCancelled(BatchError):
     """A cooperative cancellation was accepted before publication."""
+
+
+class BatchQualityFailure(BatchError):
+    """A deterministic quality decision failed before publication."""
+
+    def __init__(self, report: dict[str, Any]):
+        self.report = report
+        reasons = ",".join(report["reason_codes"])
+        super().__init__(f"batch quality failed: {reasons}")
 
 
 def _safe_run_id(run_id: str) -> str:
@@ -69,23 +90,9 @@ def request_cancellation(*, output_root: Path, run_id: str) -> dict[str, Any]:
 
 def validate_input(payload: bytes) -> dict[str, Any]:
     try:
-        doc = json.loads(payload.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BatchError("input must be UTF-8 JSON") from exc
-    if not isinstance(doc, dict) or doc.get("batch_contract") != "eidos-batch-v1":
-        raise BatchError("unsupported batch contract")
-    if not all(isinstance(doc.get(key), str) and doc[key].strip()
-               for key in ("batch_id", "schema_version")):
-        raise BatchError("batch identity is incomplete")
-    records = doc.get("records")
-    if not isinstance(records, list) or not records:
-        raise BatchError("records must be a non-empty array")
-    identities = [item.get("record_id") for item in records if isinstance(item, dict)]
-    if len(identities) != len(records) or any(not isinstance(item, str) or not item for item in identities):
-        raise BatchError("record identity is incomplete")
-    if len(set(identities)) != len(identities):
-        raise BatchError("record IDs must be unique")
-    return doc
+        return validate_batch_document(payload)
+    except QualityValidationError as exc:
+        raise BatchError(str(exc)) from exc
 
 
 def transform(doc: dict[str, Any]) -> bytes:
@@ -94,10 +101,10 @@ def transform(doc: dict[str, Any]) -> bytes:
 
 
 def quality(payload: bytes) -> None:
-    doc = validate_input(payload)
-    if any(not isinstance(item.get("category"), str) or not item["category"].strip()
-           or not isinstance(item.get("value"), str) for item in doc["records"]):
-        raise BatchError("record fields are malformed")
+    try:
+        validate_batch_document(payload)
+    except QualityValidationError as exc:
+        raise BatchError(str(exc)) from exc
 
 
 def _atomic_write(path: Path, content: bytes) -> None:
@@ -138,8 +145,72 @@ def _install_immutable(path: Path, content: bytes) -> None:
             os.unlink(temporary)
 
 
+def transform_source(payload: bytes) -> bytes:
+    """Produce deterministic bytes; schema defects are left for the quarantine gate."""
+    try:
+        document = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return payload
+    return transform(document)
+
+
+def quality_gate(*, source_payload: bytes, artifact_payload: bytes, manifest: Any,
+                 freshness_reference: datetime, freshness_reference_kind: str,
+                 output_root: Path) -> dict[str, Any]:
+    """Record deterministic failures in quarantine before raising to Airflow."""
+    decision = evaluate_batch_quality(
+        source_payload=source_payload,
+        artifact_payload=artifact_payload,
+        manifest=manifest,
+        freshness_reference=freshness_reference,
+        freshness_reference_kind=freshness_reference_kind,
+    ).as_dict()
+    if decision["quality_decision"] == "fail":
+        encoded = (json.dumps(decision, sort_keys=True, separators=(",", ":")) + "\n").encode()
+        quarantine = output_root / "quarantine" / f"{decision['quality_decision_id']}.json"
+        _install_immutable(quarantine, encoded)
+        raise BatchQualityFailure(decision)
+    return decision
+
+
+def _validate_quality_report(*, quality_report: dict[str, Any], transformed: bytes,
+                             manifest: Any) -> None:
+    digest = sha256(transformed).hexdigest()
+    if quality_report.get("quality_decision") != "pass" or quality_report.get("reason_codes") != []:
+        raise BatchError("only a passing quality report can authorize publication")
+    if quality_report.get("quality_decision_id") != quality_decision_id(quality_report):
+        raise BatchError("quality report decision ID is invalid")
+    if quality_report.get("quality_policy_version") != QUALITY_POLICY_VERSION:
+        raise BatchError("quality report policy version is unsupported")
+    if quality_report.get("freshness_policy_version") != FRESHNESS_POLICY_VERSION:
+        raise BatchError("freshness policy version is unsupported")
+    if quality_report.get("freshness_max_age_seconds") != int(FRESHNESS_MAX_AGE.total_seconds()):
+        raise BatchError("freshness report age limit does not match its version")
+    if quality_report.get("release_id") != manifest.release_id:
+        raise BatchError("quality report release ID does not match manifest")
+    if quality_report.get("release_sha256") != manifest.payload_sha256:
+        raise BatchError("quality report release checksum does not match manifest")
+    if quality_report.get("artifact_sha256") != digest:
+        raise BatchError("quality report artifact checksum does not match transformed bytes")
+    if quality_report.get("manifest_frozen_at") is None or quality_report.get("freshness_reference") is None:
+        raise BatchError("quality report freshness timestamps are incomplete")
+    if quality_report.get("freshness_reference_kind") not in ("data_interval_end", "logical_date"):
+        raise BatchError("quality report freshness reference kind is unsupported")
+    if quality_report.get("source_row_count") != quality_report.get("artifact_row_count"):
+        raise BatchError("quality report row counts do not match")
+    try:
+        frozen_at = normalize_utc(datetime.fromisoformat(manifest.frozen_at.replace("Z", "+00:00")))
+        reported_frozen = normalize_utc(datetime.fromisoformat(quality_report["manifest_frozen_at"].replace("Z", "+00:00")))
+        reference = normalize_utc(datetime.fromisoformat(quality_report["freshness_reference"].replace("Z", "+00:00")))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise BatchError("quality report freshness timestamps are invalid") from exc
+    if reported_frozen != frozen_at or reference < frozen_at or reference - frozen_at > FRESHNESS_MAX_AGE:
+        raise BatchError("quality report freshness decision does not match the frozen manifest")
+
+
 def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
                   run_id: str, attempt: int, logical_date: str,
+                  quality_report: dict[str, Any],
                   code_version: str, schema_version: str,
                   config_sha256: str, transform_version: str = TRANSFORM_VERSION) -> dict[str, Any]:
     """Validate and atomically publish one Airflow or local batch attempt."""
@@ -152,6 +223,7 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
         raise BatchError("logical_date must be ISO-8601") from exc
     quality(transformed)
     digest = sha256(transformed).hexdigest()
+    _validate_quality_report(quality_report=quality_report, transformed=transformed, manifest=manifest)
     safe_run_id = _safe_run_id(run_id)
     intent_path = output_root / "intents" / f"{safe_run_id}.json"
     intent = {"run_id": run_id, "logical_date": incoming_dt.isoformat(),
@@ -160,6 +232,10 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
               "release_sha256": manifest.payload_sha256, "transform_version": transform_version,
               "code_version": code_version,
               "schema_version": schema_version, "config_sha256": config_sha256,
+              "quality_decision_id": quality_report["quality_decision_id"],
+              "quality_policy_version": quality_report["quality_policy_version"],
+              "freshness_policy_version": quality_report["freshness_policy_version"],
+              "freshness_reference": quality_report["freshness_reference"],
               "artifact_sha256": digest}
     intent_bytes = (json.dumps(intent, sort_keys=True, separators=(",", ":")) + "\n").encode()
     artifact = output_root / "batches" / f"{safe_run_id}-{digest}.json"
@@ -168,7 +244,19 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
                "release_sha256": manifest.payload_sha256,
                "run_id": run_id, "attempt": attempt, "logical_date": logical_date,
                "code_version": code_version, "schema_version": schema_version,
-               "config_sha256": config_sha256, "artifact_sha256": digest,
+               "config_sha256": config_sha256,
+               "quality_decision": quality_report["quality_decision"],
+               "quality_decision_id": quality_report["quality_decision_id"],
+               "quality_policy_version": quality_report["quality_policy_version"],
+               "freshness_policy_version": quality_report["freshness_policy_version"],
+               "freshness_max_age_seconds": quality_report["freshness_max_age_seconds"],
+               "manifest_frozen_at": quality_report["manifest_frozen_at"],
+               "freshness_reference": quality_report["freshness_reference"],
+               "freshness_reference_kind": quality_report["freshness_reference_kind"],
+               "freshness_age_seconds": quality_report["freshness_age_seconds"],
+               "source_row_count": quality_report["source_row_count"],
+               "artifact_row_count": quality_report["artifact_row_count"],
+               "artifact_sha256": digest,
                "artifact": str(artifact.relative_to(output_root))}
     encoded = (json.dumps(lineage, sort_keys=True, separators=(",", ":")) + "\n").encode()
     with _publication_lock(output_root, safe_run_id):
@@ -203,17 +291,37 @@ def publish_batch(*, transformed: bytes, output_root: Path, manifest: Any,
 
 
 def run_batch(*, payload_path: Path, manifest_path: Path, output_root: Path,
-              run_id: str, attempt: int, code_version: str, schema_version: str,
+              run_id: str, attempt: int, logical_date: str,
+              code_version: str, schema_version: str,
               config_sha256: str, transform_fn: Callable[[dict[str, Any]], bytes] = transform,
               transform_version: str = TRANSFORM_VERSION) -> dict[str, Any]:
     """Execute one idempotent intent. A rerun must reproduce the same artifact."""
     if not run_id or attempt < 1 or not code_version or not schema_version:
         raise BatchError("run lineage is incomplete")
     manifest, source_bytes = validate_release(payload_path, manifest_path)
-    validate_input(source_bytes)
-    transformed = transform_fn(json.loads(source_bytes.decode("utf-8")))
-    quality(transformed)
+    try:
+        source_document = json.loads(source_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        transformed = source_bytes
+    else:
+        transformed = transform_fn(source_document)
+    try:
+        recorded_logical_date = datetime.fromisoformat(logical_date.replace("Z", "+00:00"))
+    except (AttributeError, ValueError) as exc:
+        raise BatchError("logical_date must be ISO-8601") from exc
+    reference, reference_kind = resolve_freshness_reference(
+        data_interval_end=None, logical_date=recorded_logical_date
+    )
+    report = quality_gate(
+        source_payload=source_bytes,
+        artifact_payload=transformed,
+        manifest=manifest,
+        freshness_reference=reference,
+        freshness_reference_kind=reference_kind,
+        output_root=output_root,
+    )
     return publish_batch(transformed=transformed, output_root=output_root, manifest=manifest,
-                         run_id=run_id, attempt=attempt, logical_date="2026-01-01T00:00:00Z",
+                         run_id=run_id, attempt=attempt, logical_date=logical_date,
+                         quality_report=report,
                          code_version=code_version, schema_version=schema_version,
                          config_sha256=config_sha256, transform_version=transform_version)

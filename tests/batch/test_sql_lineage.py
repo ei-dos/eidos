@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from dataclasses import replace
 import pytest
@@ -8,7 +9,8 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 
 from eidos.batch.release import freeze_release, validate_release
-from eidos.batch.runner import publish_batch, transform, validate_input
+from eidos.batch.quality import evaluate_batch_quality
+from eidos.batch.runner import publish_batch as _publish_impl, transform, validate_input
 from eidos.batch.sql_lineage import BatchLineageConflict, find_publications, project_publication
 
 
@@ -25,6 +27,18 @@ def engine():
     created.dispose()
 
 
+def _publish(*, source_payload: bytes, **kwargs):
+    logical_date = datetime.fromisoformat(kwargs["logical_date"].replace("Z", "+00:00"))
+    report = evaluate_batch_quality(
+        source_payload=source_payload,
+        artifact_payload=kwargs["transformed"],
+        manifest=kwargs["manifest"],
+        freshness_reference=logical_date,
+        freshness_reference_kind="logical_date",
+    ).as_dict()
+    return _publish_impl(**kwargs, quality_report=report)
+
+
 def _lineage(root: Path, run_id="run-a", *, revision="r1", changed=False, transform_version="eidos-batch-transform-v1"):
     source = json.loads((Path(__file__).parents[1] / "fixtures" / "batch_release.json").read_text())
     if changed:
@@ -39,12 +53,13 @@ def _lineage(root: Path, run_id="run-a", *, revision="r1", changed=False, transf
     manifest, raw = validate_release(payload, manifest_path)
     document = validate_input(raw)
     if transform_version.endswith("v2"):
-        document["transform_revision"] = "v2"
+        document["records"][0]["value"] = "revised-by-transform-v2"
     transformed = transform(document)
-    result = publish_batch(transformed=transformed, output_root=root, manifest=manifest,
-                           run_id=run_id, attempt=1, logical_date="2026-01-01T00:00:00Z",
-                           code_version="code", schema_version="schema", config_sha256="b" * 64,
-                           transform_version=transform_version)
+    logical_date = "2026-12-12T00:00:00Z"
+    result = _publish(source_payload=raw, transformed=transformed, output_root=root, manifest=manifest,
+                      run_id=run_id, attempt=1, logical_date=logical_date,
+                      code_version="code", schema_version="schema", config_sha256="b" * 64,
+                      transform_version=transform_version)
     return manifest, result
 
 
@@ -56,6 +71,13 @@ def test_projection_replay_conflict_and_reverse_lookup_are_deterministic(tmp_pat
     project_publication(engine, output_root=tmp_path, lineage=second, manifest=manifest)
     found = find_publications(engine, first["artifact_sha256"])
     assert [row["run_id"] for row in found] == ["run-a", "run-b"]
+    assert all(row["release_sha256"] == manifest.payload_sha256 for row in found)
+    assert all(row["artifact_sha256"] == first["artifact_sha256"] for row in found)
+    from hashlib import sha256
+    first_sidecar = json.loads((tmp_path / "lineage" / f"{sha256(b'run-a').hexdigest()}-1.json").read_bytes())
+    assert first_sidecar["quality_decision"] == "pass"
+    assert first_sidecar["quality_decision_id"]
+    assert first_sidecar["quality_policy_version"] == "eidos-batch-quality-v1"
     with engine.begin() as conn:
         conn.execute(text("UPDATE eidos_batch_artifact_lineage SET transform_version='changed-transform' "
                           "WHERE release_id=:release AND run_id=:run AND attempt=:attempt"),
@@ -83,18 +105,20 @@ def test_same_run_intent_binds_transform_and_source_revision_before_publication(
     before = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     from eidos.batch.runner import BatchError
     with pytest.raises(BatchError, match="different immutable intent"):
-        publish_batch(transformed=(tmp_path / first["artifact"]).read_bytes(), output_root=tmp_path,
-                      manifest=replace(manifest, revision="r2"),
-                      run_id="fixed-run", attempt=1, logical_date="2026-01-01T00:00:00Z",
-                      code_version="code", schema_version="schema", config_sha256="b" * 64)
+        _publish(source_payload=(tmp_path / "fixed-run-input.json").read_bytes(),
+                 transformed=(tmp_path / first["artifact"]).read_bytes(), output_root=tmp_path,
+                 manifest=replace(manifest, revision="r2"), run_id="fixed-run", attempt=1,
+                 logical_date="2026-12-12T00:00:00Z", code_version="code",
+                 schema_version="schema", config_sha256="b" * 64)
     after = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     assert after == before
     with pytest.raises(BatchError, match="different immutable intent"):
-        publish_batch(transformed=(tmp_path / first["artifact"]).read_bytes(), output_root=tmp_path,
-                      manifest=manifest, run_id="fixed-run", attempt=1,
-                      logical_date="2026-01-01T00:00:00Z", code_version="code",
-                      schema_version="schema", config_sha256="b" * 64,
-                      transform_version="different-v2")
+        _publish(source_payload=(tmp_path / "fixed-run-input.json").read_bytes(),
+                 transformed=(tmp_path / first["artifact"]).read_bytes(), output_root=tmp_path,
+                 manifest=manifest, run_id="fixed-run", attempt=1,
+                 logical_date="2026-12-12T00:00:00Z", code_version="code",
+                 schema_version="schema", config_sha256="b" * 64,
+                 transform_version="different-v2")
     after_transform = {str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     assert after_transform == before
     revised_manifest, revised = _lineage(tmp_path, run_id="revised-run", revision="r2", changed=True)
@@ -115,6 +139,7 @@ def test_same_run_intent_binds_transform_and_source_revision_before_publication(
 def test_sql_outage_keeps_publication_truthful_and_replay_indexes_sidecar(tmp_path, engine):
     manifest, lineage = _lineage(tmp_path, run_id="sql-outage")
     current_before = (tmp_path / "current.json").read_bytes()
+    assert not (tmp_path / "quarantine").exists()
     unavailable = create_engine("postgresql+psycopg://invalid:invalid@127.0.0.1:1/invalid",
                                 connect_args={"connect_timeout": 1})
     try:
@@ -128,3 +153,5 @@ def test_sql_outage_keeps_publication_truthful_and_replay_indexes_sidecar(tmp_pa
     projected = project_publication(engine, output_root=tmp_path, lineage=lineage, manifest=manifest)
     assert projected["run_id"] == "sql-outage"
     assert find_publications(engine, lineage["artifact_sha256"])[0]["run_id"] == "sql-outage"
+    assert (tmp_path / "current.json").read_bytes() == current_before
+    assert not (tmp_path / "quarantine").exists()
