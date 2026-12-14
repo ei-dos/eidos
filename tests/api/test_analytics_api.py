@@ -56,10 +56,26 @@ def test_analytics_current_permission_and_personal_path_isolation(tmp_path: Path
         body=response.json()
         assert body["status"] == "available"
         assert body["profile"] == "synthetic-observation-profile-v1"
+        assert len(body["m4_manifest_sha256"]) == 64
+        assert len(body["aggregate_sha256"]) == 64
+        assert body["filters"] == {"metric_id": None, "dimension_id": None}
         assert any(row["value_state"] == "suppressed" for row in body["metrics"])
         assert not any(key in json.dumps(body) for key in (
             "analysis_unit_id","evidence_span","exact_text","intent_sha256","snapshot_id",
-            "aggregate_sha256","source_sha256","source_id"))
+            "source_sha256","source_id"))
+        filtered=client.get("/v1/analytics/current?metric_id=category_count&dimension_id=fixture-category-a",
+                            headers={"Authorization":f"Bearer {token}"})
+        assert filtered.status_code == 200
+        filtered_body=filtered.json()
+        assert filtered_body["filters"] == {"metric_id":"category_count",
+                                             "dimension_id":"fixture-category-a"}
+        assert filtered_body["m4_manifest_sha256"] == body["m4_manifest_sha256"]
+        assert filtered_body["aggregate_sha256"] == body["aggregate_sha256"]
+        assert filtered_body["metrics"] and all(
+            row["metric_id"] == "category_count" and row["dimension_id"] == "fixture-category-a"
+            for row in filtered_body["metrics"])
+        assert client.get("/v1/analytics/current?metric_id=unknown",
+                          headers={"Authorization":f"Bearer {token}"}).status_code == 422
         personal = client.get("/v1/requests/not-found/items/0/status",
                               headers={"Authorization":f"Bearer {denied}"})
         assert personal.status_code == 404

@@ -55,6 +55,56 @@ def test_current_v1_then_v2_filters_append_history_and_checks_lineage(tmp_path: 
     assert one["metrics"] != two["metrics"]
 
 
+@pytest.mark.parametrize("v2", [False, True])
+def test_metric_and_dimension_filters_preserve_manifest_hashes(tmp_path: Path, v2: bool):
+    _publish(tmp_path, v2=v2)
+    complete = _read(tmp_path, v2=v2)
+    suffix = "_v2" if v2 else ""
+    selected = read_current_aggregate(
+        catalog_path=tmp_path / "catalog.sqlite", warehouse_path=tmp_path / "warehouse",
+        current_path=tmp_path / "current.json", lineage_dir=tmp_path / "lineage",
+        rights_manifest_path=FIXTURES / f"synthetic_observation_rights{suffix}.json",
+        profile_path=FIXTURES / f"synthetic_observation_profile{suffix}.json",
+        metric_id="category_count", dimension_id="fixture-category-a")
+    assert selected["metrics"] == [row for row in complete["metrics"]
+                                   if row["metric_id"] == "category_count"
+                                   and row["dimension_id"] == "fixture-category-a"]
+    assert selected["filters"] == {"metric_id": "category_count", "dimension_id": "fixture-category-a"}
+    assert selected["m4_manifest_sha256"] == complete["m4_manifest_sha256"]
+    assert selected["aggregate_sha256"] == complete["aggregate_sha256"]
+
+
+def test_nonzero_n_with_zero_known_category_keeps_required_keys(tmp_path: Path, monkeypatch):
+    import pyarrow as pa
+    from types import SimpleNamespace
+    import eidos.analytics.query as query
+    result = _publish(tmp_path)
+    catalog = query._catalog(result.catalog_path, result.warehouse_path)
+    table = catalog.load_table("eidos_analytics.synthetic_observation_metrics")
+    snapshot = table.snapshot_by_id(result.snapshot_id)
+    rows = table.scan(snapshot_id=result.snapshot_id).to_arrow().to_pylist()
+    for row in rows:
+        if row["metric_id"] == "K":
+            row["value"] = 0
+            row["value_state"] = "observed_zero"
+        elif row["metric_id"] == "category_count":
+            row["value"] = 0
+            row["value_state"] = "observed_zero"
+        elif row["metric_id"] == "category_share_percent":
+            row["value"] = None
+            row["value_state"] = "no_data"
+    arrow = pa.Table.from_pylist(rows)
+    fake_table = SimpleNamespace(snapshot_by_id=lambda _sid: snapshot,
+        scan=lambda **_kwargs: SimpleNamespace(to_arrow=lambda: arrow))
+    monkeypatch.setattr(query, "_catalog", lambda *_args: SimpleNamespace(
+        table_exists=lambda _identifier: True, load_table=lambda _identifier: fake_table))
+    result = _read(tmp_path)
+    assert next(row for row in result["metrics"] if row["metric_id"] == "N")["value"] > 0
+    assert next(row for row in result["metrics"] if row["metric_id"] == "K")["value"] == 0
+    assert all(row["value_state"] == "no_data" for row in result["metrics"]
+               if row["metric_id"] == "category_share_percent")
+
+
 def test_pointer_or_lineage_tamper_fails_closed(tmp_path: Path):
     result = _publish(tmp_path)
     pointer = json.loads(result.current_path.read_text())

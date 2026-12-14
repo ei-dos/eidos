@@ -39,7 +39,7 @@ from eidos.pipeline import (
     project_stored_pdm_request,
 )
 from eidos.storage import PostgresRepository
-from eidos.analytics.query import read_current_aggregate
+from eidos.analytics.query import AnalyticsFilterError, read_current_aggregate
 from eidos.analytics.aggregation import AnalyticsGateError
 
 
@@ -128,6 +128,8 @@ def create_app() -> FastAPI:
 
     @app.get("/v1/analytics/current", response_model=AnalyticsAggregateResponse)
     def read_analytics_current(
+        metric_id: str | None = Query(default=None, min_length=1, max_length=64),
+        dimension_id: str | None = Query(default=None, min_length=1, max_length=128),
         credentials: HTTPAuthorizationCredentials | None = Depends(_analytics_bearer),
     ) -> AnalyticsAggregateResponse:
         if (credentials is None or credentials.scheme.lower() != "bearer"
@@ -154,7 +156,10 @@ def create_app() -> FastAPI:
                 catalog_path=FilePath(config[0]), warehouse_path=FilePath(config[1]),
                 current_path=FilePath(config[2]), lineage_dir=FilePath(config[3]),
                 rights_manifest_path=FilePath(config[4]), profile_path=FilePath(config[5]),
+                metric_id=metric_id, dimension_id=dimension_id,
             )
+        except AnalyticsFilterError as exc:
+            raise HTTPException(422, "unsupported analytics filter") from exc
         except AnalyticsGateError as exc:
             raise HTTPException(503, "current synthetic analytics is unavailable") from exc
         result["source"] = "approved_synthetic"

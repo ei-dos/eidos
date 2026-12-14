@@ -103,6 +103,9 @@ class AnalyticsAggregateResponse(BaseModel):
     source_revision: str
     rights_manifest_version: str
     contract_version: str
+    m4_manifest_sha256: str
+    aggregate_sha256: str
+    filters: dict[str, str | None]
     code_version: str
     duckdb_version: str
     metrics: tuple[AnalyticsMetric, ...]

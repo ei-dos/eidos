@@ -25,9 +25,15 @@ _VALUE_STATES = {"observed", "observed_zero", "suppressed", "no_data"}
 _STATUS_DIMENSIONS = {"known", "unknown", "not_applicable", "missing_field", "empty_value"}
 
 
+class AnalyticsFilterError(ValueError):
+    """The requested metric or dimension is outside the pinned M2 profile."""
+
+
 def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
                            current_path: Path, lineage_dir: Path,
-                           rights_manifest_path: Path, profile_path: Path) -> dict[str, Any]:
+                           rights_manifest_path: Path, profile_path: Path,
+                           metric_id: str | None = None,
+                           dimension_id: str | None = None) -> dict[str, Any]:
     """Verify the pointer/snapshot/rights lineage and return aggregate rows only."""
     try:
         approved_pair = next((item for item in _APPROVED_INPUTS.values()
@@ -123,6 +129,10 @@ def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
         valid_dimensions = domains | {"all", "undated", "known", "unknown", "not_applicable",
                                       "missing_field", "empty_value"}
         profile_period = profile["period"]
+        if metric_id is not None and metric_id not in _METRIC_IDS:
+            raise AnalyticsFilterError("metric_id is outside the frozen M2 profile")
+        if dimension_id is not None and dimension_id not in valid_dimensions:
+            raise AnalyticsFilterError("dimension_id is outside the frozen M2 profile")
         valid_keys: set[tuple[str, str]] = set()
         for row in aggregate_rows:
             metric, dimension = row["metric_id"], row["dimension_id"]
@@ -150,7 +160,10 @@ def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
                    for field in ("value", "numerator", "denominator")):
                 raise AnalyticsGateError("aggregate metric contains a nonnumeric value")
         expected_keys = {("N", "all"), ("K", "all"), ("known_coverage_percent", "all")}
-        if not any(row["value_state"] == "no_data" for row in aggregate_rows):
+        n_row = next((row for row in aggregate_rows if row["metric_id"] == "N" and row["dimension_id"] == "all"), None)
+        if n_row is None:
+            raise AnalyticsGateError("aggregate N metric is missing")
+        if n_row["value_state"] != "no_data":
             expected_keys.update((metric, dimension) for metric in ("category_count", "category_share_percent")
                                  for dimension in domains)
             expected_keys.update(("category_status_count", dimension) for dimension in _STATUS_DIMENSIONS)
@@ -158,14 +171,22 @@ def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
             expected_keys.add(("undated_units", "undated"))
         if valid_keys != expected_keys:
             raise AnalyticsGateError("aggregate rows are incomplete for the frozen M2 profile")
+        filtered_rows = [row for row in aggregate_rows
+                         if (metric_id is None or row["metric_id"] == metric_id)
+                         and (dimension_id is None or row["dimension_id"] == dimension_id)]
         return {"status": "available", "profile": profile_id,
                 "profile_version": lineage["m2_profile_version"],
                 "source_id": lineage["source_id"], "source_revision": lineage["source_revision"],
                 "rights_manifest_version": lineage["rights_manifest_version"],
                 "contract_version": lineage["m2_contract_version"],
+                "m4_manifest_sha256": lineage["rights_manifest_sha256"],
+                "aggregate_sha256": current["aggregate_sha256"],
+                "filters": {"metric_id": metric_id, "dimension_id": dimension_id},
                 "code_version": lineage["code_version"], "duckdb_version": lineage["duckdb_version"],
-                "metrics": aggregate_rows}
+                "metrics": filtered_rows}
     except AnalyticsGateError:
+        raise
+    except AnalyticsFilterError:
         raise
     except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise AnalyticsGateError("current analytics aggregate is unavailable or invalid") from exc
