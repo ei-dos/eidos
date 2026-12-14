@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+import fcntl
 from hashlib import sha256
 import json
 import os
@@ -22,6 +24,7 @@ ICEBERG_REQUIRED_VERSION = "0.12.0"
 ICEBERG_NAMESPACE = "eidos_analytics"
 ICEBERG_TABLE = "synthetic_observation_metrics"
 ICEBERG_IDENTIFIER = f"{ICEBERG_NAMESPACE}.{ICEBERG_TABLE}"
+_LOCK_SUFFIX = ".publication.lock"
 _INTENT_PROPERTY = "eidos.intent_sha256"
 _ARTIFACT_PROPERTY = "eidos.aggregate_sha256"
 _SOURCE_PROPERTY = "eidos.source_sha256"
@@ -96,6 +99,19 @@ def _catalog(catalog_path: Path, warehouse_path: Path):
     )
     catalog.create_namespace_if_not_exists(ICEBERG_NAMESPACE)
     return catalog
+
+
+@contextmanager
+def _catalog_lock(catalog_path: Path):
+    """Serialize the local intent check, Iceberg commit, lineage, and pointer."""
+    catalog_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = catalog_path.with_name(catalog_path.name + _LOCK_SUFFIX)
+    with lock_path.open("a+b") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def _find_intent_snapshot(table, intent_sha256: str, expected: dict[str, Any]):
@@ -199,6 +215,94 @@ def _should_promote(table, current_path: Path, target_snapshot_id: int) -> bool:
     return snapshot_ids.index(target_snapshot_id) >= snapshot_ids.index(current_id)
 
 
+def _publish_prepared(
+    *,
+    prepared: _PreparedAggregate,
+    intent_sha256: str,
+    values: dict[str, Any],
+    aggregate_sha256: str,
+    rights_manifest_path: Path,
+    evaluated_at: datetime,
+    code_version: str,
+    config_sha256: str,
+    catalog_path: Path,
+    warehouse_path: Path,
+    current_path: Path,
+    lineage_dir: Path,
+    arrow_module,
+) -> IcebergResult:
+    """Commit or reuse an intent while caller holds the catalog lock."""
+    catalog = _catalog(catalog_path, warehouse_path)
+    if catalog.table_exists(ICEBERG_IDENTIFIER):
+        table = catalog.load_table(ICEBERG_IDENTIFIER)
+    else:
+        publication_rows = [dict(row, intent_sha256=intent_sha256) for row in prepared.rows]
+        arrow_table = arrow_module.Table.from_pylist(publication_rows)
+        table = catalog.create_table_if_not_exists(ICEBERG_IDENTIFIER, schema=arrow_table.schema)
+
+    snapshot = _find_intent_snapshot(table, intent_sha256, values)
+    snapshot_created = snapshot is None
+    if snapshot is None:
+        publication_rows = [dict(row, intent_sha256=intent_sha256) for row in prepared.rows]
+        arrow_table = arrow_module.Table.from_pylist(publication_rows)
+        snapshot_properties = {
+            _INTENT_PROPERTY: intent_sha256,
+            _ARTIFACT_PROPERTY: aggregate_sha256,
+            _SOURCE_PROPERTY: values["source_sha256"],
+            _PROFILE_PROPERTY: values["m2_profile_sha256"],
+            _CONFIG_PROPERTY: config_sha256,
+            _CODE_PROPERTY: code_version,
+        }
+        # Each new intent is one append-only Iceberg snapshot. current.json
+        # selects its aggregate rows by intent_sha256 without rewriting history.
+        _authorize_current_publication(
+            rights_manifest_path=rights_manifest_path,
+            accepted_rights_bytes=prepared.rights_bytes,
+            profile=prepared.profile,
+            evaluated_at=evaluated_at,
+        )
+        table.append(arrow_table, snapshot_properties=snapshot_properties)
+        table = catalog.load_table(ICEBERG_IDENTIFIER)
+        snapshot = _find_intent_snapshot(table, intent_sha256, values)
+        if snapshot is None:
+            raise AnalyticsGateError("Iceberg append returned without the expected snapshot")
+
+    lineage_path = lineage_dir / f"{intent_sha256}.json"
+    lineage_bytes = _canonical_json(_lineage_document(intent_sha256, values, snapshot.snapshot_id))
+    _authorize_current_publication(
+        rights_manifest_path=rights_manifest_path,
+        accepted_rights_bytes=prepared.rights_bytes,
+        profile=prepared.profile,
+        evaluated_at=evaluated_at,
+    )
+    if _should_promote(table, current_path, snapshot.snapshot_id):
+        _install_immutable(lineage_path, lineage_bytes)
+        current_bytes = _canonical_json({
+            "pointer_version": "eidos-iceberg-current-v1",
+            "table_identifier": ICEBERG_IDENTIFIER,
+            "snapshot_id": snapshot.snapshot_id,
+            "intent_sha256": intent_sha256,
+            "aggregate_sha256": aggregate_sha256,
+            "source_sha256": values["source_sha256"],
+            "config_sha256": config_sha256,
+        })
+        _replace_current(current_path, current_bytes)
+    else:
+        _install_immutable(lineage_path, lineage_bytes)
+
+    return IcebergResult(
+        catalog_path=catalog_path,
+        warehouse_path=warehouse_path,
+        current_path=current_path,
+        lineage_path=lineage_path,
+        snapshot_id=snapshot.snapshot_id,
+        intent_sha256=intent_sha256,
+        aggregate_sha256=aggregate_sha256,
+        lineage_sha256=sha256(lineage_bytes).hexdigest(),
+        snapshot_created=snapshot_created,
+    )
+
+
 def run_iceberg_aggregation(
     *,
     payload_path: Path,
@@ -228,7 +332,6 @@ def run_iceberg_aggregation(
         config_sha256=config_sha256,
         aggregate_sha256=aggregate_sha256,
     )
-
     try:
         import pyarrow as pa
     except ImportError as exc:  # pragma: no cover - exercised by setup failures
@@ -238,81 +341,19 @@ def run_iceberg_aggregation(
     warehouse_path = warehouse_path.resolve()
     current_path = current_path.resolve()
     lineage_dir = lineage_dir.resolve()
-    catalog = _catalog(catalog_path, warehouse_path)
-    table = None
-    if catalog.table_exists(ICEBERG_IDENTIFIER):
-        table = catalog.load_table(ICEBERG_IDENTIFIER)
-    else:
-        # Define the table from aggregate-only M2 rows plus an opaque version
-        # key; it has no source unit identifiers or raw input columns.
-        publication_rows = [dict(row, intent_sha256=intent_sha256) for row in prepared.rows]
-        arrow_table = pa.Table.from_pylist(publication_rows)
-        table = catalog.create_table_if_not_exists(ICEBERG_IDENTIFIER, schema=arrow_table.schema)
-
-    snapshot = _find_intent_snapshot(table, intent_sha256, values)
-    snapshot_created = snapshot is None
-    if snapshot is None:
-        publication_rows = [dict(row, intent_sha256=intent_sha256) for row in prepared.rows]
-        arrow_table = pa.Table.from_pylist(publication_rows)
-        snapshot_properties = {
-                _INTENT_PROPERTY: intent_sha256,
-                _ARTIFACT_PROPERTY: aggregate_sha256,
-                _SOURCE_PROPERTY: values["source_sha256"],
-                _PROFILE_PROPERTY: values["m2_profile_sha256"],
-                _CONFIG_PROPERTY: config_sha256,
-                _CODE_PROPERTY: code_version,
-            }
-        # Each new intent is one append-only Iceberg snapshot. current.json
-        # selects its aggregate rows by intent_sha256 without rewriting history.
-        _authorize_current_publication(
+    with _catalog_lock(catalog_path):
+        return _publish_prepared(
+            prepared=prepared,
+            intent_sha256=intent_sha256,
+            values=values,
+            aggregate_sha256=aggregate_sha256,
             rights_manifest_path=rights_manifest_path,
-            accepted_rights_bytes=prepared.rights_bytes,
-            profile=prepared.profile,
             evaluated_at=evaluated_at,
+            code_version=code_version,
+            config_sha256=config_sha256,
+            catalog_path=catalog_path,
+            warehouse_path=warehouse_path,
+            current_path=current_path,
+            lineage_dir=lineage_dir,
+            arrow_module=pa,
         )
-        table.append(arrow_table, snapshot_properties=snapshot_properties)
-        table = catalog.load_table(ICEBERG_IDENTIFIER)
-        snapshot = _find_intent_snapshot(table, intent_sha256, values)
-        if snapshot is None:
-            raise AnalyticsGateError("Iceberg append returned without the expected snapshot")
-
-    lineage_path = lineage_dir / f"{intent_sha256}.json"
-    lineage = _lineage_document(intent_sha256, values, snapshot.snapshot_id)
-    lineage_bytes = _canonical_json(lineage)
-
-    # Re-evaluate current local-publication permission after Iceberg commit and
-    # immediately before making the snapshot the visible current version.
-    _authorize_current_publication(
-        rights_manifest_path=rights_manifest_path,
-        accepted_rights_bytes=prepared.rights_bytes,
-        profile=prepared.profile,
-        evaluated_at=evaluated_at,
-    )
-    if _should_promote(table, current_path, snapshot.snapshot_id):
-        _install_immutable(lineage_path, lineage_bytes)
-        current_bytes = _canonical_json({
-            "pointer_version": "eidos-iceberg-current-v1",
-            "table_identifier": ICEBERG_IDENTIFIER,
-            "snapshot_id": snapshot.snapshot_id,
-            "intent_sha256": intent_sha256,
-            "aggregate_sha256": aggregate_sha256,
-            "source_sha256": values["source_sha256"],
-            "config_sha256": config_sha256,
-        })
-        _replace_current(current_path, current_bytes)
-    else:
-        # The immutable lineage remains useful for an older intent, but replay
-        # cannot move the active pointer backward.
-        _install_immutable(lineage_path, lineage_bytes)
-
-    return IcebergResult(
-        catalog_path=catalog_path,
-        warehouse_path=warehouse_path,
-        current_path=current_path,
-        lineage_path=lineage_path,
-        snapshot_id=snapshot.snapshot_id,
-        intent_sha256=intent_sha256,
-        aggregate_sha256=aggregate_sha256,
-        lineage_sha256=sha256(lineage_bytes).hexdigest(),
-        snapshot_created=snapshot_created,
-    )

@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from threading import Event, Thread, current_thread
 
 import pytest
 
@@ -12,6 +13,7 @@ pytest.importorskip("pyiceberg")
 pytest.importorskip("pyarrow")
 
 import eidos.analytics.aggregation as aggregation
+import eidos.analytics.iceberg as iceberg
 from eidos.analytics.aggregation import AnalyticsGateError
 from eidos.analytics.iceberg import (
     ICEBERG_IDENTIFIER,
@@ -153,6 +155,109 @@ def test_fault_before_iceberg_commit_preserves_current_and_creates_no_partial_sn
     assert {path.relative_to(tmp_path / "warehouse") for path in
             (tmp_path / "warehouse").rglob("*") if path.is_file()} == files_before
     assert len(list((tmp_path / "lineage").glob("*.json"))) == 1
+
+
+def test_fault_after_append_keeps_old_current_and_retry_promotes_existing_snapshot(
+    tmp_path: Path, monkeypatch
+) -> None:
+    first = _run(tmp_path)
+    current_before = first.current_path.read_bytes()
+    table_before = _table(tmp_path)
+    prior_rows = table_before.scan(snapshot_id=first.snapshot_id).to_arrow()
+    snapshot_count_before = len(table_before.snapshots())
+
+    original_replace = iceberg._replace_current
+    injected = False
+
+    def fail_once_before_pointer(path: Path, content: bytes) -> None:
+        nonlocal injected
+        if not injected:
+            injected = True
+            raise OSError("injected failure after append before current pointer")
+        original_replace(path, content)
+
+    monkeypatch.setattr(iceberg, "_replace_current", fail_once_before_pointer)
+    with pytest.raises(OSError, match="after append before current pointer"):
+        _run(tmp_path, config_sha256=CONFIG_B)
+
+    assert injected is True
+    assert first.current_path.read_bytes() == current_before
+    table_after_failure = _table(tmp_path)
+    assert len(table_after_failure.snapshots()) == snapshot_count_before + 1
+    old_pointer = json.loads(first.current_path.read_bytes())
+    assert old_pointer["snapshot_id"] == first.snapshot_id
+    assert table_after_failure.scan(snapshot_id=old_pointer["snapshot_id"]).to_arrow().equals(prior_rows)
+    assert len(list((tmp_path / "lineage").glob("*.json"))) == 2
+
+    recovered = _run(tmp_path, config_sha256=CONFIG_B)
+    assert recovered.snapshot_created is False
+    assert recovered.snapshot_id != first.snapshot_id
+    assert len(_table(tmp_path).snapshots()) == snapshot_count_before + 1
+    assert len(list((tmp_path / "lineage").glob("*.json"))) == 2
+    current = json.loads(recovered.current_path.read_bytes())
+    assert current["snapshot_id"] == recovered.snapshot_id
+    recovered_rows = _table(tmp_path).scan(snapshot_id=recovered.snapshot_id).to_arrow()
+    assert recovered_rows["intent_sha256"].to_pylist().count(recovered.intent_sha256) == prior_rows.num_rows
+
+
+def test_concurrent_same_intent_replay_is_serialized_by_catalog_flock(
+    tmp_path: Path, monkeypatch
+) -> None:
+    first_inside_intent_check = Event()
+    release_first_intent_check = Event()
+    second_flock_attempt = Event()
+    second_inside_intent_check = Event()
+    original_flock = iceberg.fcntl.flock
+    original_find = iceberg._find_intent_snapshot
+    outcomes = []
+    errors = []
+
+    def observe_flock(fd, operation):
+        if current_thread().name == "iceberg-replay-2" and operation == iceberg.fcntl.LOCK_EX:
+            second_flock_attempt.set()
+        return original_flock(fd, operation)
+
+    def pause_first_find(table, intent_sha256, expected):
+        if current_thread().name == "iceberg-replay-1" and not first_inside_intent_check.is_set():
+            first_inside_intent_check.set()
+            assert release_first_intent_check.wait(timeout=5)
+        elif current_thread().name == "iceberg-replay-2":
+            second_inside_intent_check.set()
+        return original_find(table, intent_sha256, expected)
+
+    monkeypatch.setattr(iceberg.fcntl, "flock", observe_flock)
+    monkeypatch.setattr(iceberg, "_find_intent_snapshot", pause_first_find)
+
+    def invoke():
+        try:
+            outcomes.append(_run(tmp_path))
+        except BaseException as exc:  # propagate worker errors after join
+            errors.append(exc)
+
+    first_thread = Thread(target=invoke, name="iceberg-replay-1")
+    second_thread = Thread(target=invoke, name="iceberg-replay-2")
+    first_thread.start()
+    assert first_inside_intent_check.wait(timeout=5)
+    second_thread.start()
+    second_entered_intent_check = None
+    try:
+        assert second_flock_attempt.wait(timeout=5)
+        second_entered_intent_check = second_inside_intent_check.wait(timeout=0.1)
+    finally:
+        release_first_intent_check.set()
+        first_thread.join(timeout=10)
+        second_thread.join(timeout=10)
+
+    assert second_entered_intent_check is False
+    assert not first_thread.is_alive()
+    assert not second_thread.is_alive()
+    assert errors == []
+    assert len(outcomes) == 2
+    assert len({result.snapshot_id for result in outcomes}) == 1
+    assert sorted(result.snapshot_created for result in outcomes) == [False, True]
+    assert len(_table(tmp_path).snapshots()) == 1
+    current = json.loads((tmp_path / "current.json").read_bytes())
+    assert current["snapshot_id"] == outcomes[0].snapshot_id
 
 
 def test_m4_read_denial_prevents_source_open(tmp_path: Path, monkeypatch) -> None:
