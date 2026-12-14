@@ -479,10 +479,6 @@ def run_aggregation(
         raise AnalyticsParityError("DuckDB reference statistics differ from M2 calculation")
     rows = _aggregate_rows(python_stats, profile)
 
-    second_decision = _authorize(rights_bytes, profile, evaluated_at)
-    if not second_decision.local_publication.allowed:
-        raise AnalyticsGateError("M4 denied local aggregate publication")
-
     artifact_path.parent.mkdir(parents=True, exist_ok=True)
     if artifact_path.exists() or lineage_path.exists():
         raise FileExistsError("aggregate output or lineage already exists")
@@ -514,6 +510,16 @@ def run_aggregation(
             stream.write(lineage_bytes)
             stream.flush()
             os.fsync(stream.fileno())
+
+        # Re-read the canonical manifest immediately before publication. The
+        # read-time bytes cannot establish that rights remain current after
+        # payload processing and aggregate calculation.
+        current_rights_bytes = rights_manifest_path.read_bytes()
+        if current_rights_bytes != rights_bytes:
+            raise AnalyticsGateError("M4 manifest changed before local publication")
+        second_decision = _authorize(current_rights_bytes, profile, evaluated_at)
+        if not second_decision.local_publication.allowed:
+            raise AnalyticsGateError("M4 denied local aggregate publication")
 
         artifact_installed = False
         try:

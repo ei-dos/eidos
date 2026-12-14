@@ -184,7 +184,28 @@ def test_publication_denial_is_rechecked_and_writes_nothing(tmp_path: Path, monk
     assert calls == 2
     assert not output.exists()
     assert not output.with_suffix(".lineage.json").exists()
-    assert not output.parent.exists()
+    assert list(output.parent.iterdir()) == []
+
+
+def test_rights_manifest_is_reread_before_publication(tmp_path: Path, monkeypatch) -> None:
+    mutable_rights = tmp_path / "rights.json"
+    mutable_rights.write_bytes(RIGHTS.read_bytes())
+    original_statistics = aggregation._duckdb_statistics
+
+    def revoke_after_calculation(units, profile):
+        result = original_statistics(units, profile)
+        document = json.loads(mutable_rights.read_bytes())
+        document["local_publication_allowed"] = False
+        mutable_rights.write_text(json.dumps(document, sort_keys=True))
+        return result
+
+    monkeypatch.setattr(aggregation, "_duckdb_statistics", revoke_after_calculation)
+    output = tmp_path / "revoked" / "aggregate.parquet"
+    with pytest.raises(AnalyticsGateError, match="manifest changed before local publication"):
+        _run(output, rights_manifest_path=mutable_rights)
+
+    assert not output.exists()
+    assert not output.with_suffix(".lineage.json").exists()
 
 
 def test_m2_complementary_suppression_hides_only_reconstructable_small_cells() -> None:
