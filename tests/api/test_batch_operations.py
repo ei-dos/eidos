@@ -35,13 +35,14 @@ def test_airflow_metadata_and_published_artifact_are_read(tmp_path: Path):
         rights_reference="approved synthetic fixture", frozen_at="2026-12-11T00:00:00Z")
     output = tmp_path / "output"
     run_batch(payload_path=payload, manifest_path=manifest, output_root=output, run_id="manual__1",
-              attempt=1, code_version="test", schema_version="v1", config_sha256="cfg")
+              attempt=1, logical_date="2026-12-12T00:00:00Z", code_version="test",
+              schema_version="v1", config_sha256="cfg")
     db = tmp_path / "airflow.db"
     connection = sqlite3.connect(db)
     connection.executescript("""
     CREATE TABLE dag_run (id INTEGER PRIMARY KEY, dag_id TEXT, run_id TEXT, state TEXT, logical_date TEXT);
     CREATE TABLE task_instance (dag_id TEXT, run_id TEXT, task_id TEXT, state TEXT, try_number INTEGER);
-    INSERT INTO dag_run VALUES (1, 'eidos_synthetic_batch_v1', 'manual__1', 'success', '2026-01-01');
+    INSERT INTO dag_run VALUES (1, 'eidos_synthetic_batch_v1', 'manual__1', 'success', '2026-12-12');
     INSERT INTO task_instance VALUES ('eidos_synthetic_batch_v1', 'manual__1', 'publish_task', 'success', 1);
     """)
     connection.commit()
@@ -69,7 +70,7 @@ def test_airflow_metadata_and_published_artifact_are_read(tmp_path: Path):
     engine.dispose()
 
 
-def test_authenticated_operations_api_and_index_outage(tmp_path: Path, monkeypatch):
+def test_authenticated_operations_api_and_index_outage(tmp_path: Path, monkeypatch, request):
     # Existing personal database remains the app's required repository; batch remains optional.
     from tests.environment.db_guard import read_env_file
     from pathlib import Path
@@ -77,23 +78,45 @@ def test_authenticated_operations_api_and_index_outage(tmp_path: Path, monkeypat
     monkeypatch.setenv("EIDOS_DATABASE_URL", values["EIDOS_DATABASE_URL"])
     token = "test-token-0123456789-0123456789-012345"
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: "tenant-test"}))
+    from uuid import uuid4
+    unique = uuid4().hex
+    run_id = f"manual__api__{unique}"
+    release_id = f"rel-api-{unique}"
     payload = tmp_path / "input.json"
     payload.write_text(json.dumps({"batch_contract":"eidos-batch-v1","batch_id":"synthetic:test",
         "schema_version":"batch-record-v1","records":[{"record_id":"r1","category":"sample","value":"ok"}]}))
     manifest = tmp_path / "batch_release.manifest.json"
-    frozen = freeze_release(payload, manifest, release_id="rel-api", source_id="synthetic:test",
+    frozen = freeze_release(payload, manifest, release_id=release_id, source_id="synthetic:test",
         revision="r1", kind="synthetic_fixture", rights_basis="local_synthetic",
         rights_reference="approved synthetic fixture", frozen_at="2026-12-11T00:00:00Z")
     output = tmp_path / "output"
-    run_batch(payload_path=payload, manifest_path=manifest, output_root=output, run_id="manual__api", attempt=1,
-              code_version="test", schema_version="v1", config_sha256="a" * 64)
+    run_batch(payload_path=payload, manifest_path=manifest, output_root=output, run_id=run_id, attempt=1,
+              logical_date="2026-12-12T00:00:00Z", code_version="test", schema_version="v1",
+              config_sha256="a" * 64)
     db = tmp_path / "airflow-api.db"
     connection = sqlite3.connect(db)
-    connection.executescript("CREATE TABLE dag_run(id INTEGER PRIMARY KEY,dag_id TEXT,run_id TEXT,state TEXT,logical_date TEXT); CREATE TABLE task_instance(dag_id TEXT,run_id TEXT,task_id TEXT,state TEXT,try_number INTEGER); INSERT INTO dag_run VALUES(1,'eidos_synthetic_batch_v1','manual__api','success','2026-01-03'); INSERT INTO dag_run VALUES(2,'eidos_synthetic_batch_v1','backfill__older','running','2026-01-01'); INSERT INTO task_instance VALUES('eidos_synthetic_batch_v1','manual__api','publish_task','success',1); INSERT INTO task_instance VALUES('eidos_synthetic_batch_v1','backfill__older','publish_task','running',2);")
+    connection.executescript("CREATE TABLE dag_run(id INTEGER PRIMARY KEY,dag_id TEXT,run_id TEXT,state TEXT,logical_date TEXT); CREATE TABLE task_instance(dag_id TEXT,run_id TEXT,task_id TEXT,state TEXT,try_number INTEGER);")
+    connection.execute("INSERT INTO dag_run VALUES (1, ?, ?, ?, ?)",
+                       ("eidos_synthetic_batch_v1", run_id, "success", "2026-12-12"))
+    connection.execute("INSERT INTO dag_run VALUES (2, ?, ?, ?, ?)",
+                       ("eidos_synthetic_batch_v1", "backfill__older", "running", "2026-12-11"))
+    connection.execute("INSERT INTO task_instance VALUES (?, ?, ?, ?, ?)",
+                       ("eidos_synthetic_batch_v1", run_id, "publish_task", "success", 1))
+    connection.execute("INSERT INTO task_instance VALUES (?, ?, ?, ?, ?)",
+                       ("eidos_synthetic_batch_v1", "backfill__older", "publish_task", "running", 2))
     connection.commit(); connection.close()
     lineage_engine = create_engine(values["EIDOS_DATABASE_URL"])
+    def clean_synthetic_lineage():
+        cleanup_engine = create_engine(values["EIDOS_DATABASE_URL"])
+        try:
+            with cleanup_engine.begin() as cleanup:
+                cleanup.execute(text("DELETE FROM eidos_batch_artifact_lineage WHERE release_id=:release AND run_id=:run"),
+                                {"release": release_id, "run": run_id})
+        finally:
+            cleanup_engine.dispose()
+    request.addfinalizer(clean_synthetic_lineage)
     pointer = json.loads((output / "current.json").read_text())
-    sidecar = output / "lineage" / f"{__import__('hashlib').sha256(b'manual__api').hexdigest()}-1.json"
+    sidecar = output / "lineage" / f"{__import__('hashlib').sha256(run_id.encode()).hexdigest()}-1.json"
     project_publication(lineage_engine, output_root=output, lineage=json.loads(sidecar.read_text()), manifest=frozen)
     lineage_engine.dispose()
     monkeypatch.setenv("EIDOS_BATCH_AIRFLOW_METADATA_URL", f"sqlite:///file:{db}?mode=ro&uri=true")
@@ -108,7 +131,7 @@ def test_authenticated_operations_api_and_index_outage(tmp_path: Path, monkeypat
         assert response.json()["availability"] == "available"
         assert response.json()["published"] is True
         assert response.json()["run_id"] == "backfill__older"
-        assert response.json()["published_run_id"] == "manual__api"
+        assert response.json()["published_run_id"] == run_id
         assert response.json()["artifact_sha256"] == pointer["artifact_sha256"]
         assert response.json()["lineage_index"] == "available"
     monkeypatch.setenv("EIDOS_DATABASE_URL", "postgresql+psycopg://invalid:invalid@127.0.0.1:1/invalid")
