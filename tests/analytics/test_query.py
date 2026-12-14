@@ -44,15 +44,15 @@ def _read(root: Path, v2: bool = False):
 def test_current_v1_then_v2_filters_append_history_and_checks_lineage(tmp_path: Path):
     first = _publish(tmp_path)
     one = _read(tmp_path)
-    assert one["intent_sha256"] == first.intent_sha256
+    assert json.loads((tmp_path / "current.json").read_text())["intent_sha256"] == first.intent_sha256
     assert all("analysis_unit_id" not in row and "source_id" not in row for row in one["metrics"])
     assert any(row["value_state"] == "suppressed" for row in one["metrics"])
     second = _publish(tmp_path, v2=True)
     two = _read(tmp_path, v2=True)
-    assert two["intent_sha256"] == second.intent_sha256
+    assert json.loads((tmp_path / "current.json").read_text())["intent_sha256"] == second.intent_sha256
     assert two["profile"] == "synthetic-observation-profile-v2"
     assert all("analysis_unit_id" not in row for row in two["metrics"])
-    assert one["intent_sha256"] != two["intent_sha256"]
+    assert one["metrics"] != two["metrics"]
 
 
 def test_pointer_or_lineage_tamper_fails_closed(tmp_path: Path):
@@ -81,3 +81,77 @@ def test_tampered_lineage_and_rights_binding_fail_closed(tmp_path: Path):
         read_current_aggregate(catalog_path=result.catalog_path, warehouse_path=result.warehouse_path,
             current_path=result.current_path, lineage_dir=result.lineage_path.parent,
             rights_manifest_path=rights_copy, profile_path=FIXTURES / "synthetic_observation_profile.json")
+
+
+def test_invalid_pointer_hash_is_rejected_before_lineage_path_read(tmp_path: Path, monkeypatch):
+    root=tmp_path/"root"
+    result=_publish(root)
+    outside=root/"outside.json"
+    outside.write_text("{}")
+    pointer=json.loads(result.current_path.read_text())
+    pointer["intent_sha256"]="../outside"
+    result.current_path.write_text(json.dumps(pointer))
+    original=Path.read_bytes
+    touched=False
+    def guarded_read(path):
+        nonlocal touched
+        if path == outside:
+            touched=True
+            raise AssertionError("outside lineage path was read")
+        return original(path)
+    monkeypatch.setattr(Path,"read_bytes",guarded_read)
+    with pytest.raises(AnalyticsGateError):
+        _read(root)
+    assert touched is False
+
+
+@pytest.mark.parametrize("field,value", [
+    ("intent_sha256", "../escape"), ("aggregate_sha256", "A"*64),
+    ("source_sha256", "f"*63), ("config_sha256", "g"*64), ("snapshot_id", -1),
+])
+def test_pointer_hash_and_snapshot_fields_are_strict(tmp_path: Path, field: str, value):
+    result=_publish(tmp_path)
+    pointer=json.loads(result.current_path.read_text())
+    pointer[field]=value
+    result.current_path.write_text(json.dumps(pointer))
+    with pytest.raises(AnalyticsGateError):
+        _read(tmp_path)
+
+
+def test_missing_catalog_does_not_create_catalog_or_warehouse(tmp_path: Path):
+    with pytest.raises(AnalyticsGateError, match="existing Iceberg"):
+        read_current_aggregate(catalog_path=tmp_path/"missing.sqlite",warehouse_path=tmp_path/"warehouse",
+            current_path=tmp_path/"current.json",lineage_dir=tmp_path/"lineage",
+            rights_manifest_path=FIXTURES/"synthetic_observation_rights.json",
+            profile_path=FIXTURES/"synthetic_observation_profile.json")
+    assert not (tmp_path/"missing.sqlite").exists()
+    assert not (tmp_path/"warehouse").exists()
+
+
+def test_unapproved_aggregate_row_is_rejected(tmp_path: Path, monkeypatch):
+    import pyarrow as pa
+    from types import SimpleNamespace
+    import eidos.analytics.query as query
+    result=_publish(tmp_path)
+    real_catalog=query._catalog(result.catalog_path,result.warehouse_path)
+    real_table=real_catalog.load_table("eidos_analytics.synthetic_observation_metrics")
+    snapshot=real_table.snapshot_by_id(result.snapshot_id)
+    rows=real_table.scan(snapshot_id=result.snapshot_id).to_arrow().to_pylist()
+    rows.append({**rows[0],"metric_id":"unexpected_raw_id"})
+    arrow=pa.Table.from_pylist(rows)
+    fake_table=SimpleNamespace(snapshot_by_id=lambda _sid:snapshot,
+        scan=lambda **_kwargs:SimpleNamespace(to_arrow=lambda:arrow))
+    monkeypatch.setattr(query,"_catalog",lambda *_args:SimpleNamespace(
+        table_exists=lambda _identifier:True,load_table=lambda _identifier:fake_table))
+    with pytest.raises(AnalyticsGateError,match="frozen M2 domain"):
+        _read(tmp_path)
+
+
+def test_approved_metadata_symlink_is_rejected_before_read(tmp_path: Path):
+    rights_link=tmp_path/"rights-link.json"
+    rights_link.symlink_to(FIXTURES/"synthetic_observation_rights.json")
+    result=_publish(tmp_path/"publish")
+    with pytest.raises(AnalyticsGateError,match="approved"):
+        read_current_aggregate(catalog_path=result.catalog_path,warehouse_path=result.warehouse_path,
+            current_path=result.current_path,lineage_dir=result.lineage_path.parent,
+            rights_manifest_path=rights_link,profile_path=FIXTURES/"synthetic_observation_profile.json")

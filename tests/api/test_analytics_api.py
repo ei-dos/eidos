@@ -54,10 +54,12 @@ def test_analytics_current_permission_and_personal_path_isolation(tmp_path: Path
         response=client.get("/v1/analytics/current",headers={"Authorization":f"Bearer {token}"})
         assert response.status_code == 200
         body=response.json()
-        assert body["intent_sha256"] == result.intent_sha256
         assert body["status"] == "available"
+        assert body["profile"] == "synthetic-observation-profile-v1"
         assert any(row["value_state"] == "suppressed" for row in body["metrics"])
-        assert not any(key in json.dumps(body) for key in ("analysis_unit_id","evidence_span","exact_text"))
+        assert not any(key in json.dumps(body) for key in (
+            "analysis_unit_id","evidence_span","exact_text","intent_sha256","snapshot_id",
+            "aggregate_sha256","source_sha256","source_id"))
         personal = client.get("/v1/requests/not-found/items/0/status",
                               headers={"Authorization":f"Bearer {denied}"})
         assert personal.status_code == 404
@@ -66,3 +68,9 @@ def test_analytics_current_permission_and_personal_path_isolation(tmp_path: Path
     with TestClient(app_module.create_app()) as client:
         unavailable=client.get("/v1/analytics/current",headers={"Authorization":f"Bearer {denied}"})
         assert unavailable.status_code == 503
+    monkeypatch.setenv("EIDOS_ANALYTICS_TOKENS_JSON", json.dumps([denied]))
+    with pytest.raises(RuntimeError, match="token list"):
+        importlib.reload(importlib.import_module("eidos.api.app")).create_app()
+    monkeypatch.setenv("EIDOS_ANALYTICS_TOKENS_JSON", json.dumps(["nonascii-é-" + "x"*32]))
+    with pytest.raises(RuntimeError, match="token list"):
+        importlib.reload(importlib.import_module("eidos.api.app")).create_app()

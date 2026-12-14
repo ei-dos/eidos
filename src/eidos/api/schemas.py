@@ -103,11 +103,7 @@ class AnalyticsAggregateResponse(BaseModel):
     source_revision: str
     rights_manifest_version: str
     contract_version: str
-    intent_sha256: str
-    snapshot_id: int
-    aggregate_sha256: str
     code_version: str
-    config_sha256: str
     duckdb_version: str
     metrics: tuple[AnalyticsMetric, ...]
 

@@ -114,7 +114,11 @@ def create_app() -> FastAPI:
     except json.JSONDecodeError as exc:
         raise RuntimeError("EIDOS_ANALYTICS_TOKENS_JSON is invalid") from exc
     if analytics_tokens is not None and (not isinstance(analytics_tokens, list)
-            or any(not isinstance(token, str) or len(token) < 32 for token in analytics_tokens)):
+            or any(not isinstance(token, str) or not token.isascii() or len(token) < 32
+                   for token in analytics_tokens)
+            or len(set(analytics_tokens)) != len(analytics_tokens)
+            or any(any(secrets.compare_digest(token, personal) for personal in principals)
+                   for token in analytics_tokens)):
         raise RuntimeError("EIDOS_ANALYTICS_TOKENS_JSON must be a token list")
     app.state.analytics_tokens = analytics_tokens
     batch_metadata_url = os.environ.get("EIDOS_BATCH_AIRFLOW_METADATA_URL")
@@ -155,8 +159,6 @@ def create_app() -> FastAPI:
             raise HTTPException(503, "current synthetic analytics is unavailable") from exc
         result["source"] = "approved_synthetic"
         result.pop("source_id", None)
-        result.pop("source_sha256", None)
-        result.pop("m4_manifest_sha256", None)
         return AnalyticsAggregateResponse(**result)
 
     @app.get("/v1/batch/operations", response_model=BatchOperationsStatusResponse)
