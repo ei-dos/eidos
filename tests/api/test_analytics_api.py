@@ -79,6 +79,9 @@ def test_analytics_current_permission_and_personal_path_isolation(tmp_path: Path
         personal = client.get("/v1/requests/not-found/items/0/status",
                               headers={"Authorization":f"Bearer {denied}"})
         assert personal.status_code == 404
+        analytics_on_personal = client.get("/v1/requests/not-found/items/0/status",
+                                           headers={"Authorization":f"Bearer {token}"})
+        assert analytics_on_personal.status_code == 401
     monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON")
     app_module=importlib.reload(importlib.import_module("eidos.api.app"))
     with TestClient(app_module.create_app()) as client:
