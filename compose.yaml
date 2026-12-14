@@ -86,7 +86,7 @@ services:
       EIDOS_BATCH_PAYLOAD: /opt/eidos/fixtures/batch_release.json
       EIDOS_BATCH_MANIFEST: /opt/eidos/fixtures/batch_release.manifest.json
       EIDOS_BATCH_OUTPUT: /var/lib/eidos-batch
-      EIDOS_BATCH_CODE_VERSION: ${EIDOS_M7_CODE_VERSION:-d551660763dce4ac952cbc58a25e9088100a816a}
+      EIDOS_BATCH_CODE_VERSION: ${EIDOS_M7_CODE_VERSION:-}
       EIDOS_BATCH_SCHEMA_VERSION: eidos-batch-release-v1
       EIDOS_BATCH_CONFIG_SHA256: 7f98a421468aaedc8d7dbb8b1d0f53ed7efb4e25e202a2fc3bdc4421a7d23518
       EIDOS_BATCH_LINEAGE_DATABASE_URL: postgresql+psycopg://eidos_m7_index:${EIDOS_M7_INDEX_PASSWORD:-local_only_m7_index_not_a_secret}@batch-db:5432/eidos_m7_batch

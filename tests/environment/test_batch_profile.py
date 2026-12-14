@@ -5,7 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from batch import LABELS, PROJECT, VOLUMES, inspect_owned_volumes, local_environment
+from batch import (
+    LABELS,
+    PROJECT,
+    VOLUMES,
+    inspect_owned_containers,
+    inspect_owned_volumes,
+    local_environment,
+)
 from db_guard import UnsafeDatabaseTarget
 
 
@@ -13,6 +20,8 @@ def test_batch_profile_has_separate_pinned_services_and_volumes() -> None:
     compose = (Path(__file__).resolve().parents[2] / "compose.yaml").read_text()
     assert "name: eidos_m1" in compose
     assert "profiles: [batch]" in compose
+    assert "EIDOS_BATCH_CODE_VERSION: ${EIDOS_M7_CODE_VERSION:-}" in compose
+    assert "d551660763dce4ac952cbc58a25e9088100a816a" not in compose
     dockerfile = (Path(__file__).resolve().parents[2] / "airflow" / "Dockerfile").read_text()
     assert "apache/airflow:3.2.1-python3.12@sha256:0956e3ba2053a4bf3e80cc34c08e6ec25779aaf57a50f3e77f216834a4f9c629" in dockerfile
     assert "postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35" in compose
@@ -23,13 +32,22 @@ def test_batch_profile_has_separate_pinned_services_and_volumes() -> None:
 def test_batch_helper_uses_local_isolated_project(monkeypatch) -> None:
     monkeypatch.setenv("DOCKER_HOST", "tcp://remote.invalid:2376")
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", "personal")
-    monkeypatch.setattr("batch.subprocess.run", lambda args, **kwargs: type("R", (), {
-        "stdout": "default" if args[-1] == "show" else json.dumps([
-            {"Endpoints": {"docker": {"Host": "unix:///var/run/docker.sock"}}}
-        ])})())
+    def run(args, **kwargs):
+        if args[:2] == ["git", "rev-parse"]:
+            stdout = "a" * 40
+        elif args[1:3] == ["context", "show"]:
+            stdout = "default"
+        else:
+            stdout = json.dumps([
+                {"Endpoints": {"docker": {"Host": "unix:///var/run/docker.sock"}}}
+            ])
+        return type("R", (), {"stdout": stdout})()
+
+    monkeypatch.setattr("batch.subprocess.run", run)
     env = local_environment()
     assert env["COMPOSE_PROJECT_NAME"] == PROJECT
     assert "DOCKER_HOST" not in env
+    assert env["EIDOS_M7_CODE_VERSION"] == "a" * 40
 
 
 def test_existing_batch_volume_must_have_exact_owner_labels(monkeypatch) -> None:
@@ -54,3 +72,22 @@ def test_existing_batch_volume_must_have_exact_owner_labels(monkeypatch) -> None
     monkeypatch.setattr("batch.subprocess.run", foreign)
     with pytest.raises(UnsafeDatabaseTarget):
         inspect_owned_volumes({})
+
+
+def test_cleanup_refuses_unknown_same_project_container(monkeypatch) -> None:
+    def inspect(args, **kwargs):
+        if args[1:3] == ["ps", "--all"]:
+            return type("R", (), {"stdout": "container-1\n"})()
+        labels = {"com.docker.compose.project": PROJECT,
+                  "com.docker.compose.service": "unknown-service"}
+        return type("R", (), {"stdout": json.dumps(labels)})()
+
+    monkeypatch.setattr("batch.subprocess.run", inspect)
+    with pytest.raises(UnsafeDatabaseTarget, match="Unknown same-project container"):
+        inspect_owned_containers({})
+
+
+def test_cleanup_does_not_use_compose_orphan_removal() -> None:
+    helper = (Path(__file__).resolve().parents[2] / "tests" / "environment" / "batch.py").read_text()
+    assert "--remove-orphans" not in helper
+    assert '["docker", "container", "rm", "--force", container_id]' in helper

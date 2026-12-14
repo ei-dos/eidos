@@ -7,6 +7,7 @@ import csv
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ from db_guard import UnsafeDatabaseTarget, is_local_docker_endpoint
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = "eidos_m7_batch"
+SERVICES = {"batch-db", "batch-volume-init", "batch-init", "batch-run"}
 VOLUMES = {
     "eidos_m7_batch_pgdata",
     "eidos_m7_batch_artifacts",
@@ -37,8 +39,12 @@ def local_environment() -> dict[str, str]:
         "EIDOS_M7_ADMIN_PASSWORD": "local_only_m7_admin_not_a_secret",
         "EIDOS_M7_INDEX_PASSWORD": "local_only_m7_index_not_a_secret",
         "EIDOS_M7_AIRFLOW_PASSWORD": "local_only_m7_airflow_not_a_secret",
-        "EIDOS_M7_CODE_VERSION": "d551660763dce4ac952cbc58a25e9088100a816a",
     })
+    code_version = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, env=env,
+                                  check=True, capture_output=True, text=True, timeout=8).stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40,64}", code_version):
+        raise RuntimeError("Could not resolve an exact lowercase Git HEAD for batch lineage.")
+    env["EIDOS_M7_CODE_VERSION"] = code_version
     context = subprocess.run(["docker", "context", "show"], cwd=ROOT, env=env,
                              check=True, capture_output=True, text=True, timeout=8).stdout.strip()
     inspected = subprocess.run(["docker", "context", "inspect", context], cwd=ROOT, env=env,
@@ -78,6 +84,66 @@ def inspect_owned_volumes(env: dict[str, str]) -> set[str]:
     return existing
 
 
+def inspect_owned_containers(env: dict[str, str]) -> set[str]:
+    """Return only known M7 service containers; refuse unknown project peers."""
+    result = subprocess.run(
+        ["docker", "ps", "--all", "--quiet", "--filter", f"label=com.docker.compose.project={PROJECT}"],
+        cwd=ROOT, env=env, check=True, capture_output=True, text=True, timeout=8,
+    )
+    container_ids = {line.strip() for line in result.stdout.splitlines() if line.strip()}
+    for container_id in container_ids:
+        inspected = subprocess.run(
+            ["docker", "inspect", "--format", "{{json .Config.Labels}}", container_id],
+            cwd=ROOT, env=env, check=True, capture_output=True, text=True, timeout=8,
+        )
+        try:
+            labels = json.loads(inspected.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Could not verify an M7 project container; refusing cleanup.") from exc
+        if (not isinstance(labels, dict)
+                or labels.get("com.docker.compose.project") != PROJECT
+                or labels.get("com.docker.compose.service") not in SERVICES):
+            raise UnsafeDatabaseTarget("Unknown same-project container detected; refusing M7 cleanup.")
+    return container_ids
+
+
+def cleanup_owned_resources(env: dict[str, str], existing_volumes: set[str]) -> None:
+    """Delete only verified M7 containers, volumes, and the exact default network."""
+    containers = inspect_owned_containers(env)
+    network = "eidos_m7_batch_default"
+    inspected = subprocess.run(["docker", "network", "inspect", "--format", "{{json .Labels}}", network],
+                               cwd=ROOT, env=env, check=False, capture_output=True, text=True, timeout=8)
+    network_exists = inspected.returncode == 0
+    if network_exists:
+        try:
+            labels = json.loads(inspected.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Could not verify the exact M7 network; refusing cleanup.") from exc
+        if (not isinstance(labels, dict)
+                or labels.get("com.docker.compose.project") != PROJECT
+                or labels.get("com.docker.compose.network") != "default"):
+            raise UnsafeDatabaseTarget("The M7 network name is owned by another project; refusing cleanup.")
+    elif "no such network" not in f"{inspected.stdout}\n{inspected.stderr}".lower():
+        raise RuntimeError("Could not inspect the exact EIDOS M7 network; refusing cleanup.")
+
+    for container_id in sorted(containers):
+        subprocess.run(["docker", "container", "rm", "--force", container_id], cwd=ROOT,
+                       env=env, check=True, timeout=30)
+    for volume in sorted(existing_volumes):
+        subprocess.run(["docker", "volume", "rm", volume], cwd=ROOT, env=env,
+                       check=True, timeout=30)
+
+    if network_exists:
+        subprocess.run(["docker", "network", "rm", network], cwd=ROOT, env=env,
+                       check=True, timeout=30)
+
+    network_check = subprocess.run(["docker", "network", "inspect", network], cwd=ROOT, env=env,
+                                   check=False, capture_output=True, text=True, timeout=8)
+    network_remains = network_check.returncode == 0
+    if (inspect_owned_containers(env) or inspect_owned_volumes(env) or network_remains):
+        raise RuntimeError("Exact M7 cleanup verification found remaining owned resources.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("up", "migrate", "run", "query", "cleanup"))
@@ -85,16 +151,25 @@ def main() -> int:
     try:
         env = local_environment()
         existing_volumes = inspect_owned_volumes(env)
+        existing_containers = inspect_owned_containers(env) if args.action == "up" else set()
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired,
             KeyError, IndexError, json.JSONDecodeError) as exc:
         parser.error(f"Could not verify local Docker target/volume ownership: {exc}")
     except (UnsafeDatabaseTarget, RuntimeError) as exc:
         parser.error(str(exc))
 
-    if args.action == "up" and existing_volumes:
-        parser.error("M7 volumes already exist; run cleanup first so up starts with fresh volumes.")
+    if args.action == "up" and (existing_volumes or existing_containers):
+        parser.error("M7 resources already exist; run cleanup first so up starts with fresh resources.")
 
     compose = compose_command()
+    if args.action == "cleanup":
+        try:
+            cleanup_owned_resources(env, existing_volumes)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired,
+                UnsafeDatabaseTarget, RuntimeError) as exc:
+            print(f"M7 cleanup refused or failed safely: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if args.action == "up":
         command = [*compose, "up", "--detach", "--wait", "batch-db"]
     elif args.action == "migrate":
@@ -131,26 +206,13 @@ def main() -> int:
         print(rows.stdout, end="")
         print(json.dumps({"current_artifact_matches_sql": True, **current_row}, sort_keys=True))
         return 0
-    else:
-        command = [*compose, "down", "--volumes", "--remove-orphans"]
-
     try:
         result = subprocess.run(command, cwd=ROOT, env=env, check=False,
                                 timeout=600 if args.action in {"migrate", "run"} else 60)
     except subprocess.TimeoutExpired:
         print(f"M7 {args.action} exceeded its bounded command timeout.", file=sys.stderr)
         return 124
-    if result.returncode:
-        return result.returncode
-    if args.action == "cleanup":
-        # Verify all task-owned volumes are gone after Compose teardown.
-        for volume in sorted(VOLUMES):
-            check = subprocess.run(["docker", "volume", "inspect", volume], cwd=ROOT, env=env,
-                                   check=False, capture_output=True, text=True, timeout=8)
-            if check.returncode == 0:
-                print(f"EIDOS M7 cleanup left volume {volume} present.", file=sys.stderr)
-                return 1
-    return 0
+    return result.returncode
 
 
 if __name__ == "__main__":
