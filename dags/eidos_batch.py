@@ -23,22 +23,49 @@ from airflow.decorators import dag, task
 def eidos_synthetic_batch_v1():
     @task
     def validate_release_task() -> dict[str, str]:
+        from eidos.batch.metrics import emit_batch_metric
         from eidos.batch.release import validate_release
-        payload = Path(os.environ["EIDOS_BATCH_PAYLOAD"])
-        manifest = Path(os.environ["EIDOS_BATCH_MANIFEST"])
-        frozen, _ = validate_release(payload, manifest)
+        started = perf_counter()
+        try:
+            payload = Path(os.environ["EIDOS_BATCH_PAYLOAD"])
+            manifest = Path(os.environ["EIDOS_BATCH_MANIFEST"])
+            frozen, _ = validate_release(payload, manifest)
+        except Exception as exc:
+            emit_batch_metric(
+                status="failure", count=0,
+                duration_seconds=perf_counter() - started, error=exc,
+            )
+            raise
+        emit_batch_metric(
+            status="success", count=1,
+            duration_seconds=perf_counter() - started,
+        )
         return {"release_id": frozen.release_id, "source_sha256": frozen.payload_sha256}
 
     @task
     def transform_task(release: dict[str, str]) -> str:
+        from eidos.batch.metrics import emit_batch_metric
         from eidos.batch.release import validate_release
         from eidos.batch.runner import transform_source
-        payload = Path(os.environ["EIDOS_BATCH_PAYLOAD"])
-        manifest = Path(os.environ["EIDOS_BATCH_MANIFEST"])
-        frozen, raw = validate_release(payload, manifest)
-        if frozen.payload_sha256 != release["source_sha256"]:
-            raise ValueError("release changed between DAG tasks")
-        return base64.b64encode(transform_source(raw)).decode("ascii")
+        started = perf_counter()
+        try:
+            payload = Path(os.environ["EIDOS_BATCH_PAYLOAD"])
+            manifest = Path(os.environ["EIDOS_BATCH_MANIFEST"])
+            frozen, raw = validate_release(payload, manifest)
+            if frozen.payload_sha256 != release["source_sha256"]:
+                raise ValueError("release changed between DAG tasks")
+            encoded = base64.b64encode(transform_source(raw)).decode("ascii")
+        except Exception as exc:
+            emit_batch_metric(
+                status="failure", count=0,
+                duration_seconds=perf_counter() - started, error=exc,
+            )
+            raise
+        emit_batch_metric(
+            status="success", count=1,
+            duration_seconds=perf_counter() - started,
+        )
+        return encoded
 
     @task
     def quality_task(transformed: str, release: dict[str, str], **context: Any) -> dict[str, Any]:

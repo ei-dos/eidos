@@ -41,6 +41,22 @@ def test_metric_allowlist_removes_identifiers_records_secrets_and_messages(caplo
     assert set(json.loads(logged)) == {"status", "count", "duration_seconds", "error_class"}
 
 
+def test_prevalidation_failure_metric_has_zero_count_and_no_path_or_message(caplog) -> None:
+    with caplog.at_level(logging.INFO, logger="eidos.batch.metrics"):
+        metric = emit_batch_metric(
+            status="failure", count=0, duration_seconds=0.125,
+            error=FileNotFoundError("/private/path/release.manifest missing"),
+        )
+
+    assert metric == {
+        "status": "failure", "count": 0, "duration_seconds": 0.125,
+        "error_class": "FileNotFoundError",
+    }
+    assert "/private/path" not in caplog.text
+    assert "release.manifest" not in caplog.text
+    assert "missing" not in caplog.text
+
+
 @pytest.mark.parametrize("count", [10, 100, 1000, 10000])
 def test_synthetic_scale_counts_remain_allowlisted(count: int) -> None:
     metric = sanitize_batch_metric({
