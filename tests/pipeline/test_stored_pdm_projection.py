@@ -134,6 +134,15 @@ def test_selected_fixture_source_validation_requires_matching_alias_identity():
         _validate_selected_fixture_import(numeric_item, numeric_stored, exact_import_id=True)
 
 
+def test_quarantine_selector_batch_matches_legacy_lookup_and_deduplicates_digests():
+    payloads = [b'{"contract_version":"m2"}', b"not json", b'{"contract_version":"m2"}']
+    digests = [__import__("hashlib").sha256(item).hexdigest() for item in payloads]
+    expected = {digest: _contract_selector_for_digest(payloads, digest) for digest in set(digests)}
+    actual = _contract_selectors_by_digest(payloads, digests)
+    assert actual == expected
+    assert len(actual) == 2
+
+
 def _completed_request(
     repo: PostgresRepository, tenant: str, payload: bytes, *, intent: str = "development"
 ) -> str:
