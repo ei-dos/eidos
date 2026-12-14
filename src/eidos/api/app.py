@@ -5,9 +5,12 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from datetime import datetime
 import os
+import json
+import secrets
 from pathlib import Path as FilePath
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.responses import JSONResponse
 from sqlalchemy import create_engine
 from starlette.responses import Response
@@ -17,6 +20,7 @@ from eidos.api.auth import Principal, current_principal, load_principals
 from eidos.batch.api_status import read_operations
 from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
 from eidos.api.schemas import (
+    AnalyticsAggregateResponse,
     BatchOperationsStatusResponse,
     CellEvidenceResponse,
     CellSummary,
@@ -35,9 +39,12 @@ from eidos.pipeline import (
     project_stored_pdm_request,
 )
 from eidos.storage import PostgresRepository
+from eidos.analytics.query import read_current_aggregate
+from eidos.analytics.aggregation import AnalyticsGateError
 
 
 _UI_ASSET_DIRECTORY = FilePath(__file__).resolve().parents[3] / "frontend" / "dist"
+_analytics_bearer = HTTPBearer(auto_error=False)
 
 
 class _OptionalStaticFiles(StaticFiles):
@@ -101,10 +108,56 @@ def create_app() -> FastAPI:
     app = FastAPI(title="EIDOS Read API", version="0.1.0", lifespan=lifespan)
     app.state.principals = principals
     app.state.repository = repository
+    analytics_raw = os.environ.get("EIDOS_ANALYTICS_TOKENS_JSON")
+    try:
+        analytics_tokens = json.loads(analytics_raw) if analytics_raw else None
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("EIDOS_ANALYTICS_TOKENS_JSON is invalid") from exc
+    if analytics_tokens is not None and (not isinstance(analytics_tokens, list)
+            or any(not isinstance(token, str) or len(token) < 32 for token in analytics_tokens)):
+        raise RuntimeError("EIDOS_ANALYTICS_TOKENS_JSON must be a token list")
+    app.state.analytics_tokens = analytics_tokens
     batch_metadata_url = os.environ.get("EIDOS_BATCH_AIRFLOW_METADATA_URL")
     batch_output_root = os.environ.get("EIDOS_BATCH_OUTPUT_ROOT")
     batch_manifest = os.environ.get("EIDOS_BATCH_MANIFEST")
     batch_payload = os.environ.get("EIDOS_BATCH_PAYLOAD")
+
+    @app.get("/v1/analytics/current", response_model=AnalyticsAggregateResponse)
+    def read_analytics_current(
+        credentials: HTTPAuthorizationCredentials | None = Depends(_analytics_bearer),
+    ) -> AnalyticsAggregateResponse:
+        if (credentials is None or credentials.scheme.lower() != "bearer"
+                or not credentials.credentials.isascii()):
+            raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+        known_personal = any(secrets.compare_digest(credentials.credentials, token)
+                             for token in principals)
+        known_analytics = analytics_tokens is not None and any(
+            secrets.compare_digest(credentials.credentials, token) for token in analytics_tokens
+        )
+        if not known_personal and not known_analytics:
+            raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+        if analytics_tokens is None:
+            raise HTTPException(503, "synthetic analytics is not configured")
+        if not known_analytics:
+            raise HTTPException(403, "synthetic analytics permission required")
+        config = [os.environ.get(name) for name in (
+            "EIDOS_ANALYTICS_CATALOG", "EIDOS_ANALYTICS_WAREHOUSE", "EIDOS_ANALYTICS_CURRENT",
+            "EIDOS_ANALYTICS_LINEAGE", "EIDOS_ANALYTICS_RIGHTS", "EIDOS_ANALYTICS_PROFILE")]
+        if any(not value for value in config):
+            raise HTTPException(503, "synthetic analytics is not configured")
+        try:
+            result = read_current_aggregate(
+                catalog_path=FilePath(config[0]), warehouse_path=FilePath(config[1]),
+                current_path=FilePath(config[2]), lineage_dir=FilePath(config[3]),
+                rights_manifest_path=FilePath(config[4]), profile_path=FilePath(config[5]),
+            )
+        except AnalyticsGateError as exc:
+            raise HTTPException(503, "current synthetic analytics is unavailable") from exc
+        result["source"] = "approved_synthetic"
+        result.pop("source_id", None)
+        result.pop("source_sha256", None)
+        result.pop("m4_manifest_sha256", None)
+        return AnalyticsAggregateResponse(**result)
 
     @app.get("/v1/batch/operations", response_model=BatchOperationsStatusResponse)
     def read_batch_operations(

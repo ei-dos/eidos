@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import importlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+import pytest
+
+from eidos.analytics.iceberg import run_iceberg_aggregation
+from eidos.api.schemas import AnalyticsMetric
+
+
+FIXTURES = Path(__file__).parents[1] / "analytics" / "fixtures"
+
+
+def test_no_data_aggregate_state_is_preserved_by_api_schema():
+    metric = AnalyticsMetric(metric_id="N", period_start_utc="2026-01-01T00:00:00Z",
+        period_end_utc="2027-01-01T00:00:00Z", dimension_id="all", value=None,
+        value_state="no_data", numerator=None, denominator=None)
+    assert metric.model_dump()["value_state"] == "no_data"
+    assert metric.value is None
+
+
+def test_analytics_current_permission_and_personal_path_isolation(tmp_path: Path, monkeypatch):
+    token = "eidos-analytics-token-0123456789-abcdef0123456789"
+    denied = "eidos-personal-token-0123456789-abcdef0123456789"
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({denied:"tenant-a"}))
+    monkeypatch.setenv("EIDOS_ANALYTICS_TOKENS_JSON", json.dumps([token]))
+    result = run_iceberg_aggregation(
+        payload_path=FIXTURES/"synthetic_observation_release.json",
+        rights_manifest_path=FIXTURES/"synthetic_observation_rights.json",
+        profile_path=FIXTURES/"synthetic_observation_profile.json",
+        catalog_path=tmp_path/"catalog.sqlite", warehouse_path=tmp_path/"warehouse",
+        current_path=tmp_path/"current.json", lineage_dir=tmp_path/"lineage",
+        evaluated_at=datetime(2026,12,14,8,tzinfo=timezone.utc), code_version="e63-api",
+        config_sha256="a"*64)
+    for key, value in {
+        "EIDOS_ANALYTICS_CATALOG":tmp_path/"catalog.sqlite",
+        "EIDOS_ANALYTICS_WAREHOUSE":tmp_path/"warehouse",
+        "EIDOS_ANALYTICS_CURRENT":tmp_path/"current.json",
+        "EIDOS_ANALYTICS_LINEAGE":tmp_path/"lineage",
+        "EIDOS_ANALYTICS_RIGHTS":FIXTURES/"synthetic_observation_rights.json",
+        "EIDOS_ANALYTICS_PROFILE":FIXTURES/"synthetic_observation_profile.json",
+    }.items(): monkeypatch.setenv(key,str(value))
+    db_values = __import__("tests.environment.db_guard", fromlist=["read_env_file"]).read_env_file(
+        Path(__file__).parents[2]/".env")
+    monkeypatch.setenv("EIDOS_DATABASE_URL",db_values["EIDOS_DATABASE_URL"])
+    app_module=importlib.reload(importlib.import_module("eidos.api.app"))
+    with TestClient(app_module.create_app()) as client:
+        assert client.get("/v1/analytics/current").status_code == 401
+        assert client.get("/v1/analytics/current",headers={"Authorization":f"Bearer {denied}"}).status_code == 403
+        response=client.get("/v1/analytics/current",headers={"Authorization":f"Bearer {token}"})
+        assert response.status_code == 200
+        body=response.json()
+        assert body["intent_sha256"] == result.intent_sha256
+        assert body["status"] == "available"
+        assert any(row["value_state"] == "suppressed" for row in body["metrics"])
+        assert not any(key in json.dumps(body) for key in ("analysis_unit_id","evidence_span","exact_text"))
+        personal = client.get("/v1/requests/not-found/items/0/status",
+                              headers={"Authorization":f"Bearer {denied}"})
+        assert personal.status_code == 404
+    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON")
+    app_module=importlib.reload(importlib.import_module("eidos.api.app"))
+    with TestClient(app_module.create_app()) as client:
+        unavailable=client.get("/v1/analytics/current",headers={"Authorization":f"Bearer {denied}"})
+        assert unavailable.status_code == 503

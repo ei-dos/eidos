@@ -80,6 +80,38 @@ class BatchOperationsStatusResponse(BaseModel):
     unavailable_action_reasons: dict[str, str]
 
 
+class AnalyticsMetric(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    metric_id: str
+    period_start_utc: datetime
+    period_end_utc: datetime
+    dimension_id: str
+    value: int | float | None
+    value_state: str
+    numerator: int | float | None
+    denominator: int | float | None
+
+
+class AnalyticsAggregateResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    status: str
+    profile: str
+    profile_version: str
+    source: str
+    source_revision: str
+    rights_manifest_version: str
+    contract_version: str
+    intent_sha256: str
+    snapshot_id: int
+    aggregate_sha256: str
+    code_version: str
+    config_sha256: str
+    duckdb_version: str
+    metrics: tuple[AnalyticsMetric, ...]
+
+
 class EvidenceSpanResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
