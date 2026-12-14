@@ -75,6 +75,24 @@ def test_local_publication_can_be_denied_while_read_transform_remains_allowed() 
     assert result.local_publication.reason_codes == ("local_publication_not_granted",)
 
 
+def test_matching_unapproved_source_id_cannot_claim_self_authored_terms() -> None:
+    unapproved_source = SourceIdentity(
+        source_id="publisher:external-catalog",
+        revision=SOURCE.revision,
+        sha256=SOURCE.sha256,
+    )
+    result = evaluate_rights(
+        _manifest(source_id=unapproved_source.source_id),
+        expected_source=unapproved_source,
+        evaluated_at=EVALUATED_AT,
+    )
+
+    assert result.read_transform.allowed is False
+    assert result.local_publication.allowed is False
+    assert "source_identity_not_approved" in result.read_transform.reason_codes
+    assert "source_identity_not_approved" in result.local_publication.reason_codes
+
+
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [

@@ -19,6 +19,7 @@ SELF_AUTHORED_TERMS_ID = "eidos-self-authored-synthetic-aggregation"
 SELF_AUTHORED_TERMS_VERSION = "v1"
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_APPROVED_INVENTED_SOURCE_ID = re.compile(r"^invented:[a-z0-9][a-z0-9._-]{0,63}$")
 _REQUIRED_FIELDS = frozenset({
     "manifest_version",
     "source_id",
@@ -171,6 +172,8 @@ def evaluate_rights(
         if (_nonempty_text(source_id) and _nonempty_text(revision)
                 and isinstance(source_sha, str) and _SHA256.fullmatch(source_sha)):
             source = SourceIdentity(source_id, revision, source_sha)
+            if not _APPROVED_INVENTED_SOURCE_ID.fullmatch(source_id):
+                reasons.add("source_identity_not_approved")
         else:
             reasons.add("source_identity_invalid")
 
