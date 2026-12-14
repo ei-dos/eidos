@@ -128,6 +128,7 @@ def test_second_approved_source_creates_distinct_snapshot_lineage_and_preserves_
     assert second.intent_sha256 != first.intent_sha256
     assert second.lineage_path != first.lineage_path
     assert len(_table(tmp_path).snapshots()) == 2
+    pointer_after_second_publish = second.current_path.read_bytes()
 
     lineage = json.loads(second.lineage_path.read_bytes())
     assert lineage["source_id"] == "invented:synthetic-observation-profile-v2"
@@ -158,7 +159,7 @@ def test_second_approved_source_creates_distinct_snapshot_lineage_and_preserves_
     assert replay_first.snapshot_created is False
     assert replay_first.snapshot_id == first.snapshot_id
     assert len(_table(tmp_path).snapshots()) == 2
-    assert first.current_path.read_bytes() == second.current_path.read_bytes()
+    assert replay_first.current_path.read_bytes() == pointer_after_second_publish
     assert first.lineage_path.read_bytes() == first_lineage
 
 

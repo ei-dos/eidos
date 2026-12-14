@@ -179,6 +179,53 @@ def test_runner_rejects_cross_bound_approved_paths_before_open(tmp_path: Path, m
     assert opened == []
 
 
+@pytest.mark.parametrize("fixture_field", ("payload", "rights", "profile"))
+@pytest.mark.parametrize("path_kind", ("symlink", "directory"))
+def test_runner_rejects_symlink_or_nonregular_fixture_before_open(
+    tmp_path: Path, monkeypatch, fixture_field: str, path_kind: str
+) -> None:
+    safe_paths = {
+        "payload": tmp_path / "safe-payload.json",
+        "rights": tmp_path / "safe-rights.json",
+        "profile": tmp_path / "safe-profile.json",
+    }
+    for safe_path in safe_paths.values():
+        safe_path.write_bytes(b"synthetic path-check placeholder")
+    if path_kind == "symlink":
+        target = tmp_path / "link-target"
+        target.write_bytes(b"synthetic test target")
+        candidate = tmp_path / f"{fixture_field}-link"
+        candidate.symlink_to(target)
+    else:
+        candidate = tmp_path / f"{fixture_field}-directory"
+        candidate.mkdir()
+
+    approved_inputs = {key: dict(value) for key, value in aggregation._APPROVED_INPUTS.items()}
+    approved_inputs["synthetic-observation-profile-v1"].update(safe_paths)
+    approved_inputs["synthetic-observation-profile-v1"][fixture_field] = candidate
+    monkeypatch.setattr(aggregation, "_APPROVED_INPUTS", approved_inputs)
+    monkeypatch.setattr(aggregation, "_PROJECT_ROOT", tmp_path)
+    opened: list[Path] = []
+    original_read_bytes = Path.read_bytes
+
+    def guarded_read_bytes(path: Path) -> bytes:
+        opened.append(path)
+        return original_read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded_read_bytes)
+    paths = {
+        "payload_path": safe_paths["payload"],
+        "rights_manifest_path": safe_paths["rights"],
+        "profile_path": safe_paths["profile"],
+    }
+    path_argument = {"payload": "payload_path", "rights": "rights_manifest_path", "profile": "profile_path"}
+    paths[path_argument[fixture_field]] = candidate
+    with pytest.raises(AnalyticsGateError, match="symlink|regular file"):
+        _run(tmp_path / "invalid-path.parquet", **paths)
+
+    assert opened == []
+
+
 def test_second_approved_profile_runs_through_real_m2_aggregate(tmp_path: Path) -> None:
     result = _run(
         tmp_path / "aggregate-v2.parquet",

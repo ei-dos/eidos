@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import tempfile
 from typing import Any
 
@@ -50,7 +51,8 @@ _OUTPUT_COLUMNS = (
     "value", "value_state", "numerator", "denominator",
 )
 _STATUSES = ("known", "unknown", "not_applicable", "missing_field", "empty_value")
-_FIXTURE_DIR = Path(__file__).resolve().parents[3] / "tests" / "analytics" / "fixtures"
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_FIXTURE_DIR = _PROJECT_ROOT / "tests" / "analytics" / "fixtures"
 _APPROVED_INPUTS = {
     M2_PROFILE_ID: {
         "payload": _FIXTURE_DIR / "synthetic_observation_release.json",
@@ -110,9 +112,38 @@ class _Unit:
 
 def assert_approved_payload_path(payload_path: Path) -> None:
     """Restrict processing to one of the two PM-approved invented-ID releases."""
-    if not any(payload_path.resolve() == item["payload"].resolve()
-               for item in _APPROVED_INPUTS.values()):
-        raise AnalyticsGateError("only an approved invented-ID synthetic release is readable")
+    for item in _APPROVED_INPUTS.values():
+        if _lexical_absolute(payload_path) == _lexical_absolute(item["payload"]):
+            _assert_regular_fixture_file(payload_path, item["payload"], "payload")
+            return
+    raise AnalyticsGateError("only an approved invented-ID synthetic release is readable")
+
+
+def _lexical_absolute(path: Path) -> Path:
+    """Normalize path syntax without following symlinks."""
+    return Path(os.path.abspath(path))
+
+
+def _assert_regular_fixture_file(path: Path, expected: Path, label: str) -> None:
+    candidate = _lexical_absolute(path)
+    if candidate != _lexical_absolute(expected):
+        raise AnalyticsGateError(f"{label} path is not an approved fixture path")
+    cursor = candidate
+    while True:
+        if cursor.is_symlink():
+            raise AnalyticsGateError(f"{label} fixture path contains a symlink")
+        if cursor == _PROJECT_ROOT:
+            break
+        parent = cursor.parent
+        if parent == cursor:
+            raise AnalyticsGateError(f"{label} fixture path escaped the project root")
+        cursor = parent
+    try:
+        mode = candidate.lstat().st_mode
+    except OSError as exc:
+        raise AnalyticsGateError(f"{label} fixture path is unavailable") from exc
+    if not stat.S_ISREG(mode):
+        raise AnalyticsGateError(f"{label} fixture path must be a regular file")
 
 
 def assert_approved_source_paths(
@@ -122,9 +153,12 @@ def assert_approved_source_paths(
 ) -> str:
     """Require an exact approved source/rights/profile path triplet."""
     for profile_id, item in _APPROVED_INPUTS.items():
-        if (payload_path.resolve() == item["payload"].resolve()
-                and rights_manifest_path.resolve() == item["rights"].resolve()
-                and profile_path.resolve() == item["profile"].resolve()):
+        if (_lexical_absolute(payload_path) == _lexical_absolute(item["payload"])
+                and _lexical_absolute(rights_manifest_path) == _lexical_absolute(item["rights"])
+                and _lexical_absolute(profile_path) == _lexical_absolute(item["profile"])):
+            _assert_regular_fixture_file(payload_path, item["payload"], "payload")
+            _assert_regular_fixture_file(rights_manifest_path, item["rights"], "rights manifest")
+            _assert_regular_fixture_file(profile_path, item["profile"], "M2 profile")
             return profile_id
     raise AnalyticsGateError("source, rights, and M2 profile paths are not an approved fixture triplet")
 
@@ -559,6 +593,7 @@ def run_aggregation(
     second M4 decision is required before any Parquet or lineage output is
     written. Existing outputs are never overwritten.
     """
+    assert_approved_source_paths(payload_path, rights_manifest_path, profile_path)
     forbidden = {payload_path.resolve(), rights_manifest_path.resolve(), profile_path.resolve()}
     artifact_path = artifact_path.resolve()
     lineage_path = artifact_path.with_suffix(".lineage.json")
