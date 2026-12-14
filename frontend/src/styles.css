@@ -203,6 +203,20 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .site-header h1 { font-family: Georgia, serif; font-size: clamp(2.2rem, 3.2vw, 3.4rem); font-weight: 400; letter-spacing: -.035em; }
 .site-header .intro { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .layout { width: min(1540px, calc(100% - 24px)); }
+.analytics-wrap { width:min(1120px,calc(100% - 32px)); margin:56px auto 36px; }
+.analytics-explorer { padding:clamp(18px,3vw,32px); border:1px solid var(--line); border-radius:18px; background:#111a2ce8; box-shadow:0 16px 48px #0004; }
+.analytics-explorer h2 { font-family:Georgia,serif; font-size:1.75rem; font-weight:400; }
+.analytics-controls { display:grid; grid-template-columns:1fr; gap:10px; margin:22px 0; }
+.analytics-controls input,.analytics-controls select { width:100%; min-height:44px; padding:9px 12px; border:1px solid var(--line); border-radius:9px; color:var(--ink); background:var(--surface); }
+.analytics-controls .form-row { gap:14px; }
+.analytics-meta,.analytics-metric dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; margin:18px 0; }
+.analytics-field { min-width:0; padding:11px; border:1px solid var(--line); border-radius:9px; background:var(--surface-soft); }
+.analytics-field dt { color:var(--muted); font-size:.72rem; font-weight:700; }
+.analytics-field dd { margin:3px 0 0; font-size:.85rem; font-weight:650; overflow-wrap:anywhere; }
+.analytics-results { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.analytics-metric { min-width:0; padding:16px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
+.analytics-metric h3 { color:var(--muted); font-size:.9rem; }
+.analytics-value { font:400 clamp(1.7rem,4vw,2.5rem)/1.1 Georgia,serif; color:var(--ink); overflow-wrap:anywhere; }
 .results-panel { grid-template-columns: minmax(190px, .72fr) minmax(340px, 1.75fr) minmax(260px, .9fr); grid-template-areas: "heading heading heading" "status status status" "axes moon detail" "axes moon summary" "axes moon cells" "axes moon selected" "axes moon evidence" "axes moon lineage"; gap: 7px 18px; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .results-panel > #axis-detail { grid-area: detail; min-width: 0; padding: 20px; border: 1px solid #24324e; border-radius: 16px 16px 0 0; background: #131d32e8; }
 .axis-detail h3 { margin: 15px 0 0; font-family: Georgia, serif; font-size: 1.6rem; font-weight: 400; }
@@ -262,6 +276,10 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .results-panel > #summary { border-radius: 16px; }
 }
 @media (max-width: 680px) {
+  .analytics-wrap { width:calc(100% - 24px); margin:35px auto; }
+  .analytics-meta,.analytics-metric dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .analytics-results { grid-template-columns:1fr; }
+  .analytics-controls .form-row { grid-template-columns:1fr; }
   .top-nav { justify-content: space-between; gap: 10px; }
   .top-nav .brand { margin-right: 0; font-size: 1.05rem; }
   .top-nav a { font-size: .73rem; }

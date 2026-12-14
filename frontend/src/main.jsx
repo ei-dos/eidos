@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import AnalyticsExplorer from "./analytics.jsx";
 import "./app.js";
 
 const axes = [
@@ -143,3 +144,4 @@ createRoot(document.querySelector("#axis-detail")).render(<AxisDetail />);
 createRoot(document.querySelector("#sphere-slots")).render(<MoonParticles />);
 createRoot(document.querySelector("#batch-status")).render(<BatchStatusPanel />);
 createRoot(document.querySelector("#selected-evidence")).render(<SelectedEvidence />);
+createRoot(document.querySelector("#analytics-app")).render(<AnalyticsExplorer />);
