@@ -2,6 +2,10 @@
 
 Evidence-grounded exploration of language traces and their changes over time. The v0.1 runtime carries validated source bytes through PostgreSQL storage, HLM/PDM projection, Moonphase snapshots, and an authenticated read-only API. It preserves source identity, message/content-part lineage, exact evidence spans, and source-time provenance.
 
+## Data engineering portfolio exercises
+
+- [Kafka: synthetic publication and recovery](portfolio/kafka_synthetic/README.md). Out-of-order delivery, duplicate handling, and consumer restart are checked against an independent PostgreSQL baseline. This single-broker exercise runs separately from the product runtime.
+
 ## Verified local runtime
 
 - CPython 3.14.7 with the supported 3.14 minor line
