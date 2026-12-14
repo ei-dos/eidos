@@ -223,6 +223,10 @@ def _should_promote(
     try:
         current_snapshot = table.snapshot_by_id(current_id)
         current_reference = (current_snapshot.summary or {}).get(_FRESHNESS_PROPERTY)
+        if current_reference is None:
+            # A pre-M6 snapshot has no comparable immutable timestamp. Keep it
+            # current until a separate explicitly authorized promotion occurs.
+            return False
         if current_reference is not None:
             current_time = datetime.fromisoformat(current_reference.replace("Z", "+00:00"))
             target_time = datetime.fromisoformat(target_reference.replace("Z", "+00:00"))

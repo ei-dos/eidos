@@ -214,6 +214,64 @@ def test_same_manifest_retry_and_historical_backfill_keep_current_ordered_by_ref
     assert retry.current_path.read_bytes() == current_after_newer
 
 
+
+def test_legacy_current_blocks_older_m6_backfill_and_replay(tmp_path: Path, monkeypatch) -> None:
+    first = _run(tmp_path, data_interval_end=datetime(2026, 12, 14, 9, 30, tzinfo=timezone.utc),
+                 run_id="legacy-current-seed")
+    current_before = first.current_path.read_bytes()
+    snapshots_before = len(_table(tmp_path).snapshots())
+    real_catalog = iceberg._catalog
+
+    class LegacySnapshot:
+        def __init__(self, wrapped):
+            self._wrapped = wrapped
+            self.snapshot_id = wrapped.snapshot_id
+            self.summary = dict(wrapped.summary.additional_properties) if wrapped.summary else {}
+            self.summary.pop(iceberg._FRESHNESS_PROPERTY, None)
+
+    class LegacyTable:
+        def __init__(self, wrapped):
+            self._wrapped = wrapped
+
+        def snapshots(self):
+            return [LegacySnapshot(snapshot) for snapshot in self._wrapped.snapshots()]
+
+        def snapshot_by_id(self, snapshot_id):
+            snapshot = self._wrapped.snapshot_by_id(snapshot_id)
+            return LegacySnapshot(snapshot) if snapshot is not None else None
+
+        def __getattr__(self, name):
+            return getattr(self._wrapped, name)
+
+    class LegacyCatalog:
+        def __init__(self, wrapped):
+            self._wrapped = wrapped
+
+        def load_table(self, identifier):
+            return LegacyTable(self._wrapped.load_table(identifier))
+
+        def __getattr__(self, name):
+            return getattr(self._wrapped, name)
+
+    monkeypatch.setattr(iceberg, "_catalog",
+                        lambda catalog_path, warehouse_path: LegacyCatalog(
+                            real_catalog(catalog_path, warehouse_path)))
+    older_reference = datetime(2026, 12, 14, 9, 15, tzinfo=timezone.utc)
+    backfill = _run(tmp_path, data_interval_end=older_reference, run_id="legacy-older-backfill")
+    assert backfill.snapshot_created is True
+    assert backfill.aggregate_sha256 == first.aggregate_sha256
+    assert backfill.lineage_path.exists()
+    assert backfill.current_path.read_bytes() == current_before
+    assert len(_table(tmp_path).snapshots()) == snapshots_before + 1
+
+    replay = _run(tmp_path, data_interval_end=older_reference, run_id="legacy-older-backfill")
+    assert replay.snapshot_created is False
+    assert replay.snapshot_id == backfill.snapshot_id
+    assert replay.lineage_sha256 == backfill.lineage_sha256
+    assert replay.current_path.read_bytes() == current_before
+    assert len(_table(tmp_path).snapshots()) == snapshots_before + 1
+
+
 def test_fault_before_iceberg_commit_preserves_current_and_creates_no_partial_snapshot(
     tmp_path: Path, monkeypatch
 ) -> None:
