@@ -41,6 +41,7 @@ def _run(output: Path, **overrides):
         "profile_path": PROFILE,
         "artifact_path": output,
         "evaluated_at": EVALUATED_AT,
+        "data_interval_end": datetime(2026, 12, 14, 9, tzinfo=timezone.utc),
         "code_version": CODE,
         "config_sha256": CONFIG,
     }
@@ -83,9 +84,28 @@ def test_frozen_m4_m2_metadata_passes_and_duckdb_writes_aggregate_only_parquet(t
         "rights_manifest_version", "rights_manifest_sha256", "terms_id", "terms_version",
         "m2_contract_version", "m2_profile_id", "m2_profile_version", "m2_profile_sha256",
         "code_version", "config_sha256", "duckdb_version", "artifact_sha256",
+        "quality_report",
     }
     assert lineage["source_id"] == "invented:synthetic-observation-profile-v1"
     assert lineage["artifact_sha256"] == result.artifact_sha256
+    assert lineage["quality_report"] == {
+        "quality_contract_version": aggregation.QUALITY_CONTRACT_VERSION,
+        "passed": True,
+        "source_row_count": 33,
+        "counted_unit_count": 31,
+        "aggregate_row_count": 13,
+        "N": 30,
+        "K": 22,
+        "denominator_contract": "N=eligible_units;K=known_category_units",
+        "freshness_reference": "2026-12-14T09:00:00Z",
+        "freshness_reference_kind": "data_interval_end",
+        "frozen_at": "2026-12-14T08:46:14Z",
+        "source_sha256": "201dc3d5eda8692f3f002dea5b462220e0b8512e46fc9d5613629704e0413352",
+        "rights_manifest_sha256": "f367546e6a12596d74e772c71a5b2bca29b4887e04c1ea4f82e1731b6612f137",
+        "m2_profile_sha256": aggregation.M2_PROFILE_SHA256,
+        "freshness_sidecar_sha256": aggregation.M6_FRESHNESS_SIDECAR_SHA256,
+        "max_age_seconds": 31_536_000,
+    }
     assert result.lineage_sha256
 
 
@@ -96,6 +116,173 @@ def test_same_input_and_versions_reproduce_parquet_and_restricted_lineage(tmp_pa
     assert first.artifact_sha256 == second.artifact_sha256
     assert first.lineage_sha256 == second.lineage_sha256
     assert first.profile_sha256 == second.profile_sha256
+
+
+
+def test_quality_failure_is_quarantined_before_iceberg_publish_and_same_run_retry_succeeds(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from eidos.analytics.iceberg import ICEBERG_IDENTIFIER, _catalog, run_iceberg_aggregation
+
+    args = {
+        "payload_path": PAYLOAD,
+        "rights_manifest_path": RIGHTS,
+        "profile_path": PROFILE,
+        "catalog_path": tmp_path / "catalog.sqlite",
+        "warehouse_path": tmp_path / "warehouse",
+        "current_path": tmp_path / "current.json",
+        "lineage_dir": tmp_path / "lineage",
+        "evaluated_at": EVALUATED_AT,
+        "data_interval_end": datetime(2026, 12, 14, 9, tzinfo=timezone.utc),
+        "code_version": CODE,
+        "config_sha256": CONFIG,
+    }
+    first = run_iceberg_aggregation(**args, run_id="m6-baseline")
+    pointer_before = first.current_path.read_bytes()
+    snapshots_before = len(_catalog(args["catalog_path"], args["warehouse_path"])
+                           .load_table(ICEBERG_IDENTIFIER).snapshots())
+    lineage_before = sorted(path.name for path in (tmp_path / "lineage").glob("*.json"))
+
+    original_normalize = aggregation._normalize_units
+    monkeypatch.setattr(
+        aggregation, "_normalize_units",
+        lambda records, profile: (_ for _ in ()).throw(AnalyticsInputError("synthetic schema fault")),
+    )
+    retry_args = {**args, "config_sha256": "d" * 64}
+    with pytest.raises(aggregation.AnalyticsQualityFailure, match="source_schema_or_relationship_invalid"):
+        run_iceberg_aggregation(**retry_args, run_id="m6-retry-run")
+
+    quarantine = list((tmp_path / "quarantine").glob("*.json"))
+    assert len(quarantine) == 1
+    report = json.loads(quarantine[0].read_bytes())
+    assert report["run_id"] == "m6-retry-run"
+    assert report["reason_code"] == "source_schema_or_relationship_invalid"
+    assert first.current_path.read_bytes() == pointer_before
+    assert len(_catalog(args["catalog_path"], args["warehouse_path"])
+               .load_table(ICEBERG_IDENTIFIER).snapshots()) == snapshots_before
+    assert sorted(path.name for path in (tmp_path / "lineage").glob("*.json")) == lineage_before
+
+    monkeypatch.setattr(aggregation, "_normalize_units", original_normalize)
+    recovered = run_iceberg_aggregation(**retry_args, run_id="m6-retry-run")
+    assert recovered.snapshot_created is True
+    assert recovered.aggregate_sha256 == first.aggregate_sha256
+    assert len(_catalog(args["catalog_path"], args["warehouse_path"])
+               .load_table(ICEBERG_IDENTIFIER).snapshots()) == snapshots_before + 1
+    assert len(list((tmp_path / "lineage").glob("*.json"))) == len(lineage_before) + 1
+
+
+
+def test_freshness_sidecar_binds_both_unchanged_source_triplets() -> None:
+    from hashlib import sha256
+    from eidos.analytics.aggregation import _load_freshness_record
+    from eidos.analytics.rights import SourceIdentity
+
+    for payload, rights, profile, source_id, revision, source_sha in (
+        (PAYLOAD, RIGHTS, PROFILE, "invented:synthetic-observation-profile-v1", "invented-revision-1",
+         "201dc3d5eda8692f3f002dea5b462220e0b8512e46fc9d5613629704e0413352"),
+        (PAYLOAD_V2, RIGHTS_V2, PROFILE_V2, "invented:synthetic-observation-profile-v2", "invented-revision-2",
+         "a085d20c282527000dd2e5f6ce64f365a6819f0e65c987996770f00f0b432bea"),
+    ):
+        source = SourceIdentity(source_id, revision, source_sha)
+        record = _load_freshness_record(
+            source=source, rights_bytes=rights.read_bytes(), profile_bytes=profile.read_bytes()
+        )
+        assert record["source_sha256"] == sha256(payload.read_bytes()).hexdigest()
+        assert record["rights_manifest_sha256"] == sha256(rights.read_bytes()).hexdigest()
+        assert record["m2_profile_sha256"] == sha256(profile.read_bytes()).hexdigest()
+        assert record["frozen_at_utc"] == datetime(2026, 12, 14, 8, 46, 14, tzinfo=timezone.utc)
+
+
+def test_future_frozen_and_stale_runs_are_distinctly_quarantined(tmp_path: Path) -> None:
+    future = datetime(2026, 12, 14, 8, 45, tzinfo=timezone.utc)
+    stale = datetime(2027, 12, 14, 8, 46, 15, tzinfo=timezone.utc)
+    for run_id, reference, expected in (
+        ("future-freeze-run", future, "release_frozen_after_run_reference"),
+        ("stale-release-run", stale, "release_stale_at_run_reference"),
+    ):
+        output = tmp_path / run_id / "aggregate.parquet"
+        with pytest.raises(aggregation.AnalyticsQualityFailure, match=expected):
+            _run(output, data_interval_end=reference, run_id=run_id)
+        report_files = list((output.parent / "quarantine").glob("*.json"))
+        assert len(report_files) == 1
+        report = json.loads(report_files[0].read_bytes())
+        assert report["reason_code"] == expected
+        assert not output.exists()
+        assert not output.with_suffix(".lineage.json").exists()
+
+
+def test_data_interval_end_precedes_logical_date_and_requires_immutable_reference() -> None:
+    from eidos.analytics.aggregation import _resolve_freshness_reference
+
+    selected, kind = _resolve_freshness_reference(
+        data_interval_end=datetime(2026, 12, 14, 9, tzinfo=timezone.utc),
+        logical_date=datetime(2026, 12, 14, 8, tzinfo=timezone.utc),
+    )
+    assert selected == datetime(2026, 12, 14, 9, tzinfo=timezone.utc)
+    assert kind == "data_interval_end"
+    selected, kind = _resolve_freshness_reference(
+        data_interval_end=None,
+        logical_date=datetime(2026, 12, 14, 9, tzinfo=timezone.utc),
+    )
+    assert selected == datetime(2026, 12, 14, 9, tzinfo=timezone.utc)
+    assert kind == "logical_date"
+    with pytest.raises(aggregation.AnalyticsQualityFailure, match="freshness_reference_missing"):
+        _resolve_freshness_reference(data_interval_end=None, logical_date=None)
+
+
+
+def test_corrupt_freshness_sidecar_fails_before_payload_open_or_output(tmp_path: Path, monkeypatch) -> None:
+    sidecar = aggregation._M6_FRESHNESS_SIDECAR
+    original_read = Path.read_bytes
+    payload_opened = False
+
+    def guarded_read(path: Path) -> bytes:
+        nonlocal payload_opened
+        if path == sidecar:
+            return original_read(path) + b" "
+        if path.resolve() == PAYLOAD.resolve():
+            payload_opened = True
+        return original_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded_read)
+    output = tmp_path / "aggregate.parquet"
+    with pytest.raises(AnalyticsGateError, match="sidecar checksum"):
+        _run(output)
+    assert not payload_opened
+    assert not output.exists()
+    assert not output.with_suffix(".lineage.json").exists()
+
+
+def test_missing_airflow_reference_is_quarantined_without_payload_open(tmp_path: Path, monkeypatch) -> None:
+    original_read = Path.read_bytes
+    payload_opened = False
+
+    def guarded_read(path: Path) -> bytes:
+        nonlocal payload_opened
+        if path.resolve() == PAYLOAD.resolve():
+            payload_opened = True
+        return original_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded_read)
+    output = tmp_path / "aggregate.parquet"
+    with pytest.raises(aggregation.AnalyticsQualityFailure, match="freshness_reference_missing"):
+        _run(output, data_interval_end=None, logical_date=None, run_id="missing-ref-run")
+    report = next((output.parent / "quarantine").glob("*.json"))
+    assert json.loads(report.read_bytes())["reason_code"] == "freshness_reference_missing"
+    assert not payload_opened
+    assert not output.exists()
+    assert not output.with_suffix(".lineage.json").exists()
+
+
+
+@pytest.mark.parametrize(("message", "reason"), [
+    ("synthetic unit fields do not match the M2 profile", "source_schema_invalid"),
+    ("analysis unit ID is not an invented fixture ID", "analysis_unit_key_invalid"),
+    ("eligibility must be an explicit boolean", "eligibility_type_invalid"),
+    ("duplicate analysis unit has conflicting values", "duplicate_analysis_unit_conflict"),
+])
+def test_source_validation_errors_map_to_distinct_quarantine_codes(message: str, reason: str) -> None:
+    assert aggregation._input_quality_reason(AnalyticsInputError(message)) == reason
 
 
 def test_m4_read_denial_happens_before_source_payload_open(tmp_path: Path, monkeypatch) -> None:

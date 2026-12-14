@@ -78,3 +78,47 @@ both before commit and after snapshot append. Every new intent adds one append-o
 `intent_sha256` column; `current.json` selects the active aggregate version by
 that value. Replay must add no snapshots, and older replay cannot move the
 pointer backward. No broker or external service is started.
+
+## M6 quality gate and immutable freshness
+
+The M6 runner validates the source/profile shape, required keys and types,
+duplicate-unit relationship policy, Python versus DuckDB N/K statistics, the
+M2 denominator and suppression rows, aggregate schema/key uniqueness, and exact
+regeneration before it creates an Iceberg snapshot or aggregate artifact.
+Prepublication quality failures produce one sanitized immutable record under
+`<output-root>/quarantine/<sha256(run_id)>.json`; they do not change the active
+pointer, snapshot history, artifact lineage, or SQL projection. Failures after
+an Iceberg append or during a derived-index projection are not classified as
+quality failures and remain separately retryable.
+
+The original release, M4 rights, and M2 profile bytes remain unchanged. The
+separate versioned freshness sidecar is
+`tests/analytics/fixtures/synthetic_observation_m6_freshness_v1.json`, SHA256
+`05b63b70aa8b874ede3bd8ee9e4be5a9a3a3b637ecc0431d36ad93673ca1b8c5`. Its two
+records each bind the exact payload SHA, M4 manifest SHA, M2 profile SHA, source
+identity, and the one-time controlled freeze timestamp `2026-12-14T08:46:14Z`.
+The timestamp was captured at the controlled freeze event and is not inferred
+from file metadata or rewritten on retry. The pinned maximum age is 31,536,000
+seconds (365 days). A run reference before `frozen_at` fails with
+`release_frozen_after_run_reference`; an age greater than the limit fails with
+`release_stale_at_run_reference`; equality at either boundary is allowed.
+
+The publisher requires an immutable Airflow reference. Pass the actual
+`data_interval_end` when present. For a `schedule=None` DagRun, pass its
+`logical_date`. `evaluated_at` remains only the M4 rights evaluation input and
+is never used as a freshness fallback. Same-run retries pass the same Airflow
+reference, producing the same quality decision and intent. A historical
+backfill creates its own snapshot and lineage when valid, but cannot replace a
+current snapshot whose immutable freshness reference is later. Pointer
+promotion compares UTC timestamps stored in Iceberg snapshot metadata; the
+public `current.json` field schema is unchanged.
+
+Example caller binding for an Airflow task:
+
+```python
+run_iceberg_aggregation(
+    ..., evaluated_at=(context["dag_run"].data_interval_end or context["logical_date"]),
+    data_interval_end=context["dag_run"].data_interval_end,
+    logical_date=context["logical_date"], run_id=context["dag_run"].run_id,
+)
+```

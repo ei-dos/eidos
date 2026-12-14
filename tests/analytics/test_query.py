@@ -27,7 +27,8 @@ def _publish(tmp_path: Path, v2: bool = False):
         profile_path=FIXTURES / f"synthetic_observation_profile{suffix}.json",
         catalog_path=tmp_path / "catalog.sqlite", warehouse_path=tmp_path / "warehouse",
         current_path=tmp_path / "current.json", lineage_dir=tmp_path / "lineage",
-        evaluated_at=NOW, code_version="e63-test", config_sha256=("b" if v2 else "a") * 64,
+        evaluated_at=NOW, data_interval_end=datetime(2026, 12, 14, 9, tzinfo=timezone.utc),
+        code_version="e63-test", config_sha256=("b" if v2 else "a") * 64,
     )
 
 

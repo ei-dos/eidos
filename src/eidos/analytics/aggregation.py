@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -33,8 +34,10 @@ M2_PROFILE_SHA256 = "ff5f8b03d184fb9cc770e84b8b3f35e9184028dd1e2520103b33ca7f8ce
 M2_PROFILE_V2_ID = "synthetic-observation-profile-v2"
 M2_PROFILE_V2_VERSION = "v2"
 M2_PROFILE_V2_SHA256 = "1d815221969864c5f315e8778711c7c7be7dc734072111cea3c8b9df3de9fb97"
+M6_FRESHNESS_SIDECAR_SHA256 = "05b63b70aa8b874ede3bd8ee9e4be5a9a3a3b637ecc0431d36ad93673ca1b8c5"
 DUCKDB_REQUIRED_VERSION = "2.0.0"
 K_MIN = 5
+QUALITY_CONTRACT_VERSION = "eidos-v0.4-m6-quality-v1"
 
 _SOURCE_ID = re.compile(r"^invented-unit-[0-9]{3}$")
 _PROFILE_FIELDS = frozenset({
@@ -53,6 +56,7 @@ _OUTPUT_COLUMNS = (
 _STATUSES = ("known", "unknown", "not_applicable", "missing_field", "empty_value")
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _FIXTURE_DIR = _PROJECT_ROOT / "tests" / "analytics" / "fixtures"
+_M6_FRESHNESS_SIDECAR = _FIXTURE_DIR / "synthetic_observation_m6_freshness_v1.json"
 _APPROVED_INPUTS = {
     M2_PROFILE_ID: {
         "payload": _FIXTURE_DIR / "synthetic_observation_release.json",
@@ -83,6 +87,15 @@ class AnalyticsParityError(RuntimeError):
     """Independent DuckDB reference statistics disagreed with M2 calculations."""
 
 
+class AnalyticsQualityFailure(AnalyticsInputError):
+    """Deterministic M6 prepublication check failed for one synthetic run."""
+
+    def __init__(self, reason_code: str, report: dict[str, Any]):
+        super().__init__(reason_code)
+        self.reason_code = reason_code
+        self.report = report
+
+
 @dataclass(frozen=True)
 class AggregateResult:
     artifact_path: Path
@@ -100,6 +113,10 @@ class _PreparedAggregate:
     profile_bytes: bytes
     rights_bytes: bytes
     duckdb_version: str
+    source_row_count: int
+    statistics: dict[str, Any]
+    freshness_record: dict[str, Any]
+    freshness_record: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -262,6 +279,284 @@ def _period(profile: dict[str, Any]) -> tuple[datetime, datetime]:
             or start.astimezone(timezone.utc) >= end.astimezone(timezone.utc)):
         raise AnalyticsGateError("M2 period must be an ordered UTC half-open interval")
     return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+
+
+def _load_freshness_record(
+    *,
+    source: SourceIdentity,
+    rights_bytes: bytes,
+    profile_bytes: bytes,
+) -> dict[str, Any]:
+    """Load the separately frozen M6 contract bound to this exact M2/M4 tuple."""
+    sidecar_path = _M6_FRESHNESS_SIDECAR
+    candidate = _lexical_absolute(sidecar_path)
+    if candidate.is_symlink() or not stat.S_ISREG(candidate.lstat().st_mode):
+        raise AnalyticsGateError("M6 freshness sidecar must be a regular file")
+    sidecar_bytes = candidate.read_bytes()
+    if sha256(sidecar_bytes).hexdigest() != M6_FRESHNESS_SIDECAR_SHA256:
+        raise AnalyticsGateError("M6 freshness sidecar checksum is not approved")
+    sidecar = _strict_json_object(sidecar_bytes, "M6 freshness sidecar")
+    if (set(sidecar) != {"contract_version", "future_frozen_policy", "max_age_seconds", "sources", "sidecar_version"}
+            or sidecar.get("contract_version") != "eidos-v0.4-m6-freshness-v1"
+            or sidecar.get("sidecar_version") != "eidos-m6-freshness-sidecar-v1"
+            or sidecar.get("future_frozen_policy") != "fail"
+            or type(sidecar.get("max_age_seconds")) is not int
+            or sidecar["max_age_seconds"] != 31_536_000
+            or not isinstance(sidecar.get("sources"), list)
+            or len(sidecar["sources"]) != 2):
+        raise AnalyticsGateError("M6 freshness sidecar schema is unsupported")
+    binding = {
+        "source_id": source.source_id,
+        "source_revision": source.revision,
+        "source_sha256": source.sha256,
+        "rights_manifest_sha256": sha256(rights_bytes).hexdigest(),
+        "m2_profile_sha256": sha256(profile_bytes).hexdigest(),
+    }
+    matches = [entry for entry in sidecar["sources"]
+               if isinstance(entry, dict) and entry.get("source_id") == source.source_id]
+    if len(matches) != 1:
+        raise AnalyticsGateError("M6 freshness sidecar has no unique source binding")
+    record = matches[0]
+    if set(record) != set(binding) | {"frozen_at"} or any(record.get(key) != value for key, value in binding.items()):
+        raise AnalyticsGateError("M6 freshness sidecar does not match exact M2/M4 source hashes")
+    try:
+        frozen_at = datetime.fromisoformat(record["frozen_at"].replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise AnalyticsGateError("M6 frozen_at is invalid") from exc
+    if frozen_at.tzinfo is None or frozen_at.utcoffset() is None:
+        raise AnalyticsGateError("M6 frozen_at must include a timezone")
+    return {**record, "frozen_at_utc": frozen_at.astimezone(timezone.utc),
+            "max_age_seconds": sidecar["max_age_seconds"]}
+
+
+def _resolve_freshness_reference(
+    *,
+    data_interval_end: datetime | None,
+    logical_date: datetime | None,
+) -> tuple[datetime, str]:
+    """Use the immutable Airflow interval end or schedule=None logical date."""
+    value = data_interval_end if data_interval_end is not None else logical_date
+    kind = "data_interval_end" if data_interval_end is not None else "logical_date"
+    if value is None:
+        raise AnalyticsQualityFailure("freshness_reference_missing", {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": "freshness_reference_missing",
+        })
+    try:
+        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise AnalyticsQualityFailure("freshness_reference_invalid", {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": "freshness_reference_invalid",
+        }) from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise AnalyticsQualityFailure("freshness_reference_invalid", {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": "freshness_reference_invalid",
+        })
+    return parsed.astimezone(timezone.utc), kind
+
+
+def _quality_report(
+    prepared: _PreparedAggregate,
+    *,
+    freshness_reference: datetime,
+    freshness_reference_kind: str,
+) -> dict[str, Any]:
+    """Run deterministic schema, relationship, M2, and freshness checks."""
+    frozen_at = prepared.freshness_record["frozen_at_utc"]
+    reference = freshness_reference.astimezone(timezone.utc)
+    max_age = prepared.freshness_record["max_age_seconds"]
+    if reference < frozen_at:
+        reason = "release_frozen_after_run_reference"
+    elif (reference - frozen_at).total_seconds() > max_age:
+        reason = "release_stale_at_run_reference"
+    else:
+        reason = None
+    if reason:
+        raise AnalyticsQualityFailure(reason, {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": reason,
+            "source_sha256": prepared.freshness_record["source_sha256"],
+            "rights_manifest_sha256": prepared.freshness_record["rights_manifest_sha256"],
+            "m2_profile_sha256": prepared.freshness_record["m2_profile_sha256"],
+            "freshness_sidecar_sha256": M6_FRESHNESS_SIDECAR_SHA256,
+            "frozen_at": frozen_at.isoformat().replace("+00:00", "Z"),
+            "freshness_reference": reference.isoformat().replace("+00:00", "Z"),
+            "freshness_reference_kind": freshness_reference_kind,
+            "max_age_seconds": max_age,
+        })
+
+    # Regenerate expected M2 rows from the independent Python and DuckDB
+    # statistics. Exact equality covers schema, null states, keys, N/K
+    # denominators, suppression, and deterministic aggregate reproduction.
+    expected_rows = _aggregate_rows(prepared.statistics, prepared.profile)
+    if prepared.rows != expected_rows:
+        raise AnalyticsQualityFailure("aggregate_regeneration_mismatch", {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": "aggregate_regeneration_mismatch",
+        })
+    stats = prepared.statistics
+    if (type(stats.get("N")) is not int or type(stats.get("K")) is not int
+            or stats["N"] < stats["K"] or stats["K"] != stats["status_counts"].get("known")
+            or prepared.source_row_count < stats["N"] + stats["undated"]):
+        raise AnalyticsQualityFailure("source_aggregate_relationship_invalid", {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": "source_aggregate_relationship_invalid",
+        })
+    row_by_key = {(row["metric_id"], row["dimension_id"]): row for row in prepared.rows}
+    coverage = row_by_key.get(("known_coverage_percent", "all"))
+    if (coverage is None or (coverage["value"] is not None
+            and (coverage["numerator"] != stats["K"] or coverage["denominator"] != stats["N"]))):
+        raise AnalyticsQualityFailure("m2_denominator_relationship_invalid", {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": "m2_denominator_relationship_invalid",
+        })
+    for row in prepared.rows:
+        if row["metric_id"] == "category_share_percent" and row["value"] is not None:
+            if row["denominator"] != stats["K"]:
+                raise AnalyticsQualityFailure("m2_denominator_relationship_invalid", {
+                    "quality_contract_version": QUALITY_CONTRACT_VERSION,
+                    "passed": False,
+                    "reason_code": "m2_denominator_relationship_invalid",
+                })
+    keys: set[tuple[str, str, str, str]] = set()
+    for row in prepared.rows:
+        if set(row) != set(_OUTPUT_COLUMNS):
+            reason = "aggregate_schema_invalid"
+            break
+        if any(not isinstance(row[field], str) or not row[field].strip()
+               for field in ("metric_id", "period_start_utc", "period_end_utc", "dimension_id")):
+            reason = "aggregate_required_value_null"
+            break
+        key = (row["metric_id"], row["period_start_utc"], row["period_end_utc"], row["dimension_id"])
+        if key in keys:
+            reason = "aggregate_key_not_unique"
+            break
+        keys.add(key)
+        if row["value_state"] not in {"observed", "observed_zero", "suppressed", "no_data"}:
+            reason = "aggregate_value_state_invalid"
+            break
+        for column in ("value", "numerator", "denominator"):
+            value = row[column]
+            if value is not None and (type(value) not in (int, float) or not math.isfinite(value)):
+                reason = "aggregate_numeric_type_invalid"
+                break
+        else:
+            continue
+        break
+    else:
+        reason = None
+    if reason:
+        raise AnalyticsQualityFailure(reason, {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": reason,
+        })
+    return {
+        "quality_contract_version": QUALITY_CONTRACT_VERSION,
+        "passed": True,
+        "source_row_count": prepared.source_row_count,
+        "counted_unit_count": prepared.statistics["N"] + prepared.statistics["undated"],
+        "aggregate_row_count": len(prepared.rows),
+        "N": prepared.statistics["N"],
+        "K": prepared.statistics["K"],
+        "denominator_contract": "N=eligible_units;K=known_category_units",
+        "freshness_reference": reference.isoformat().replace("+00:00", "Z"),
+        "freshness_reference_kind": freshness_reference_kind,
+        "frozen_at": frozen_at.isoformat().replace("+00:00", "Z"),
+        "source_sha256": prepared.freshness_record["source_sha256"],
+        "rights_manifest_sha256": prepared.freshness_record["rights_manifest_sha256"],
+        "m2_profile_sha256": prepared.freshness_record["m2_profile_sha256"],
+        "freshness_sidecar_sha256": M6_FRESHNESS_SIDECAR_SHA256,
+        "max_age_seconds": max_age,
+    }
+
+
+def _input_quality_reason(error: AnalyticsInputError) -> str:
+    """Map validation failures to bounded reason codes without storing messages."""
+    message = str(error)
+    if "duplicate analysis unit has conflicting values" in message:
+        return "duplicate_analysis_unit_conflict"
+    if "analysis unit ID" in message:
+        return "analysis_unit_key_invalid"
+    if "eligibility must" in message:
+        return "eligibility_type_invalid"
+    if "synthetic unit fields" in message or "records must be an array" in message:
+        return "source_schema_invalid"
+    if "source release does not match" in message:
+        return "source_release_schema_invalid"
+    return "source_schema_or_relationship_invalid"
+
+
+def _quality_prepare(
+    *, data_interval_end: datetime | None = None, logical_date: datetime | None = None,
+    **kwargs: Any,
+) -> tuple[_PreparedAggregate, dict[str, Any]]:
+    """Prepare and verify an aggregate, mapping data failures to stable M6 codes."""
+    reference, kind = _resolve_freshness_reference(
+        data_interval_end=data_interval_end, logical_date=logical_date,
+    )
+    try:
+        prepared = _prepare_aggregate(**kwargs)
+    except AnalyticsInputError as exc:
+        reason = _input_quality_reason(exc)
+        raise AnalyticsQualityFailure(reason, {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": reason,
+        }) from exc
+    except AnalyticsParityError as exc:
+        raise AnalyticsQualityFailure("m2_regeneration_parity_mismatch", {
+            "quality_contract_version": QUALITY_CONTRACT_VERSION,
+            "passed": False,
+            "reason_code": "m2_regeneration_parity_mismatch",
+        }) from exc
+    return prepared, _quality_report(
+        prepared, freshness_reference=reference, freshness_reference_kind=kind
+    )
+
+
+def _write_quarantine(root: Path, *, run_id: str, report: dict[str, Any]) -> Path:
+    """Atomically record a sanitized deterministic prepublication failure."""
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise AnalyticsGateError("quarantine requires a nonempty immutable run ID")
+    run_id_sha256 = sha256(run_id.encode("utf-8")).hexdigest()
+    document = {
+        "quarantine_version": "eidos-analytics-quarantine-v1",
+        "run_id": run_id,
+        "run_id_sha256": run_id_sha256,
+        **report,
+    }
+    content = (json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode()
+    destination = root / "quarantine" / f"{run_id_sha256}.json"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(prefix=".eidos-quarantine-", dir=destination.parent, delete=False) as stream:
+        staged = Path(stream.name)
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+    try:
+        try:
+            os.link(staged, destination)
+        except FileExistsError:
+            if destination.read_bytes() != content:
+                raise AnalyticsGateError("quarantine record conflicts with existing run bytes")
+        directory_fd = os.open(destination.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        staged.unlink(missing_ok=True)
+    return destination
 
 
 def _category_status(record: dict[str, Any], profile: dict[str, Any]) -> tuple[str, str | None]:
@@ -537,6 +832,11 @@ def _prepare_aggregate(
     first_decision = _authorize(rights_bytes, profile, evaluated_at)
     if not first_decision.read_transform.allowed:
         raise AnalyticsGateError("M4 denied source read/transform")
+    freshness_record = _load_freshness_record(
+        source=_source_from_binding(profile["rights_binding"]),
+        rights_bytes=rights_bytes,
+        profile_bytes=profile_bytes,
+    )
 
     # No source payload access occurs above this line.
     payload_bytes = payload_path.read_bytes()
@@ -557,6 +857,9 @@ def _prepare_aggregate(
         profile_bytes=profile_bytes,
         rights_bytes=rights_bytes,
         duckdb_version=duckdb_version,
+        source_row_count=len(document["records"]),
+        statistics=python_stats,
+        freshness_record=freshness_record,
     )
 
 
@@ -585,6 +888,9 @@ def run_aggregation(
     evaluated_at: datetime,
     code_version: str,
     config_sha256: str,
+    run_id: str = "local-manual",
+    data_interval_end: datetime | None = None,
+    logical_date: datetime | None = None,
 ) -> AggregateResult:
     """Run the frozen synthetic profile with read and publication gates.
 
@@ -600,14 +906,20 @@ def run_aggregation(
     if artifact_path in forbidden or lineage_path in forbidden:
         raise AnalyticsGateError("output paths must be separate from source and rights metadata")
 
-    prepared = _prepare_aggregate(
-        payload_path=payload_path,
-        rights_manifest_path=rights_manifest_path,
-        profile_path=profile_path,
-        evaluated_at=evaluated_at,
-        code_version=code_version,
-        config_sha256=config_sha256,
-    )
+    try:
+        prepared, quality_report = _quality_prepare(
+            payload_path=payload_path,
+            rights_manifest_path=rights_manifest_path,
+            profile_path=profile_path,
+            evaluated_at=evaluated_at,
+            code_version=code_version,
+            config_sha256=config_sha256,
+            data_interval_end=data_interval_end,
+            logical_date=logical_date,
+        )
+    except AnalyticsQualityFailure as exc:
+        _write_quarantine(artifact_path.parent, run_id=run_id, report=exc.report)
+        raise
     rows = prepared.rows
     profile = prepared.profile
     profile_bytes = prepared.profile_bytes
@@ -639,6 +951,7 @@ def run_aggregation(
             "config_sha256": config_sha256,
             "duckdb_version": duckdb_version,
             "artifact_sha256": artifact_sha,
+            "quality_report": quality_report,
         }
         lineage_bytes = (json.dumps(lineage, sort_keys=True, separators=(",", ":")) + "\n").encode()
         staged_lineage = Path(staging) / "aggregate.lineage.json"

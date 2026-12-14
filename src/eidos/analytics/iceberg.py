@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import fcntl
 from hashlib import sha256
 import json
@@ -15,9 +15,11 @@ from typing import Any
 
 from .aggregation import (
     AnalyticsGateError,
+    AnalyticsQualityFailure,
     _PreparedAggregate,
     _authorize_current_publication,
-    _prepare_aggregate,
+    _quality_prepare,
+    _write_quarantine,
 )
 
 ICEBERG_REQUIRED_VERSION = "0.12.0"
@@ -31,6 +33,8 @@ _SOURCE_PROPERTY = "eidos.source_sha256"
 _PROFILE_PROPERTY = "eidos.m2_profile_sha256"
 _CONFIG_PROPERTY = "eidos.config_sha256"
 _CODE_PROPERTY = "eidos.code_version"
+_QUALITY_PROPERTY = "eidos.quality_report_sha256"
+_FRESHNESS_PROPERTY = "eidos.freshness_reference"
 
 
 @dataclass(frozen=True)
@@ -60,6 +64,7 @@ def _intent(
     code_version: str,
     config_sha256: str,
     aggregate_sha256: str,
+    quality_report: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     binding = prepared.profile["rights_binding"]
     values = {
@@ -78,6 +83,7 @@ def _intent(
         "config_sha256": config_sha256,
         "duckdb_version": prepared.duckdb_version,
         "aggregate_sha256": aggregate_sha256,
+        "quality_report_sha256": sha256(_canonical_json(quality_report or {})).hexdigest(),
     }
     return sha256(_canonical_json(values)).hexdigest(), values
 
@@ -125,6 +131,7 @@ def _find_intent_snapshot(table, intent_sha256: str, expected: dict[str, Any]):
                 (_PROFILE_PROPERTY, expected["m2_profile_sha256"]),
                 (_CONFIG_PROPERTY, expected["config_sha256"]),
                 (_CODE_PROPERTY, expected["code_version"]),
+                (_QUALITY_PROPERTY, expected["quality_report_sha256"]),
             ):
                 if summary.get(key) != expected_value:
                     raise AnalyticsGateError("Iceberg snapshot intent metadata conflicts")
@@ -138,6 +145,7 @@ def _lineage_document(
     intent_sha256: str,
     values: dict[str, Any],
     snapshot_id: int,
+    quality_report: dict[str, Any],
 ) -> dict[str, Any]:
     return {
         "lineage_version": "eidos-iceberg-lineage-v1",
@@ -146,6 +154,7 @@ def _lineage_document(
         "iceberg_catalog": "sqlite-local",
         "iceberg_identifier": ICEBERG_IDENTIFIER,
         "iceberg_snapshot_id": snapshot_id,
+        "quality_report": quality_report,
     }
 
 
@@ -205,10 +214,27 @@ def _current_snapshot_id(current_path: Path, table) -> int | None:
     return snapshot_id
 
 
-def _should_promote(table, current_path: Path, target_snapshot_id: int) -> bool:
+def _should_promote(
+    table, current_path: Path, target_snapshot_id: int, target_reference: str
+) -> bool:
     current_id = _current_snapshot_id(current_path, table)
     if current_id is None or current_id == target_snapshot_id:
         return True
+    try:
+        current_snapshot = table.snapshot_by_id(current_id)
+        current_reference = (current_snapshot.summary or {}).get(_FRESHNESS_PROPERTY)
+        if current_reference is not None:
+            current_time = datetime.fromisoformat(current_reference.replace("Z", "+00:00"))
+            target_time = datetime.fromisoformat(target_reference.replace("Z", "+00:00"))
+            if (current_time.tzinfo is None or current_time.utcoffset() is None
+                    or target_time.tzinfo is None or target_time.utcoffset() is None):
+                raise ValueError("timezone required")
+            target_utc = target_time.astimezone(timezone.utc)
+            current_utc = current_time.astimezone(timezone.utc)
+            if target_utc != current_utc:
+                return target_utc > current_utc
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise AnalyticsGateError("current Iceberg freshness metadata is corrupt") from exc
     snapshot_ids = [snapshot.snapshot_id for snapshot in table.snapshots()]
     if current_id not in snapshot_ids or target_snapshot_id not in snapshot_ids:
         raise AnalyticsGateError("current or target Iceberg snapshot is absent")
@@ -221,6 +247,7 @@ def _publish_prepared(
     intent_sha256: str,
     values: dict[str, Any],
     aggregate_sha256: str,
+    quality_report: dict[str, Any],
     rights_manifest_path: Path,
     evaluated_at: datetime,
     code_version: str,
@@ -252,6 +279,8 @@ def _publish_prepared(
             _PROFILE_PROPERTY: values["m2_profile_sha256"],
             _CONFIG_PROPERTY: config_sha256,
             _CODE_PROPERTY: code_version,
+            _QUALITY_PROPERTY: values["quality_report_sha256"],
+            _FRESHNESS_PROPERTY: quality_report["freshness_reference"],
         }
         # Each new intent is one append-only Iceberg snapshot. current.json
         # selects its aggregate rows by intent_sha256 without rewriting history.
@@ -268,14 +297,18 @@ def _publish_prepared(
             raise AnalyticsGateError("Iceberg append returned without the expected snapshot")
 
     lineage_path = lineage_dir / f"{intent_sha256}.json"
-    lineage_bytes = _canonical_json(_lineage_document(intent_sha256, values, snapshot.snapshot_id))
+    lineage_bytes = _canonical_json(_lineage_document(
+        intent_sha256, values, snapshot.snapshot_id, quality_report
+    ))
     _authorize_current_publication(
         rights_manifest_path=rights_manifest_path,
         accepted_rights_bytes=prepared.rights_bytes,
         profile=prepared.profile,
         evaluated_at=evaluated_at,
     )
-    if _should_promote(table, current_path, snapshot.snapshot_id):
+    if _should_promote(
+        table, current_path, snapshot.snapshot_id, quality_report["freshness_reference"]
+    ):
         _install_immutable(lineage_path, lineage_bytes)
         current_bytes = _canonical_json({
             "pointer_version": "eidos-iceberg-current-v1",
@@ -315,22 +348,32 @@ def run_iceberg_aggregation(
     evaluated_at: datetime,
     code_version: str,
     config_sha256: str,
+    run_id: str = "local-manual",
+    data_interval_end: datetime | None = None,
+    logical_date: datetime | None = None,
 ) -> IcebergResult:
     """Create or reuse one rights-authorized local snapshot for this intent."""
-    prepared = _prepare_aggregate(
-        payload_path=payload_path,
-        rights_manifest_path=rights_manifest_path,
-        profile_path=profile_path,
-        evaluated_at=evaluated_at,
-        code_version=code_version,
-        config_sha256=config_sha256,
-    )
+    try:
+        prepared, quality_report = _quality_prepare(
+            payload_path=payload_path,
+            rights_manifest_path=rights_manifest_path,
+            profile_path=profile_path,
+            evaluated_at=evaluated_at,
+            code_version=code_version,
+            config_sha256=config_sha256,
+            data_interval_end=data_interval_end,
+            logical_date=logical_date,
+        )
+    except AnalyticsQualityFailure as exc:
+        _write_quarantine(current_path.parent, run_id=run_id, report=exc.report)
+        raise
     aggregate_sha256 = _aggregate_sha256(prepared.rows)
     intent_sha256, values = _intent(
         prepared,
         code_version=code_version,
         config_sha256=config_sha256,
         aggregate_sha256=aggregate_sha256,
+        quality_report=quality_report,
     )
     try:
         import pyarrow as pa
@@ -347,6 +390,7 @@ def run_iceberg_aggregation(
             intent_sha256=intent_sha256,
             values=values,
             aggregate_sha256=aggregate_sha256,
+            quality_report=quality_report,
             rights_manifest_path=rights_manifest_path,
             evaluated_at=evaluated_at,
             code_version=code_version,

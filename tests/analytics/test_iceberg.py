@@ -53,6 +53,7 @@ def _run(root: Path, **overrides):
         "profile_path": PROFILE,
         **_paths(root),
         "evaluated_at": EVALUATED_AT,
+        "data_interval_end": datetime(2026, 12, 14, 9, tzinfo=timezone.utc),
         "code_version": CODE,
         "config_sha256": CONFIG_A,
     }
@@ -188,6 +189,31 @@ def test_source_and_config_changes_have_distinct_intent_fingerprints(tmp_path: P
     assert len({base_intent, config_intent, source_intent}) == 3
 
 
+
+def test_same_manifest_retry_and_historical_backfill_keep_current_ordered_by_reference(tmp_path: Path) -> None:
+    newer_reference = datetime(2026, 12, 14, 9, 30, tzinfo=timezone.utc)
+    older_reference = datetime(2026, 12, 14, 9, 15, tzinfo=timezone.utc)
+    newer = _run(tmp_path, data_interval_end=newer_reference, run_id="m6-newer-run")
+    current_after_newer = newer.current_path.read_bytes()
+    snapshot_count = len(_table(tmp_path).snapshots())
+
+    backfill = _run(tmp_path, data_interval_end=older_reference, run_id="m6-backfill-run")
+    assert backfill.snapshot_created is True
+    assert backfill.aggregate_sha256 == newer.aggregate_sha256
+    assert len(_table(tmp_path).snapshots()) == snapshot_count + 1
+    assert backfill.current_path.read_bytes() == current_after_newer
+    backfill_report = json.loads(backfill.lineage_path.read_bytes())["quality_report"]
+    assert backfill_report["freshness_reference"] == "2026-12-14T09:15:00Z"
+    assert backfill_report["freshness_reference_kind"] == "data_interval_end"
+
+    retry = _run(tmp_path, data_interval_end=older_reference, run_id="m6-backfill-run")
+    assert retry.snapshot_created is False
+    assert retry.snapshot_id == backfill.snapshot_id
+    assert retry.aggregate_sha256 == backfill.aggregate_sha256
+    assert len(_table(tmp_path).snapshots()) == snapshot_count + 1
+    assert retry.current_path.read_bytes() == current_after_newer
+
+
 def test_fault_before_iceberg_commit_preserves_current_and_creates_no_partial_snapshot(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -244,6 +270,7 @@ def test_fault_after_append_keeps_old_current_and_retry_promotes_existing_snapsh
     assert old_pointer["snapshot_id"] == first.snapshot_id
     assert table_after_failure.scan(snapshot_id=old_pointer["snapshot_id"]).to_arrow().equals(prior_rows)
     assert len(list((tmp_path / "lineage").glob("*.json"))) == 2
+    assert not (tmp_path / "quarantine").exists()
 
     recovered = _run(tmp_path, config_sha256=CONFIG_B)
     assert recovered.snapshot_created is False
