@@ -441,6 +441,43 @@ def test_m6_quality_failure_is_quarantined_deterministically_before_publish(tmp_
     assert published["quality_decision_id"] != reports[0]["quality_decision_id"]
 
 
+def test_run_batch_quarantines_malformed_frozen_source_deterministically(tmp_path: Path) -> None:
+    from eidos.batch.runner import BatchQualityFailure
+
+    payload = tmp_path / "malformed-source.json"
+    payload.write_bytes(b'{"batch_contract":')
+    manifest = tmp_path / "malformed-source.manifest.json"
+    freeze_release(
+        payload, manifest, release_id="synthetic-malformed-source",
+        source_id="synthetic:m6-quality-test", revision="r1",
+        kind="synthetic_fixture", rights_basis="local_synthetic",
+        rights_reference="PM01 E54 approval; self-authored malformed synthetic test bytes",
+        frozen_at="2026-12-11T00:00:00Z",
+    )
+    output = tmp_path / "output"
+    failures = []
+    for attempt in (1, 2):
+        with pytest.raises(BatchQualityFailure, match="batch quality failed") as failure:
+            run_batch(
+                payload_path=payload, manifest_path=manifest, output_root=output,
+                run_id="malformed-source-run", attempt=attempt,
+                logical_date="2026-12-12T00:00:00Z", code_version="candidate",
+                schema_version="batch-record-v1", config_sha256="c" * 64,
+            )
+        failures.append(failure.value.report)
+
+    assert failures[0] == failures[1]
+    assert "source_schema_invalid" in failures[0]["reason_codes"]
+    assert "artifact_schema_invalid" in failures[0]["reason_codes"]
+    quarantine = list((output / "quarantine").glob("*.json"))
+    assert len(quarantine) == 1
+    assert quarantine[0].stem == failures[0]["quality_decision_id"]
+    assert not (output / "current.json").exists()
+    assert not list((output / "batches").glob("*.json"))
+    assert not list((output / "lineage").glob("*.json"))
+    assert not list((output / "intents").glob("*.json"))
+
+
 def test_m6_freshness_uses_interval_end_or_manual_date_with_fixed_policy(tmp_path: Path) -> None:
     from eidos.batch.release import validate_release
 

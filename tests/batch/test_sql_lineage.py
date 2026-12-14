@@ -53,7 +53,8 @@ def _lineage(root: Path, run_id="run-a", *, revision="r1", changed=False, transf
     manifest, raw = validate_release(payload, manifest_path)
     document = validate_input(raw)
     if transform_version.endswith("v2"):
-        document["records"][0]["value"] = "revised-by-transform-v2"
+        document["schema_version"] = "batch-record-v2"
+        document["transform_revision"] = "v2"
     transformed = transform(document)
     logical_date = "2026-12-12T00:00:00Z"
     result = _publish(source_payload=raw, transformed=transformed, output_root=root, manifest=manifest,
@@ -127,6 +128,8 @@ def test_same_run_intent_binds_transform_and_source_revision_before_publication(
     assert revised["artifact_sha256"] != first["artifact_sha256"]
     assert transform_v2["transform_version"] != first["transform_version"]
     assert transform_v2["artifact_sha256"] != first["artifact_sha256"]
+    assert transform_v2["source_schema_version"] == "batch-record-v1"
+    assert transform_v2["artifact_schema_version"] == "batch-record-v2"
     project_publication(engine, output_root=tmp_path, lineage=revised, manifest=revised_manifest)
     project_publication(engine, output_root=tmp_path, lineage=transform_v2, manifest=transform_manifest)
     revised_rows = find_publications(engine, revised["artifact_sha256"])

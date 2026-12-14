@@ -12,7 +12,7 @@ QUALITY_POLICY_VERSION = "eidos-batch-quality-v1"
 FRESHNESS_POLICY_VERSION = "eidos-batch-freshness-v1"
 FRESHNESS_MAX_AGE = timedelta(days=7)
 
-_TOP_LEVEL_FIELDS = {"batch_contract", "batch_id", "schema_version", "records"}
+_BASE_TOP_LEVEL_FIELDS = {"batch_contract", "batch_id", "schema_version", "records"}
 _RECORD_FIELDS = {"record_id", "category", "value"}
 
 
@@ -29,6 +29,8 @@ class QualityReport:
     quality_decision_id: str
     release_id: str
     release_sha256: str
+    source_schema_version: str | None
+    artifact_schema_version: str | None
     artifact_sha256: str
     manifest_frozen_at: str | None
     freshness_reference: str | None
@@ -45,17 +47,28 @@ class QualityReport:
 
 
 def validate_batch_document(payload: bytes) -> dict[str, Any]:
-    """Parse the strict M6 input/artifact schema and reject null/unknown fields."""
+    """Parse a versioned batch schema and reject null/unknown fields."""
     try:
         document = json.loads(payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise QualityValidationError("batch payload must be UTF-8 JSON") from exc
-    if not isinstance(document, dict) or set(document) != _TOP_LEVEL_FIELDS:
-        raise QualityValidationError("batch payload fields do not match batch-record-v1")
+    if not isinstance(document, dict):
+        raise QualityValidationError("batch payload must be a JSON object")
+    version = document.get("schema_version")
+    expected_fields = (
+        _BASE_TOP_LEVEL_FIELDS if version == "batch-record-v1"
+        else _BASE_TOP_LEVEL_FIELDS | {"transform_revision"} if version == "batch-record-v2"
+        else None
+    )
+    if expected_fields is None or set(document) != expected_fields:
+        raise QualityValidationError("batch payload fields do not match a supported schema version")
     if document.get("batch_contract") != "eidos-batch-v1":
         raise QualityValidationError("unsupported batch contract")
-    if document.get("schema_version") != "batch-record-v1":
-        raise QualityValidationError("unsupported artifact schema version")
+    if version == "batch-record-v2" and (
+        not isinstance(document.get("transform_revision"), str)
+        or not document["transform_revision"].strip()
+    ):
+        raise QualityValidationError("batch-record-v2 requires a non-empty transform_revision")
     if not isinstance(document.get("batch_id"), str) or not document["batch_id"].strip():
         raise QualityValidationError("batch_id must be a non-empty string")
     records = document.get("records")
@@ -139,8 +152,14 @@ def evaluate_batch_quality(
         reasons.append("source_size_mismatch")
     if source_document is not None and artifact_document is not None:
         if any(source_document[field] != artifact_document[field]
-               for field in ("batch_contract", "batch_id", "schema_version")):
+               for field in ("batch_contract", "batch_id")):
             reasons.append("batch_identity_mismatch")
+        if (source_document["schema_version"], artifact_document["schema_version"]) not in {
+            ("batch-record-v1", "batch-record-v1"),
+            ("batch-record-v1", "batch-record-v2"),
+            ("batch-record-v2", "batch-record-v2"),
+        }:
+            reasons.append("schema_transition_unsupported")
         if source_rows != artifact_rows:
             reasons.append("row_count_mismatch")
         source_ids = [row["record_id"] for row in source_document["records"]]
@@ -173,6 +192,8 @@ def evaluate_batch_quality(
         "quality_decision": "fail" if reasons else "pass",
         "release_id": manifest.release_id,
         "release_sha256": manifest.payload_sha256,
+        "source_schema_version": source_document.get("schema_version") if source_document else None,
+        "artifact_schema_version": artifact_document.get("schema_version") if artifact_document else None,
         "artifact_sha256": artifact_digest,
         "manifest_frozen_at": _stamp(frozen_at),
         "freshness_reference": _stamp(reference),
