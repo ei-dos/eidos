@@ -28,3 +28,13 @@ The DAG fails closed when frozen bytes or manifest change. Publication writes a
 digest-addressed immutable artifact and lineage before atomically updating
 `current.json`; historical logical dates retain lineage without replacing a
 newer current result.
+
+The M6 quality gate checks the frozen source and transformed artifact schema,
+required fields, record IDs, row counts, and checksums before publication. Its
+versioned freshness policy allows at most seven days from the manifest's UTC
+`frozen_at` to the DagRun's UTC `data_interval_end`; a manual run without an
+interval uses its recorded logical date. A reference before `frozen_at` or
+after that age limit fails deterministically. Failed quality decisions write
+metadata only to `quarantine/` and leave `current.json` and published artifacts
+unchanged. A SQL lineage-index failure happens after publication and remains a
+separate retryable state; it does not roll back a valid published artifact.
