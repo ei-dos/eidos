@@ -65,6 +65,7 @@ services:
     build:
       context: .
       dockerfile: airflow/Dockerfile
+    entrypoint: ["/bin/bash", "-c"]
     depends_on:
       batch-db:
         condition: service_healthy
@@ -73,7 +74,7 @@ services:
     volumes:
       - ./migrations:/opt/eidos/migrations:ro
       - ./src:/opt/eidos/src:ro
-    command: ["alembic", "-c", "/opt/eidos/migrations/alembic.ini", "upgrade", "head"]
+    command: ["exec alembic -c /opt/eidos/migrations/alembic.ini upgrade head"]
 
   batch-volume-init:
     profiles: [batch]
