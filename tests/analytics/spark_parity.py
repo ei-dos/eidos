@@ -31,13 +31,15 @@ def run_pinned_spark_parity(
         _load_profile,
         _normalize_units,
         _strict_json_object,
-        assert_approved_payload_path,
+        assert_approved_source_paths,
     )
 
-    assert_approved_payload_path(payload_path)
+    expected_profile_id = assert_approved_source_paths(
+        payload_path, rights_manifest_path, profile_path
+    )
     rights_bytes = rights_manifest_path.read_bytes()
     profile_bytes = profile_path.read_bytes()
-    profile = _load_profile(profile_bytes)
+    profile = _load_profile(profile_bytes, expected_profile_id=expected_profile_id)
     authorization = _authorize(rights_bytes, profile, evaluated_at)
     if not authorization.read_transform.allowed:
         raise RuntimeError("M4 denied PySpark source read/transform")

@@ -53,9 +53,15 @@ docker image rm apache/spark@sha256:acfe7e06e95dd13aa32ee03c464766900d52fba15f58
 ## Local PyIceberg and SQLite snapshot profile
 
 The Iceberg runtime is a separate disposable profile; none of these packages
-are EIDOS product dependencies. It uses the exact E61 invented-ID release, M4
-manifest and M2 profile. Tests create a SQLite catalog and filesystem warehouse
-inside pytest's temporary directory and remove them at test teardown.
+are EIDOS product dependencies. It uses the frozen E61 source triplet and the
+second PM-approved invented-ID release, each paired with its own exact M4
+manifest and versioned M2 profile. Runtime accepts only those two checked-in
+path triplets. The second triplet is pinned by release SHA256
+`a085d20c282527000dd2e5f6ce64f365a6819f0e65c987996770f00f0b432bea`, rights
+SHA256 `642181c18ec6eebcf18fb5e4ea11b943cf413faf7eca40adc7979ef58524e19d`, and
+profile SHA256 `1d815221969864c5f315e8778711c7c7be7dc734072111cea3c8b9df3de9fb97`.
+Tests create a SQLite catalog and filesystem warehouse inside pytest's
+temporary directory and remove them at test teardown.
 
 ```sh
 python3.14 -m venv /tmp/eidos-analytics-iceberg-venv
@@ -67,8 +73,8 @@ PYTHONPATH=src /tmp/eidos-analytics-iceberg-venv/bin/python -m pytest -q tests/a
 `iceberg-requirements.txt` pins PyIceberg 0.12.0 with only its `pyarrow` and
 `sql-sqlite` extras, DuckDB 2.0.0, pytest, and resolved dependencies. The tests
 exercise real SQLite catalog commits, snapshots, current-pointer recovery,
-same-intent replay, changed source/config fingerprints, and pre-commit fault
-handling. Every new intent adds one append-only snapshot with an opaque
+same-intent replay, cross-source/config lineage, concurrent replay, and faults
+both before commit and after snapshot append. Every new intent adds one append-only snapshot with an opaque
 `intent_sha256` column; `current.json` selects the active aggregate version by
 that value. Replay must add no snapshots, and older replay cannot move the
 pointer backward. No broker or external service is started.

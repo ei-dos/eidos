@@ -29,6 +29,9 @@ M2_CONTRACT_VERSION = "eidos-v0.4-m2-metrics-v1"
 M2_PROFILE_ID = "synthetic-observation-profile-v1"
 M2_PROFILE_VERSION = "v1"
 M2_PROFILE_SHA256 = "ff5f8b03d184fb9cc770e84b8b3f35e9184028dd1e2520103b33ca7f8ce3bf8b"
+M2_PROFILE_V2_ID = "synthetic-observation-profile-v2"
+M2_PROFILE_V2_VERSION = "v2"
+M2_PROFILE_V2_SHA256 = "1d815221969864c5f315e8778711c7c7be7dc734072111cea3c8b9df3de9fb97"
 DUCKDB_REQUIRED_VERSION = "2.0.0"
 K_MIN = 5
 
@@ -47,10 +50,23 @@ _OUTPUT_COLUMNS = (
     "value", "value_state", "numerator", "denominator",
 )
 _STATUSES = ("known", "unknown", "not_applicable", "missing_field", "empty_value")
-_APPROVED_PAYLOAD = (
-    Path(__file__).resolve().parents[3]
-    / "tests" / "analytics" / "fixtures" / "synthetic_observation_release.json"
-)
+_FIXTURE_DIR = Path(__file__).resolve().parents[3] / "tests" / "analytics" / "fixtures"
+_APPROVED_INPUTS = {
+    M2_PROFILE_ID: {
+        "payload": _FIXTURE_DIR / "synthetic_observation_release.json",
+        "rights": _FIXTURE_DIR / "synthetic_observation_rights.json",
+        "profile": _FIXTURE_DIR / "synthetic_observation_profile.json",
+        "profile_sha256": M2_PROFILE_SHA256,
+        "profile_version": M2_PROFILE_VERSION,
+    },
+    M2_PROFILE_V2_ID: {
+        "payload": _FIXTURE_DIR / "synthetic_observation_release_v2.json",
+        "rights": _FIXTURE_DIR / "synthetic_observation_rights_v2.json",
+        "profile": _FIXTURE_DIR / "synthetic_observation_profile_v2.json",
+        "profile_sha256": M2_PROFILE_V2_SHA256,
+        "profile_version": M2_PROFILE_V2_VERSION,
+    },
+}
 
 
 class AnalyticsGateError(ValueError):
@@ -93,9 +109,24 @@ class _Unit:
 
 
 def assert_approved_payload_path(payload_path: Path) -> None:
-    """Restrict this profile runner to the checked-in invented-ID fixture."""
-    if payload_path.resolve() != _APPROVED_PAYLOAD.resolve():
-        raise AnalyticsGateError("only the approved invented-ID synthetic fixture is readable")
+    """Restrict processing to one of the two PM-approved invented-ID releases."""
+    if not any(payload_path.resolve() == item["payload"].resolve()
+               for item in _APPROVED_INPUTS.values()):
+        raise AnalyticsGateError("only an approved invented-ID synthetic release is readable")
+
+
+def assert_approved_source_paths(
+    payload_path: Path,
+    rights_manifest_path: Path,
+    profile_path: Path,
+) -> str:
+    """Require an exact approved source/rights/profile path triplet."""
+    for profile_id, item in _APPROVED_INPUTS.items():
+        if (payload_path.resolve() == item["payload"].resolve()
+                and rights_manifest_path.resolve() == item["rights"].resolve()
+                and profile_path.resolve() == item["profile"].resolve()):
+            return profile_id
+    raise AnalyticsGateError("source, rights, and M2 profile paths are not an approved fixture triplet")
 
 
 def _strict_json_object(data: bytes, name: str) -> dict[str, Any]:
@@ -116,15 +147,26 @@ def _strict_json_object(data: bytes, name: str) -> dict[str, Any]:
     return value
 
 
-def _load_profile(profile_bytes: bytes) -> dict[str, Any]:
-    if sha256(profile_bytes).hexdigest() != M2_PROFILE_SHA256:
-        raise AnalyticsGateError("M2 profile bytes do not match the accepted v1 profile")
+def _load_profile(
+    profile_bytes: bytes,
+    *,
+    expected_profile_id: str | None = None,
+) -> dict[str, Any]:
+    profile_sha256 = sha256(profile_bytes).hexdigest()
+    approved_profile_id = next(
+        (profile_id for profile_id, item in _APPROVED_INPUTS.items()
+         if profile_sha256 == item["profile_sha256"]),
+        None,
+    )
+    if (approved_profile_id is None
+            or (expected_profile_id is not None and expected_profile_id != approved_profile_id)):
+        raise AnalyticsGateError("M2 profile bytes do not match an approved source profile")
     profile = _strict_json_object(profile_bytes, "M2 profile")
     if set(profile) != _PROFILE_FIELDS:
         raise AnalyticsGateError("M2 profile fields do not match the accepted schema")
     if (profile.get("contract_version") != M2_CONTRACT_VERSION
-            or profile.get("profile_id") != M2_PROFILE_ID
-            or profile.get("profile_version") != M2_PROFILE_VERSION
+            or profile.get("profile_id") != approved_profile_id
+            or profile.get("profile_version") != _APPROVED_INPUTS[approved_profile_id]["profile_version"]
             or profile.get("analysis_unit_kind") != "synthetic_observation"):
         raise AnalyticsGateError("M2 contract or synthetic profile version is unsupported")
     binding = profile.get("rights_binding")
@@ -452,10 +494,12 @@ def _prepare_aggregate(
     """Read and calculate M2 only after the bound M4 read decision passes."""
     if not code_version.strip() or not re.fullmatch(r"[0-9a-f]{64}", config_sha256):
         raise AnalyticsGateError("code/config lineage is incomplete")
-    assert_approved_payload_path(payload_path)
+    expected_profile_id = assert_approved_source_paths(
+        payload_path, rights_manifest_path, profile_path
+    )
     rights_bytes = rights_manifest_path.read_bytes()
     profile_bytes = profile_path.read_bytes()
-    profile = _load_profile(profile_bytes)
+    profile = _load_profile(profile_bytes, expected_profile_id=expected_profile_id)
     first_decision = _authorize(rights_bytes, profile, evaluated_at)
     if not first_decision.read_transform.allowed:
         raise AnalyticsGateError("M4 denied source read/transform")
@@ -466,7 +510,7 @@ def _prepare_aggregate(
     if sha256(payload_bytes).hexdigest() != binding["source_sha256"]:
         raise AnalyticsGateError("source payload checksum differs from the M2/M4 binding")
     document = _strict_json_object(payload_bytes, "synthetic source release")
-    if set(document) != {"profile_id", "records"} or document.get("profile_id") != M2_PROFILE_ID:
+    if set(document) != {"profile_id", "records"} or document.get("profile_id") != profile["profile_id"]:
         raise AnalyticsInputError("source release does not match the synthetic M2 profile")
     units = _normalize_units(document.get("records"), profile)
     python_stats = _statistics(units, profile)

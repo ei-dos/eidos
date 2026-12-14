@@ -28,6 +28,9 @@ FIXTURES = Path(__file__).parent / "fixtures"
 PAYLOAD = FIXTURES / "synthetic_observation_release.json"
 RIGHTS = FIXTURES / "synthetic_observation_rights.json"
 PROFILE = FIXTURES / "synthetic_observation_profile.json"
+PAYLOAD_V2 = FIXTURES / "synthetic_observation_release_v2.json"
+RIGHTS_V2 = FIXTURES / "synthetic_observation_rights_v2.json"
+PROFILE_V2 = FIXTURES / "synthetic_observation_profile_v2.json"
 EVALUATED_AT = datetime(2026, 12, 14, 6, tzinfo=timezone.utc)
 CODE = "eidos62-synthetic-iceberg-v1"
 CONFIG_A = "a" * 64
@@ -105,6 +108,58 @@ def test_local_sqlite_iceberg_replay_and_changed_config_create_expected_snapshot
     assert len(_table(tmp_path).snapshots()) == snapshot_count_before_new_intent + 1
     assert changed_config.current_path.read_bytes() == current_after_new_version
     assert json.loads(current_after_new_version)["snapshot_id"] == changed_config.snapshot_id
+
+
+def test_second_approved_source_creates_distinct_snapshot_lineage_and_preserves_first_replay(
+    tmp_path: Path,
+) -> None:
+    first = _run(tmp_path)
+    first_lineage = first.lineage_path.read_bytes()
+    first_pointer = first.current_path.read_bytes()
+
+    second = _run(
+        tmp_path,
+        payload_path=PAYLOAD_V2,
+        rights_manifest_path=RIGHTS_V2,
+        profile_path=PROFILE_V2,
+    )
+    assert second.snapshot_created is True
+    assert second.snapshot_id != first.snapshot_id
+    assert second.intent_sha256 != first.intent_sha256
+    assert second.lineage_path != first.lineage_path
+    assert len(_table(tmp_path).snapshots()) == 2
+
+    lineage = json.loads(second.lineage_path.read_bytes())
+    assert lineage["source_id"] == "invented:synthetic-observation-profile-v2"
+    assert lineage["source_revision"] == "invented-revision-2"
+    assert lineage["source_sha256"] == "a085d20c282527000dd2e5f6ce64f365a6819f0e65c987996770f00f0b432bea"
+    assert lineage["rights_manifest_sha256"] == "642181c18ec6eebcf18fb5e4ea11b943cf413faf7eca40adc7979ef58524e19d"
+    assert lineage["m2_profile_id"] == "synthetic-observation-profile-v2"
+    assert lineage["m2_profile_version"] == "v2"
+    assert lineage["m2_profile_sha256"] == "1d815221969864c5f315e8778711c7c7be7dc734072111cea3c8b9df3de9fb97"
+    assert second.current_path.read_bytes() != first_pointer
+    current = json.loads(second.current_path.read_bytes())
+    assert current["snapshot_id"] == second.snapshot_id
+    assert current["source_sha256"] == lineage["source_sha256"]
+
+    table = _table(tmp_path)
+    rows = table.scan(snapshot_id=second.snapshot_id).to_arrow()
+    source_rows = [row for row in rows.to_pylist() if row["intent_sha256"] == second.intent_sha256]
+    assert len(source_rows) == 12
+    metrics = {(row["metric_id"], row["dimension_id"]): row["value"] for row in source_rows}
+    assert metrics[("N", "all")] == 12.0
+    assert metrics[("K", "all")] == 11.0
+    assert metrics[("category_count", "fixture-category-a")] == 5.0
+    assert metrics[("category_count", "fixture-category-b")] == 6.0
+
+    # Replaying the first approved source remains idempotent after the second
+    # source has become current; it cannot change the pointer or lineage.
+    replay_first = _run(tmp_path)
+    assert replay_first.snapshot_created is False
+    assert replay_first.snapshot_id == first.snapshot_id
+    assert len(_table(tmp_path).snapshots()) == 2
+    assert first.current_path.read_bytes() == second.current_path.read_bytes()
+    assert first.lineage_path.read_bytes() == first_lineage
 
 
 def test_source_and_config_changes_have_distinct_intent_fingerprints(tmp_path: Path) -> None:
@@ -260,7 +315,13 @@ def test_concurrent_same_intent_replay_is_serialized_by_catalog_flock(
     assert current["snapshot_id"] == outcomes[0].snapshot_id
 
 
-def test_m4_read_denial_prevents_source_open(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("payload", "rights", "profile"),
+    ((PAYLOAD, RIGHTS, PROFILE), (PAYLOAD_V2, RIGHTS_V2, PROFILE_V2)),
+)
+def test_m4_read_denial_prevents_source_open(
+    tmp_path: Path, monkeypatch, payload: Path, rights: Path, profile: Path
+) -> None:
     original_authorize = aggregation._authorize
     payload_opened = False
     original_read_bytes = Path.read_bytes
@@ -275,34 +336,43 @@ def test_m4_read_denial_prevents_source_open(tmp_path: Path, monkeypatch) -> Non
 
     def track_payload(path: Path) -> bytes:
         nonlocal payload_opened
-        if path.resolve() == PAYLOAD.resolve():
+        if path.resolve() == payload.resolve():
             payload_opened = True
         return original_read_bytes(path)
 
     monkeypatch.setattr(aggregation, "_authorize", deny_read)
     monkeypatch.setattr(Path, "read_bytes", track_payload)
     with pytest.raises(AnalyticsGateError, match="M4 denied source read/transform"):
-        _run(tmp_path)
+        _run(tmp_path, payload_path=payload, rights_manifest_path=rights, profile_path=profile)
     assert payload_opened is False
     assert not (tmp_path / "current.json").exists()
     assert not (tmp_path / "catalog.sqlite").exists()
 
 
 def test_manifest_change_after_calculation_blocks_iceberg_publication(tmp_path: Path, monkeypatch) -> None:
-    mutable_rights = tmp_path / "rights.json"
-    mutable_rights.write_bytes(RIGHTS.read_bytes())
+    original_rights_bytes = RIGHTS.read_bytes()
+    revoked_manifest = json.loads(original_rights_bytes)
+    revoked_manifest["local_publication_allowed"] = False
+    revoked_rights_bytes = json.dumps(revoked_manifest, sort_keys=True).encode()
+    publication_revoked = False
     original_statistics = aggregation._duckdb_statistics
+    original_read_bytes = Path.read_bytes
+
+    def current_rights(path: Path) -> bytes:
+        if path.resolve() == RIGHTS.resolve() and publication_revoked:
+            return revoked_rights_bytes
+        return original_read_bytes(path)
 
     def revoke_after_calculation(units, profile):
+        nonlocal publication_revoked
         result = original_statistics(units, profile)
-        manifest = json.loads(mutable_rights.read_bytes())
-        manifest["local_publication_allowed"] = False
-        mutable_rights.write_text(json.dumps(manifest, sort_keys=True))
+        publication_revoked = True
         return result
 
+    monkeypatch.setattr(Path, "read_bytes", current_rights)
     monkeypatch.setattr(aggregation, "_duckdb_statistics", revoke_after_calculation)
     with pytest.raises(AnalyticsGateError, match="M4 manifest changed before local publication"):
-        _run(tmp_path, rights_manifest_path=mutable_rights)
+        _run(tmp_path)
 
     assert not (tmp_path / "current.json").exists()
     assert not list((tmp_path / "lineage").glob("*.json"))

@@ -26,6 +26,9 @@ FIXTURES = Path(__file__).parent / "fixtures"
 PAYLOAD = FIXTURES / "synthetic_observation_release.json"
 RIGHTS = FIXTURES / "synthetic_observation_rights.json"
 PROFILE = FIXTURES / "synthetic_observation_profile.json"
+PAYLOAD_V2 = FIXTURES / "synthetic_observation_release_v2.json"
+RIGHTS_V2 = FIXTURES / "synthetic_observation_rights_v2.json"
+PROFILE_V2 = FIXTURES / "synthetic_observation_profile_v2.json"
 EVALUATED_AT = datetime(2026, 12, 14, 6, tzinfo=timezone.utc)
 CODE = "synthetic-test-code-v1"
 CONFIG = "c" * 64
@@ -124,10 +127,9 @@ def test_m4_read_denial_happens_before_source_payload_open(tmp_path: Path, monke
 
 
 def test_m2_manifest_binding_mismatch_fails_before_source_payload_open(tmp_path: Path, monkeypatch) -> None:
-    altered_rights = tmp_path / "altered-rights.json"
     rights = json.loads(RIGHTS.read_bytes())
     rights["attribution"] = "changed metadata"
-    altered_rights.write_text(json.dumps(rights))
+    altered_rights_bytes = json.dumps(rights).encode()
     source_opened = False
     original_read_bytes = Path.read_bytes
 
@@ -135,11 +137,13 @@ def test_m2_manifest_binding_mismatch_fails_before_source_payload_open(tmp_path:
         nonlocal source_opened
         if path.resolve() == PAYLOAD.resolve():
             source_opened = True
+        if path.resolve() == RIGHTS.resolve():
+            return altered_rights_bytes
         return original_read_bytes(path)
 
     monkeypatch.setattr(Path, "read_bytes", guarded_read_bytes)
     with pytest.raises(AnalyticsGateError, match="M4 manifest changed"):
-        _run(tmp_path / "mismatch.parquet", rights_manifest_path=altered_rights)
+        _run(tmp_path / "mismatch.parquet")
 
     assert source_opened is False
     assert not (tmp_path / "mismatch.parquet").exists()
@@ -154,10 +158,43 @@ def test_runner_rejects_any_nonfixture_path_before_open(tmp_path: Path, monkeypa
         return original_read_bytes(path)
 
     monkeypatch.setattr(Path, "read_bytes", guarded_read_bytes)
-    with pytest.raises(AnalyticsGateError, match="only the approved invented-ID"):
+    with pytest.raises(AnalyticsGateError, match="not an approved fixture triplet"):
         _run(tmp_path / "outside.parquet", payload_path=tmp_path / "other.json")
 
     assert opened == []
+
+
+def test_runner_rejects_cross_bound_approved_paths_before_open(tmp_path: Path, monkeypatch) -> None:
+    opened: list[Path] = []
+    original_read_bytes = Path.read_bytes
+
+    def guarded_read_bytes(path: Path) -> bytes:
+        opened.append(path.resolve())
+        return original_read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded_read_bytes)
+    with pytest.raises(AnalyticsGateError, match="not an approved fixture triplet"):
+        _run(tmp_path / "cross-bound.parquet", payload_path=PAYLOAD_V2)
+
+    assert opened == []
+
+
+def test_second_approved_profile_runs_through_real_m2_aggregate(tmp_path: Path) -> None:
+    result = _run(
+        tmp_path / "aggregate-v2.parquet",
+        payload_path=PAYLOAD_V2,
+        rights_manifest_path=RIGHTS_V2,
+        profile_path=PROFILE_V2,
+    )
+    lineage = json.loads(result.lineage_path.read_bytes())
+
+    assert result.profile_sha256 == aggregation.M2_PROFILE_V2_SHA256
+    assert lineage["source_id"] == "invented:synthetic-observation-profile-v2"
+    assert lineage["source_revision"] == "invented-revision-2"
+    assert lineage["source_sha256"] == "a085d20c282527000dd2e5f6ce64f365a6819f0e65c987996770f00f0b432bea"
+    assert lineage["m2_profile_id"] == "synthetic-observation-profile-v2"
+    assert lineage["m2_profile_version"] == "v2"
+    assert lineage["rights_manifest_sha256"] == "642181c18ec6eebcf18fb5e4ea11b943cf413faf7eca40adc7979ef58524e19d"
 
 
 def test_publication_denial_is_rechecked_and_writes_nothing(tmp_path: Path, monkeypatch) -> None:
@@ -188,21 +225,30 @@ def test_publication_denial_is_rechecked_and_writes_nothing(tmp_path: Path, monk
 
 
 def test_rights_manifest_is_reread_before_publication(tmp_path: Path, monkeypatch) -> None:
-    mutable_rights = tmp_path / "rights.json"
-    mutable_rights.write_bytes(RIGHTS.read_bytes())
+    original_rights_bytes = RIGHTS.read_bytes()
+    revoked_manifest = json.loads(original_rights_bytes)
+    revoked_manifest["local_publication_allowed"] = False
+    revoked_rights_bytes = json.dumps(revoked_manifest, sort_keys=True).encode()
+    publication_revoked = False
     original_statistics = aggregation._duckdb_statistics
+    original_read_bytes = Path.read_bytes
+
+    def current_rights(path: Path) -> bytes:
+        if path.resolve() == RIGHTS.resolve() and publication_revoked:
+            return revoked_rights_bytes
+        return original_read_bytes(path)
 
     def revoke_after_calculation(units, profile):
+        nonlocal publication_revoked
         result = original_statistics(units, profile)
-        document = json.loads(mutable_rights.read_bytes())
-        document["local_publication_allowed"] = False
-        mutable_rights.write_text(json.dumps(document, sort_keys=True))
+        publication_revoked = True
         return result
 
+    monkeypatch.setattr(Path, "read_bytes", current_rights)
     monkeypatch.setattr(aggregation, "_duckdb_statistics", revoke_after_calculation)
     output = tmp_path / "revoked" / "aggregate.parquet"
     with pytest.raises(AnalyticsGateError, match="manifest changed before local publication"):
-        _run(output, rights_manifest_path=mutable_rights)
+        _run(output)
 
     assert not output.exists()
     assert not output.with_suffix(".lineage.json").exists()
