@@ -34,8 +34,9 @@ def test_analytics_current_permission_and_personal_path_isolation(tmp_path: Path
         profile_path=FIXTURES/"synthetic_observation_profile.json",
         catalog_path=tmp_path/"catalog.sqlite", warehouse_path=tmp_path/"warehouse",
         current_path=tmp_path/"current.json", lineage_dir=tmp_path/"lineage",
-        evaluated_at=datetime(2026,12,14,8,tzinfo=timezone.utc), code_version="e63-api",
-        config_sha256="a"*64)
+        evaluated_at=datetime(2026,12,14,8,tzinfo=timezone.utc),
+        data_interval_end=datetime(2026,12,14,9,tzinfo=timezone.utc),
+        code_version="e63-api", config_sha256="a"*64)
     for key, value in {
         "EIDOS_ANALYTICS_CATALOG":tmp_path/"catalog.sqlite",
         "EIDOS_ANALYTICS_WAREHOUSE":tmp_path/"warehouse",
