@@ -33,7 +33,7 @@ jobs:
           version: 0.13.13
 
       - name: Install locked project and test dependencies
-        run: uv sync --frozen --group dev
+        run: uv sync --locked --group dev
 
-      - name: Run batch unit, SQL lineage integration, and publication regressions
-        run: uv run --frozen pytest -q tests/batch
+      - name: Run batch and isolated profile regressions
+        run: uv run --locked --no-sync pytest -q tests/batch tests/environment/test_batch_profile.py

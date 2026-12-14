@@ -8,7 +8,8 @@ def test_batch_workflow_runs_regressions_without_publish_permissions() -> None:
     assert "push:" in text
     assert "pull_request:" in text
     assert "contents: read" in text
-    assert "pytest -q tests/batch" in text
+    assert "uv sync --locked --group dev" in text
+    assert "uv run --locked --no-sync pytest -q tests/batch tests/environment/test_batch_profile.py" in text
     assert "publish" not in text.lower().split("jobs:", maxsplit=1)[1].split("steps:", maxsplit=1)[0]
     assert "deploy" not in text.lower()
     assert "secrets." not in text
