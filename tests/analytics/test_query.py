@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("pyiceberg")
 pytest.importorskip("pyarrow")
 
-from eidos.analytics.aggregation import AnalyticsGateError
+from eidos.analytics.aggregation import AnalyticsGateError, _aggregate_rows
 from eidos.analytics.iceberg import _aggregate_sha256, run_iceberg_aggregation
 from eidos.analytics.query import read_current_aggregate
 
@@ -124,25 +124,22 @@ def test_nonzero_n_with_zero_known_category_keeps_required_keys(tmp_path: Path, 
     catalog = query._readonly_catalog(result.catalog_path, result.warehouse_path)
     table = catalog.load_table("eidos_analytics.synthetic_observation_metrics")
     original_snapshot = table.snapshot_by_id(result.snapshot_id)
-    rows = table.scan(snapshot_id=result.snapshot_id).to_arrow().to_pylist()
-    for row in rows:
-        if row["metric_id"] == "K":
-            row["value"] = 0
-            row["value_state"] = "observed_zero"
-        elif row["metric_id"] == "category_count":
-            row["value"] = 0
-            row["value_state"] = "observed_zero"
-        elif row["metric_id"] == "category_share_percent":
-            row["value"] = None
-            row["value_state"] = "no_data"
+    catalog.engine.dispose()
     domain = [item["id"] for item in json.loads((FIXTURES / "synthetic_observation_profile.json").read_text())
               ["dimension"]["value_domain"]]
+    stats = {"N": 30, "K": 0, "undated": 0,
+             "category_counts": {item: 0 for item in domain},
+             "status_counts": {"known": 0, "unknown": 30, "not_applicable": 0,
+                               "missing_field": 0, "empty_value": 0}}
+    producer_rows = _aggregate_rows(stats, json.loads(
+        (FIXTURES / "synthetic_observation_profile.json").read_text()))
+    rows = [dict(row, intent_sha256=result.intent_sha256) for row in producer_rows]
     from eidos.analytics.query import _producer_order
     ordered = _producer_order([{key: row[key] for key in (
         "metric_id", "period_start_utc", "period_end_utc", "dimension_id", "value",
         "value_state", "numerator", "denominator")} for row in rows], domain)
     zero_k_sha = _aggregate_sha256(ordered)
-    assert zero_k_sha == "c9140648d132fbf1ee6f0fad8ea1a681a5bbbb3b164da163a08502e38edf6dc4"
+    assert zero_k_sha == "e6482159fc94677fa258e731885c24e05541954d788ce961302c3c99ff45c00c"
     pointer = json.loads(result.current_path.read_text())
     pointer["aggregate_sha256"] = zero_k_sha
     result.current_path.write_text(json.dumps(pointer))
@@ -160,6 +157,9 @@ def test_nonzero_n_with_zero_known_category_keeps_required_keys(tmp_path: Path, 
     result = _read(tmp_path)
     assert next(row for row in result["metrics"] if row["metric_id"] == "N")["value"] > 0
     assert next(row for row in result["metrics"] if row["metric_id"] == "K")["value"] == 0
+    coverage = next(row for row in result["metrics"] if row["metric_id"] == "known_coverage_percent")
+    assert coverage["numerator"] == 0 and coverage["denominator"] == 30 and coverage["value"] == 0
+    assert all(row["value"] == 0 for row in result["metrics"] if row["metric_id"] == "category_count")
     assert all(row["value_state"] == "no_data" for row in result["metrics"]
                if row["metric_id"] == "category_share_percent")
 
@@ -237,6 +237,149 @@ def test_missing_catalog_does_not_create_catalog_or_warehouse(tmp_path: Path):
     assert not (tmp_path/"missing.sqlite").exists()
     assert not (tmp_path/"warehouse").exists()
     assert sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*")) == before
+
+
+def test_existing_empty_catalog_is_not_initialized_or_changed(tmp_path: Path):
+    result = _publish(tmp_path / "published")
+    empty_catalog = tmp_path / "empty.sqlite"
+    empty_catalog.write_bytes(b"")
+    before = empty_catalog.read_bytes()
+    with pytest.raises(AnalyticsGateError):
+        read_current_aggregate(catalog_path=empty_catalog, warehouse_path=result.warehouse_path,
+            current_path=result.current_path, lineage_dir=result.lineage_path.parent,
+            rights_manifest_path=FIXTURES / "synthetic_observation_rights.json",
+            profile_path=FIXTURES / "synthetic_observation_profile.json")
+    assert empty_catalog.read_bytes() == before == b""
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_sqlite_preflight_connection_is_explicitly_closed(tmp_path: Path, monkeypatch, empty: bool):
+    import eidos.analytics.query as query
+
+    result = _publish(tmp_path)
+    catalog_path = tmp_path / "empty.sqlite" if empty else result.catalog_path
+    if empty:
+        catalog_path.write_bytes(b"")
+    opened = []
+    real_connect = sqlite3.connect
+
+    def tracking_connect(*args, **kwargs):
+        connection = real_connect(*args, **kwargs)
+        opened.append(connection)
+        return connection
+
+    monkeypatch.setattr(query.sqlite3, "connect", tracking_connect)
+    if empty:
+        with pytest.raises(AnalyticsGateError):
+            query._readonly_catalog(catalog_path, result.warehouse_path)
+    else:
+        catalog = query._readonly_catalog(catalog_path, result.warehouse_path)
+        catalog.engine.dispose()
+    assert opened
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        opened[0].execute("SELECT 1")
+
+
+def test_catalog_engine_disposed_when_initialization_fails(tmp_path: Path, monkeypatch):
+    import sqlalchemy
+    from pyiceberg.catalog.sql import SqlCatalog
+    import eidos.analytics.query as query
+
+    result = _publish(tmp_path)
+
+    class Engine:
+        disposed = 0
+
+        def dispose(self):
+            self.disposed += 1
+
+    engine = Engine()
+
+    def fail_initialization(_self):
+        raise RuntimeError("synthetic catalog initialization failure")
+
+    monkeypatch.setattr(sqlalchemy, "create_engine", lambda *_args, **_kwargs: engine)
+    monkeypatch.setattr(SqlCatalog, "_init_catalog", fail_initialization)
+    with pytest.raises(AnalyticsGateError, match="catalog is unavailable"):
+        query._readonly_catalog(result.catalog_path, result.warehouse_path)
+    assert engine.disposed == 1
+
+
+@pytest.mark.parametrize("stage", ["load", "snapshot", "summary", "scan", "schema", "success"])
+def test_catalog_engine_disposed_for_every_read_stage(tmp_path: Path, monkeypatch, stage: str):
+    import pyarrow as pa
+    from types import SimpleNamespace
+    import eidos.analytics.query as query
+
+    result = _publish(tmp_path)
+    real_catalog = query._readonly_catalog(result.catalog_path, result.warehouse_path)
+    real_table = real_catalog.load_table("eidos_analytics.synthetic_observation_metrics")
+    real_snapshot = real_table.snapshot_by_id(result.snapshot_id)
+    valid_arrow = real_table.scan(snapshot_id=result.snapshot_id).to_arrow()
+    real_catalog.engine.dispose()
+
+    class Engine:
+        disposed = 0
+
+        def dispose(self):
+            self.disposed += 1
+
+    engine = Engine()
+
+    class Table:
+        def snapshot_by_id(self, _snapshot_id):
+            if stage == "snapshot":
+                return None
+            if stage == "summary":
+                return SimpleNamespace(summary={})
+            return real_snapshot
+
+        def scan(self, **_kwargs):
+            if stage == "scan":
+                raise RuntimeError("synthetic scan failure")
+            arrow = pa.table({"unexpected": [1]}) if stage == "schema" else valid_arrow
+            return SimpleNamespace(to_arrow=lambda: arrow)
+
+    def load_table(_identifier):
+        if stage == "load":
+            raise RuntimeError("synthetic load failure")
+        return Table()
+
+    catalog = SimpleNamespace(engine=engine, load_table=load_table)
+    monkeypatch.setattr(query, "_readonly_catalog", lambda *_args: catalog)
+    if stage == "success":
+        assert _read(tmp_path)["status"] == "available"
+    else:
+        with pytest.raises(AnalyticsGateError):
+            _read(tmp_path)
+    assert engine.disposed == 1
+
+
+@pytest.mark.parametrize("kind,n,k,unknown", [
+    ("no_data", 0, 0, 0),
+    ("suppressed", 4, 0, 4),
+    ("zero_k", 30, 0, 30),
+])
+def test_producer_digest_survives_arrow_roundtrip(kind: str, n: int, k: int, unknown: int):
+    import pyarrow as pa
+    import eidos.analytics.aggregation as aggregation
+    from eidos.analytics.query import _producer_order
+
+    profile = json.loads((FIXTURES / "synthetic_observation_profile.json").read_text())
+    domain = [entry["id"] for entry in profile["dimension"]["value_domain"]]
+    stats = {"N": n, "K": k, "undated": 0,
+             "category_counts": {item: 0 for item in domain},
+             "status_counts": {"known": 0, "unknown": unknown, "not_applicable": 0,
+                               "missing_field": 0, "empty_value": 0}}
+    producer_rows = aggregation._aggregate_rows(stats, profile)
+    arrow_rows = pa.Table.from_pylist(producer_rows).to_pylist()
+    canonical_rows = [{key: row[key] for key in (
+        "metric_id", "period_start_utc", "period_end_utc", "dimension_id", "value",
+        "value_state", "numerator", "denominator")} for row in arrow_rows]
+    actual_hash = _aggregate_sha256(_producer_order(canonical_rows, domain))
+    assert actual_hash == _aggregate_sha256(producer_rows)
+    if kind == "zero_k":
+        assert actual_hash == "e6482159fc94677fa258e731885c24e05541954d788ce961302c3c99ff45c00c"
 
 
 def test_missing_iceberg_namespace_is_read_only(tmp_path: Path):

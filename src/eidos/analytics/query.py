@@ -45,41 +45,54 @@ def _readonly_catalog(catalog_path: Path, warehouse_path: Path):
         raise AnalyticsGateError(f"PyIceberg {ICEBERG_REQUIRED_VERSION} is required for this profile")
 
     db_uri = f"file:{quote(str(catalog_path), safe='/')}?mode=ro"
+    connection = None
     try:
-        with sqlite3.connect(db_uri, uri=True) as connection:
-            tables = {row[0] for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'")}
-            if not {"iceberg_tables", "iceberg_namespace_properties"}.issubset(tables):
-                raise AnalyticsGateError("existing Iceberg catalog metadata is unavailable")
-            namespace = connection.execute(
-                "SELECT 1 FROM iceberg_namespace_properties "
-                "WHERE catalog_name=? AND namespace=? LIMIT 1",
-                ("eidos_local", ICEBERG_NAMESPACE),
-            ).fetchone()
-            table = connection.execute(
-                "SELECT 1 FROM iceberg_tables WHERE catalog_name=? AND table_namespace=? "
-                "AND table_name=? LIMIT 1",
-                ("eidos_local", ICEBERG_NAMESPACE, ICEBERG_TABLE),
-            ).fetchone()
-            if namespace is None or table is None:
-                raise AnalyticsGateError("Iceberg aggregate table is unavailable")
+        connection = sqlite3.connect(db_uri, uri=True)
+        tables = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"iceberg_tables", "iceberg_namespace_properties"}.issubset(tables):
+            raise AnalyticsGateError("existing Iceberg catalog metadata is unavailable")
+        namespace = connection.execute(
+            "SELECT 1 FROM iceberg_namespace_properties "
+            "WHERE catalog_name=? AND namespace=? LIMIT 1",
+            ("eidos_local", ICEBERG_NAMESPACE),
+        ).fetchone()
+        table = connection.execute(
+            "SELECT 1 FROM iceberg_tables WHERE catalog_name=? AND table_namespace=? "
+            "AND table_name=? LIMIT 1",
+            ("eidos_local", ICEBERG_NAMESPACE, ICEBERG_TABLE),
+        ).fetchone()
+        if namespace is None or table is None:
+            raise AnalyticsGateError("Iceberg aggregate table is unavailable")
     except AnalyticsGateError:
         raise
     except sqlite3.Error as exc:
         raise AnalyticsGateError("existing Iceberg catalog is unavailable") from exc
+    finally:
+        if connection is not None:
+            connection.close()
 
     uri_path = quote(str(catalog_path), safe="/")
+    uri = f"sqlite:///file:{uri_path}?mode=ro&uri=true"
+    from pyiceberg.catalog import Catalog
+    from sqlalchemy import create_engine
+
+    catalog = SqlCatalog.__new__(SqlCatalog)
+    Catalog.__init__(catalog, "eidos_local", uri=uri,
+                     warehouse=warehouse_path.as_uri(), init_catalog_tables="false")
+    catalog.engine = create_engine(uri, pool_pre_ping=True)
+    initialized = False
     try:
-        return SqlCatalog(
-            "eidos_local",
-            uri=f"sqlite:///file:{uri_path}?mode=ro&uri=true",
-            warehouse=warehouse_path.as_uri(),
-            init_catalog_tables="false",
-        )
+        catalog._init_catalog()
+        initialized = True
+        return catalog
     except Exception as exc:
         # The SQLite URI is read-only and metadata was checked above. Treat any
         # provider/schema error as an unavailable read, without fallback to a writer.
         raise AnalyticsGateError("existing Iceberg catalog is unavailable") from exc
+    finally:
+        if not initialized:
+            catalog.engine.dispose()
 
 
 def _producer_order(rows: list[dict[str, Any]], domain_ids: list[str]) -> list[dict[str, Any]]:
@@ -89,6 +102,8 @@ def _producer_order(rows: list[dict[str, Any]], domain_ids: list[str]) -> list[d
         ("known", "unknown", "not_applicable", "missing_field", "empty_value"))}
     category_tail = 3 + 2 * len(domain_ids)
     status_tail = category_tail + len(status_order)
+    n_row = next((row for row in rows if row["metric_id"] == "N" and row["dimension_id"] == "all"), None)
+    small_n_layout = n_row is not None and n_row["value_state"] in {"suppressed", "no_data"}
 
     def position(row: dict[str, Any]) -> int:
         metric, dimension = row["metric_id"], row["dimension_id"]
@@ -99,9 +114,13 @@ def _producer_order(rows: list[dict[str, Any]], domain_ids: list[str]) -> list[d
         if metric == "known_coverage_percent":
             return 2
         if metric in {"category_count", "category_share_percent"}:
+            if small_n_layout:
+                return 3 + domain_order[dimension] + (
+                    len(domain_ids) if metric == "category_share_percent" else 0)
             return 3 + 2 * domain_order[dimension] + (metric == "category_share_percent")
         if metric == "category_status_count":
-            return category_tail + status_order[dimension]
+            status_start = 3 + 2 * len(domain_ids) if small_n_layout else category_tail
+            return status_start + status_order[dimension]
         if metric == "undated_units":
             return status_tail
         raise AnalyticsGateError("aggregate row is outside the frozen M2 domain")
@@ -196,30 +215,32 @@ def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
             raise AnalyticsGateError("M4 rights no longer authorize aggregate access")
 
         catalog = _readonly_catalog(catalog_path, warehouse_path)
-        table = catalog.load_table(ICEBERG_IDENTIFIER)
-        snapshot = table.snapshot_by_id(current["snapshot_id"])
-        if snapshot is None:
-            raise AnalyticsGateError("current snapshot is absent")
-        summary = snapshot.summary or {}
-        expected_summary = {
-            "eidos.intent_sha256": current["intent_sha256"],
-            "eidos.aggregate_sha256": current["aggregate_sha256"],
-            "eidos.source_sha256": current["source_sha256"],
-            "eidos.m2_profile_sha256": approved_profile_sha,
-            "eidos.config_sha256": current["config_sha256"],
-            "eidos.code_version": lineage.get("code_version"),
-        }
-        if any(summary.get(key) != value for key, value in expected_summary.items()):
-            raise AnalyticsGateError("Iceberg snapshot metadata conflicts with pointer")
-        arrow_rows = table.scan(snapshot_id=current["snapshot_id"]).to_arrow()
-        expected_fields = {"metric_id", "period_start_utc", "period_end_utc", "dimension_id",
-                           "value", "value_state", "numerator", "denominator", "intent_sha256"}
-        if set(arrow_rows.column_names) != expected_fields:
-            raise AnalyticsGateError("Iceberg aggregate schema is unsupported")
-        rows = arrow_rows.to_pylist()
-        engine = getattr(catalog, "engine", None)
-        if engine is not None:
-            engine.dispose()
+        try:
+            table = catalog.load_table(ICEBERG_IDENTIFIER)
+            snapshot = table.snapshot_by_id(current["snapshot_id"])
+            if snapshot is None:
+                raise AnalyticsGateError("current snapshot is absent")
+            summary = snapshot.summary or {}
+            expected_summary = {
+                "eidos.intent_sha256": current["intent_sha256"],
+                "eidos.aggregate_sha256": current["aggregate_sha256"],
+                "eidos.source_sha256": current["source_sha256"],
+                "eidos.m2_profile_sha256": approved_profile_sha,
+                "eidos.config_sha256": current["config_sha256"],
+                "eidos.code_version": lineage.get("code_version"),
+            }
+            if any(summary.get(key) != value for key, value in expected_summary.items()):
+                raise AnalyticsGateError("Iceberg snapshot metadata conflicts with pointer")
+            arrow_rows = table.scan(snapshot_id=current["snapshot_id"]).to_arrow()
+            expected_fields = {"metric_id", "period_start_utc", "period_end_utc", "dimension_id",
+                               "value", "value_state", "numerator", "denominator", "intent_sha256"}
+            if set(arrow_rows.column_names) != expected_fields:
+                raise AnalyticsGateError("Iceberg aggregate schema is unsupported")
+            rows = arrow_rows.to_pylist()
+        finally:
+            engine = getattr(catalog, "engine", None)
+            if engine is not None:
+                engine.dispose()
         selected = [row for row in rows if row.get("intent_sha256") == current["intent_sha256"]]
         if not selected or any(current["intent_sha256"] != row.get("intent_sha256") for row in selected):
             raise AnalyticsGateError("current intent has no aggregate rows")
