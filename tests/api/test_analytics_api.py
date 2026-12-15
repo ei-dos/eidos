@@ -15,6 +15,79 @@ from eidos.api.schemas import AnalyticsMetric
 FIXTURES = Path(__file__).parents[1] / "analytics" / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def approved_fixture_paths_for_worktree(monkeypatch):
+    """Use exact approved fixture bytes from this isolated checkout."""
+    import eidos.analytics.aggregation as aggregation
+    import eidos.analytics.query as query
+
+    approved = {
+        aggregation.M2_PROFILE_ID: {
+            "payload": FIXTURES / "synthetic_observation_release.json",
+            "rights": FIXTURES / "synthetic_observation_rights.json",
+            "profile": FIXTURES / "synthetic_observation_profile.json",
+            "profile_sha256": aggregation.M2_PROFILE_SHA256,
+            "profile_version": aggregation.M2_PROFILE_VERSION,
+        },
+        aggregation.M2_PROFILE_V2_ID: {
+            "payload": FIXTURES / "synthetic_observation_release_v2.json",
+            "rights": FIXTURES / "synthetic_observation_rights_v2.json",
+            "profile": FIXTURES / "synthetic_observation_profile_v2.json",
+            "profile_sha256": aggregation.M2_PROFILE_V2_SHA256,
+            "profile_version": aggregation.M2_PROFILE_V2_VERSION,
+        },
+    }
+    monkeypatch.setattr(aggregation, "_APPROVED_INPUTS", approved)
+    monkeypatch.setattr(query, "_APPROVED_INPUTS", approved)
+
+
+def test_aggregate_checksum_tamper_returns_503_filtered_and_unfiltered(tmp_path: Path, monkeypatch):
+    import pyarrow as pa
+    from types import SimpleNamespace
+    import eidos.analytics.query as query
+
+    token = "eidos-analytics-token-0123456789-abcdef0123456789"
+    monkeypatch.setenv("EIDOS_DATABASE_URL",
+        "postgresql://eidos_m1_app:isolated-test@127.0.0.1:55439/eidos_m1_test")
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON",
+        json.dumps({"eidos-personal-token-0123456789-abcdef0123456789": "tenant-a"}))
+    monkeypatch.setenv("EIDOS_ANALYTICS_TOKENS_JSON", json.dumps([token]))
+    import eidos.api.app as app_module
+    result = run_iceberg_aggregation(
+        payload_path=FIXTURES/"synthetic_observation_release.json",
+        rights_manifest_path=FIXTURES/"synthetic_observation_rights.json",
+        profile_path=FIXTURES/"synthetic_observation_profile.json",
+        catalog_path=tmp_path/"catalog.sqlite", warehouse_path=tmp_path/"warehouse",
+        current_path=tmp_path/"current.json", lineage_dir=tmp_path/"lineage",
+        evaluated_at=datetime(2026,12,14,8,tzinfo=timezone.utc),
+        data_interval_end=datetime(2026,12,14,9,tzinfo=timezone.utc),
+        code_version="e66-api-tamper", config_sha256="c"*64)
+    for key, value in {
+        "EIDOS_ANALYTICS_CATALOG":result.catalog_path,
+        "EIDOS_ANALYTICS_WAREHOUSE":result.warehouse_path,
+        "EIDOS_ANALYTICS_CURRENT":result.current_path,
+        "EIDOS_ANALYTICS_LINEAGE":result.lineage_path.parent,
+        "EIDOS_ANALYTICS_RIGHTS":FIXTURES/"synthetic_observation_rights.json",
+        "EIDOS_ANALYTICS_PROFILE":FIXTURES/"synthetic_observation_profile.json",
+    }.items():
+        monkeypatch.setenv(key, str(value))
+    rows_catalog = query._readonly_catalog(result.catalog_path, result.warehouse_path)
+    table = rows_catalog.load_table("eidos_analytics.synthetic_observation_metrics")
+    snapshot = table.snapshot_by_id(result.snapshot_id)
+    rows = table.scan(snapshot_id=result.snapshot_id).to_arrow().to_pylist()
+    next(row for row in rows if row["metric_id"] == "N")["value"] += 1
+    arrow = pa.Table.from_pylist(rows)
+    fake_table = SimpleNamespace(snapshot_by_id=lambda _sid: snapshot,
+        scan=lambda **_kwargs: SimpleNamespace(to_arrow=lambda: arrow))
+    monkeypatch.setattr(query, "_readonly_catalog", lambda *_args: SimpleNamespace(
+        load_table=lambda _identifier: fake_table))
+    app_module = importlib.reload(app_module)
+    with TestClient(app_module.create_app()) as client:
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.get("/v1/analytics/current", headers=headers).status_code == 503
+        assert client.get("/v1/analytics/current?metric_id=K", headers=headers).status_code == 503
+
+
 def test_no_data_aggregate_state_is_preserved_by_api_schema():
     metric = AnalyticsMetric(metric_id="N", period_start_utc="2026-01-01T00:00:00Z",
         period_end_utc="2027-01-01T00:00:00Z", dimension_id="all", value=None,

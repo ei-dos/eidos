@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import sqlite3
 
 import pytest
 
@@ -10,13 +11,39 @@ pytest.importorskip("pyiceberg")
 pytest.importorskip("pyarrow")
 
 from eidos.analytics.aggregation import AnalyticsGateError
-from eidos.analytics.iceberg import run_iceberg_aggregation
+from eidos.analytics.iceberg import _aggregate_sha256, run_iceberg_aggregation
 from eidos.analytics.query import read_current_aggregate
 
 
 ROOT = Path(__file__).parent
 FIXTURES = ROOT / "fixtures"
 NOW = datetime(2026, 12, 14, 8, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def approved_fixture_paths_for_worktree(monkeypatch):
+    """Keep the canonical fixture bytes while binding this isolated checkout's paths."""
+    import eidos.analytics.aggregation as aggregation
+    import eidos.analytics.query as query
+
+    approved = {
+        "synthetic-observation-profile-v1": {
+            "payload": FIXTURES / "synthetic_observation_release.json",
+            "rights": FIXTURES / "synthetic_observation_rights.json",
+            "profile": FIXTURES / "synthetic_observation_profile.json",
+            "profile_sha256": aggregation.M2_PROFILE_SHA256,
+            "profile_version": aggregation.M2_PROFILE_VERSION,
+        },
+        "synthetic-observation-profile-v2": {
+            "payload": FIXTURES / "synthetic_observation_release_v2.json",
+            "rights": FIXTURES / "synthetic_observation_rights_v2.json",
+            "profile": FIXTURES / "synthetic_observation_profile_v2.json",
+            "profile_sha256": aggregation.M2_PROFILE_V2_SHA256,
+            "profile_version": aggregation.M2_PROFILE_V2_VERSION,
+        },
+    }
+    monkeypatch.setattr(aggregation, "_APPROVED_INPUTS", approved)
+    monkeypatch.setattr(query, "_APPROVED_INPUTS", approved)
 
 
 def _publish(tmp_path: Path, v2: bool = False):
@@ -32,13 +59,14 @@ def _publish(tmp_path: Path, v2: bool = False):
     )
 
 
-def _read(root: Path, v2: bool = False):
+def _read(root: Path, v2: bool = False, **filters):
     suffix = "_v2" if v2 else ""
     return read_current_aggregate(
         catalog_path=root / "catalog.sqlite", warehouse_path=root / "warehouse",
         current_path=root / "current.json", lineage_dir=root / "lineage",
         rights_manifest_path=FIXTURES / f"synthetic_observation_rights{suffix}.json",
         profile_path=FIXTURES / f"synthetic_observation_profile{suffix}.json",
+        **filters,
     )
 
 
@@ -54,6 +82,19 @@ def test_current_v1_then_v2_filters_append_history_and_checks_lineage(tmp_path: 
     assert two["profile"] == "synthetic-observation-profile-v2"
     assert all("analysis_unit_id" not in row for row in two["metrics"])
     assert one["metrics"] != two["metrics"]
+
+
+@pytest.mark.parametrize("v2", [False, True])
+def test_v1_v2_same_intent_replay_preserves_snapshot_and_read_hash(tmp_path: Path, v2: bool):
+    root = tmp_path / ("v2" if v2 else "v1")
+    first = _publish(root, v2=v2)
+    replay = _publish(root, v2=v2)
+    result = _read(root, v2=v2)
+    assert first.snapshot_created is True
+    assert replay.snapshot_created is False
+    assert replay.snapshot_id == first.snapshot_id
+    assert replay.intent_sha256 == first.intent_sha256
+    assert result["aggregate_sha256"] == first.aggregate_sha256
 
 
 @pytest.mark.parametrize("v2", [False, True])
@@ -80,9 +121,9 @@ def test_nonzero_n_with_zero_known_category_keeps_required_keys(tmp_path: Path, 
     from types import SimpleNamespace
     import eidos.analytics.query as query
     result = _publish(tmp_path)
-    catalog = query._catalog(result.catalog_path, result.warehouse_path)
+    catalog = query._readonly_catalog(result.catalog_path, result.warehouse_path)
     table = catalog.load_table("eidos_analytics.synthetic_observation_metrics")
-    snapshot = table.snapshot_by_id(result.snapshot_id)
+    original_snapshot = table.snapshot_by_id(result.snapshot_id)
     rows = table.scan(snapshot_id=result.snapshot_id).to_arrow().to_pylist()
     for row in rows:
         if row["metric_id"] == "K":
@@ -94,10 +135,27 @@ def test_nonzero_n_with_zero_known_category_keeps_required_keys(tmp_path: Path, 
         elif row["metric_id"] == "category_share_percent":
             row["value"] = None
             row["value_state"] = "no_data"
+    domain = [item["id"] for item in json.loads((FIXTURES / "synthetic_observation_profile.json").read_text())
+              ["dimension"]["value_domain"]]
+    from eidos.analytics.query import _producer_order
+    ordered = _producer_order([{key: row[key] for key in (
+        "metric_id", "period_start_utc", "period_end_utc", "dimension_id", "value",
+        "value_state", "numerator", "denominator")} for row in rows], domain)
+    zero_k_sha = _aggregate_sha256(ordered)
+    assert zero_k_sha == "c9140648d132fbf1ee6f0fad8ea1a681a5bbbb3b164da163a08502e38edf6dc4"
+    pointer = json.loads(result.current_path.read_text())
+    pointer["aggregate_sha256"] = zero_k_sha
+    result.current_path.write_text(json.dumps(pointer))
+    lineage = json.loads(result.lineage_path.read_text())
+    lineage["aggregate_sha256"] = zero_k_sha
+    result.lineage_path.write_text(json.dumps(lineage))
+    summary = dict(original_snapshot.summary.additional_properties)
+    summary["eidos.aggregate_sha256"] = zero_k_sha
+    snapshot = SimpleNamespace(snapshot_id=original_snapshot.snapshot_id, summary=summary)
     arrow = pa.Table.from_pylist(rows)
     fake_table = SimpleNamespace(snapshot_by_id=lambda _sid: snapshot,
         scan=lambda **_kwargs: SimpleNamespace(to_arrow=lambda: arrow))
-    monkeypatch.setattr(query, "_catalog", lambda *_args: SimpleNamespace(
+    monkeypatch.setattr(query, "_readonly_catalog", lambda *_args: SimpleNamespace(
         table_exists=lambda _identifier: True, load_table=lambda _identifier: fake_table))
     result = _read(tmp_path)
     assert next(row for row in result["metrics"] if row["metric_id"] == "N")["value"] > 0
@@ -170,6 +228,7 @@ def test_pointer_hash_and_snapshot_fields_are_strict(tmp_path: Path, field: str,
 
 
 def test_missing_catalog_does_not_create_catalog_or_warehouse(tmp_path: Path):
+    before = sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*"))
     with pytest.raises(AnalyticsGateError, match="existing Iceberg"):
         read_current_aggregate(catalog_path=tmp_path/"missing.sqlite",warehouse_path=tmp_path/"warehouse",
             current_path=tmp_path/"current.json",lineage_dir=tmp_path/"lineage",
@@ -177,6 +236,68 @@ def test_missing_catalog_does_not_create_catalog_or_warehouse(tmp_path: Path):
             profile_path=FIXTURES/"synthetic_observation_profile.json")
     assert not (tmp_path/"missing.sqlite").exists()
     assert not (tmp_path/"warehouse").exists()
+    assert sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*")) == before
+
+
+def test_missing_iceberg_namespace_is_read_only(tmp_path: Path):
+    result = _publish(tmp_path)
+    with sqlite3.connect(result.catalog_path) as connection:
+        connection.execute("DELETE FROM iceberg_namespace_properties WHERE namespace=?",
+                           ("eidos_analytics",))
+        connection.commit()
+    before = result.catalog_path.read_bytes()
+    warehouse_before = sorted(path.relative_to(tmp_path / "warehouse").as_posix()
+                              for path in (tmp_path / "warehouse").rglob("*"))
+    with pytest.raises(AnalyticsGateError):
+        _read(tmp_path)
+    assert result.catalog_path.read_bytes() == before
+    assert sorted(path.relative_to(tmp_path / "warehouse").as_posix()
+                  for path in (tmp_path / "warehouse").rglob("*")) == warehouse_before
+
+
+def test_healthy_query_does_not_change_sqlite_catalog_or_warehouse(tmp_path: Path):
+    result = _publish(tmp_path)
+    catalog_before = result.catalog_path.read_bytes()
+    warehouse_before = {
+        path.relative_to(result.warehouse_path).as_posix(): path.read_bytes()
+        for path in result.warehouse_path.rglob("*") if path.is_file()
+    }
+    _read(tmp_path)
+    _read(tmp_path, metric_id="K")
+    assert result.catalog_path.read_bytes() == catalog_before
+    assert {
+        path.relative_to(result.warehouse_path).as_posix(): path.read_bytes()
+        for path in result.warehouse_path.rglob("*") if path.is_file()
+    } == warehouse_before
+
+
+@pytest.mark.parametrize("metric_id,field", [
+    ("N", "value"), ("K", "value"), ("known_coverage_percent", "denominator"),
+])
+def test_complete_intent_checksum_rejects_numeric_tampering_before_filter(
+    tmp_path: Path, monkeypatch, metric_id: str, field: str,
+):
+    import pyarrow as pa
+    from types import SimpleNamespace
+    import eidos.analytics.query as query
+
+    result = _publish(tmp_path)
+    catalog = query._readonly_catalog(result.catalog_path, result.warehouse_path)
+    table = catalog.load_table("eidos_analytics.synthetic_observation_metrics")
+    snapshot = table.snapshot_by_id(result.snapshot_id)
+    rows = table.scan(snapshot_id=result.snapshot_id).to_arrow().to_pylist()
+    row = next(row for row in rows if row["metric_id"] == metric_id)
+    row[field] = (row[field] or 0) + 1
+    arrow = pa.Table.from_pylist(rows)
+    fake_table = SimpleNamespace(snapshot_by_id=lambda _sid: snapshot,
+        scan=lambda **_kwargs: SimpleNamespace(to_arrow=lambda: arrow))
+    monkeypatch.setattr(query, "_readonly_catalog", lambda *_args: SimpleNamespace(
+        load_table=lambda _identifier: fake_table))
+    with pytest.raises(AnalyticsGateError, match="checksum"):
+        read_current_aggregate(catalog_path=result.catalog_path, warehouse_path=result.warehouse_path,
+            current_path=result.current_path, lineage_dir=result.lineage_path.parent,
+            rights_manifest_path=FIXTURES / "synthetic_observation_rights.json",
+            profile_path=FIXTURES / "synthetic_observation_profile.json", metric_id="K")
 
 
 def test_unapproved_aggregate_row_is_rejected(tmp_path: Path, monkeypatch):
@@ -184,7 +305,7 @@ def test_unapproved_aggregate_row_is_rejected(tmp_path: Path, monkeypatch):
     from types import SimpleNamespace
     import eidos.analytics.query as query
     result=_publish(tmp_path)
-    real_catalog=query._catalog(result.catalog_path,result.warehouse_path)
+    real_catalog=query._readonly_catalog(result.catalog_path,result.warehouse_path)
     real_table=real_catalog.load_table("eidos_analytics.synthetic_observation_metrics")
     snapshot=real_table.snapshot_by_id(result.snapshot_id)
     rows=real_table.scan(snapshot_id=result.snapshot_id).to_arrow().to_pylist()
@@ -192,8 +313,8 @@ def test_unapproved_aggregate_row_is_rejected(tmp_path: Path, monkeypatch):
     arrow=pa.Table.from_pylist(rows)
     fake_table=SimpleNamespace(snapshot_by_id=lambda _sid:snapshot,
         scan=lambda **_kwargs:SimpleNamespace(to_arrow=lambda:arrow))
-    monkeypatch.setattr(query,"_catalog",lambda *_args:SimpleNamespace(
-        table_exists=lambda _identifier:True,load_table=lambda _identifier:fake_table))
+    monkeypatch.setattr(query,"_readonly_catalog",lambda *_args:SimpleNamespace(
+        load_table=lambda _identifier:fake_table))
     with pytest.raises(AnalyticsGateError,match="frozen M2 domain"):
         _read(tmp_path)
 

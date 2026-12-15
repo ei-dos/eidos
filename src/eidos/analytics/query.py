@@ -6,7 +6,9 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import sqlite3
 from typing import Any
+from urllib.parse import quote
 
 from .aggregation import (
     DUCKDB_REQUIRED_VERSION,
@@ -15,7 +17,10 @@ from .aggregation import (
     _APPROVED_INPUTS, _assert_regular_fixture_file, _lexical_absolute,
     _load_profile, _source_from_binding, _strict_json_object,
 )
-from .iceberg import ICEBERG_IDENTIFIER, _catalog
+from .iceberg import (
+    ICEBERG_IDENTIFIER, ICEBERG_NAMESPACE, ICEBERG_TABLE, ICEBERG_REQUIRED_VERSION,
+    _aggregate_sha256,
+)
 from .rights import evaluate_rights
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -27,6 +32,101 @@ _STATUS_DIMENSIONS = {"known", "unknown", "not_applicable", "missing_field", "em
 
 class AnalyticsFilterError(ValueError):
     """The requested metric or dimension is outside the pinned M2 profile."""
+
+
+def _readonly_catalog(catalog_path: Path, warehouse_path: Path):
+    """Open only an already initialized SQLite Iceberg table without write access."""
+    try:
+        import pyiceberg
+        from pyiceberg.catalog.sql import SqlCatalog
+    except ImportError as exc:  # pragma: no cover - setup failure
+        raise AnalyticsGateError("install the pinned local Iceberg test profile") from exc
+    if pyiceberg.__version__ != ICEBERG_REQUIRED_VERSION:
+        raise AnalyticsGateError(f"PyIceberg {ICEBERG_REQUIRED_VERSION} is required for this profile")
+
+    db_uri = f"file:{quote(str(catalog_path), safe='/')}?mode=ro"
+    try:
+        with sqlite3.connect(db_uri, uri=True) as connection:
+            tables = {row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            if not {"iceberg_tables", "iceberg_namespace_properties"}.issubset(tables):
+                raise AnalyticsGateError("existing Iceberg catalog metadata is unavailable")
+            namespace = connection.execute(
+                "SELECT 1 FROM iceberg_namespace_properties "
+                "WHERE catalog_name=? AND namespace=? LIMIT 1",
+                ("eidos_local", ICEBERG_NAMESPACE),
+            ).fetchone()
+            table = connection.execute(
+                "SELECT 1 FROM iceberg_tables WHERE catalog_name=? AND table_namespace=? "
+                "AND table_name=? LIMIT 1",
+                ("eidos_local", ICEBERG_NAMESPACE, ICEBERG_TABLE),
+            ).fetchone()
+            if namespace is None or table is None:
+                raise AnalyticsGateError("Iceberg aggregate table is unavailable")
+    except AnalyticsGateError:
+        raise
+    except sqlite3.Error as exc:
+        raise AnalyticsGateError("existing Iceberg catalog is unavailable") from exc
+
+    uri_path = quote(str(catalog_path), safe="/")
+    try:
+        return SqlCatalog(
+            "eidos_local",
+            uri=f"sqlite:///file:{uri_path}?mode=ro&uri=true",
+            warehouse=warehouse_path.as_uri(),
+            init_catalog_tables="false",
+        )
+    except Exception as exc:
+        # The SQLite URI is read-only and metadata was checked above. Treat any
+        # provider/schema error as an unavailable read, without fallback to a writer.
+        raise AnalyticsGateError("existing Iceberg catalog is unavailable") from exc
+
+
+def _producer_order(rows: list[dict[str, Any]], domain_ids: list[str]) -> list[dict[str, Any]]:
+    """Restore aggregation.py's stable row order before applying producer SHA256."""
+    domain_order = {value: index for index, value in enumerate(domain_ids)}
+    status_order = {value: index for index, value in enumerate(
+        ("known", "unknown", "not_applicable", "missing_field", "empty_value"))}
+    category_tail = 3 + 2 * len(domain_ids)
+    status_tail = category_tail + len(status_order)
+
+    def position(row: dict[str, Any]) -> int:
+        metric, dimension = row["metric_id"], row["dimension_id"]
+        if metric == "N":
+            return 0
+        if metric == "K":
+            return 1
+        if metric == "known_coverage_percent":
+            return 2
+        if metric in {"category_count", "category_share_percent"}:
+            return 3 + 2 * domain_order[dimension] + (metric == "category_share_percent")
+        if metric == "category_status_count":
+            return category_tail + status_order[dimension]
+        if metric == "undated_units":
+            return status_tail
+        raise AnalyticsGateError("aggregate row is outside the frozen M2 domain")
+
+    try:
+        ordered = sorted(rows, key=position)
+    except (KeyError, TypeError) as exc:
+        raise AnalyticsGateError("aggregate row is outside the frozen M2 domain") from exc
+    # Arrow uses a shared DOUBLE column for values that mix integer counts and
+    # percentages. Restore the producer's JSON types before canonical hashing.
+    count_metrics = {"N", "K", "category_count", "category_status_count", "undated_units"}
+    normalized = []
+    for row in ordered:
+        item = dict(row)
+        if item["metric_id"] in count_metrics and item["value"] is not None:
+            if isinstance(item["value"], bool) or not float(item["value"]).is_integer():
+                raise AnalyticsGateError("aggregate count value is invalid")
+            item["value"] = int(item["value"])
+        for field in ("numerator", "denominator"):
+            if item[field] is not None:
+                if isinstance(item[field], bool) or not float(item[field]).is_integer():
+                    raise AnalyticsGateError("aggregate count denominator is invalid")
+                item[field] = int(item[field])
+        normalized.append(item)
+    return normalized
 
 
 def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
@@ -95,9 +195,7 @@ def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
         if not decision.read_transform.allowed or not decision.local_publication.allowed:
             raise AnalyticsGateError("M4 rights no longer authorize aggregate access")
 
-        catalog = _catalog(catalog_path, warehouse_path)
-        if not catalog.table_exists(ICEBERG_IDENTIFIER):
-            raise AnalyticsGateError("Iceberg aggregate table is unavailable")
+        catalog = _readonly_catalog(catalog_path, warehouse_path)
         table = catalog.load_table(ICEBERG_IDENTIFIER)
         snapshot = table.snapshot_by_id(current["snapshot_id"])
         if snapshot is None:
@@ -119,6 +217,9 @@ def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
         if set(arrow_rows.column_names) != expected_fields:
             raise AnalyticsGateError("Iceberg aggregate schema is unsupported")
         rows = arrow_rows.to_pylist()
+        engine = getattr(catalog, "engine", None)
+        if engine is not None:
+            engine.dispose()
         selected = [row for row in rows if row.get("intent_sha256") == current["intent_sha256"]]
         if not selected or any(current["intent_sha256"] != row.get("intent_sha256") for row in selected):
             raise AnalyticsGateError("current intent has no aggregate rows")
@@ -126,6 +227,9 @@ def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
             "metric_id", "period_start_utc", "period_end_utc", "dimension_id", "value",
             "value_state", "numerator", "denominator")} for row in selected]
         domains = {item["id"] for item in profile["dimension"]["value_domain"]}
+        ordered_rows = _producer_order(aggregate_rows, [item["id"] for item in profile["dimension"]["value_domain"]])
+        if _aggregate_sha256(ordered_rows) != current["aggregate_sha256"]:
+            raise AnalyticsGateError("current aggregate checksum does not match complete intent rows")
         valid_dimensions = domains | {"all", "undated", "known", "unknown", "not_applicable",
                                       "missing_field", "empty_value"}
         profile_period = profile["period"]
@@ -189,4 +293,8 @@ def read_current_aggregate(*, catalog_path: Path, warehouse_path: Path,
     except AnalyticsFilterError:
         raise
     except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise AnalyticsGateError("current analytics aggregate is unavailable or invalid") from exc
+    except Exception as exc:
+        # Provider errors and missing immutable Iceberg resources must remain
+        # fail-closed API availability errors, never leak as an unhandled 500.
         raise AnalyticsGateError("current analytics aggregate is unavailable or invalid") from exc
