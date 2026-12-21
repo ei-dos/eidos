@@ -235,6 +235,41 @@ def test_loopback_native_indexed_music_lookup_returns_exact_e77_evidence(repo, a
     assert deleted == 404 and deleted_headers["cache-control"] == "no-store"
 
 
+def test_loopback_native_music_api_delete_revokes_live_source(repo, api_server):
+    request_id = f"api-native-delete-live-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    path = _path(
+        request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+        source_sha256=source["source_sha256"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+    )
+    before, before_headers, body = _request(api_server, path, api_server["token_a"])
+    assert before == 200 and before_headers["cache-control"] == "no-store"
+    assert [item["evidence_id"] for item in body["evidence"]] == [_NATIVE_EVIDENCE_ID]
+
+    delete_request = Request(
+        f"{api_server['base_url']}/v1/requests/{request_id}/items/0", method="DELETE"
+    )
+    delete_request.add_header("Authorization", f"Bearer {api_server['token_a']}")
+    try:
+        delete_response = urlopen(delete_request, timeout=5)
+    except HTTPError as error:
+        delete_response = error
+    delete_headers = {key.lower(): value for key, value in delete_response.headers.items()}
+    assert delete_response.status == 204 and delete_headers["cache-control"] == "no-store"
+
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
+        rights_state = connection.execute(text(
+            "SELECT state FROM eidos_native_span_rights WHERE tenant_id=:tenant "
+            "AND source_sha256=:source AND rights_manifest_sha256=:rights"
+        ), {"tenant": _TENANT_A, "source": source["source_sha256"],
+            "rights": _NATIVE_RIGHTS_SHA256}).scalar_one()
+    assert rights_state == "active"
+
+    after, after_headers, _ = _request(api_server, path, api_server["token_a"])
+    assert after == 404 and after_headers["cache-control"] == "no-store"
+
+
 def _path(request_id: str, **params: str | int) -> str:
     query = {
         "request_id": request_id,
