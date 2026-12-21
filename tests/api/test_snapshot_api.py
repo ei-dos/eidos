@@ -287,6 +287,9 @@ def test_native_selection_projects_through_api_and_delete_invalidates_readback(
     outcome = result.outcomes[0]
     assert outcome.source_sha256 == __import__("hashlib").sha256(source_file).hexdigest()
     assert outcome.source_locator == "synthetic/export.json#/0"
+    selection = repo.set_active_import_selection(_TENANT_A, [(request_id, 0)])
+    assert selection.generation > 0
+    assert repo.get_request_item_status(_TENANT_A, request_id, 0).selected is True
 
     projection = project_stored_request(
         repo,
