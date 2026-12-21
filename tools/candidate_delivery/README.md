@@ -23,7 +23,9 @@ An `active_writer` result leaves the candidate pending. A busy pane is never
 written. Queued and submitted turns cannot be resent. Unknown drafts and
 ambiguous sends block automatic retry; an interrupted `sending` row becomes
 ambiguous on the next dispatch. The operator must reconcile the exact turn and
-Chelsea alert before any manual recovery. This library intentionally has no
+Chelsea alert before any manual recovery. If the alert route fails, the
+blocker and next action remain available through `notice_for()` for manual
+delivery. This library intentionally has no
 live adapter or CLI that could silently activate it.
 
 The synthetic test uses a disposable private SQLite file and an independent
