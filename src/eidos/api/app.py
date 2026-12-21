@@ -220,6 +220,20 @@ def create_app() -> FastAPI:
             parser_version=status.parser_version,
         )
 
+    @app.delete(
+        "/v1/requests/{request_id}/items/{item_order}",
+        status_code=204,
+    )
+    def delete_request_item(
+        request_id: str = Path(min_length=1, max_length=256),
+        item_order: int = Path(ge=0),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> Response:
+        if not repository.delete_request_item(principal.tenant_id, request_id, item_order):
+            raise HTTPException(404, "request item not found")
+        return Response(status_code=204)
+
     @app.get(
         "/v1/snapshots/{stored_snapshot_id}",
         response_model=SnapshotSummary,
