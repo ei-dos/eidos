@@ -403,7 +403,7 @@ def test_selection_rejects_item_import_lineage_mismatch(repo, engine):
     with engine.begin() as connection:
         connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
         connection.execute(text(
-            "UPDATE eidos_import_request_items SET source_sha256=:digest WHERE tenant_id=:tenant "
+            "UPDATE eidos_import_request_items SET identity_sha256=:digest WHERE tenant_id=:tenant "
             "AND request_id=:request AND item_order=0"
         ), {"digest": "0" * 64, "tenant": tenant, "request": request_id})
     with pytest.raises(ValueError, match="accepted items"):
@@ -495,7 +495,7 @@ def test_migration_head_and_checksum(engine):
     migration = ROOT / "migrations/versions/0007_import_job_outbox.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0008_batch_artifact_lineage"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0009_native_provenance"
         assert connection.execute(text(
             "SELECT sha256 FROM eidos_migration_checksums WHERE revision='0007_import_job_outbox'"
         )).scalar_one() == manifest[migration.name] == hashlib.sha256(migration.read_bytes()).hexdigest()

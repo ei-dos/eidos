@@ -12,10 +12,12 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from eidos.storage import PostgresRepository
+from eidos.pipeline import run_native_pipeline
 
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/m1_synthetic.json"
+NATIVE_FIXTURES = ROOT / "tests/ingestion/fixtures/native_chatgpt"
 _TEST_TENANTS: set[str] = set()
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
@@ -138,6 +140,101 @@ def test_python_module_pipeline_persists_fixture_and_replays_deterministically(d
         assert unknown["source_time_state"] == "unknown"
         assert unknown["source_time_original"] is None
         assert unknown["source_time_utc"] is None
+    finally:
+        engine.dispose()
+
+
+def test_native_pipeline_request_items_preserve_file_lineage_and_fingerprint(database_url: str) -> None:
+    tenant_id = f"native-request-pipeline-{uuid4()}"
+    _TEST_TENANTS.add(tenant_id)
+    file_a = ("export-a/conversations.json",
+              (NATIVE_FIXTURES / "export-a/conversations.json").read_bytes())
+    file_b = ("export-b/conversations.json",
+              (NATIVE_FIXTURES / "export-b/conversations.json").read_bytes())
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        repository = PostgresRepository(engine)
+        request_a = run_native_pipeline(
+            [file_a], export_namespace="synthetic-e67-request", tenant_id=tenant_id,
+            request_id="native-a", repository=repository, import_intent="eidos-67-native-fixture",
+        )
+        request_ab = run_native_pipeline(
+            [file_a, file_b, ("export-a-replay/conversations.json", file_a[1])],
+            export_namespace="synthetic-e67-request", tenant_id=tenant_id,
+            request_id="native-a-b", repository=repository, import_intent="eidos-67-native-fixture",
+        )
+        replay_ab = run_native_pipeline(
+            [file_a, file_b, ("export-a-replay/conversations.json", file_a[1])],
+            export_namespace="synthetic-e67-request", tenant_id=tenant_id,
+            request_id="native-a-b", repository=repository, import_intent="eidos-67-native-fixture",
+        )
+
+        assert request_a.request.status == "completed"
+        assert len(request_a.outcomes) == 1
+        assert request_ab.request.status == replay_ab.request.status == "completed"
+        assert replay_ab.request.replayed
+        assert request_ab.request.fingerprint == replay_ab.request.fingerprint
+        assert [outcome.item_order for outcome in request_ab.outcomes] == [0, 1, 2]
+        assert [outcome.disposition for outcome in request_ab.outcomes] == [
+            "accepted", "accepted", "duplicate"
+        ]
+        assert [outcome.item_outcome for outcome in request_ab.outcomes] == [
+            "accepted", "accepted", "duplicate"
+        ]
+        assert [outcome.source_sha256 for outcome in request_ab.outcomes] == [
+            sha256(file_a[1]).hexdigest(), sha256(file_b[1]).hexdigest(),
+            sha256(file_a[1]).hexdigest(),
+        ]
+        assert [outcome.source_locator for outcome in request_ab.outcomes] == [
+            "export-a/conversations.json#/0", "export-b/conversations.json#/0",
+            "export-a-replay/conversations.json#/0",
+        ]
+        for item_order, outcome in enumerate(request_ab.outcomes):
+            stored = repository.get_request_import(tenant_id, "native-a-b", item_order)
+            assert stored is not None
+            assert stored["request_provenance"]["source_sha256"] == outcome.source_sha256
+            assert stored["request_provenance"]["source_locator"] == outcome.source_locator
+            assert stored["import"]["source_id"] == outcome.source_id
+
+        with pytest.raises(ValueError, match="different fingerprint"):
+            run_native_pipeline(
+                [file_a, file_b], export_namespace="synthetic-e67-request",
+                tenant_id=tenant_id, request_id="native-a", repository=repository,
+                import_intent="eidos-67-native-fixture",
+            )
+
+        rejected_b = json.loads(file_b[1])
+        rejected_b[0]["mapping"]["msg-b-user"]["message"]["content"]["content_type"] = "image"
+        rejected_bytes = json.dumps(rejected_b, separators=(",", ":")).encode("utf-8")
+        abstained = run_native_pipeline(
+            [file_a, ("rejected-b/conversations.json", rejected_bytes)],
+            export_namespace="synthetic-e67-rejected", tenant_id=tenant_id,
+            request_id="native-abstention", repository=repository,
+            import_intent="eidos-67-native-fixture",
+        )
+        replay_abstained = run_native_pipeline(
+            [file_a, ("rejected-b/conversations.json", rejected_bytes)],
+            export_namespace="synthetic-e67-rejected", tenant_id=tenant_id,
+            request_id="native-abstention", repository=repository,
+            import_intent="eidos-67-native-fixture",
+        )
+        assert abstained.request.status == "completed_with_errors"
+        assert replay_abstained.request.replayed
+        rejected_outcome = abstained.outcomes[1]
+        assert rejected_outcome.disposition == "abstained"
+        assert rejected_outcome.item_outcome == "quarantined"
+        assert rejected_outcome.source_sha256 == sha256(rejected_bytes).hexdigest()
+        assert rejected_outcome.source_locator == "rejected-b/conversations.json#/0"
+        assert rejected_outcome.reason_code == "native_conversation_unsupported"
+        rejected_status = repository.get_request_item_status(tenant_id, "native-abstention", 1)
+        assert rejected_status is not None
+        assert rejected_status.item_outcome == "quarantined"
+        events = [event for event in repository.pending_import_events(tenant_id)
+                  if event["request_id"] in {"native-a", "native-a-b", "native-abstention"}]
+        assert {event["request_id"] for event in events} == {
+            "native-a", "native-a-b", "native-abstention"
+        }
+        assert len(events) == 3
     finally:
         engine.dispose()
 

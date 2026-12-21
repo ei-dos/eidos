@@ -16,9 +16,11 @@ from eidos.ingestion.parser import (
     M2_CONTRACT_VERSION,
     M2_PARSER_VERSION,
     PARSER_VERSION,
+    IngestedConversation,
     parse_documents,
     validate_evidence_span,
 )
+from eidos.ingestion.native import NativeItemOutcome, parse_native_exports
 from eidos.moonphase import Snapshot, aggregate_fixture, utc_bounds_for_local_dates
 from eidos.pdm import Membership, Observation, Unassigned, observation_from_evidence
 from eidos.pdm.crosswalk import (
@@ -30,7 +32,8 @@ from eidos.pdm.crosswalk import (
     CrosswalkProjection,
     project_fixture_crosswalk,
 )
-from eidos.storage import ImportResult, PostgresRepository, QuarantineResult
+from eidos.storage import ImportResult, NativeRequestItem, PostgresRepository, QuarantineResult
+from eidos.storage.repository import RequestResult
 
 
 _FIXTURE_SOURCE_ID = "synthetic:canonical-conversation"
@@ -111,6 +114,30 @@ class PipelineResult:
 
 
 @dataclass(frozen=True)
+class NativeRequestItemOutcome:
+    """One native item bound to a durable request item and its final status."""
+
+    item_order: int
+    conversation_id: str | None
+    source_id: str | None
+    source_revision: str | None
+    source_sha256: str
+    source_locator: str
+    disposition: str
+    item_outcome: str
+    reason_code: str | None
+
+
+@dataclass(frozen=True)
+class NativePipelineResult:
+    """Durable request result plus item outcomes for the accepted native items."""
+
+    request: RequestResult
+    outcomes: tuple[NativeRequestItemOutcome, ...]
+    native_outcomes: tuple[NativeItemOutcome, ...]
+
+
+@dataclass(frozen=True)
 class ValidationOutcome:
     """Contract/version verdict associated with a CLI import or quarantine."""
 
@@ -175,6 +202,68 @@ def run_pipeline(
         import_validation=import_validation,
         quarantine_validation=quarantine_validation,
     )
+
+
+def run_native_pipeline(
+    exports: Iterable[tuple[str, bytes]], *, export_namespace: str,
+    tenant_id: str, request_id: str, repository: PostgresRepository,
+    import_intent: str = "native-export",
+) -> NativePipelineResult:
+    """Process native items through the durable request/job/outbox path.
+
+    Accepted items retain exact export-file digests and structural locators.
+    They are passed to native request methods directly, without serialization
+    into internal payload bytes or a second parse.
+    """
+    batch = parse_native_exports(
+        exports, export_namespace=export_namespace, import_intent=import_intent
+    )
+    if not batch.outcomes:
+        raise ValueError("native request contains no source items")
+    native_items: list[NativeRequestItem] = []
+    for item_order, outcome in enumerate(batch.outcomes):
+        locator = outcome.source_locator or outcome.file_id
+        if len(outcome.source_sha256_utf8) != 64:
+            raise ValueError("native request item has no exact source file SHA-256")
+        conversation: IngestedConversation | None = None
+        if outcome.status in {"accepted", "duplicate"}:
+            if outcome.conversation is None:
+                raise ValueError("accepted or duplicate native outcome has no parsed conversation")
+            conversation = outcome.conversation
+        native_items.append(NativeRequestItem(
+            item_order=item_order,
+            disposition=outcome.status,
+            source_id=outcome.source_id,
+            source_revision=outcome.source_revision,
+            source_sha256=outcome.source_sha256_utf8,
+            source_locator=locator,
+            import_intent=import_intent,
+            parser_version=(conversation.provenance.parser_version if conversation else PARSER_VERSION),
+            contract_version=(conversation.provenance.contract_version if conversation else "m1"),
+            conversation=conversation,
+            quarantine_reason=(outcome.reason_code if outcome.status == "abstained" else None),
+        ))
+    repository.prepare_native_request(tenant_id, request_id, native_items)
+    request = repository.process_native_request(tenant_id, request_id, native_items)
+    outcomes: list[NativeRequestItemOutcome] = []
+    for item_order, native_item in enumerate(native_items):
+        status = repository.get_request_item_status(tenant_id, request_id, item_order)
+        if status is None:
+            raise RuntimeError("processed native request item is missing")
+        outcomes.append(NativeRequestItemOutcome(
+            item_order=item_order,
+            conversation_id=(native_item.conversation.conversation_id
+                             if native_item.conversation is not None else None),
+            source_id=native_item.source_id,
+            source_revision=native_item.source_revision,
+            source_sha256=native_item.source_sha256,
+            source_locator=native_item.source_locator,
+            disposition=native_item.disposition,
+            item_outcome=status.item_outcome,
+            reason_code=(native_item.quarantine_reason or status.reason_code),
+        ))
+    return NativePipelineResult(request=request, outcomes=tuple(outcomes),
+                                native_outcomes=batch.outcomes)
 
 
 def _contract_selector_for_digest(payloads: Sequence[bytes], source_digest: str) -> str | None:

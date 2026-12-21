@@ -1,0 +1,28 @@
+[
+  {
+    "id": "conv-synthetic-b",
+    "title": "Synthetic same-text conversation B",
+    "create_time": 1767312000.0,
+    "update_time": 1767312001.0,
+    "current_node": "msg-b-assistant",
+    "mapping": {
+      "root-b": {"id": "root-b", "message": null, "parent": null, "children": ["msg-b-user"]},
+      "msg-b-user": {
+        "id": "msg-b-user", "parent": "root-b", "children": ["msg-b-assistant"],
+        "message": {
+          "id": "msg-b-user", "author": {"role": "user", "name": null},
+          "create_time": 1767312000.0, "content": {"content_type": "text", "parts": ["same invented text"]},
+          "metadata": {}
+        }
+      },
+      "msg-b-assistant": {
+        "id": "msg-b-assistant", "parent": "msg-b-user", "children": [],
+        "message": {
+          "id": "msg-b-assistant", "author": {"role": "assistant", "name": null},
+          "create_time": 1767312001.0, "content": {"content_type": "text", "parts": ["synthetic response"]},
+          "metadata": {"channel": "final"}
+        }
+      }
+    }
+  }
+]
