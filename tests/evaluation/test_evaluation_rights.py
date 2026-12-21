@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -111,11 +112,13 @@ def test_withdrawal_marker_lookup_error_denies_instead_of_allowing(tmp_path, mon
     registry = tmp_path / "withdrawals"
     registry.mkdir()
     marker = registry / SHA
-    original_stat = Path.stat
+    original_stat = os.stat
     original_lstat = Path.lstat
+    stat_hits = []
 
     def inaccessible_stat(path, *args, **kwargs):
-        if path == marker:
+        if str(path) == str(marker):
+            stat_hits.append(True)
             raise PermissionError("synthetic marker lookup denied")
         return original_stat(path, *args, **kwargs)
 
@@ -124,8 +127,10 @@ def test_withdrawal_marker_lookup_error_denies_instead_of_allowing(tmp_path, mon
             raise PermissionError("synthetic marker lookup denied")
         return original_lstat(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "stat", inaccessible_stat)
+    monkeypatch.setattr(os, "stat", inaccessible_stat)
     monkeypatch.setattr(Path, "lstat", inaccessible_lstat)
+    assert marker.exists() is False  # Python 3.14 hides the injected lookup error.
+    assert stat_hits
     decision = authorize_current(
         BYTES, registry=registry, expected_manifest_sha256=SHA,
         expected_descriptor=DESCRIPTOR, operation="read", evaluated_at=NOW,
