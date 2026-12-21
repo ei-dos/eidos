@@ -25,6 +25,7 @@ class NativeRequestRepository:
         self.direct_imports = []
         self.status_reads = []
         self.outbox_events = []
+        self.parser_quarantines = []
 
     def prepare_native_request(self, tenant_id, request_id, conversations):
         items = tuple(conversations)
@@ -61,6 +62,11 @@ class NativeRequestRepository:
             item_outcome="accepted" if status == "completed" else "pending",
             reason_code=None,
         )
+
+    def persist_parser_quarantines(self, tenant_id, records):
+        self.parser_quarantines.extend((tenant_id, record) for record in records)
+        return tuple(SimpleNamespace(record_id=uuid4(), status="stored", replayed=False)
+                     for _ in records)
 
     @staticmethod
     def _fingerprint(items):
@@ -133,3 +139,49 @@ def test_native_pipeline_rejects_changed_items_for_an_existing_request():
         run_native_pipeline([first, second], export_namespace="synthetic-e67-request",
                             tenant_id="tenant", request_id="native-bound",
                             repository=repository, import_intent="eidos-67-fixture")
+
+
+def test_expected_failure_native_abstention_is_persisted_as_durable_request_quarantine():
+    """Expected to fail until native request storage accepts quarantine items."""
+    repository = NativeRequestRepository()
+    accepted = _export("export-a")
+    rejected_name, rejected_bytes = _export("export-b")
+    rejected = json.loads(rejected_bytes)
+    rejected[0]["mapping"]["msg-b-user"]["message"]["content"]["content_type"] = "image"
+    rejected_bytes = json.dumps(rejected, separators=(",", ":")).encode("utf-8")
+
+    result = run_native_pipeline([
+        accepted, (rejected_name, rejected_bytes)
+    ], export_namespace="synthetic-e67-abstention", tenant_id="tenant",
+       request_id="native-with-abstention", repository=repository,
+       import_intent="eidos-67-fixture")
+
+    assert len(result.outcomes) == 1
+    assert len(repository.parser_quarantines) == 1
+    tenant_id, record = repository.parser_quarantines[0]
+    assert tenant_id == "tenant"
+    assert record.source_id == "chatgpt-native:synthetic-e67-abstention:conv-synthetic-b"
+    assert record.source_revision == "1767225604.0"
+    assert record.source_sha256_utf8 == sha256(rejected_bytes).hexdigest()
+    assert record.reason == "native_conversation_unsupported"
+
+
+def test_expected_failure_native_duplicate_file_keeps_a_second_durable_request_alias():
+    """Expected to fail until request storage supports duplicate source aliases."""
+    repository = NativeRequestRepository()
+    first = _export("export-a")
+    second = ("second-copy/conversations.json", first[1])
+
+    result = run_native_pipeline([
+        first, second
+    ], export_namespace="synthetic-e67-duplicate", tenant_id="tenant",
+       request_id="native-duplicate-file", repository=repository,
+       import_intent="eidos-67-fixture")
+
+    assert len(result.outcomes) == 2
+    alias = result.outcomes[1]
+    assert alias.item_order == 1
+    assert alias.item_outcome == "duplicate"
+    assert alias.source_id == "chatgpt-native:synthetic-e67-duplicate:conv-synthetic-a"
+    assert alias.source_sha256 == sha256(second[1]).hexdigest()
+    assert alias.source_locator == "second-copy/conversations.json#/0"
