@@ -28,6 +28,8 @@ class NativeItemOutcome:
     export_namespace: str | None = None
     source_id: str | None = None
     source_revision: str | None = None
+    source_locator: str | None = None
+    conversation: IngestedConversation | None = None
 
 
 @dataclass(frozen=True)
@@ -259,7 +261,8 @@ def parse_native_exports(
         except (TypeError, ValueError):
             outcomes[ordinal] = NativeItemOutcome("unknown-file", None, "abstained",
                                                   "native_file_input_invalid", "",
-                                                  export_namespace=export_namespace)
+                                                  export_namespace=export_namespace,
+                                                  source_locator="unknown-file")
             ordinal += 1
             continue
         file_hash = sha256(payload).hexdigest()
@@ -268,13 +271,15 @@ def parse_native_exports(
         except (UnicodeDecodeError, ValueError, json.JSONDecodeError):
             outcomes[ordinal] = NativeItemOutcome(file_id, None, "abstained",
                                                   "native_json_invalid", file_hash,
-                                                  export_namespace=export_namespace)
+                                                  export_namespace=export_namespace,
+                                                  source_locator=file_id)
             ordinal += 1
             continue
         if not isinstance(document, list):
             outcomes[ordinal] = NativeItemOutcome(file_id, None, "abstained",
                                                   "native_export_not_array", file_hash,
-                                                  export_namespace=export_namespace)
+                                                  export_namespace=export_namespace,
+                                                  source_locator=file_id)
             ordinal += 1
             continue
         for item_index, raw in enumerate(document):
@@ -291,11 +296,13 @@ def parse_native_exports(
                                                       export_namespace=export_namespace,
                                                       source_id=(f"chatgpt-native:{export_namespace}:{candidate_id}"
                                                                  if candidate_id else None),
-                                                      source_revision=candidate_revision if candidate_id else None)
+                                                      source_revision=candidate_revision if candidate_id else None,
+                                                      source_locator=f"{file_id}#/{item_index}")
                 ordinal += 1
                 continue
             outcome = NativeItemOutcome(file_id, conversation.conversation_id, "accepted", None,
-                                        file_hash, *timestamps, export_namespace, source_id, identity[2])
+                                        file_hash, *timestamps, export_namespace, source_id, identity[2],
+                                        conversation.provenance.source_locator, conversation)
             prepared.append(_PreparedNativeItem(ordinal, outcome, identity, fingerprint, conversation))
             ordinal += 1
 

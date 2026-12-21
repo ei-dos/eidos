@@ -4,11 +4,11 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
 
 import pytest
 
 from eidos.pipeline import run_native_pipeline
+from eidos.storage import NativeRequestItem
 from eidos.storage.repository import RequestResult
 
 
@@ -25,10 +25,9 @@ class NativeRequestRepository:
         self.direct_imports = []
         self.status_reads = []
         self.outbox_events = []
-        self.parser_quarantines = []
 
-    def prepare_native_request(self, tenant_id, request_id, conversations):
-        items = tuple(conversations)
+    def prepare_native_request(self, tenant_id, request_id, items):
+        items = tuple(items)
         fingerprint = self._fingerprint(items)
         previous = self.requests.get((tenant_id, request_id))
         if previous is not None and previous[0] != fingerprint:
@@ -39,8 +38,8 @@ class NativeRequestRepository:
         self.prepared.append((tenant_id, request_id, items))
         return RequestResult(request_id, fingerprint, status, replayed)
 
-    def process_native_request(self, tenant_id, request_id, conversations):
-        items = tuple(conversations)
+    def process_native_request(self, tenant_id, request_id, items):
+        items = tuple(items)
         fingerprint = self._fingerprint(items)
         key = (tenant_id, request_id)
         stored_fingerprint, status, stored_items = self.requests[key]
@@ -59,23 +58,24 @@ class NativeRequestRepository:
         del fingerprint
         return SimpleNamespace(
             item_order=item_order,
-            item_outcome="accepted" if status == "completed" else "pending",
-            reason_code=None,
+            item_outcome=("quarantined" if items[item_order].disposition == "abstained"
+                          else "duplicate" if items[item_order].disposition == "duplicate"
+                          else "accepted" if status == "completed" else "pending"),
+            reason_code=("parser_quarantine" if items[item_order].disposition == "abstained" else None),
         )
-
-    def persist_parser_quarantines(self, tenant_id, records):
-        self.parser_quarantines.extend((tenant_id, record) for record in records)
-        return tuple(SimpleNamespace(record_id=uuid4(), status="stored", replayed=False)
-                     for _ in records)
 
     @staticmethod
     def _fingerprint(items):
+        assert all(isinstance(item, NativeRequestItem) for item in items)
         value = [{
-            "source_id": item.provenance.source_id,
-            "source_revision": item.provenance.source_revision,
-            "source_sha256": item.provenance.source_sha256_utf8,
-            "source_locator": item.provenance.source_locator,
-            "import_intent": item.provenance.import_intent,
+            "item_order": item.item_order,
+            "disposition": item.disposition,
+            "source_id": item.source_id,
+            "source_revision": item.source_revision,
+            "source_sha256": item.source_sha256,
+            "source_locator": item.source_locator,
+            "import_intent": item.import_intent,
+            "reason": item.quarantine_reason,
         } for item in items]
         return sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -141,8 +141,7 @@ def test_native_pipeline_rejects_changed_items_for_an_existing_request():
                             repository=repository, import_intent="eidos-67-fixture")
 
 
-def test_expected_failure_native_abstention_is_persisted_as_durable_request_quarantine():
-    """Expected to fail until native request storage accepts quarantine items."""
+def test_native_abstention_is_persisted_as_durable_request_quarantine_and_replays():
     repository = NativeRequestRepository()
     accepted = _export("export-a")
     rejected_name, rejected_bytes = _export("export-b")
@@ -150,38 +149,57 @@ def test_expected_failure_native_abstention_is_persisted_as_durable_request_quar
     rejected[0]["mapping"]["msg-b-user"]["message"]["content"]["content_type"] = "image"
     rejected_bytes = json.dumps(rejected, separators=(",", ":")).encode("utf-8")
 
-    result = run_native_pipeline([
+    exports = [
         accepted, (rejected_name, rejected_bytes)
-    ], export_namespace="synthetic-e67-abstention", tenant_id="tenant",
-       request_id="native-with-abstention", repository=repository,
-       import_intent="eidos-67-fixture")
+    ]
+    result = run_native_pipeline(exports, export_namespace="synthetic-e67-abstention",
+                                 tenant_id="tenant", request_id="native-with-abstention",
+                                 repository=repository, import_intent="eidos-67-fixture")
+    replay = run_native_pipeline(exports, export_namespace="synthetic-e67-abstention",
+                                 tenant_id="tenant", request_id="native-with-abstention",
+                                 repository=repository, import_intent="eidos-67-fixture")
 
-    assert len(result.outcomes) == 1
-    assert len(repository.parser_quarantines) == 1
-    tenant_id, record = repository.parser_quarantines[0]
-    assert tenant_id == "tenant"
-    assert record.source_id == "chatgpt-native:synthetic-e67-abstention:conv-synthetic-b"
-    assert record.source_revision == "1767225604.0"
-    assert record.source_sha256_utf8 == sha256(rejected_bytes).hexdigest()
-    assert record.reason == "native_conversation_unsupported"
+    assert len(result.outcomes) == 2
+    assert replay.request.replayed and result.request.fingerprint == replay.request.fingerprint
+    rejected_outcome = result.outcomes[1]
+    assert rejected_outcome.disposition == "abstained"
+    assert rejected_outcome.item_outcome == "quarantined"
+    assert rejected_outcome.source_id == "chatgpt-native:synthetic-e67-abstention:conv-synthetic-b"
+    assert rejected_outcome.source_revision == "1767312001.0"
+    assert rejected_outcome.source_sha256 == sha256(rejected_bytes).hexdigest()
+    assert rejected_outcome.source_locator == "export-b/conversations.json#/0"
+    assert rejected_outcome.reason_code == "native_conversation_unsupported"
+    assert repository.status_reads[-2:] == [
+        ("tenant", "native-with-abstention", 0),
+        ("tenant", "native-with-abstention", 1),
+    ]
+    assert repository.outbox_events == ["native-with-abstention"]
 
 
-def test_expected_failure_native_duplicate_file_keeps_a_second_durable_request_alias():
-    """Expected to fail until request storage supports duplicate source aliases."""
+def test_native_duplicate_file_keeps_second_durable_request_alias_and_replays():
     repository = NativeRequestRepository()
     first = _export("export-a")
     second = ("second-copy/conversations.json", first[1])
 
-    result = run_native_pipeline([
-        first, second
-    ], export_namespace="synthetic-e67-duplicate", tenant_id="tenant",
-       request_id="native-duplicate-file", repository=repository,
-       import_intent="eidos-67-fixture")
+    exports = [first, second]
+    result = run_native_pipeline(exports, export_namespace="synthetic-e67-duplicate",
+                                 tenant_id="tenant", request_id="native-duplicate-file",
+                                 repository=repository, import_intent="eidos-67-fixture")
+    replay = run_native_pipeline(exports, export_namespace="synthetic-e67-duplicate",
+                                 tenant_id="tenant", request_id="native-duplicate-file",
+                                 repository=repository, import_intent="eidos-67-fixture")
 
     assert len(result.outcomes) == 2
     alias = result.outcomes[1]
     assert alias.item_order == 1
+    assert alias.disposition == "duplicate"
     assert alias.item_outcome == "duplicate"
     assert alias.source_id == "chatgpt-native:synthetic-e67-duplicate:conv-synthetic-a"
     assert alias.source_sha256 == sha256(second[1]).hexdigest()
     assert alias.source_locator == "second-copy/conversations.json#/0"
+    assert [item.status for item in result.native_outcomes] == ["accepted", "duplicate"]
+    assert result.native_outcomes[1].conversation is not None
+    assert result.native_outcomes[1].conversation.provenance.source_locator == alias.source_locator
+    assert replay.request.replayed
+    assert result.request.fingerprint == replay.request.fingerprint
+    assert repository.outbox_events == ["native-duplicate-file"]
