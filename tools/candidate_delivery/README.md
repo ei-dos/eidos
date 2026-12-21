@@ -25,7 +25,8 @@ ambiguous sends block automatic retry; an interrupted `sending` row becomes
 ambiguous on the next dispatch. The operator must reconcile the exact turn and
 Chelsea alert before any manual recovery. If the alert route fails, the
 blocker and next action remain available through `notice_for()` for manual
-delivery. This library intentionally has no
+delivery; a pending candidate becomes blocked rather than sending later without
+the alert. This library intentionally has no
 live adapter or CLI that could silently activate it.
 
 The synthetic test uses a disposable private SQLite file and an independent
