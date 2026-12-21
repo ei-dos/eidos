@@ -193,3 +193,21 @@ def test_failed_chelsea_adapter_leaves_recoverable_notice(tmp_path: Path):
     assert notice.key == KEY
     assert notice.reason == "unknown_draft"
     assert "never submit" in notice.next_action
+
+
+def test_failed_busy_alert_blocks_later_send(tmp_path: Path):
+    queue = CandidateQueue(tmp_path / "queue.sqlite3")
+    queue.enqueue(KEY, card_url=CARD, next_action=ACTION, approved=_approved)
+    sent = []
+
+    def unavailable(_notice):
+        raise RuntimeError("Chelsea route unavailable")
+
+    with pytest.raises(RuntimeError, match="Chelsea route unavailable"):
+        queue.dispatch(KEY, inspect=lambda *_: Probe("busy"),
+                       send=lambda *_: sent.append(1), alert_chelsea=unavailable)
+    assert queue.status(KEY) == ("blocked", None, "alert_unavailable")
+    assert queue.dispatch(KEY, inspect=lambda *_: Probe("idle_absent"),
+                          send=lambda *_: sent.append(1), alert_chelsea=unavailable) == "blocked"
+    assert sent == []
+    assert "Notify Chelsea" in queue.notice_for(KEY).next_action

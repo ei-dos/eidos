@@ -31,6 +31,7 @@ _NEXT_ACTION = {
     "send_exception": "Inspect exact recipient turn and queue before any further action",
     "ambiguous_send": "Inspect recipient turn; do not resend",
     "interrupted_send": "Inspect exact recipient turn and queue; do not resend",
+    "alert_unavailable": "Notify Chelsea through an authorized route and reconcile recipient before retry",
 }
 
 
@@ -157,7 +158,14 @@ class CandidateQueue:
     def _notify(self, key: CandidateKey, alert_chelsea: Callable[[DeliveryNotice], None]) -> None:
         notice = self.notice_for(key)
         assert notice is not None
-        alert_chelsea(notice)
+        try:
+            alert_chelsea(notice)
+        except Exception:
+            # A pending candidate must not proceed if its blocker could not
+            # reach Chelsea. Ambiguous/blocked candidates were already fenced.
+            if self.status(key)[0] == "pending":
+                self._transition(key, "pending", "blocked", None, "alert_unavailable")
+            raise
 
     def _transition(self, key: CandidateKey, expected: str, state: str,
                     submission_id: str | None, reason: str | None) -> None:
