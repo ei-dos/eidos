@@ -29,7 +29,9 @@ from eidos.pipeline import (
     _validate_selected_fixture_item,
     _validate_shared_source_message_fingerprints,
     project_active_stored_pdm_selection,
+    project_stored_request,
     project_stored_pdm_request,
+    run_native_pipeline,
 )
 from eidos.pdm.crosswalk import (
     ALTERNATE_CROSSWALK_VERSION,
@@ -102,6 +104,33 @@ def _fixture_payload() -> bytes:
 
 def _overlap_fixture_payload() -> bytes:
     return (ROOT / "tests/fixtures/overlap_synthetic.json").read_bytes()
+
+
+def _native_utterance_export(conversation_id: str, utterance: str) -> tuple[str, bytes]:
+    file_id = f"e77-synthetic/{conversation_id}.json"
+    message_id = f"{conversation_id}-user"
+    node_id = f"node-{message_id}"
+    document = [{
+        "id": conversation_id,
+        "create_time": 1767225600.0,
+        "update_time": 1767225601.0,
+        "current_node": node_id,
+        "mapping": {
+            "root": {"id": "root", "message": None, "parent": None, "children": [node_id]},
+            node_id: {
+                "id": node_id,
+                "parent": "root",
+                "children": [],
+                "message": {
+                    "id": message_id,
+                    "author": {"role": "user"},
+                    "create_time": 1767225600.0,
+                    "content": {"content_type": "text", "parts": [utterance]},
+                },
+            },
+        },
+    }]
+    return file_id, json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
 def test_batched_quarantine_selector_matches_per_record_lookup():
@@ -299,6 +328,81 @@ def test_cli_projects_stored_fixture_replays_reads_and_blocks_deleted_request(
     assert repo.delete_request(tenant, request_id)
     stale = _snapshot_read(database_url, tenant, request_id, first["stored_snapshot_id"])
     assert stale == {"found": False, "snapshot": None}
+
+
+def test_native_utterance_evidence_flows_to_music_cell_abstention_and_deletion(
+    repo: PostgresRepository,
+) -> None:
+    tenant = _tenant()
+    request_id = f"e77-native-music-{uuid4()}"
+    file_id, payload = _native_utterance_export("e77-conversation-music", "I enjoy listening to music.")
+    native = run_native_pipeline(
+        [(file_id, payload)], export_namespace="e77-approved-synthetic", tenant_id=tenant,
+        request_id=request_id, repository=repo, import_intent="eidos-77-native-utterance",
+    )
+    assert native.request.status == "completed"
+    evidence_id = "native-evidence:e77-conversation-music:e77-conversation-music-user:part:0"
+    stored = repo.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    assert [row["evidence_id"] for row in stored["evidence"]] == [evidence_id]
+
+    projection_result = project_stored_request(
+        repo, tenant_id=tenant, request_id=request_id, item_order=0,
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="Asia/Seoul",
+    )
+    projection = repo.get_pdm_projection(tenant, stored["import"]["import_id"])
+    assert projection is not None
+    observation = next(item for item in projection.observations if item.evidence_id == evidence_id)
+    resolution = observation.hlm_resolution
+    assert isinstance(resolution, HLMResolution)
+    assert resolution.evidence_id == evidence_id
+    assert resolution.decision == "mapped" and resolution.concept_id == MUSIC_PREFERENCE
+    assert [(item.observation_id, item.slot_id) for item in projection.memberships] == [
+        (f"pdm-observation:{evidence_id}", MUSIC_PREFERENCE_SLOT)
+    ]
+    assert projection_result.snapshot.active_cell_count == 1
+    assert projection_result.snapshot.cell_states[0].slot_id == MUSIC_PREFERENCE_SLOT
+    assert projection_result.snapshot.cell_states[0].observation_ids == (f"pdm-observation:{evidence_id}",)
+
+    no_evidence_id = f"e77-no-evidence-{uuid4()}"
+    no_evidence_file, no_evidence_payload = _native_utterance_export(no_evidence_id, "   ")
+    run_native_pipeline(
+        [(no_evidence_file, no_evidence_payload)], export_namespace="e77-approved-synthetic",
+        tenant_id=tenant, request_id=f"{no_evidence_id}-request", repository=repo,
+        import_intent="eidos-77-native-utterance",
+    )
+    empty = project_stored_request(
+        repo, tenant_id=tenant, request_id=f"{no_evidence_id}-request", item_order=0,
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="Asia/Seoul",
+    )
+    assert empty.observation_count == 0
+    assert empty.snapshot.active_cell_count == 0 and empty.snapshot.cell_states == ()
+
+    abstain_id = f"e77-unsupported-{uuid4()}"
+    abstain_file, abstain_payload = _native_utterance_export(abstain_id, "I enjoy the moon.")
+    run_native_pipeline(
+        [(abstain_file, abstain_payload)], export_namespace="e77-approved-synthetic",
+        tenant_id=tenant, request_id=f"{abstain_id}-request", repository=repo,
+        import_intent="eidos-77-native-utterance",
+    )
+    abstained = project_stored_request(
+        repo, tenant_id=tenant, request_id=f"{abstain_id}-request", item_order=0,
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="Asia/Seoul",
+    )
+    abstained_import = repo.get_request_import(tenant, f"{abstain_id}-request", 0)
+    assert abstained_import is not None
+    abstained_projection = repo.get_pdm_projection(tenant, abstained_import["import"]["import_id"])
+    assert abstained_projection is not None and len(abstained_projection.observations) == 1
+    assert abstained_projection.observations[0].hlm_resolution.decision == "abstain"
+    assert abstained.snapshot.active_cell_count == 0 and abstained.snapshot.cell_states == ()
+
+    assert repo.delete_request_item(tenant, request_id, 0)
+    assert repo.get_request_import(tenant, request_id, 0) is None
+    with pytest.raises(ValueError, match="accepted request item"):
+        project_stored_request(
+            repo, tenant_id=tenant, request_id=request_id, item_order=0,
+            start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="Asia/Seoul",
+        )
 
 
 def _pdm_storage_state(repo: PostgresRepository, tenant: str, import_id) -> tuple[object, ...]:

@@ -10,6 +10,7 @@ from typing import Iterable, Mapping, Sequence
 
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION, HLMResolution, resolve_fixture_candidate
 from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
+from eidos.hlm.resolver import resolve_approved_native_utterance
 from eidos.ingestion.parser import (
     EvidenceSpan,
     IngestedMessage,
@@ -42,6 +43,7 @@ _FIXTURE_SOURCE_DIGESTS = {
     "2": "a23c5bccc02aadca70d751880e3307348ac8c30948f19747535c0528fb410f06",
 }
 _FIXTURE_SOURCE_KIND = "synthetic_fixture"
+_E77_APPROVED_NATIVE_SOURCE_PREFIX = "chatgpt-native:e77-approved-synthetic:"
 _SELECTION_VERSION = "pdm-selection:m2-fixture:v0.1.0"
 _FIXTURE_EVIDENCE = {
     "E1": ("M1", "M1-P1", 0, 8, "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350"),
@@ -679,6 +681,11 @@ def project_stored_request(
         imported["source_kind"] == _FIXTURE_SOURCE_KIND
         and _is_pinned_fixture_source(source_id, source_revision, source_digest)
     )
+    source_is_approved_native = (
+        imported["source_kind"] == "person_provided"
+        and isinstance(source_id, str)
+        and source_id.startswith(_E77_APPROVED_NATIVE_SOURCE_PREFIX)
+    )
     messages, spans = _rehydrate_stored_evidence(stored)
     observations: list[Observation] = []
     for evidence_id, span in sorted(spans.items()):
@@ -688,10 +695,17 @@ def project_stored_request(
         is_fixture_evidence = _matches_fixture_evidence(
             evidence_id, span, message, source_is_fixture
         )
+        is_approved_native_evidence = (
+            source_is_approved_native and evidence_id.startswith("native-evidence:")
+        )
 
         def resolver(candidate_id: str, role: str) -> HLMResolution:
             if candidate_id == evidence_id and is_fixture_evidence:
                 result = resolve_fixture_candidate(candidate_id, role)
+                if isinstance(result, HLMResolution):
+                    return result
+            if candidate_id == evidence_id and is_approved_native_evidence:
+                result = resolve_approved_native_utterance(candidate_id, role, span.text)
                 if isinstance(result, HLMResolution):
                     return result
             return _unsupported_resolution(

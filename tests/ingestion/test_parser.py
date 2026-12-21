@@ -10,6 +10,12 @@ from eidos.ingestion import (
     validate_evidence_span,
 )
 from eidos.pipeline import run_pipeline, serialize_result
+from eidos.hlm.resolver import (
+    HLMExclusion,
+    HLMResolution,
+    MUSIC_PREFERENCE,
+    resolve_approved_native_utterance,
+)
 from eidos.storage import ImportResult, QuarantineResult
 
 
@@ -75,6 +81,68 @@ def test_native_multijson_preserves_selected_branch_ids_times_and_file_hashes():
     assert tuple(conversation.conversation_id for conversation in by_item_identity.values()) == (
         "conv-synthetic-b",
     )
+
+
+def test_native_user_utterance_has_stable_evidence_id_and_exact_text_span():
+    path = NATIVE_FIXTURES / "export-a" / "conversations.json"
+    document = json.loads(path.read_bytes())
+    utterance = "I enjoy listening to music."
+    document[0]["mapping"]["msg-a-user"]["message"]["content"]["parts"] = [utterance]
+    document[0]["mapping"]["msg-a-unknown-time"]["message"]["content"]["parts"] = [""]
+    payload = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    batch = parse_native_exports(
+        [("synthetic-native/conversations.json", payload)],
+        export_namespace="e77-approved-synthetic",
+        import_intent="eidos-77-native-utterance",
+    )
+
+    assert batch.accepted_count == 1
+    conversation = batch.conversations[0]
+    assert len(conversation.evidence_spans) == 1
+    assert conversation.messages[0].content_parts[0]["source_offsets_available"] is False
+    span = conversation.evidence_spans[0]
+    assert span.evidence_id == "native-evidence:conv-synthetic-a:msg-a-user:part:0"
+    assert span.source_message_id == "msg-a-user"
+    assert span.content_part_id == "msg-a-user:part:0"
+    assert span.start == 0 and span.end == len(utterance)
+    assert span.text == utterance
+    assert span.sha256_utf8 == sha256(utterance.encode("utf-8")).hexdigest()
+    mapped = resolve_approved_native_utterance(span.evidence_id, "user", span.text)
+    assert isinstance(mapped, HLMResolution)
+    assert mapped.evidence_id == span.evidence_id
+    assert mapped.decision == "mapped" and mapped.concept_id == MUSIC_PREFERENCE
+
+
+def test_native_unsupported_user_evidence_abstains_and_non_user_is_excluded():
+    evidence_id = "native-evidence:synthetic-conversation:synthetic-message:part:0"
+    abstained = resolve_approved_native_utterance(evidence_id, "user", "I enjoy the moon.")
+    assert isinstance(abstained, HLMResolution)
+    assert abstained.evidence_id == evidence_id
+    assert abstained.decision == "abstain" and abstained.concept_id is None
+    assert abstained.reason_code == "unsupported"
+
+    excluded = resolve_approved_native_utterance(evidence_id, "assistant", "I enjoy listening to music.")
+    assert isinstance(excluded, HLMExclusion)
+    assert excluded.evidence_id == evidence_id
+    assert excluded.reason_code == "non_user_authored"
+
+
+def test_native_blank_user_part_has_no_evidence_span():
+    path = NATIVE_FIXTURES / "export-a" / "conversations.json"
+    document = json.loads(path.read_bytes())
+    document[0]["mapping"]["msg-a-user"]["message"]["content"]["parts"] = ["  \n  "]
+    document[0]["mapping"]["msg-a-unknown-time"]["message"]["content"]["parts"] = [""]
+    payload = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    batch = parse_native_exports(
+        [("synthetic-native/blank.json", payload)],
+        export_namespace="e77-approved-synthetic",
+        import_intent="eidos-77-native-utterance",
+    )
+
+    assert batch.accepted_count == 1
+    assert batch.conversations[0].evidence_spans == ()
 
 
 def test_native_overlapping_export_replays_only_verified_conversation_identity():

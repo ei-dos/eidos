@@ -9,7 +9,7 @@ import json
 import math
 from typing import Iterable, Literal
 
-from .parser import ContractError, IngestedConversation, parse_document
+from .parser import ContractError, EvidenceSpan, IngestedConversation, parse_document
 
 
 @dataclass(frozen=True)
@@ -159,6 +159,7 @@ def _convert_native_conversation(
     source_id = f"chatgpt-native:{export_namespace}:{conversation_id}"
     source_locator = f"{file_id}#/{item_index}"
     messages: list[dict[str, object]] = []
+    evidence_spans: list[EvidenceSpan] = []
     original_times: list[str | None] = []
     selected_path = _selected_native_messages(raw)
     selected_branch_node_ids = [node_id for node_id, _node, _message in selected_path]
@@ -193,6 +194,18 @@ def _convert_native_conversation(
                 "native_content_type": content["content_type"],
                 "source_offsets_available": False,
             })
+            if role == "user" and text.strip():
+                # These are code-point offsets inside the decoded text part,
+                # not byte offsets in the containing native JSON file.
+                evidence_spans.append(EvidenceSpan(
+                    evidence_id=f"native-evidence:{conversation_id}:{message_id}:part:{part_index}",
+                    source_message_id=message_id,
+                    content_part_id=f"{message_id}:part:{part_index}",
+                    start=0,
+                    end=len(text),
+                    text=text,
+                    sha256_utf8=sha256(text.encode("utf-8")).hexdigest(),
+                ))
         original_time, normalized_time = _native_timestamp(native_message.get("create_time"))
         original_times.append(original_time)
         messages.append({
@@ -218,7 +231,15 @@ def _convert_native_conversation(
             "locator": source_locator,
         },
         "messages": messages,
-        "evidence_spans": [],
+        "evidence_spans": [{
+            "evidence_id": span.evidence_id,
+            "source_message_id": span.source_message_id,
+            "content_part_id": span.content_part_id,
+            "start": span.start,
+            "end": span.end,
+            "text": span.text,
+            "sha256_utf8": span.sha256_utf8,
+        } for span in evidence_spans],
     }
     converted = parse_document(json.dumps(document, ensure_ascii=False,
                                           separators=(",", ":")).encode("utf-8"),

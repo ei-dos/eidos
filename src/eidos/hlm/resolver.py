@@ -109,3 +109,27 @@ def resolve_fixture_candidate(evidence_id: str, source_role: str) -> ResolverRes
         candidate_ids,
         reason_code,
     )
+
+
+def resolve_approved_native_utterance(
+    evidence_id: str, source_role: str, utterance: str
+) -> ResolverResult:
+    """Resolve the single E77 synthetic utterance against the existing catalog.
+
+    This narrow allowlist keeps the exercise deterministic and does not infer a
+    concept from arbitrary native content.
+    """
+    if not isinstance(evidence_id, str) or not evidence_id:
+        raise ValueError("evidence_id must be a non-empty string")
+    if source_role != "user":
+        return HLMExclusion(
+            evidence_id=evidence_id,
+            catalog_version=CATALOG_VERSION,
+            resolver_version=RESOLVER_VERSION,
+            reason_code="non_user_authored",
+        )
+    if utterance == "I enjoy listening to music.":
+        return _resolution(
+            evidence_id, "mapped", MUSIC_PREFERENCE, (MUSIC_PREFERENCE,), "direct_support"
+        )
+    return _resolution(evidence_id, "abstain", None, (), "unsupported")
