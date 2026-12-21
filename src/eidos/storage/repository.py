@@ -483,7 +483,12 @@ class PostgresRepository:
                        import_intents: Sequence[str] | None = None) -> RequestResult:
         """Create an idempotent received request without writing imports/evidence."""
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
-        items = _prepare_items(payloads, import_intents)
+        return self._prepare_request_items(tenant_id, request_id, _prepare_items(payloads, import_intents))
+
+    def _prepare_request_items(
+        self, tenant_id: str, request_id: str, items: Sequence[_RequestItem], *,
+        tombstone_message: str = "request_id is tombstoned",
+    ) -> RequestResult:
         fingerprint = _request_fingerprint(items)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
@@ -495,7 +500,7 @@ class PostgresRepository:
                 if previous["fingerprint"] != fingerprint:
                     raise ValueError("request_id is already bound to a different fingerprint")
                 if previous["status"] in {"deleted", "cancelled", "source_deleted"}:
-                    raise ValueError("request_id is tombstoned")
+                    raise ValueError(tombstone_message)
                 return RequestResult(request_id, fingerprint, previous["status"], True)
             connection.execute(text(
                 "INSERT INTO eidos_import_requests (tenant_id,request_id,fingerprint,status) VALUES (:tenant,:request,:fingerprint,'received')"
@@ -684,7 +689,28 @@ class PostgresRepository:
         """Synchronously claim and finalize one durable tenant-scoped import job."""
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
         items = _prepare_items(payloads, import_intents)
+        return self._process_request_items(tenant_id, request_id, items)
+
+    def process_native_request(
+        self, tenant_id: str, request_id: str, conversations: Sequence[IngestedConversation],
+    ) -> RequestResult:
+        """Persist already-parsed native conversations through the request/job path.
+
+        Native provenance supplies the exact original export-file digest and
+        locator; conversations are not serialized and reparsed as internal M1
+        documents. File and conversation identities remain distinct request items.
+        """
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        items = _prepare_native_conversations(conversations)
+        return self._process_request_items(tenant_id, request_id, items)
+
+    def _process_request_items(
+        self, tenant_id: str, request_id: str, items: Sequence[_RequestItem],
+    ) -> RequestResult:
         fingerprint = _request_fingerprint(items)
+        self._prepare_request_items(
+            tenant_id, request_id, items, tombstone_message="request is terminal or tombstoned",
+        )
         claim = self._claim_import_job(tenant_id, request_id, items, fingerprint, 60)
         if claim.state == "busy":
             raise ImportJobBusyError("import request has a live worker lease")
@@ -2790,6 +2816,37 @@ def _prepare_items(payloads: Sequence[bytes], intents: Sequence[str] | None) -> 
                                      metadata, conversation, quarantine))
     if not prepared:
         raise ValueError("an import request must contain at least one input")
+    return prepared
+
+
+def _prepare_native_conversations(conversations: Sequence[IngestedConversation]) -> list[_RequestItem]:
+    if not isinstance(conversations, Sequence) or not conversations:
+        raise ValueError("an import request must contain at least one parsed conversation")
+    prepared: list[_RequestItem] = []
+    identities: set[tuple[str, str]] = set()
+    for order, conversation in enumerate(conversations):
+        if not isinstance(conversation, IngestedConversation):
+            raise TypeError("native request items must be parsed conversations")
+        provenance = conversation.provenance
+        required = (
+            provenance.source_id, provenance.source_revision, provenance.source_locator,
+            provenance.import_intent, provenance.contract_version, provenance.parser_version,
+        )
+        if any(not isinstance(value, str) or not value.strip() for value in required):
+            raise ValueError("native conversation provenance is incomplete")
+        digest = provenance.source_sha256_utf8
+        if (not isinstance(digest, str) or len(digest) != 64
+                or any(character not in "0123456789abcdef" for character in digest)):
+            raise ValueError("native source file digest must be a lowercase SHA-256")
+        identity = (provenance.source_id, provenance.source_revision)
+        if identity in identities:
+            raise ValueError("native request conversations must have distinct source identities")
+        identities.add(identity)
+        prepared.append(_RequestItem(
+            order, provenance.source_id, provenance.source_revision, digest,
+            provenance.import_intent, provenance.parser_version, provenance.contract_version,
+            _source_time_metadata(conversation), conversation, None,
+        ))
     return prepared
 
 

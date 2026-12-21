@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from eidos.ingestion.parser import parse_document, parse_documents, QuarantineRecord
+from eidos.ingestion.native import parse_native_exports
 from eidos.storage import PostgresRepository
 
 
@@ -130,6 +131,57 @@ def test_roundtrip_preserves_lineage_parts_evidence_roles_and_unknown_time(repo)
     assert unknown["source_time_original"] is None and unknown["source_time_utc"] is None
     assert len(stored["evidence"]) == 5
     assert stored["evidence"][0]["text_sha256"]
+
+
+def test_native_request_replay_keeps_file_lineage_and_allows_item_delete(repo) -> None:
+    tenant, request_id = _tenant(), f"native-request-{uuid4()}"
+    fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
+    exports = [
+        ("export-a/conversations.json", (fixture_root / "export-a/conversations.json").read_bytes()),
+        ("export-b/conversations.json", (fixture_root / "export-b/conversations.json").read_bytes()),
+    ]
+    batch = parse_native_exports(
+        exports, export_namespace="synthetic-e67-storage", import_intent="eidos-67-native-fixture",
+    )
+    assert batch.accepted_count == 2 and len(batch.conversations) == 2
+    first, second = batch.conversations
+    assert first.provenance.source_id != second.provenance.source_id
+    assert first.conversation_id != second.conversation_id
+    same_text = lambda conversation: [
+        part.get("text") for message in conversation.messages if message.role == "user"
+        for part in message.content_parts if isinstance(part.get("text"), str)
+    ]
+    assert "same invented text" in same_text(first)
+    assert "same invented text" in same_text(second)
+
+    result = repo.process_native_request(tenant, request_id, batch.conversations)
+    assert result.status == "completed" and not result.replayed
+    stored_a = repo.get_request_import(tenant, request_id, 0)
+    stored_b = repo.get_request_import(tenant, request_id, 1)
+    assert stored_a is not None and stored_b is not None
+    for conversation, stored in zip(batch.conversations, (stored_a, stored_b), strict=True):
+        imported = stored["import"]
+        assert imported["source_sha256"] == conversation.provenance.source_sha256_utf8
+        assert imported["source_locator"] == conversation.provenance.source_locator
+        assert imported["conversation_id"] == conversation.conversation_id
+
+    replay = repo.process_native_request(tenant, request_id, batch.conversations)
+    assert replay.status == "completed" and replay.replayed
+    pending = repo.pending_import_events(tenant)
+    assert len(pending) == 1 and {item["item_order"] for item in pending[0]["result_ids"]} == {0, 1}
+
+    assert repo.delete_request_item(tenant, request_id, 0)
+    assert repo.get_request_import(tenant, request_id, 0) is None
+    survivor = repo.get_request_import(tenant, request_id, 1)
+    assert survivor is not None
+    assert survivor["import"]["source_id"] == second.provenance.source_id
+    assert survivor["import"]["source_sha256"] == second.provenance.source_sha256_utf8
+    assert survivor["import"]["source_locator"] == second.provenance.source_locator
+    pending_after_delete = repo.pending_import_events(tenant)
+    assert len(pending_after_delete) == 1
+    assert [item["item_order"] for item in pending_after_delete[0]["result_ids"]] == [1]
+    replay_after_delete = repo.process_native_request(tenant, request_id, batch.conversations)
+    assert replay_after_delete.status == "completed" and replay_after_delete.replayed
 
 
 def test_batched_message_parts_replay_and_transaction_rollback(repo, engine, monkeypatch) -> None:
