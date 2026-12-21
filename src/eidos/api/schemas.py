@@ -49,7 +49,7 @@ class RequestItemStatusResponse(BaseModel):
         "not_started", "not_recorded", "claimed", "retryable",
         "completed", "completed_with_errors", "quarantined", "cancelled",
     ]
-    item_outcome: Literal["pending", "accepted", "quarantined", "cancelled"]
+    item_outcome: Literal["pending", "accepted", "duplicate", "quarantined", "cancelled"]
     reason_code: Literal["parser_quarantine", "identity_conflict"] | None
     selected: bool
     selection_generation: int | None

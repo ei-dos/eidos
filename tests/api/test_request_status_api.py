@@ -17,7 +17,7 @@ import pytest
 import uvicorn
 from sqlalchemy import create_engine, text
 
-from eidos.storage import PostgresRepository
+from eidos.storage import NativeRequestItem, PostgresRepository
 from eidos.ingestion import parse_native_exports
 
 
@@ -133,7 +133,6 @@ def test_native_delete_revokes_overlapping_conversation_aliases_and_fences_repla
 ) -> None:
     fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
     conversation_a = json.loads((fixture_root / "export-a/conversations.json").read_bytes())[0]
-    conversation_b = json.loads((fixture_root / "export-b/conversations.json").read_bytes())[0]
     conversation_c = json.loads(json.dumps(conversation_b))
     conversation_c["id"] = f"conv-synthetic-c-{uuid4()}"
     export_one = json.dumps([conversation_a, conversation_b], ensure_ascii=False,
@@ -188,6 +187,71 @@ def test_native_delete_revokes_overlapping_conversation_aliases_and_fences_repla
     assert repo.get_request_import(TENANT_A, request_two, 0) is None
     assert repo.get_request_import(TENANT_A, request_one, 1) is not None
     assert repo.get_request_import(TENANT_A, request_two, 1) is not None
+
+
+def test_native_duplicate_alias_status_is_serialized(api_server, repo: PostgresRepository) -> None:
+    fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
+    conversation_a = json.loads((fixture_root / "export-a/conversations.json").read_bytes())[0]
+    conversation_b = json.loads((fixture_root / "export-b/conversations.json").read_bytes())[0]
+    export_one = json.dumps([conversation_a], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    export_two = json.dumps([conversation_a], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    namespace = f"synthetic-e68-duplicate-{uuid4()}"
+    first = parse_native_exports(
+        [("portfolio-one/conversations.json", export_one)],
+        export_namespace=namespace, import_intent="e68-duplicate-status",
+    ).conversations[0]
+    duplicate = parse_native_exports(
+        [("portfolio-two/conversations.json", export_two)],
+        export_namespace=namespace, import_intent="e68-duplicate-status",
+    ).conversations[0]
+
+    def native_item(order, disposition, conversation):
+        provenance = conversation.provenance
+        return NativeRequestItem(
+            item_order=order, disposition=disposition, source_id=provenance.source_id,
+            source_revision=provenance.source_revision, source_sha256=provenance.source_sha256_utf8,
+            source_locator=provenance.source_locator, import_intent=provenance.import_intent,
+            parser_version=provenance.parser_version, contract_version=provenance.contract_version,
+            conversation=conversation,
+        )
+
+    request_id = f"e68-duplicate-status-{uuid4()}"
+    items = [native_item(0, "accepted", first), native_item(1, "duplicate", duplicate)]
+    repo.prepare_native_request(TENANT_A, request_id, items)
+    result = repo.process_native_request(TENANT_A, request_id, items)
+    assert result.status == "completed"
+
+    status, headers, body = _get(api_server, request_id, 1, api_server["token_a"])
+    assert status == 200 and headers["cache-control"] == "no-store"
+    assert body["item_outcome"] == "duplicate"
+
+
+def test_legacy_source_with_native_prefix_keeps_item_delete_semantics(
+    api_server, repo: PostgresRepository, engine,
+) -> None:
+    request_id = f"e68-legacy-native-prefix-{uuid4()}"
+    repo.prepare_request(TENANT_A, request_id, [_payload()])
+    result = repo.process_request(TENANT_A, request_id, [_payload()])
+    assert result.status == "completed"
+    imported = repo.get_request_import(TENANT_A, request_id, 0)
+    assert imported is not None
+    legacy_source_id = f"chatgpt-native:legacy-{uuid4()}"
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": TENANT_A})
+        connection.execute(text(
+            "UPDATE eidos_import_request_items SET source_id=:source "
+            "WHERE tenant_id=:tenant AND request_id=:request AND item_order=0"
+        ), {"source": legacy_source_id, "tenant": TENANT_A, "request": request_id})
+        connection.execute(text(
+            "UPDATE eidos_imports SET source_id=:source WHERE tenant_id=:tenant AND import_id=:import_id"
+        ), {"source": legacy_source_id, "tenant": TENANT_A,
+            "import_id": imported["import"]["import_id"]})
+
+    status, _, body = _get(api_server, request_id, 0, api_server["token_a"])
+    assert status == 200 and body["item_outcome"] == "accepted"
+    deleted, headers = _delete_item(api_server, request_id, 0, api_server["token_a"])
+    assert deleted == 204 and headers["cache-control"] == "no-store"
+    assert _get(api_server, request_id, 0, api_server["token_a"])[0] == 404
 
 
 def test_real_loopback_status_auth_selection_deletion_and_privacy(api_server, repo: PostgresRepository, engine) -> None:

@@ -241,6 +241,7 @@ def create_app() -> FastAPI:
             isinstance(source_id, str)
             and source_id.startswith("chatgpt-native:")
             and item.get("item_status") == "accepted"
+            and item.get("native_disposition") in {"accepted", "duplicate"}
             and item.get("import_id") is not None
         )
         if is_accepted_native:
