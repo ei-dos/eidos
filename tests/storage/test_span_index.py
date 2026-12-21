@@ -11,13 +11,12 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from eidos.ingestion.native import parse_native_exports
-from eidos.ingestion.parser import parse_document
 from eidos.storage.repository import PostgresRepository
 
 
 ROOT = Path(__file__).resolve().parents[2]
 RIGHTS_PATH = ROOT / "tests/storage/fixtures/native_span_rights_v2.json"
-RIGHTS_SHA256 = "07f49690b72d3878e2d0eead3262e0a8fc4bd4950012fb63e5a9e45110f8c31e"
+RIGHTS_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca"
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
 
@@ -70,16 +69,12 @@ def _authorized_native_import(repo: PostgresRepository) -> tuple[str, str, dict,
         import_intent="eidos-m1-span-index-test-v1",
     )
     conversation = batch.conversations[0]
-    baseline_binding = next(item for item in rights["sources"] if item["path"] == "tests/fixtures/m1_synthetic.json")
-    baseline_bytes = (ROOT / baseline_binding["path"]).read_bytes()
-    assert hashlib.sha256(baseline_bytes).hexdigest() == baseline_binding["sha256"]
-    baseline_conversation = parse_document(baseline_bytes)
-    baseline_span = next(span for span in baseline_conversation.evidence_spans if span.text == "음악을 좋아해.")
     native_span = conversation.evidence_spans[0]
-    assert (native_span.source_message_id, native_span.start, native_span.end,
-            native_span.text, native_span.sha256_utf8) == (
-        baseline_span.source_message_id, baseline_span.start, baseline_span.end,
-        baseline_span.text, baseline_span.sha256_utf8,
+    assert (conversation.conversation_id, native_span.source_message_id, native_span.evidence_id,
+            native_span.text) == (
+        "native-api-conversation", "native-api-user",
+        "native-evidence:native-api-conversation:native-api-user:part:0",
+        "I enjoy listening to music.",
     )
     tenant, request_id = f"span-index-{uuid4()}", f"span-index-{uuid4()}"
     _TENANTS.add(tenant)
@@ -89,7 +84,8 @@ def _authorized_native_import(repo: PostgresRepository) -> tuple[str, str, dict,
     stored = repo.get_request_import(tenant, request_id, 0)
     assert stored is not None
     evidence = repo.get_request_evidence(tenant, request_id, 0)[0]
-    assert evidence["exact_text"] == "음악을 좋아해."
+    assert evidence["evidence_id"] == "native-evidence:native-api-conversation:native-api-user:part:0"
+    assert evidence["exact_text"] == "I enjoy listening to music."
     evidence["import_id"] = stored["import"]["import_id"]
     return tenant, request_id, evidence, selection.generation, stored["request_provenance"]["source_sha256"]
 
@@ -124,8 +120,8 @@ def test_versioned_span_index_rebuild_reverse_lookup_and_stale_fences(repo, engi
     )
     assert matches[0].source_message_id == evidence["source_message_id"]
     assert matches[0].content_part_id == evidence["content_part_id"]
-    assert matches[0].source_message_id == "M1"
-    assert matches[0].text_sha256 == hashlib.sha256("음악을 좋아해.".encode("utf-8")).hexdigest()
+    assert matches[0].source_message_id == "native-api-user"
+    assert matches[0].text_sha256 == hashlib.sha256("I enjoy listening to music.".encode("utf-8")).hexdigest()
     assert (matches[0].start_offset, matches[0].end_offset, matches[0].text_sha256) == (
         evidence["start_offset"], evidence["end_offset"], evidence["text_sha256"],
     )

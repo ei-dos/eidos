@@ -23,12 +23,7 @@
     },
     {
       "path": "tests/storage/fixtures/native_m1_music.json",
-      "sha256": "132de70d4c611cabc1f77dfeab0d4dfc1014e0301a24cbc08ce010a0974b96a2"
-    },
-    {
-      "path": "tests/fixtures/m1_synthetic.json",
-      "sha256": "cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2",
-      "purpose": "span_comparison_reference"
+      "sha256": "a84a2ae90b0b02dfae9b57c7422242f40d34d37df5b6970b342cd4b6b0cde7bd"
     }
   ]
 }

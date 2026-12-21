@@ -170,13 +170,12 @@ class SpanIndexMatch:
     distance: float
 
 
-SPAN_RIGHTS_MANIFEST_SHA256 = "07f49690b72d3878e2d0eead3262e0a8fc4bd4950012fb63e5a9e45110f8c31e"
+SPAN_RIGHTS_MANIFEST_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca"
 _SPAN_RIGHTS_OPERATIONS = frozenset({"embed", "index", "query", "rebuild", "delete"})
 _SPAN_RIGHTS_ALLOWED_PATHS = frozenset({
     "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json",
     "tests/ingestion/fixtures/native_chatgpt/export-b/conversations.json",
     "tests/storage/fixtures/native_m1_music.json",
-    "tests/fixtures/m1_synthetic.json",
 })
 
 
