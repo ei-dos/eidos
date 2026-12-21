@@ -11,6 +11,7 @@ from .parser import (
     parse_document,
     validate_evidence_span,
 )
+from .native import NativeExportBatch, NativeItemOutcome, parse_native_exports
 
 __all__ = [
     "ContractError",
@@ -19,7 +20,10 @@ __all__ = [
     "IngestedMessage",
     "QuarantinedEvidence",
     "QuarantineRecord",
+    "NativeExportBatch",
+    "NativeItemOutcome",
     "parse_documents",
     "parse_document",
+    "parse_native_exports",
     "validate_evidence_span",
 ]

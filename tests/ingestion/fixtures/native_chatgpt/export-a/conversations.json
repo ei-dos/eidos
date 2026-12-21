@@ -1,0 +1,44 @@
+[
+  {
+    "id": "conv-synthetic-a",
+    "title": "Synthetic same-text conversation A",
+    "create_time": 1767225600.0,
+    "update_time": 1767225603.0,
+    "current_node": "msg-a-unknown-time",
+    "mapping": {
+      "root-a": {"id": "root-a", "message": null, "parent": null, "children": ["msg-a-user"]},
+      "msg-a-user": {
+        "id": "msg-a-user", "parent": "root-a", "children": ["msg-a-old", "msg-a-selected"],
+        "message": {
+          "id": "msg-a-user", "author": {"role": "user", "name": null},
+          "create_time": 1767225601.0, "content": {"content_type": "text", "parts": ["same invented text"]},
+          "metadata": {"message_source": null}
+        }
+      },
+      "msg-a-old": {
+        "id": "msg-a-old", "parent": "msg-a-user", "children": [],
+        "message": {
+          "id": "msg-a-old", "author": {"role": "assistant", "name": null},
+          "create_time": 1767225602.0, "content": {"content_type": "text", "parts": ["unselected branch"]},
+          "metadata": {}
+        }
+      },
+      "msg-a-selected": {
+        "id": "msg-a-selected", "parent": "msg-a-user", "children": ["msg-a-unknown-time"],
+        "message": {
+          "id": "msg-a-selected", "author": {"role": "assistant", "name": null},
+          "create_time": 1767225603.0, "content": {"content_type": "text", "parts": ["selected branch", "second ordered part"]},
+          "metadata": {"recipient": "all", "channel": "final"}
+        }
+      },
+      "msg-a-unknown-time": {
+        "id": "msg-a-unknown-time", "parent": "msg-a-selected", "children": [],
+        "message": {
+          "id": "msg-a-unknown-time", "author": {"role": "user", "name": null},
+          "create_time": null, "content": {"content_type": "text", "parts": ["time remains unknown"]},
+          "metadata": {}
+        }
+      }
+    }
+  }
+]

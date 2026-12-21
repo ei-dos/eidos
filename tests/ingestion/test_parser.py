@@ -5,12 +5,107 @@ from uuid import uuid4
 
 import pytest
 
-from eidos.ingestion import ContractError, EvidenceSpan, parse_document, parse_documents, validate_evidence_span
+from eidos.ingestion import (
+    ContractError, EvidenceSpan, parse_document, parse_documents, parse_native_exports,
+    validate_evidence_span,
+)
 from eidos.pipeline import run_pipeline, serialize_result
 from eidos.storage import ImportResult, QuarantineResult
 
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "m1_synthetic.json"
+NATIVE_FIXTURES = Path(__file__).parent / "fixtures" / "native_chatgpt"
+
+
+def test_native_multijson_preserves_selected_branch_ids_times_and_file_hashes():
+    first_path = NATIVE_FIXTURES / "export-a" / "conversations.json"
+    second_path = NATIVE_FIXTURES / "export-b" / "conversations.json"
+    batch = parse_native_exports([
+        ("export-a/conversations.json", first_path.read_bytes()),
+        ("export-b/conversations.json", second_path.read_bytes()),
+    ], import_intent="eidos-67-native-fixture")
+
+    accepted = batch.conversations
+    assert [conversation.conversation_id for conversation in accepted] == [
+        "conv-synthetic-a", "conv-synthetic-b"
+    ]
+    assert batch.file_count == 2 and batch.conversation_item_count == 2
+    assert batch.accepted_count == 2 and batch.duplicate_count == batch.abstained_count == 0
+    assert batch.outcome_count == batch.accepted_count + batch.duplicate_count + batch.abstained_count
+    same_text = [message for conversation in accepted for message in conversation.messages
+                 if any(part.get("text") == "same invented text" for part in message.content_parts)]
+    assert [message.source_message_id for message in same_text] == ["msg-a-user", "msg-b-user"]
+    first = accepted[0]
+    assert [message.source_message_id for message in first.messages] == [
+        "msg-a-user", "msg-a-selected", "msg-a-unknown-time"
+    ]
+    assert first.messages[1].content_parts[1]["text"] == "second ordered part"
+    assert first.messages[1].locator.endswith("/mapping/msg-a-selected/message")
+    assert first.messages[0].role == "user"
+    assert first.messages[1].role == "assistant"
+    assert first.messages[0].source_time_original == "1767225601.0"
+    assert first.messages[0].source_time_zone == "UTC"
+    assert first.messages[-1].source_time_original is None
+    assert first.messages[-1].source_time_utc is None
+    assert first.messages[0].source_time_utc == "2026-01-01T00:00:01Z"
+    assert all("start" not in part and "end" not in part for message in first.messages
+               for part in message.content_parts)
+    assert first.provenance.source_id == "chatgpt-native:conv-synthetic-a"
+    assert first.provenance.source_locator == "export-a/conversations.json#/0"
+    assert first.provenance.source_sha256_utf8 == sha256(first_path.read_bytes()).hexdigest()
+    assert accepted[1].provenance.source_sha256_utf8 == sha256(second_path.read_bytes()).hexdigest()
+    assert batch.outcomes[0].file_id == "export-a/conversations.json"
+    assert batch.outcomes[0].conversation_id == first.conversation_id
+    assert batch.outcomes[0].source_created_time_utc == "2026-01-01T00:00:00Z"
+    assert batch.outcomes[0].source_updated_time_original == "1767225603.0"
+    assert batch.outcomes[0].source_updated_time_utc == "2026-01-01T00:00:03Z"
+
+
+def test_native_overlapping_export_replays_only_verified_conversation_identity():
+    path = NATIVE_FIXTURES / "export-a" / "conversations.json"
+    payload = path.read_bytes()
+    overlapping_payload = json.dumps(json.loads(payload), indent=2, ensure_ascii=False).encode("utf-8")
+    batch = parse_native_exports([
+        ("first/conversations.json", payload),
+        ("second/conversations.json", overlapping_payload),
+    ])
+    assert batch.accepted_count == 1 and batch.duplicate_count == 1
+    assert batch.abstained_count == 0 and len(batch.conversations) == 1
+    assert batch.outcomes[0].status == "accepted"
+    assert batch.outcomes[1].status == "duplicate"
+    assert batch.outcomes[1].reason_code == "verified_native_identity_replay"
+    assert batch.outcomes[0].source_sha256_utf8 != batch.outcomes[1].source_sha256_utf8
+    assert batch.outcome_count == batch.accepted_count + batch.duplicate_count + batch.abstained_count
+
+    changed = json.loads(payload)
+    changed[0]["mapping"]["msg-a-selected"]["message"]["content"]["parts"][0] = "changed bytes"
+    conflict = parse_native_exports([
+        ("first/conversations.json", payload),
+        ("changed/conversations.json", json.dumps(changed, separators=(",", ":")).encode()),
+    ])
+    assert conflict.conversations == ()
+    assert conflict.accepted_count == conflict.duplicate_count == 0
+    assert conflict.abstained_count == 2
+    assert all(outcome.reason_code == "native_identity_conflict" for outcome in conflict.outcomes)
+
+
+def test_native_unsupported_and_malformed_files_abstain_with_reconciled_counts():
+    path = NATIVE_FIXTURES / "export-b" / "conversations.json"
+    unsupported = json.loads(path.read_bytes())
+    unsupported[0]["mapping"]["msg-b-user"]["message"]["content"]["content_type"] = "image"
+    batch = parse_native_exports([
+        ("unsupported/conversations.json", json.dumps(unsupported).encode()),
+        ("malformed/conversations.json", b"{not-json"),
+    ])
+    assert batch.conversations == ()
+    assert batch.file_count == 2
+    assert batch.conversation_item_count == 1
+    assert batch.accepted_count == batch.duplicate_count == 0
+    assert batch.abstained_count == 2
+    assert [outcome.reason_code for outcome in batch.outcomes] == [
+        "native_conversation_unsupported", "native_json_invalid"
+    ]
+    assert batch.outcome_count == batch.accepted_count + batch.duplicate_count + batch.abstained_count
 
 
 def _document(*, messages=None, source=None):

@@ -1,0 +1,286 @@
+"""Synthetic-testable adapter for native ChatGPT multi-file JSON exports."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+import math
+from typing import Iterable, Literal
+
+from .parser import ContractError, IngestedConversation, parse_document
+
+
+@dataclass(frozen=True)
+class NativeItemOutcome:
+    """One accepted, replayed, or abstained native conversation item."""
+
+    file_id: str
+    conversation_id: str | None
+    status: Literal["accepted", "duplicate", "abstained"]
+    reason_code: str | None
+    source_sha256_utf8: str
+    source_created_time_original: str | None = None
+    source_created_time_utc: str | None = None
+    source_updated_time_original: str | None = None
+    source_updated_time_utc: str | None = None
+
+
+@dataclass(frozen=True)
+class NativeExportBatch:
+    """Conversation results and reconciled outcomes for native JSON files."""
+
+    conversations: tuple[IngestedConversation, ...]
+    outcomes: tuple[NativeItemOutcome, ...]
+    file_count: int
+
+    @property
+    def accepted_count(self) -> int:
+        return sum(outcome.status == "accepted" for outcome in self.outcomes)
+
+    @property
+    def duplicate_count(self) -> int:
+        return sum(outcome.status == "duplicate" for outcome in self.outcomes)
+
+    @property
+    def abstained_count(self) -> int:
+        return sum(outcome.status == "abstained" for outcome in self.outcomes)
+
+    @property
+    def conversation_item_count(self) -> int:
+        return sum(outcome.conversation_id is not None for outcome in self.outcomes)
+
+    @property
+    def outcome_count(self) -> int:
+        return len(self.outcomes)
+
+
+@dataclass(frozen=True)
+class _PreparedNativeItem:
+    ordinal: int
+    outcome: NativeItemOutcome
+    identity: tuple[str, str]
+    fingerprint: str
+    conversation: IngestedConversation
+
+
+def _strict_native_json(payload: bytes) -> object:
+    def unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate JSON object key")
+            result[key] = value
+        return result
+
+    def reject_constant(_value: str) -> None:
+        raise ValueError("invalid JSON number")
+
+    return json.loads(payload.decode("utf-8"), object_pairs_hook=unique_pairs,
+                      parse_constant=reject_constant)
+
+
+def _native_timestamp(value: object) -> tuple[str | None, str | None]:
+    if value is None:
+        return None, None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ContractError("native timestamp is invalid")
+    try:
+        normalized = datetime.fromtimestamp(value, timezone.utc).isoformat().replace("+00:00", "Z")
+    except (OverflowError, OSError, ValueError) as exc:
+        raise ContractError("native timestamp is outside the supported UTC range") from exc
+    return str(value), normalized
+
+
+def _selected_native_messages(conversation: dict[str, object]) -> list[tuple[str, dict[str, object]]]:
+    mapping = conversation.get("mapping")
+    current_node = conversation.get("current_node")
+    if not isinstance(mapping, dict) or not isinstance(current_node, str) or not current_node:
+        raise ContractError("native conversation mapping or current node is missing")
+    node_id = current_node
+    reverse_path: list[tuple[str, dict[str, object]]] = []
+    seen: set[str] = set()
+    while node_id is not None:
+        if node_id in seen:
+            raise ContractError("native selected branch contains a parent cycle")
+        seen.add(node_id)
+        node = mapping.get(node_id)
+        if not isinstance(node, dict) or node.get("id") != node_id:
+            raise ContractError("native selected branch references an unknown node")
+        parent_id = node.get("parent")
+        if parent_id is not None:
+            parent = mapping.get(parent_id)
+            if (not isinstance(parent, dict) or not isinstance(parent.get("children"), list)
+                    or node_id not in parent["children"]):
+                raise ContractError("native selected branch parent-child links disagree")
+        message = node.get("message")
+        if message is not None:
+            if not isinstance(message, dict):
+                raise ContractError("native message node is ambiguous")
+            reverse_path.append((node_id, message))
+        node_id = parent_id
+    if not reverse_path:
+        raise ContractError("native selected branch has no messages")
+    reverse_path.reverse()
+    return reverse_path
+
+
+def _convert_native_conversation(
+    file_id: str,
+    file_hash: str,
+    item_index: int,
+    raw: object,
+    import_intent: str,
+) -> tuple[IngestedConversation, tuple[str, str], str, tuple[str | None, str | None, str | None, str | None]]:
+    if not isinstance(raw, dict):
+        raise ContractError("native conversation must be an object")
+    conversation_id = raw.get("id")
+    if not isinstance(conversation_id, str) or not conversation_id.strip():
+        raise ContractError("native conversation ID is missing")
+    created_original, created_utc = _native_timestamp(raw.get("create_time"))
+    updated_original, updated_utc = _native_timestamp(raw.get("update_time"))
+    revision = updated_original or "unknown"
+    source_locator = f"{file_id}#/{item_index}"
+    messages: list[dict[str, object]] = []
+    original_times: list[str | None] = []
+    for order, (node_id, native_message) in enumerate(_selected_native_messages(raw)):
+        message_id = native_message.get("id")
+        author = native_message.get("author")
+        content = native_message.get("content")
+        if not isinstance(message_id, str) or not message_id.strip() or not isinstance(author, dict):
+            raise ContractError("native message identity or author is invalid")
+        role = author.get("role")
+        if role not in {"user", "assistant", "system", "developer", "tool"}:
+            raise ContractError("native message author role is unsupported")
+        if not isinstance(content, dict) or content.get("content_type") != "text":
+            raise ContractError("native content type is unsupported")
+        native_parts = content.get("parts")
+        if not isinstance(native_parts, list) or not native_parts:
+            raise ContractError("native text parts are missing or ambiguous")
+        parts: list[dict[str, object]] = []
+        for part_index, text in enumerate(native_parts):
+            if not isinstance(text, str):
+                raise ContractError("native content part is unsupported")
+            parts.append({
+                "content_part_id": f"{message_id}:part:{part_index}",
+                "type": "text",
+                "text": text,
+                "native_node_id": node_id,
+                "native_part_index": part_index,
+                "native_content_type": content["content_type"],
+            })
+        original_time, normalized_time = _native_timestamp(native_message.get("create_time"))
+        original_times.append(original_time)
+        messages.append({
+            "source_message_id": message_id,
+            "order": order,
+            "role": role,
+            "locator": f"{file_id}#/{item_index}/mapping/{node_id}/message",
+            "source_time": normalized_time,
+            "source_time_zone": "UTC" if normalized_time is not None else None,
+            "content_parts": parts,
+        })
+
+    canonical_item = json.dumps(raw, ensure_ascii=False, sort_keys=True,
+                                separators=(",", ":"), allow_nan=False)
+    fingerprint = sha256(canonical_item.encode("utf-8")).hexdigest()
+    document = {
+        "contract_version": "m1",
+        "conversation_id": conversation_id,
+        "source": {
+            "source_id": f"chatgpt-native:{conversation_id}",
+            "revision": revision,
+            "kind": "person_provided",
+            "locator": source_locator,
+        },
+        "messages": messages,
+        "evidence_spans": [],
+    }
+    converted = parse_document(json.dumps(document, ensure_ascii=False,
+                                          separators=(",", ":")).encode("utf-8"),
+                               import_intent=import_intent)
+    preserved_messages = tuple(
+        replace(message, source_time_original=original_times[index])
+        for index, message in enumerate(converted.messages)
+    )
+    provenance = replace(converted.provenance, source_sha256_utf8=file_hash,
+                         source_locator=source_locator)
+    timestamps = (created_original, created_utc, updated_original, updated_utc)
+    return (replace(converted, provenance=provenance, messages=preserved_messages),
+            (conversation_id, revision), fingerprint, timestamps)
+
+
+def parse_native_exports(
+    exports: Iterable[tuple[str, bytes]], *, import_intent: str = "native-export"
+) -> NativeExportBatch:
+    """Parse native `conversations.json` exports without flattening branches or IDs.
+
+    Each input is a caller-provided stable file ID and the exact file bytes.
+    Unknown or ambiguous content becomes a bounded abstention outcome.
+    """
+    if not isinstance(import_intent, str) or not import_intent.strip():
+        raise ContractError("import_intent must be a non-empty string")
+
+    file_count = 0
+    outcomes: dict[int, NativeItemOutcome] = {}
+    prepared: list[_PreparedNativeItem] = []
+    ordinal = 0
+    for file_entry in exports:
+        file_count += 1
+        try:
+            file_id, payload = file_entry
+            if not isinstance(file_id, str) or not file_id.strip() or not isinstance(payload, bytes):
+                raise ValueError("invalid export file identity or bytes")
+        except (TypeError, ValueError):
+            outcomes[ordinal] = NativeItemOutcome("unknown-file", None, "abstained",
+                                                  "native_file_input_invalid", "")
+            ordinal += 1
+            continue
+        file_hash = sha256(payload).hexdigest()
+        try:
+            document = _strict_native_json(payload)
+        except (UnicodeDecodeError, ValueError, json.JSONDecodeError):
+            outcomes[ordinal] = NativeItemOutcome(file_id, None, "abstained",
+                                                  "native_json_invalid", file_hash)
+            ordinal += 1
+            continue
+        if not isinstance(document, list):
+            outcomes[ordinal] = NativeItemOutcome(file_id, None, "abstained",
+                                                  "native_export_not_array", file_hash)
+            ordinal += 1
+            continue
+        for item_index, raw in enumerate(document):
+            candidate_id = raw.get("id") if isinstance(raw, dict) and isinstance(raw.get("id"), str) else None
+            try:
+                conversation, identity, fingerprint, timestamps = _convert_native_conversation(
+                    file_id, file_hash, item_index, raw, import_intent)
+            except (ContractError, TypeError, ValueError, OverflowError):
+                outcomes[ordinal] = NativeItemOutcome(file_id, candidate_id, "abstained",
+                                                      "native_conversation_unsupported", file_hash)
+                ordinal += 1
+                continue
+            outcome = NativeItemOutcome(file_id, conversation.conversation_id, "accepted", None,
+                                        file_hash, *timestamps)
+            prepared.append(_PreparedNativeItem(ordinal, outcome, identity, fingerprint, conversation))
+            ordinal += 1
+
+    grouped: dict[tuple[str, str], list[_PreparedNativeItem]] = {}
+    for item in prepared:
+        grouped.setdefault(item.identity, []).append(item)
+
+    for group in grouped.values():
+        if len({item.fingerprint for item in group}) > 1:
+            for item in group:
+                outcomes[item.ordinal] = replace(item.outcome, status="abstained",
+                                                 reason_code="native_identity_conflict")
+            continue
+        outcomes[group[0].ordinal] = group[0].outcome
+        for replay in group[1:]:
+            outcomes[replay.ordinal] = replace(replay.outcome, status="duplicate",
+                                               reason_code="verified_native_identity_replay")
+
+    ordered_outcomes = tuple(outcomes[index] for index in range(ordinal))
+    accepted = tuple(item.conversation for item in prepared
+                     if outcomes[item.ordinal].status == "accepted")
+    return NativeExportBatch(accepted, ordered_outcomes, file_count)
