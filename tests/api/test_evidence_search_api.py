@@ -142,6 +142,7 @@ def _seed(repo: PostgresRepository, tenant: str, request_id: str) -> None:
         tenant, imported["import"]["import_id"], projection,
         map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION,
     )
+    repo.set_active_import_selection(tenant, [(request_id, 0)])
 
 
 def _seed_indexed_native_music(repo: PostgresRepository, tenant: str, request_id: str) -> dict[str, str]:
@@ -361,3 +362,88 @@ def test_loopback_auth_cross_tenant_stale_and_invalid_bounds_fail_closed(repo, a
     assert repo.delete_source(_TENANT_A, _SOURCE_ID, _SOURCE_REVISION)
     stale_status, stale_headers, _ = _request(api_server, path, api_server["token_a"])
     assert stale_status == 404 and stale_headers["cache-control"] == "no-store"
+
+
+def test_filtered_native_claim_abstains_without_cross_tenant_span_leak(repo, api_server):
+    request_a = f"api-filtered-native-a-{uuid4()}"
+    request_b = f"api-filtered-native-b-{uuid4()}"
+    source_a = _seed_indexed_native_music(repo, _TENANT_A, request_a)
+    source_b = _seed_indexed_native_music(repo, _TENANT_B, request_b)
+
+    matching_b, _, body_b = _request(
+        api_server,
+        _path(
+            request_b, source_id=source_b["source_id"], source_revision=source_b["source_revision"],
+            source_sha256=source_b["source_sha256"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+            start_utc="2026-01-01T00:00:00Z", end_utc="2026-01-02T00:00:00Z",
+        ),
+        api_server["token_b"],
+    )
+    assert matching_b == 200
+    assert [item["evidence_id"] for item in body_b["evidence"]] == [_NATIVE_EVIDENCE_ID]
+
+    filtered_a, filtered_headers, filtered_body = _request(
+        api_server,
+        _path(
+            request_a, source_id=source_a["source_id"], source_revision=source_a["source_revision"],
+            source_sha256=source_a["source_sha256"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+            start_utc="2026-01-02T00:00:00Z", end_utc="2026-01-03T00:00:00Z",
+        ),
+        api_server["token_a"],
+    )
+    assert filtered_a == 200 and filtered_headers["cache-control"] == "no-store"
+    assert filtered_body["decision"] == "abstain" and filtered_body["reason"] == "insufficient"
+    assert filtered_body["evidence"] == []
+
+    foreign_request, foreign_headers, _ = _request(
+        api_server,
+        _path(
+            request_b, source_id=source_b["source_id"], source_revision=source_b["source_revision"],
+            source_sha256=source_b["source_sha256"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+        ),
+        api_server["token_a"],
+    )
+    assert foreign_request == 404 and foreign_headers["cache-control"] == "no-store"
+
+
+def test_unselected_music_alias_cannot_support_claim_or_read_other_tenant(repo, api_server):
+    unselected_request = f"api-unselected-{uuid4()}"
+    selected_request = f"api-current-{uuid4()}"
+    foreign_request = f"api-foreign-{uuid4()}"
+    _seed(repo, _TENANT_A, unselected_request)
+    _seed(repo, _TENANT_A, selected_request)
+    _seed(repo, _TENANT_B, foreign_request)
+    repo.set_active_import_selection(_TENANT_A, [(selected_request, 0)])
+    repo.set_active_import_selection(_TENANT_B, [(foreign_request, 0)])
+
+    unselected, unselected_headers, _ = _request(
+        api_server, _path(unselected_request), api_server["token_a"]
+    )
+    foreign_owned, _, foreign_body = _request(
+        api_server, _path(foreign_request), api_server["token_b"]
+    )
+    cross_tenant, cross_tenant_headers, _ = _request(
+        api_server, _path(foreign_request), api_server["token_a"]
+    )
+
+    assert unselected == 404 and unselected_headers["cache-control"] == "no-store"
+    assert foreign_owned == 200 and foreign_body["decision"] == "supported"
+    assert cross_tenant == 404 and cross_tenant_headers["cache-control"] == "no-store"
+
+
+def test_loopback_ambiguous_candidate_abstains_with_reason(repo, api_server):
+    request_id = f"api-ambiguous-{uuid4()}"
+    _seed(repo, _TENANT_A, request_id)
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": _TENANT_A})
+        connection.execute(text(
+            "DELETE FROM eidos_pdm_memberships WHERE tenant_id=:tenant AND slot_id='pdm:slot:fixture:preferences:music' "
+            "AND observation_row_id IN (SELECT observation_row_id FROM eidos_pdm_import_observation_refs "
+            "WHERE tenant_id=:tenant AND import_id IN (SELECT import_id FROM eidos_import_request_items "
+            "WHERE tenant_id=:tenant AND request_id=:request))"
+        ), {"tenant": _TENANT_A, "request": request_id})
+
+    status, headers, body = _request(api_server, _path(request_id), api_server["token_a"])
+    assert status == 200 and headers["cache-control"] == "no-store"
+    assert body["decision"] == "abstain" and body["reason"] == "ambiguous"
+    assert body["evidence"] == [] and body["unknown_time_evidence"] == []

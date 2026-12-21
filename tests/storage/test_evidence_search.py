@@ -78,6 +78,7 @@ def _seed(repo: PostgresRepository) -> tuple[str, str]:
         tenant, stored["import"]["import_id"], projection,
         map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION,
     )
+    repo.set_active_import_selection(tenant, [(request_id, 0)])
     return tenant, request_id
 
 
@@ -93,6 +94,7 @@ def test_unbounded_search_returns_exact_direct_user_matches_unknown_time_and_rep
     replay_request = f"evidence-replay-{uuid4()}"
     repo.prepare_request(tenant, replay_request, [payload])
     assert repo.process_request(tenant, replay_request, [payload]).status == "completed"
+    repo.set_active_import_selection(tenant, [(request_id, 0), (replay_request, 0)])
     result = _search(repo, tenant, request_id)
     replay = _search(repo, tenant, replay_request)
 
