@@ -92,13 +92,22 @@ def _seed(repo: PostgresRepository, tenant: str, request_id: str, payloads: list
     return repo.process_request(tenant, request_id, payloads)
 
 
-def _snapshot_for_imports(repo: PostgresRepository, tenant: str, request_payloads: list[tuple[str, bytes]]):
+def _snapshot_for_imports(
+    repo: PostgresRepository,
+    tenant: str,
+    request_payloads: list[tuple[str, bytes] | tuple[str, int, bytes]],
+):
     observations = []
     memberships = []
     unassigned = []
-    for request_id, payload in request_payloads:
+    for entry in request_payloads:
+        if len(entry) == 2:
+            request_id, payload = entry
+            item_order = 0
+        else:
+            request_id, item_order, payload = entry
         conversation = parse_document(payload)
-        imported = repo.get_request_import(tenant, request_id, 0)
+        imported = repo.get_request_import(tenant, request_id, item_order)
         assert imported is not None
         import_id = imported["import"]["import_id"]
         messages = {message.source_message_id: message for message in conversation.messages}
@@ -168,6 +177,120 @@ def test_set_get_replay_generation_and_snapshot_fence(repo):
     assert repo.get_moonphase_snapshot(tenant, stored.stored_snapshot_id, a, 0) is None
     regenerated = repo.persist_moonphase_snapshot(tenant, snapshot, [(a, 0), (b, 0)])
     assert regenerated.stored_snapshot_id != stored.stored_snapshot_id
+
+
+def test_same_text_distinct_items_in_one_request_can_be_deleted_independently(repo):
+    """One multi-item request can delete A without revoking same-text B."""
+    tenant = _tenant()
+    request_id = f"e68-multi-{uuid4()}"
+    source_a, source_b = "synthetic:canonical-conversation", f"synthetic:e68-b-{uuid4()}"
+    intent = "e68-synthetic-same-intent"
+
+    def payload(source_id: str, conversation_id: str) -> bytes:
+        data = json.loads(_payload(source_id))
+        data["conversation_id"] = conversation_id
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+    payload_a = _payload()
+    payload_b = payload(source_b, f"conversation-b-{uuid4()}")
+    conversation_a, conversation_b = parse_document(payload_a), parse_document(payload_b)
+    assert conversation_a.provenance.source_id != conversation_b.provenance.source_id
+    assert conversation_a.conversation_id != conversation_b.conversation_id
+    assert [message.content_parts for message in conversation_a.messages] == [
+        message.content_parts for message in conversation_b.messages
+    ]
+
+    def accessible() -> list[str]:
+        selection = repo.get_active_import_selection(tenant)
+        if selection is None:
+            return []
+        source_ids = []
+        for request_id, item_order, _import_id in selection.aliases:
+            item = repo.get_request_import(tenant, request_id, item_order)
+            if item is not None:
+                source_ids.append(item["import"]["source_id"])
+        return source_ids
+
+    payloads = [payload_a, payload_b]
+    intents = [intent, intent]
+    repo.prepare_request(tenant, request_id, payloads, import_intents=intents)
+    assert repo.process_request(tenant, request_id, payloads, import_intents=intents).status == "completed"
+    selection_a = repo.set_active_import_selection(tenant, [(request_id, 0)])
+    assert selection_a.generation == 1
+    assert accessible() == [source_a]  # 1 accessible source
+
+    selection_ab = repo.set_active_import_selection(tenant, [(request_id, 0), (request_id, 1)])
+    assert selection_ab.generation == 2
+    assert accessible() == [source_a, source_b]  # 2 accessible sources
+
+    repo.prepare_request(tenant, request_id, payloads, import_intents=intents)
+    retry = repo.process_request(tenant, request_id, payloads, import_intents=intents)
+    assert retry.status == "completed" and retry.replayed
+    replayed_selection = repo.set_active_import_selection(tenant, [(request_id, 0), (request_id, 1)])
+    assert replayed_selection.generation == 2 and replayed_selection.replayed
+    assert accessible() == [source_a, source_b]  # same-intent retry remains at 2
+
+    snapshot = _snapshot_for_imports(
+        repo, tenant, [(request_id, 0, payload_a), (request_id, 1, payload_b)]
+    )
+    stored = repo.persist_moonphase_snapshot(tenant, snapshot, [(request_id, 0), (request_id, 1)])
+    slot_id = "pdm:slot:fixture:preferences:music"
+    assert repo.get_moonphase_snapshot(tenant, stored.stored_snapshot_id, request_id, 0) == snapshot
+    assert repo.get_snapshot_cell_evidence(
+        tenant, stored.stored_snapshot_id, request_id, 0, slot_id
+    ) is not None
+    assert repo.get_snapshot_cell_lineage(
+        tenant, stored.stored_snapshot_id, request_id, 0, slot_id, "E1"
+    ) is not None
+    assert repo.get_request_evidence(tenant, request_id, 0)
+    assert repo.get_request_evidence(tenant, request_id, 1)
+    import_a = repo.get_request_import(tenant, request_id, 0)["import"]["import_id"]
+    import_b = repo.get_request_import(tenant, request_id, 1)["import"]["import_id"]
+    projection_a = repo.get_pdm_projection(tenant, import_a)
+    projection_b = repo.get_pdm_projection(tenant, import_b)
+    assert projection_a is not None and projection_b is not None
+    pending_events = repo.pending_import_events(tenant)
+    assert len(pending_events) == 1
+    assert {result["item_order"] for result in pending_events[0]["result_ids"]} == {0, 1}
+    search_a = repo.search_music_preference_evidence(
+        tenant, request_id, 0,
+        source_id=source_a,
+        source_revision=conversation_a.provenance.source_revision,
+        source_sha256=conversation_a.provenance.source_sha256_utf8,
+    )
+    assert search_a is not None
+
+    assert repo.delete_request_item(tenant, request_id, 9) is False
+    assert repo.delete_request_item(_tenant(), request_id, 0) is False
+    assert repo.get_active_import_selection(tenant).generation == 2
+    assert repo.delete_request_item(tenant, request_id, 0)
+    assert repo.delete_request_item(tenant, request_id, 0) is False
+    pending_events = repo.pending_import_events(tenant)
+    assert len(pending_events) == 1
+    assert [result["item_order"] for result in pending_events[0]["result_ids"]] == [1]
+    remaining = repo.get_active_import_selection(tenant)
+    assert remaining is not None and remaining.generation == 3
+    assert [(rid, order) for rid, order, _ in remaining.aliases] == [(request_id, 1)]
+    assert accessible() == [source_b]  # 1 accessible source; B survives
+    assert repo.get_request_import(tenant, request_id, 0) is None
+    assert repo.get_request_import(tenant, request_id, 1) is not None
+    assert repo.get_pdm_projection(tenant, import_a) is None
+    assert repo.get_pdm_projection(tenant, import_b) == projection_b
+    assert repo.get_request_evidence(tenant, request_id, 0) is None
+    assert repo.get_request_evidence(tenant, request_id, 1)
+    assert repo.get_moonphase_snapshot(tenant, stored.stored_snapshot_id, request_id, 0) is None
+    assert repo.get_snapshot_cell_evidence(
+        tenant, stored.stored_snapshot_id, request_id, 0, slot_id
+    ) is None
+    assert repo.get_snapshot_cell_lineage(
+        tenant, stored.stored_snapshot_id, request_id, 0, slot_id, "E1"
+    ) is None
+    assert repo.search_music_preference_evidence(
+        tenant, request_id, 0,
+        source_id=source_a,
+        source_revision=conversation_a.provenance.source_revision,
+        source_sha256=conversation_a.provenance.source_sha256_utf8,
+    ) is None
 
 
 def test_m1_user_evidence_selection_does_not_require_pdm_projection(repo, engine):

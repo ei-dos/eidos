@@ -335,7 +335,7 @@ class PostgresRepository:
     @staticmethod
     def _remove_active_selection_refs(
         connection: Any, tenant_id: str, *, request_id: str | None = None,
-        request_ids: Sequence[str] | None = None,
+        request_ids: Sequence[str] | None = None, item_order: int | None = None,
     ) -> bool:
         selection = connection.execute(text(
             "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR UPDATE"
@@ -347,6 +347,11 @@ class PostgresRepository:
                 "SELECT request_id,item_order FROM eidos_active_import_selection_refs "
                 "WHERE tenant_id=:tenant AND request_id=ANY(:requests) ORDER BY request_id,item_order FOR UPDATE"
             ), {"tenant": tenant_id, "requests": list(request_ids)}).mappings().all()
+        elif item_order is not None:
+            rows = connection.execute(text(
+                "SELECT request_id,item_order FROM eidos_active_import_selection_refs "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().all()
         else:
             rows = connection.execute(text(
                 "SELECT request_id,item_order FROM eidos_active_import_selection_refs "
@@ -358,6 +363,11 @@ class PostgresRepository:
             connection.execute(text(
                 "DELETE FROM eidos_active_import_selection_refs WHERE tenant_id=:tenant AND request_id=ANY(:requests)"
             ), {"tenant": tenant_id, "requests": list(request_ids)})
+        elif item_order is not None:
+            connection.execute(text(
+                "DELETE FROM eidos_active_import_selection_refs "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order})
         else:
             connection.execute(text(
                 "DELETE FROM eidos_active_import_selection_refs WHERE tenant_id=:tenant AND request_id=:request"
@@ -804,6 +814,97 @@ class PostgresRepository:
             connection.execute(text(
                 "UPDATE eidos_import_outbox SET state='revoked' WHERE tenant_id=:tenant AND request_id=:request AND state='pending'"
             ), {"tenant": tenant_id, "request": request_id})
+            return True
+
+    def delete_request_item(self, tenant_id: str, request_id: str, item_order: int) -> bool:
+        """Delete one completed request item while preserving its sibling items.
+
+        The tenant and request boundary are checked in every query. A missing,
+        foreign, already deleted, or non-completed item returns ``False``.
+        Removing an active alias advances the tenant selection generation so
+        snapshots made against the previous selection cannot be read.
+        """
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
+            raise ValueError("item_order must be a non-negative integer")
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            initial = connection.execute(text(
+                "SELECT source_id,source_revision,import_id,quarantine_record_id "
+                "FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().one_or_none()
+            if initial is None:
+                return False
+            if initial["source_id"] and initial["source_revision"]:
+                _lock_identities(connection, [(tenant_id, initial["source_id"], initial["source_revision"])])
+            request = connection.execute(text(
+                "SELECT status FROM eidos_import_requests "
+                "WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
+            if request is None or request["status"] not in {"completed", "completed_with_errors", "quarantined"}:
+                return False
+            self._lock_import_and_quarantine_rows(connection, tenant_id, [initial])
+            item = connection.execute(text(
+                "SELECT source_id,source_revision,import_id,quarantine_record_id "
+                "FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().one_or_none()
+            if item is None:
+                return False
+            if any(item[key] != initial[key] for key in (
+                "source_id", "source_revision", "import_id", "quarantine_record_id"
+            )):
+                raise RuntimeError("request item changed while deletion was acquiring locks; retry deletion")
+
+            self._remove_active_selection_refs(
+                connection, tenant_id, request_id=request_id, item_order=item_order,
+            )
+            outbox = connection.execute(text(
+                "SELECT state,result_ids FROM eidos_import_outbox "
+                "WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
+            if outbox is not None and outbox["state"] == "pending":
+                retained_results = [
+                    result for result in outbox["result_ids"]
+                    if result.get("item_order") != item_order
+                ]
+                if len(retained_results) != len(outbox["result_ids"]):
+                    connection.execute(text(
+                        "UPDATE eidos_import_outbox SET result_ids=:result_ids "
+                        "WHERE tenant_id=:tenant AND request_id=:request AND state='pending'"
+                    ).bindparams(bindparam("result_ids", type_=JSON)), {
+                        "tenant": tenant_id, "request": request_id, "result_ids": retained_results,
+                    })
+            connection.execute(text(
+                "DELETE FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order})
+
+            if item["import_id"]:
+                live_import = connection.execute(text(
+                    "SELECT 1 FROM eidos_import_request_items i "
+                    "JOIN eidos_import_requests r USING(tenant_id,request_id) "
+                    "WHERE i.tenant_id=:tenant AND i.import_id=:id "
+                    "AND r.status IN ('received','completed','completed_with_errors','quarantined') LIMIT 1"
+                ), {"tenant": tenant_id, "id": item["import_id"]}).first()
+                if not live_import:
+                    self._delete_import_and_purge_pdm(connection, tenant_id, item["import_id"])
+            if item["quarantine_record_id"]:
+                live_quarantine = connection.execute(text(
+                    "SELECT 1 FROM eidos_import_request_items i "
+                    "JOIN eidos_import_requests r USING(tenant_id,request_id) "
+                    "WHERE i.tenant_id=:tenant AND i.quarantine_record_id=:id "
+                    "AND r.status IN ('received','completed','completed_with_errors','quarantined') LIMIT 1"
+                ), {"tenant": tenant_id, "id": item["quarantine_record_id"]}).first()
+                if not live_quarantine:
+                    connection.execute(text(
+                        "DELETE FROM eidos_parser_quarantine_records "
+                        "WHERE tenant_id=:tenant AND quarantine_record_id=:id"
+                    ), {"tenant": tenant_id, "id": item["quarantine_record_id"]})
+            self._clear_empty_fence(
+                connection, tenant_id, item["source_id"], item["source_revision"],
+            )
             return True
 
     def delete_source(self, tenant_id: str, source_id: str, source_revision: str) -> bool:
