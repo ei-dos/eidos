@@ -230,7 +230,32 @@ def create_app() -> FastAPI:
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> Response:
-        if not repository.delete_request_item(principal.tenant_id, request_id, item_order):
+        tenant_id = principal.tenant_id
+        request = repository.get_request(tenant_id, request_id)
+        item = next((row for row in request["items"] if row["item_order"] == item_order), None) if request else None
+        if item is None:
+            raise HTTPException(404, "request item not found")
+        source_id = item.get("source_id")
+        source_revision = item.get("source_revision")
+        is_accepted_native = (
+            isinstance(source_id, str)
+            and source_id.startswith("chatgpt-native:")
+            and item.get("item_status") == "accepted"
+            and item.get("import_id") is not None
+        )
+        if is_accepted_native:
+            stored = repository.get_request_import(tenant_id, request_id, item_order)
+            imported = stored.get("import") if stored is not None else None
+            if (not isinstance(imported, dict)
+                    or imported.get("source_id") != source_id
+                    or imported.get("source_revision") != source_revision
+                    or imported.get("identity_sha256") != item.get("identity_sha256")
+                    or not imported.get("conversation_id")):
+                raise HTTPException(404, "request item not found")
+            deleted = repository.delete_source(tenant_id, source_id, source_revision)
+        else:
+            deleted = repository.delete_request_item(tenant_id, request_id, item_order)
+        if not deleted:
             raise HTTPException(404, "request item not found")
         return Response(status_code=204)
 

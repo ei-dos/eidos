@@ -18,6 +18,7 @@ import uvicorn
 from sqlalchemy import create_engine, text
 
 from eidos.storage import PostgresRepository
+from eidos.ingestion import parse_native_exports
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -112,6 +113,81 @@ def _get(server, request_id: str, item_order: int, token: str | None):
     except HTTPError as error:
         response = error
     return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
+
+
+def _delete_item(server, request_id: str, item_order: int, token: str | None):
+    request = Request(
+        f"{server['base_url']}/v1/requests/{request_id}/items/{item_order}", method="DELETE"
+    )
+    if token is not None:
+        request.add_header("Authorization", f"Bearer {token}")
+    try:
+        response = urlopen(request, timeout=5)
+    except HTTPError as error:
+        response = error
+    return response.status, {key.lower(): value for key, value in response.headers.items()}
+
+
+def test_native_delete_revokes_overlapping_conversation_aliases_and_fences_replay(
+    api_server, repo: PostgresRepository,
+) -> None:
+    fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
+    conversation_a = json.loads((fixture_root / "export-a/conversations.json").read_bytes())[0]
+    conversation_b = json.loads((fixture_root / "export-b/conversations.json").read_bytes())[0]
+    conversation_c = json.loads(json.dumps(conversation_b))
+    conversation_c["id"] = f"conv-synthetic-c-{uuid4()}"
+    export_one = json.dumps([conversation_a, conversation_b], ensure_ascii=False,
+                            separators=(",", ":")).encode("utf-8")
+    export_two = json.dumps([conversation_a, conversation_c], ensure_ascii=False,
+                            separators=(",", ":")).encode("utf-8")
+    namespace = f"synthetic-e68-api-{uuid4()}"
+    intent = "e68-api-native-delete"
+    batch_one = parse_native_exports(
+        [("portfolio-one/conversations.json", export_one)],
+        export_namespace=namespace, import_intent=intent,
+    )
+    batch_two = parse_native_exports(
+        [("portfolio-two/conversations.json", export_two)],
+        export_namespace=namespace, import_intent=intent,
+    )
+    a_source = batch_one.conversations[0].provenance.source_id
+    assert a_source == batch_two.conversations[0].provenance.source_id
+    assert batch_one.conversations[0].provenance.source_sha256_utf8 != batch_two.conversations[0].provenance.source_sha256_utf8
+    assert [(item.source_message_id, item.content_parts, item.role, item.source_time_utc)
+            for item in batch_one.conversations[0].messages] == [
+        (item.source_message_id, item.content_parts, item.role, item.source_time_utc)
+        for item in batch_two.conversations[0].messages
+    ]
+
+    request_one, request_two = f"e68-overlap-one-{uuid4()}", f"e68-overlap-two-{uuid4()}"
+    repo.prepare_native_request(TENANT_A, request_one, batch_one.conversations)
+    repo.prepare_native_request(TENANT_A, request_two, batch_two.conversations)
+    assert repo.process_native_request(TENANT_A, request_one, batch_one.conversations).status == "completed"
+    assert repo.process_native_request(TENANT_A, request_two, batch_two.conversations).status == "completed"
+
+    assert _get(api_server, request_one, 0, api_server["token_a"])[0] == 200
+    assert _get(api_server, request_two, 0, api_server["token_a"])[0] == 200
+    foreign, headers = _delete_item(api_server, request_one, 0, api_server["token_b"])
+    assert foreign == 404 and headers["cache-control"] == "no-store"
+    assert _get(api_server, request_one, 0, api_server["token_a"])[0] == 200
+
+    deleted, headers = _delete_item(api_server, request_one, 0, api_server["token_a"])
+    assert deleted == 204 and headers["cache-control"] == "no-store"
+    assert _get(api_server, request_one, 0, api_server["token_a"])[0] == 404
+    assert _get(api_server, request_two, 0, api_server["token_a"])[0] == 404
+    assert _get(api_server, request_one, 1, api_server["token_a"])[0] == 200
+    assert _get(api_server, request_two, 1, api_server["token_a"])[0] == 200
+
+    replay_one = repo.process_native_request(TENANT_A, request_one, batch_one.conversations)
+    replay_two = repo.process_native_request(TENANT_A, request_two, batch_two.conversations)
+    assert replay_one.replayed and replay_two.replayed
+    events = {event["request_id"]: event for event in repo.pending_import_events(TENANT_A)}
+    assert {item["item_order"] for item in events[request_one]["result_ids"]} == {1}
+    assert {item["item_order"] for item in events[request_two]["result_ids"]} == {1}
+    assert repo.get_request_import(TENANT_A, request_one, 0) is None
+    assert repo.get_request_import(TENANT_A, request_two, 0) is None
+    assert repo.get_request_import(TENANT_A, request_one, 1) is not None
+    assert repo.get_request_import(TENANT_A, request_two, 1) is not None
 
 
 def test_real_loopback_status_auth_selection_deletion_and_privacy(api_server, repo: PostgresRepository, engine) -> None:
