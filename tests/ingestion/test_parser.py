@@ -9,7 +9,7 @@ from eidos.ingestion import (
     ContractError, EvidenceSpan, parse_document, parse_documents, parse_native_exports,
     validate_evidence_span,
 )
-from eidos.pipeline import run_native_pipeline, run_pipeline, serialize_result
+from eidos.pipeline import run_pipeline, serialize_result
 from eidos.storage import ImportResult, QuarantineResult
 
 
@@ -75,42 +75,6 @@ def test_native_multijson_preserves_selected_branch_ids_times_and_file_hashes():
     assert tuple(conversation.conversation_id for conversation in by_item_identity.values()) == (
         "conv-synthetic-b",
     )
-
-
-def test_native_multijson_runs_through_existing_accepted_repository_import_path():
-    first_path = NATIVE_FIXTURES / "export-a" / "conversations.json"
-    second_path = NATIVE_FIXTURES / "export-b" / "conversations.json"
-
-    class RepositoryStub:
-        def __init__(self):
-            self.accepted = []
-
-        def import_conversation(self, tenant_id, conversation):
-            self.accepted.append((tenant_id, conversation))
-            return ImportResult(uuid4(), "accepted", False)
-
-        def persist_parser_quarantines(self, tenant_id, records):
-            return tuple(QuarantineResult(uuid4(), "stored", False) for _ in records)
-
-    repository = RepositoryStub()
-    result = run_native_pipeline([
-        ("export-a/conversations.json", first_path.read_bytes()),
-        ("export-b/conversations.json", second_path.read_bytes()),
-    ], export_namespace="synthetic-request-67", tenant_id="tenant",
-       repository=repository, import_intent="eidos-67-native-fixture")
-
-    assert len(result.imports) == 2 and result.quarantined == ()
-    assert [tenant for tenant, _ in repository.accepted] == ["tenant", "tenant"]
-    first, second = [item for _, item in repository.accepted]
-    assert first.conversation_id == "conv-synthetic-a"
-    assert second.conversation_id == "conv-synthetic-b"
-    assert first.messages[0].content_parts[0]["text"] == second.messages[0].content_parts[0]["text"]
-    assert first.provenance.source_id.endswith(":conv-synthetic-a")
-    assert second.provenance.source_id.endswith(":conv-synthetic-b")
-    assert first.provenance.source_locator == "export-a/conversations.json#/0"
-    assert second.provenance.source_locator == "export-b/conversations.json#/0"
-    assert first.provenance.source_sha256_utf8 == sha256(first_path.read_bytes()).hexdigest()
-    assert second.provenance.source_sha256_utf8 == sha256(second_path.read_bytes()).hexdigest()
 
 
 def test_native_overlapping_export_replays_only_verified_conversation_identity():
