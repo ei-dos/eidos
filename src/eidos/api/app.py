@@ -369,6 +369,7 @@ def create_app() -> FastAPI:
         source_revision: str = Query(min_length=1, max_length=128),
         source_sha256: str = Query(pattern=r"^[0-9a-f]{64}$"),
         embedding_version: str | None = Query(default=None, min_length=1, max_length=128),
+        result_id: str | None = Query(default=None, pattern=r"^esr_[0-9a-f]{64}$"),
         start_utc: datetime | None = Query(default=None),
         end_utc: datetime | None = Query(default=None),
         principal: Principal = Depends(current_principal),
@@ -396,12 +397,14 @@ def create_app() -> FastAPI:
             source_sha256=source_sha256,
             slot_id=MUSIC_PREFERENCE_SLOT,
             embedding_version=embedding_version,
+            expected_result_id=result_id,
             start_utc=start_utc,
             end_utc=end_utc,
         )
         if result is None:
             raise HTTPException(404, "evidence search source not found")
         return EvidenceSearchResponse(
+            result_id=result.result_id,
             decision=result.decision,
             claim=result.claim,
             evidence=tuple(EvidenceSearchSpanResponse(**span) for span in result.evidence),

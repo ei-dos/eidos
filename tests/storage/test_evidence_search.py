@@ -116,7 +116,9 @@ def test_unbounded_search_returns_exact_direct_user_matches_unknown_time_and_rep
     )
     assert replay == result
     assert repo.delete_request(tenant, request_id)
-    assert _search(repo, tenant, replay_request) == result
+    remaining = _search(repo, tenant, replay_request)
+    assert remaining is not None and remaining.evidence == result.evidence
+    assert remaining.result_id != result.result_id
 
 
 def test_utc_half_open_filter_excludes_unknown_as_match_but_retains_it_separately(repo):

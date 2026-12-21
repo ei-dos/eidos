@@ -197,6 +197,7 @@ def test_loopback_native_indexed_music_lookup_returns_exact_e77_evidence(repo, a
     assert status == 200 and headers["cache-control"] == "no-store"
     assert [item["evidence_id"] for item in body["evidence"]] == [_NATIVE_EVIDENCE_ID]
     assert body["unknown_time_evidence"] == []
+    result_id = body["result_id"]
     assert not ({"rights_manifest", "rights_manifest_bytes", "embedding"} & set(body))
 
     missing, missing_headers, _ = _request(api_server, path)
@@ -229,7 +230,15 @@ def test_loopback_native_indexed_music_lookup_returns_exact_e77_evidence(repo, a
     assert repo.withdraw_native_span_rights(
         _TENANT_A, source["source_sha256"], rights_manifest_bytes=_NATIVE_RIGHTS_PATH.read_bytes(),
     )
-    withdrawn, withdrawn_headers, _ = _request(api_server, path, api_server["token_a"])
+    withdrawn, withdrawn_headers, _ = _request(
+        api_server,
+        _path(
+            request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+            source_sha256=source["source_sha256"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+            result_id=result_id,
+        ),
+        api_server["token_a"],
+    )
     assert withdrawn == 404 and withdrawn_headers["cache-control"] == "no-store"
     assert repo.delete_source(_TENANT_A, source["source_id"], source["source_revision"])
     deleted, deleted_headers, _ = _request(api_server, path, api_server["token_a"])
@@ -246,6 +255,7 @@ def test_loopback_native_music_api_delete_revokes_live_source(repo, api_server):
     before, before_headers, body = _request(api_server, path, api_server["token_a"])
     assert before == 200 and before_headers["cache-control"] == "no-store"
     assert [item["evidence_id"] for item in body["evidence"]] == [_NATIVE_EVIDENCE_ID]
+    result_id = body["result_id"]
 
     delete_request = Request(
         f"{api_server['base_url']}/v1/requests/{request_id}/items/0", method="DELETE"
@@ -267,7 +277,15 @@ def test_loopback_native_music_api_delete_revokes_live_source(repo, api_server):
             "rights": _NATIVE_RIGHTS_SHA256}).scalar_one()
     assert rights_state == "active"
 
-    after, after_headers, _ = _request(api_server, path, api_server["token_a"])
+    after, after_headers, _ = _request(
+        api_server,
+        _path(
+            request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+            source_sha256=source["source_sha256"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+            result_id=result_id,
+        ),
+        api_server["token_a"],
+    )
     assert after == 404 and after_headers["cache-control"] == "no-store"
 
 
@@ -307,6 +325,7 @@ def test_loopback_search_preserves_e26_parity_replay_and_unknown_time(repo, api_
     assert status == replay_status == 200
     assert headers["cache-control"] == "no-store"
     assert body == EvidenceSearchResponse(
+        result_id=expected.result_id,
         decision=expected.decision,
         claim=expected.claim,
         evidence=tuple(expected.evidence),
@@ -447,3 +466,64 @@ def test_loopback_ambiguous_candidate_abstains_with_reason(repo, api_server):
     assert status == 200 and headers["cache-control"] == "no-store"
     assert body["decision"] == "abstain" and body["reason"] == "ambiguous"
     assert body["evidence"] == [] and body["unknown_time_evidence"] == []
+
+
+def test_native_search_result_id_replay_and_invalidation(repo, api_server):
+    request_id = f"api-native-result-id-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    base = _path(
+        request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+        source_sha256=source["source_sha256"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+    )
+    first_status, _, first_body = _request(api_server, base, api_server["token_a"])
+    replay_status, _, replay_body = _request(api_server, base, api_server["token_a"])
+    assert first_status == replay_status == 200
+    result_id = first_body["result_id"]
+    assert result_id and replay_body["result_id"] == result_id
+    assert replay_body["evidence"] == first_body["evidence"]
+    assert [item["evidence_id"] for item in first_body["evidence"]] == [_NATIVE_EVIDENCE_ID]
+
+    repo.set_active_import_selection(_TENANT_A, [])
+    deselected_status, _, _ = _request(
+        api_server, _path(
+            request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+            source_sha256=source["source_sha256"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+            result_id=result_id,
+        ), api_server["token_a"],
+    )
+    assert deselected_status == 404
+
+    repo.set_active_import_selection(_TENANT_A, [(request_id, 0)])
+    repo.index_evidence_span(
+        _TENANT_A, request_id, 0, _NATIVE_EVIDENCE_ID, embedding_version="synthetic-sha-v2",
+        vector=[-0.5, 0.25, 0.125, 0.0], rights_manifest_bytes=_NATIVE_RIGHTS_PATH.read_bytes(),
+    )
+    changed_path = _path(
+        request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+        source_sha256=source["source_sha256"], embedding_version="synthetic-sha-v2",
+    )
+    changed_status, _, changed_body = _request(api_server, changed_path, api_server["token_a"])
+    assert changed_status == 200
+    assert changed_body["result_id"] != result_id
+    assert changed_body["evidence"] == first_body["evidence"]
+
+    stale_id_status, _, _ = _request(
+        api_server,
+        _path(
+            request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+            source_sha256=source["source_sha256"], embedding_version="synthetic-sha-v2", result_id=result_id,
+        ),
+        api_server["token_a"],
+    )
+    assert stale_id_status == 404
+    assert repo.withdraw_native_span_rights(
+        _TENANT_A, source["source_sha256"], rights_manifest_bytes=_NATIVE_RIGHTS_PATH.read_bytes(),
+    )
+    withdrawn_status, _, _ = _request(
+        api_server, _path(
+            request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+            source_sha256=source["source_sha256"], embedding_version="synthetic-sha-v2",
+            result_id=changed_body["result_id"],
+        ), api_server["token_a"],
+    )
+    assert withdrawn_status == 404

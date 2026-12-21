@@ -188,6 +188,65 @@ class EvidenceSearchResult:
     evidence: tuple[dict[str, Any], ...]
     unknown_time_evidence: tuple[dict[str, Any], ...]
     reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None
+    result_id: str
+
+
+def _identified_evidence_search_result(
+    *,
+    tenant_id: str,
+    source_id: str,
+    source_revision: str,
+    source_sha256: str,
+    import_id: UUID,
+    selection_generation: int,
+    embedding_version: str | None,
+    rights_sha: str | None,
+    slot_id: str,
+    start_utc: datetime | None,
+    end_utc: datetime | None,
+    decision: Literal["supported", "abstain"],
+    claim: str | None,
+    evidence: tuple[dict[str, Any], ...],
+    unknown_time_evidence: tuple[dict[str, Any], ...],
+    reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None,
+    expected_result_id: str | None,
+) -> EvidenceSearchResult | None:
+    normalized = {
+        "contract": "eidos-evidence-search-v1",
+        "tenant_id": tenant_id,
+        "query": "music-preference",
+        "filters": {
+            "slot_id": slot_id,
+            "start_utc": start_utc.isoformat() if start_utc is not None else None,
+            "end_utc": end_utc.isoformat() if end_utc is not None else None,
+        },
+        "source": {
+            "source_id": source_id,
+            "source_revision": source_revision,
+            "source_sha256": source_sha256,
+            "import_id": str(import_id),
+        },
+        "selection_generation": selection_generation,
+        "index": {"embedding_version": embedding_version, "rights_manifest_sha256": rights_sha},
+        "policy": {
+            "map_version": MAP_VERSION,
+            "crosswalk_version": CROSSWALK_VERSION,
+            "observation_version": OBSERVATION_RULE_VERSION,
+            "catalog_version": CATALOG_VERSION,
+            "resolver_version": RESOLVER_VERSION,
+        },
+        "evidence": [
+            {"evidence_id": row["evidence_id"], "text_sha256": row["text_sha256"]}
+            for row in (*evidence, *unknown_time_evidence)
+        ],
+        "decision": decision,
+        "reason": reason,
+    }
+    digest = sha256(json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    result_id = f"esr_{digest}"
+    if expected_result_id is not None and expected_result_id != result_id:
+        return None
+    return EvidenceSearchResult(decision, claim, evidence, unknown_time_evidence, reason, result_id)
 
 
 _SNAPSHOT_PROJECTION_GEOMETRY = {
@@ -1681,6 +1740,7 @@ class PostgresRepository:
         source_sha256: str,
         slot_id: str = MUSIC_PREFERENCE_SLOT,
         embedding_version: str | None = None,
+        expected_result_id: str | None = None,
         start_utc: datetime | None = None,
         end_utc: datetime | None = None,
     ) -> EvidenceSearchResult | None:
@@ -1709,7 +1769,8 @@ class PostgresRepository:
                 tenant_id, request_id, item_order, source_id=source_id, source_revision=source_revision,
                 source_sha256=source_sha256, embedding_version=embedding_version,
                 rights_sha=SPAN_RIGHTS_MANIFEST_SHA256,
-                slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
+                slot_id=slot_id, expected_result_id=expected_result_id,
+                start_utc=start_utc, end_utc=end_utc,
             )
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
@@ -1721,7 +1782,7 @@ class PostgresRepository:
                 return None
             _lock_identities(connection, [(tenant_id, row["source_id"], row["source_revision"]) for row in identities])
             active = connection.execute(text(
-                "SELECT i.import_id,i.source_id,i.source_revision,i.source_kind,i.source_sha256 "
+                "SELECT i.import_id,i.source_id,i.source_revision,i.source_kind,i.source_sha256,selection.generation "
                 "FROM eidos_import_requests r JOIN eidos_import_request_items ri USING(tenant_id,request_id) "
                 "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
                 "JOIN eidos_active_import_selections selection ON selection.tenant_id=r.tenant_id "
@@ -1734,13 +1795,21 @@ class PostgresRepository:
                 "AND r.status IN ('completed','completed_with_errors') AND i.status='accepted' AND i.source_kind='synthetic_fixture' "
                 "AND i.source_id='synthetic:canonical-conversation' AND i.source_revision='1' "
                 "AND i.source_sha256='cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2' "
-                "FOR SHARE OF r,ri,i"
+                "FOR SHARE OF r,ri,i,selection"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order,
                 "source": source_id, "revision": source_revision, "digest": source_sha256}).mappings().one_or_none()
             if active is None:
                 return None
             if slot_id != MUSIC_PREFERENCE_SLOT:
-                return EvidenceSearchResult("abstain", None, (), (), "unsupported")
+                return _identified_evidence_search_result(
+                    tenant_id=tenant_id,
+                    source_id=active["source_id"], source_revision=active["source_revision"],
+                    source_sha256=active["source_sha256"], import_id=active["import_id"],
+                    selection_generation=active["generation"], embedding_version=embedding_version,
+                    rights_sha=None, slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
+                    decision="abstain", claim=None, evidence=(), unknown_time_evidence=(),
+                    reason="unsupported", expected_result_id=expected_result_id,
+                )
             import_id = active["import_id"]
             rows = connection.execute(text(
                 "SELECT ref.observation_id,ref.evidence_id,ref.source_message_locator, "
@@ -1848,15 +1917,31 @@ class PostgresRepository:
                 elif row["source_time_state"] == "known":
                     supported.append(span)
             if supported or (start_utc is None and unknown):
-                return EvidenceSearchResult("supported", "사용자는 음악을 좋아한다고 말했습니다.",
-                    tuple(supported), tuple(unknown), None)
+                return _identified_evidence_search_result(
+                    tenant_id=tenant_id,
+                    source_id=active["source_id"], source_revision=active["source_revision"],
+                    source_sha256=active["source_sha256"], import_id=active["import_id"],
+                    selection_generation=active["generation"], embedding_version=embedding_version,
+                    rights_sha=None, slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
+                    decision="supported", claim="사용자는 음악을 좋아한다고 말했습니다.",
+                    evidence=tuple(supported), unknown_time_evidence=tuple(unknown), reason=None,
+                    expected_result_id=expected_result_id,
+                )
             reason = (
                 "unknown_time_only" if unknown
                 else "ambiguous" if ambiguous
                 else "unsupported" if unsupported
                 else "insufficient"
             )
-            return EvidenceSearchResult("abstain", None, (), tuple(unknown), reason)
+            return _identified_evidence_search_result(
+                tenant_id=tenant_id,
+                source_id=active["source_id"], source_revision=active["source_revision"],
+                source_sha256=active["source_sha256"], import_id=active["import_id"],
+                selection_generation=active["generation"], embedding_version=embedding_version,
+                rights_sha=None, slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
+                decision="abstain", claim=None, evidence=(), unknown_time_evidence=tuple(unknown),
+                reason=reason, expected_result_id=expected_result_id,
+            )
 
     def _search_indexed_native_music_preference_evidence(
         self,
@@ -1870,12 +1955,11 @@ class PostgresRepository:
         embedding_version: str,
         rights_sha: str,
         slot_id: str,
+        expected_result_id: str | None,
         start_utc: datetime | None,
         end_utc: datetime | None,
     ) -> EvidenceSearchResult | None:
         """Read exact indexed native music evidence under current storage fences."""
-        if slot_id != MUSIC_PREFERENCE_SLOT:
-            return EvidenceSearchResult("abstain", None, (), (), "unsupported")
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             identity = connection.execute(text(
@@ -1886,7 +1970,7 @@ class PostgresRepository:
                 return None
             _lock_identities(connection, [(tenant_id, source_id, source_revision)])
             current_index = connection.execute(text(
-                "SELECT 1 FROM eidos_import_requests q "
+                "SELECT i.import_id,sel.generation FROM eidos_import_requests q "
                 "JOIN eidos_import_request_items ri ON ri.tenant_id=q.tenant_id AND ri.request_id=q.request_id "
                 "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
                 "JOIN eidos_active_import_selections sel ON sel.tenant_id=q.tenant_id "
@@ -1907,9 +1991,19 @@ class PostgresRepository:
                 "FOR SHARE OF q,ri,i,sel,rights"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order, "source": source_id,
                 "revision": source_revision, "source_sha": source_sha256,
-                "embedding_version": embedding_version, "rights_sha": rights_sha}).first()
+                "embedding_version": embedding_version, "rights_sha": rights_sha}).mappings().one_or_none()
             if current_index is None:
                 return None
+            if slot_id != MUSIC_PREFERENCE_SLOT:
+                return _identified_evidence_search_result(
+                    tenant_id=tenant_id,
+                    source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
+                    import_id=current_index["import_id"], selection_generation=current_index["generation"],
+                    embedding_version=embedding_version, rights_sha=rights_sha, slot_id=slot_id,
+                    start_utc=start_utc, end_utc=end_utc, decision="abstain", claim=None,
+                    evidence=(), unknown_time_evidence=(), reason="unsupported",
+                    expected_result_id=expected_result_id,
+                )
             rows = connection.execute(text(
                 "SELECT ref.observation_id,ref.evidence_id,ref.source_message_locator,"
                 "o.source_id,o.source_revision,o.source_message_id,o.content_part_id,o.source_role,o.observation_type,"
@@ -2019,10 +2113,26 @@ class PostgresRepository:
                 ):
                     supported.append(evidence)
             if supported or (start_utc is None and unknown):
-                return EvidenceSearchResult("supported", "사용자는 음악을 좋아한다고 말했습니다.",
-                    tuple(supported), tuple(unknown), None)
+                return _identified_evidence_search_result(
+                    tenant_id=tenant_id,
+                    source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
+                    import_id=current_index["import_id"], selection_generation=current_index["generation"],
+                    embedding_version=embedding_version, rights_sha=rights_sha, slot_id=slot_id,
+                    start_utc=start_utc, end_utc=end_utc, decision="supported",
+                    claim="사용자는 음악을 좋아한다고 말했습니다.", evidence=tuple(supported),
+                    unknown_time_evidence=tuple(unknown), reason=None,
+                    expected_result_id=expected_result_id,
+                )
             reason = "unknown_time_only" if unknown else "insufficient"
-            return EvidenceSearchResult("abstain", None, (), tuple(unknown), reason)
+            return _identified_evidence_search_result(
+                tenant_id=tenant_id,
+                source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
+                import_id=current_index["import_id"], selection_generation=current_index["generation"],
+                embedding_version=embedding_version, rights_sha=rights_sha, slot_id=slot_id,
+                start_utc=start_utc, end_utc=end_utc, decision="abstain", claim=None,
+                evidence=(), unknown_time_evidence=tuple(unknown), reason=reason,
+                expected_result_id=expected_result_id,
+            )
 
     def persist_pdm_projection(
         self,
