@@ -14,7 +14,7 @@ from eidos.hlm.resolver import (
     HLMExclusion,
     HLMResolution,
     MUSIC_PREFERENCE,
-    resolve_approved_native_utterance,
+    resolve_native_catalog_utterance,
 )
 from eidos.storage import ImportResult, QuarantineResult
 
@@ -108,7 +108,7 @@ def test_native_user_utterance_has_stable_evidence_id_and_exact_text_span():
     assert span.start == 0 and span.end == len(utterance)
     assert span.text == utterance
     assert span.sha256_utf8 == sha256(utterance.encode("utf-8")).hexdigest()
-    mapped = resolve_approved_native_utterance(span.evidence_id, "user", span.text)
+    mapped = resolve_native_catalog_utterance(span.evidence_id, "user", span.text)
     assert isinstance(mapped, HLMResolution)
     assert mapped.evidence_id == span.evidence_id
     assert mapped.decision == "mapped" and mapped.concept_id == MUSIC_PREFERENCE
@@ -116,13 +116,13 @@ def test_native_user_utterance_has_stable_evidence_id_and_exact_text_span():
 
 def test_native_unsupported_user_evidence_abstains_and_non_user_is_excluded():
     evidence_id = "native-evidence:synthetic-conversation:synthetic-message:part:0"
-    abstained = resolve_approved_native_utterance(evidence_id, "user", "I enjoy the moon.")
+    abstained = resolve_native_catalog_utterance(evidence_id, "user", "I enjoy the moon.")
     assert isinstance(abstained, HLMResolution)
     assert abstained.evidence_id == evidence_id
     assert abstained.decision == "abstain" and abstained.concept_id is None
     assert abstained.reason_code == "unsupported"
 
-    excluded = resolve_approved_native_utterance(evidence_id, "assistant", "I enjoy listening to music.")
+    excluded = resolve_native_catalog_utterance(evidence_id, "assistant", "I enjoy listening to music.")
     assert isinstance(excluded, HLMExclusion)
     assert excluded.evidence_id == evidence_id
     assert excluded.reason_code == "non_user_authored"

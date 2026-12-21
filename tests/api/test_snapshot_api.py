@@ -20,6 +20,7 @@ from sqlalchemy import create_engine, text
 
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture, utc_bounds_for_local_dates
+from eidos.pipeline import project_stored_request, run_native_pipeline
 from eidos.pdm import observation_from_evidence
 from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, OBSERVATION_RULE_VERSION, project_fixture_crosswalk
 from eidos.storage import PostgresRepository
@@ -212,6 +213,134 @@ def _request(
     body = json.loads(response.read())
     headers = {key.lower(): value for key, value in response.headers.items()}
     return response.status, headers, body
+
+
+def _write_request(
+    api_server: ApiServer, path: str, token: str, payload: dict[str, object]
+) -> tuple[int, dict[str, str], dict[str, object]]:
+    request = Request(
+        api_server.base_url + path,
+        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        response = urlopen(request, timeout=5)
+    except HTTPError as error:
+        response = error
+    body = json.loads(response.read())
+    return response.status, {key.lower(): value for key, value in response.headers.items()}, body
+
+
+def _delete_request_item(api_server: ApiServer, path: str, token: str) -> int:
+    request = Request(
+        api_server.base_url + path,
+        headers={"Authorization": f"Bearer {token}"},
+        method="DELETE",
+    )
+    try:
+        response = urlopen(request, timeout=5)
+    except HTTPError as error:
+        response = error
+    response.read()
+    return response.status
+
+
+def _native_music_export() -> bytes:
+    node_id = "node-native-api-user"
+    conversation = {
+        "id": "native-api-conversation",
+        "create_time": 1767225600.0,
+        "update_time": 1767225601.0,
+        "current_node": node_id,
+        "mapping": {
+            "root": {"id": "root", "message": None, "parent": None, "children": [node_id]},
+            node_id: {
+                "id": node_id,
+                "parent": "root",
+                "children": [],
+                "message": {
+                    "id": "native-api-user",
+                    "author": {"role": "user"},
+                    "create_time": 1767225600.0,
+                    "content": {"content_type": "text", "parts": ["I enjoy listening to music."]},
+                },
+            },
+        },
+    }
+    return json.dumps([conversation], separators=(",", ":")).encode("utf-8")
+
+
+def test_native_selection_projects_through_api_and_delete_invalidates_readback(
+    repo: PostgresRepository, api_server: ApiServer
+) -> None:
+    request_id = f"native-api-request-{uuid4()}"
+    source_file = _native_music_export()
+    result = run_native_pipeline(
+        [("synthetic/export.json", source_file)],
+        export_namespace="caller-controlled-label",
+        tenant_id=_TENANT_A,
+        request_id=request_id,
+        repository=repo,
+    )
+    assert result.request.status == "completed"
+    outcome = result.outcomes[0]
+    assert outcome.source_sha256 == __import__("hashlib").sha256(source_file).hexdigest()
+    assert outcome.source_locator == "synthetic/export.json#/0"
+
+    projection = project_stored_request(
+        repo,
+        tenant_id=_TENANT_A,
+        request_id=request_id,
+        item_order=0,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 2),
+        timezone_name="UTC",
+    )
+    assert projection.observation_count == 1
+
+    status, headers, projected = _write_request(
+        api_server,
+        "/v1/snapshots/project",
+        api_server.token_a,
+        {
+            "request_id": request_id,
+            "item_order": 0,
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-02",
+            "timezone_name": "UTC",
+        },
+    )
+    assert status == 200
+    assert headers["cache-control"] == "no-store"
+    snapshot_id = projected["stored_snapshot_id"]
+    evidence_path = _evidence_path(snapshot_id, "pdm:slot:fixture:preferences:music", request_id)
+    status, _, evidence = _request(api_server, evidence_path, api_server.token_a)
+    assert status == 200
+    assert [item["evidence_id"] for item in evidence["evidence"]] == [
+        "native-evidence:native-api-conversation:native-api-user:part:0"
+    ]
+
+    assert _delete_request_item(
+        api_server, f"/v1/requests/{request_id}/items/0", api_server.token_a
+    ) == 204
+    status, headers, _ = _write_request(
+        api_server,
+        "/v1/snapshots/project",
+        api_server.token_a,
+        {
+            "request_id": request_id,
+            "item_order": 0,
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-02",
+            "timezone_name": "UTC",
+        },
+    )
+    assert status == 404
+    assert headers["cache-control"] == "no-store"
+    status, headers, _ = _request(api_server, evidence_path, api_server.token_a)
+    assert status == 404
+    assert headers["cache-control"] == "no-store"
 
 
 def _raw_unicode_request(api_server: ApiServer) -> tuple[int, dict[str, str]]:

@@ -111,13 +111,13 @@ def resolve_fixture_candidate(evidence_id: str, source_role: str) -> ResolverRes
     )
 
 
-def resolve_approved_native_utterance(
+def resolve_native_catalog_utterance(
     evidence_id: str, source_role: str, utterance: str
 ) -> ResolverResult:
     """Resolve the single E77 synthetic utterance against the existing catalog.
 
-    This narrow allowlist keeps the exercise deterministic and does not infer a
-    concept from arbitrary native content.
+    This narrow semantic allowlist keeps the exercise deterministic and does
+    not infer a concept from arbitrary native content. It is not a rights check.
     """
     if not isinstance(evidence_id, str) or not evidence_id:
         raise ValueError("evidence_id must be a non-empty string")

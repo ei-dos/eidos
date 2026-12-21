@@ -10,7 +10,7 @@ from typing import Iterable, Mapping, Sequence
 
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION, HLMResolution, resolve_fixture_candidate
 from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
-from eidos.hlm.resolver import resolve_approved_native_utterance
+from eidos.hlm.resolver import resolve_native_catalog_utterance
 from eidos.ingestion.parser import (
     EvidenceSpan,
     IngestedMessage,
@@ -43,7 +43,6 @@ _FIXTURE_SOURCE_DIGESTS = {
     "2": "a23c5bccc02aadca70d751880e3307348ac8c30948f19747535c0528fb410f06",
 }
 _FIXTURE_SOURCE_KIND = "synthetic_fixture"
-_E77_APPROVED_NATIVE_SOURCE_PREFIX = "chatgpt-native:e77-approved-synthetic:"
 _SELECTION_VERSION = "pdm-selection:m2-fixture:v0.1.0"
 _FIXTURE_EVIDENCE = {
     "E1": ("M1", "M1-P1", 0, 8, "1d28ff0ae2e57bbb181e1dd1157cf41d1c82ec17403d6a1e9bcf752d8eb46350"),
@@ -681,11 +680,7 @@ def project_stored_request(
         imported["source_kind"] == _FIXTURE_SOURCE_KIND
         and _is_pinned_fixture_source(source_id, source_revision, source_digest)
     )
-    source_is_approved_native = (
-        imported["source_kind"] == "person_provided"
-        and isinstance(source_id, str)
-        and source_id.startswith(_E77_APPROVED_NATIVE_SOURCE_PREFIX)
-    )
+    source_is_native = imported["source_kind"] == "person_provided"
     messages, spans = _rehydrate_stored_evidence(stored)
     observations: list[Observation] = []
     for evidence_id, span in sorted(spans.items()):
@@ -695,17 +690,15 @@ def project_stored_request(
         is_fixture_evidence = _matches_fixture_evidence(
             evidence_id, span, message, source_is_fixture
         )
-        is_approved_native_evidence = (
-            source_is_approved_native and evidence_id.startswith("native-evidence:")
-        )
+        is_native_evidence = source_is_native and evidence_id.startswith("native-evidence:")
 
         def resolver(candidate_id: str, role: str) -> HLMResolution:
             if candidate_id == evidence_id and is_fixture_evidence:
                 result = resolve_fixture_candidate(candidate_id, role)
                 if isinstance(result, HLMResolution):
                     return result
-            if candidate_id == evidence_id and is_approved_native_evidence:
-                result = resolve_approved_native_utterance(candidate_id, role, span.text)
+            if candidate_id == evidence_id and is_native_evidence:
+                result = resolve_native_catalog_utterance(candidate_id, role, span.text)
                 if isinstance(result, HLMResolution):
                     return result
             return _unsupported_resolution(
@@ -779,6 +772,8 @@ def _validate_canonical_stored_projection(
     }
     if import_source_revision not in _FIXTURE_SOURCE_DIGESTS:
         raise StoredProjectionUnavailable("canonical stored projection is unavailable")
+
+
     expected_evidence = (
         _FIXTURE_EVIDENCE if import_source_revision == "1"
         else {"E3": _FIXTURE_EVIDENCE["E3"]}
@@ -888,6 +883,91 @@ def _validate_canonical_stored_projection(
     ):
         raise StoredProjectionUnavailable("canonical stored projection is unavailable")
 
+def _validate_native_selection(
+    repository: PostgresRepository,
+    *,
+    tenant_id: str,
+    request_id: str,
+    item_order: int,
+    selected_item: Mapping[str, object] | None,
+    stored_import: Mapping[str, object] | None,
+) -> Mapping[str, object]:
+    """Validate the active native alias and its exact request-file provenance.
+
+    Native source namespace is identity metadata only. It is not used as a
+    rights or approval signal; this check binds the selected request item to
+    the active stored import and its verified native evidence.
+    """
+    unavailable = StoredProjectionUnavailable("active stored projection was not found")
+    if selected_item is None or stored_import is None:
+        raise unavailable
+    status = repository.get_request_item_status(tenant_id, request_id, item_order)
+    imported = stored_import.get("import")
+    request_provenance = stored_import.get("request_provenance")
+    if (
+        status is None
+        or not status.selected
+        or selected_item.get("item_status") != "accepted"
+        or selected_item.get("native_disposition") not in {"accepted", "duplicate"}
+        or selected_item.get("import_id") is None
+        or str(selected_item.get("import_id")) != str(status.import_id)
+        or not isinstance(imported, Mapping)
+        or imported.get("status") != "accepted"
+        or imported.get("source_kind") != "person_provided"
+        or imported.get("source_id") != selected_item.get("source_id")
+        or imported.get("source_revision") != selected_item.get("source_revision")
+        or imported.get("identity_sha256") != selected_item.get("identity_sha256")
+        or not isinstance(imported.get("conversation_id"), str)
+        or not imported.get("conversation_id")
+        or not isinstance(request_provenance, Mapping)
+        or request_provenance.get("source_sha256") != selected_item.get("source_sha256")
+        or request_provenance.get("source_locator") != selected_item.get("source_locator")
+    ):
+        raise unavailable
+    if not isinstance(imported.get("source_id"), str) or not imported["source_id"].startswith("chatgpt-native:"):
+        raise unavailable
+    return imported
+
+
+def _native_projection_from_stored_import(
+    imported: Mapping[str, object], stored_import: Mapping[str, object]
+) -> CrosswalkProjection:
+    """Recompute the bounded native HLM/crosswalk result from verified rows."""
+    messages, spans = _rehydrate_stored_evidence(dict(stored_import))
+    source_id = imported["source_id"]
+    source_revision = imported["source_revision"]
+    source_digest = imported["source_sha256"]
+    observations: list[Observation] = []
+    for evidence_id, span in sorted(spans.items()):
+        message = messages[span.source_message_id]
+        if message.role != "user" or not evidence_id.startswith("native-evidence:"):
+            continue
+        observation = observation_from_evidence(
+            message,
+            span,
+            observation_id=f"pdm-observation:{evidence_id}",
+            observation_type="direct_user",
+            observation_version=OBSERVATION_RULE_VERSION,
+            source_id=source_id,
+            source_revision=source_revision,
+            resolver=lambda candidate_id, role: resolve_native_catalog_utterance(
+                candidate_id, role, span.text
+            ) if candidate_id == evidence_id else _unsupported_resolution(
+                candidate_id, source_id, source_revision, source_digest, span
+            ),
+        )
+        if observation is not None:
+            observations.append(observation)
+    projection = project_fixture_crosswalk(observations)
+    # The storage projection intentionally omits confidence; normalize the
+    # in-memory result before exact readback comparison.
+    normalized = tuple(
+        replace(item, hlm_resolution=(replace(item.hlm_resolution, confidence=None)
+                                      if item.hlm_resolution is not None else None))
+        for item in projection.observations
+    )
+    return CrosswalkProjection(normalized, projection.memberships, projection.unassigned)
+
 
 def project_stored_pdm_request(
     repository: PostgresRepository,
@@ -914,21 +994,44 @@ def project_stored_pdm_request(
     selected_item = next(
         (item for item in request["items"] if item["item_order"] == item_order), None
     )
-    _validate_selected_fixture_item(selected_item)
+    is_native_selection = (
+        selected_item is not None
+        and selected_item.get("native_disposition") in {"accepted", "duplicate"}
+    )
+    if not is_native_selection:
+        _validate_selected_fixture_item(selected_item)
     stored_import = repository.get_request_import(tenant_id, request_id, item_order)
     if stored_import is None:
         raise StoredProjectionUnavailable("active stored projection was not found")
-    _stored_message_fingerprints(stored_import)
-    imported = _validate_selected_fixture_import(selected_item, stored_import, exact_import_id=True)
+    if is_native_selection:
+        imported = _validate_native_selection(
+            repository,
+            tenant_id=tenant_id,
+            request_id=request_id,
+            item_order=item_order,
+            selected_item=selected_item,
+            stored_import=stored_import,
+        )
+    else:
+        _stored_message_fingerprints(stored_import)
+        imported = _validate_selected_fixture_import(selected_item, stored_import, exact_import_id=True)
 
     projection = repository.get_pdm_projection(tenant_id, imported["import_id"])
     if projection is None:
         raise StoredProjectionUnavailable("active stored projection was not found")
-    _validate_canonical_stored_projection(
-        projection,
-        import_source_id=imported["source_id"],
-        import_source_revision=imported["source_revision"],
-    )
+    if is_native_selection:
+        try:
+            expected_projection = _native_projection_from_stored_import(imported, stored_import)
+        except (KeyError, TypeError, ValueError) as error:
+            raise StoredProjectionUnavailable("active stored projection was not found") from error
+        if projection != expected_projection:
+            raise StoredProjectionUnavailable("active stored projection was not found")
+    else:
+        _validate_canonical_stored_projection(
+            projection,
+            import_source_id=imported["source_id"],
+            import_source_revision=imported["source_revision"],
+        )
     snapshot = aggregate_fixture(
         projection.observations,
         projection.memberships,
