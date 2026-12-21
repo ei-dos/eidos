@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,9 +19,10 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from eidos.api.schemas import EvidenceSearchResponse
-from eidos.ingestion import parse_document
+from eidos.ingestion import parse_document, parse_native_exports
 from eidos.pdm import observation_from_evidence
 from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, OBSERVATION_RULE_VERSION, project_fixture_crosswalk
+from eidos.pipeline import project_stored_request
 from eidos.storage.repository import PostgresRepository
 
 
@@ -34,6 +37,10 @@ _TENANTS = {_TENANT_A, _TENANT_B}
 _SOURCE_ID = "synthetic:canonical-conversation"
 _SOURCE_REVISION = "1"
 _SOURCE_SHA256 = "cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2"
+_NATIVE_RIGHTS_PATH = ROOT / "tests/storage/fixtures/native_span_rights_v2.json"
+_NATIVE_RIGHTS_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca"
+_NATIVE_EMBEDDING_VERSION = "synthetic-sha-v1"
+_NATIVE_EVIDENCE_ID = "native-evidence:native-api-conversation:native-api-user:part:0"
 
 
 @pytest.fixture(scope="session")
@@ -103,6 +110,9 @@ def repo(engine):
         with engine.begin() as connection:
             connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant})
             for table in (
+                "eidos_moonphase_selection_refs", "eidos_moonphase_snapshots",
+                "eidos_active_import_selection_refs", "eidos_native_span_index",
+                "eidos_active_import_selections", "eidos_native_span_rights",
                 "eidos_import_request_items", "eidos_import_requests", "eidos_pdm_memberships",
                 "eidos_pdm_unassigned", "eidos_pdm_import_observation_refs", "eidos_pdm_observations",
                 "eidos_imports", "eidos_source_identity_fences",
@@ -132,6 +142,97 @@ def _seed(repo: PostgresRepository, tenant: str, request_id: str) -> None:
         tenant, imported["import"]["import_id"], projection,
         map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION,
     )
+
+
+def _seed_indexed_native_music(repo: PostgresRepository, tenant: str, request_id: str) -> dict[str, str]:
+    rights_bytes = _NATIVE_RIGHTS_PATH.read_bytes()
+    assert hashlib.sha256(rights_bytes).hexdigest() == _NATIVE_RIGHTS_SHA256
+    manifest = json.loads(rights_bytes)
+    assert set(manifest["operations"]) == {
+        "local_read", "transform", "embed", "index", "query", "rebuild", "delete",
+    }
+    source_entry = next(
+        source for source in manifest["sources"] if source["path"].endswith("native_m1_music.json")
+    )
+    source_bytes = (ROOT / source_entry["path"]).read_bytes()
+    assert hashlib.sha256(source_bytes).hexdigest() == source_entry["sha256"]
+    batch = parse_native_exports(
+        [(source_entry["path"], source_bytes)], export_namespace="eidos-m1-span-rights-v1",
+        import_intent="eidos-m1-span-index-test-v1",
+    )
+    conversation = batch.conversations[0]
+    repo.prepare_native_request(tenant, request_id, batch.conversations)
+    assert repo.process_native_request(tenant, request_id, batch.conversations).status == "completed"
+    selection = repo.set_active_import_selection(tenant, [(request_id, 0)])
+    imported = repo.get_request_import(tenant, request_id, 0)
+    assert imported is not None
+    evidence = repo.get_request_evidence(tenant, request_id, 0)[0]
+    assert evidence["evidence_id"] == _NATIVE_EVIDENCE_ID
+    project_stored_request(
+        repo, tenant_id=tenant, request_id=request_id, item_order=0,
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
+    )
+    repo.index_evidence_span(
+        tenant, request_id, 0, evidence["evidence_id"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+        vector=[0.125, -0.25, 0.5, 0.75], rights_manifest_bytes=rights_bytes,
+    )
+    return {
+        "request_id": request_id,
+        "source_id": conversation.provenance.source_id,
+        "source_revision": conversation.provenance.source_revision,
+        "source_sha256": imported["request_provenance"]["source_sha256"],
+        "selection_generation": str(selection.generation),
+    }
+
+
+def test_loopback_native_indexed_music_lookup_returns_exact_e77_evidence(repo, api_server):
+    request_id = f"api-native-indexed-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    path = _path(
+        request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+        source_sha256=source["source_sha256"], embedding_version=_NATIVE_EMBEDDING_VERSION,
+    )
+    status, headers, body = _request(api_server, path, api_server["token_a"])
+    assert status == 200 and headers["cache-control"] == "no-store"
+    assert [item["evidence_id"] for item in body["evidence"]] == [_NATIVE_EVIDENCE_ID]
+    assert body["unknown_time_evidence"] == []
+    assert not ({"rights_manifest", "rights_manifest_bytes", "embedding"} & set(body))
+
+    missing, missing_headers, _ = _request(api_server, path)
+    foreign, foreign_headers, _ = _request(api_server, path, api_server["token_b"])
+    no_version, no_version_headers, _ = _request(
+        api_server,
+        _path(request_id, source_id=source["source_id"], source_revision=source["source_revision"],
+              source_sha256=source["source_sha256"]),
+        api_server["token_a"],
+    )
+    assert missing == 401 and missing_headers["cache-control"] == "no-store"
+    assert foreign == 404 and foreign_headers["cache-control"] == "no-store"
+    assert no_version == 422 and no_version_headers["cache-control"] == "no-store"
+
+    assert repo.set_active_import_selection(_TENANT_A, []).generation > int(source["selection_generation"])
+    deselected, deselected_headers, _ = _request(api_server, path, api_server["token_a"])
+    assert deselected == 404 and deselected_headers["cache-control"] == "no-store"
+    repo.set_active_import_selection(_TENANT_A, [(request_id, 0)])
+    stale_generation, stale_headers, _ = _request(api_server, path, api_server["token_a"])
+    assert stale_generation == 404 and stale_headers["cache-control"] == "no-store"
+
+    repo.index_evidence_span(
+        _TENANT_A, request_id, 0, _NATIVE_EVIDENCE_ID,
+        embedding_version=_NATIVE_EMBEDDING_VERSION,
+        vector=[-0.5, 0.25, 0.125, 0.0], rights_manifest_bytes=_NATIVE_RIGHTS_PATH.read_bytes(),
+    )
+    current, _, current_body = _request(api_server, path, api_server["token_a"])
+    assert current == 200 and current_body["evidence"][0]["evidence_id"] == _NATIVE_EVIDENCE_ID
+
+    assert repo.withdraw_native_span_rights(
+        _TENANT_A, source["source_sha256"], rights_manifest_bytes=_NATIVE_RIGHTS_PATH.read_bytes(),
+    )
+    withdrawn, withdrawn_headers, _ = _request(api_server, path, api_server["token_a"])
+    assert withdrawn == 404 and withdrawn_headers["cache-control"] == "no-store"
+    assert repo.delete_source(_TENANT_A, source["source_id"], source["source_revision"])
+    deleted, deleted_headers, _ = _request(api_server, path, api_server["token_a"])
+    assert deleted == 404 and deleted_headers["cache-control"] == "no-store"
 
 
 def _path(request_id: str, **params: str | int) -> str:

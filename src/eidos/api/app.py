@@ -368,6 +368,7 @@ def create_app() -> FastAPI:
         source_id: str = Query(min_length=1, max_length=256),
         source_revision: str = Query(min_length=1, max_length=128),
         source_sha256: str = Query(pattern=r"^[0-9a-f]{64}$"),
+        embedding_version: str | None = Query(default=None, min_length=1, max_length=128),
         start_utc: datetime | None = Query(default=None),
         end_utc: datetime | None = Query(default=None),
         principal: Principal = Depends(current_principal),
@@ -375,6 +376,10 @@ def create_app() -> FastAPI:
     ) -> EvidenceSearchResponse:
         if (start_utc is None) != (end_utc is None):
             raise HTTPException(422, "invalid UTC bounds")
+        if source_id.startswith("chatgpt-native:") and (
+            embedding_version is None or not embedding_version.strip()
+        ):
+            raise HTTPException(422, "embedding_version is required for native evidence")
         if start_utc is not None and (
             start_utc.utcoffset() is None
             or end_utc is None
@@ -390,6 +395,7 @@ def create_app() -> FastAPI:
             source_revision=source_revision,
             source_sha256=source_sha256,
             slot_id=MUSIC_PREFERENCE_SLOT,
+            embedding_version=embedding_version,
             start_utc=start_utc,
             end_utc=end_utc,
         )
