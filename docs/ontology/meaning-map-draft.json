@@ -1,0 +1,2034 @@
+{
+  "schema": "eidos-meaning-map-design-draft-1",
+  "status": "proposal_not_product_catalog",
+  "region_draft_positions_are_not_canonical_ids": true,
+  "defined_candidate_count": 216,
+  "axes": [
+    {
+      "id": "interest_topics",
+      "name": "관심 주제",
+      "regions": [
+        {
+          "number": 1,
+          "name": "자연·환경",
+          "include": "자연계나 환경 문제를 탐색",
+          "exclude_or_neighbor": "환경 보호를 지켜야 한다는 원칙은 핵심 가치",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "생태계 변화에 관심",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "기후 대응에 관심",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "과학·기술",
+          "include": "과학 원리·기술 자체를 탐색",
+          "exclude_or_neighbor": "배우겠다는 미래 목표는 목표와 포부",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "자연과학 원리에 관심",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "기술의 작동에 관심",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "사회·경제",
+          "include": "제도·사회 현상·경제를 탐색",
+          "exclude_or_neighbor": "이번 가격을 따지는 결정은 의사결정 기준",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "공공 제도에 관심",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "경제 흐름에 관심",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "문화·예술",
+          "include": "작품·장르·문화 활동을 탐색",
+          "exclude_or_neighbor": "작품의 색채나 형식에 대한 평은 미학",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "작품과 장르에 관심",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "문화 활동에 관심",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "역사·철학",
+          "include": "과거 사건이나 철학 질문을 탐색",
+          "exclude_or_neighbor": "삶의 목적에 대한 자기 원칙은 핵심 가치",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "과거 사건에 관심",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "철학적 질문에 관심",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "건강·생활",
+          "include": "건강 정보·일상 운영을 탐색",
+          "exclude_or_neighbor": "건강 상태나 진단을 추정하지 않음",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "건강 정보에 관심",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "일상 관리에 관심",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "공간·여행",
+          "include": "장소와 이동·탐방을 탐색",
+          "exclude_or_neighbor": "거리 때문에 경로를 고르면 의사결정 기준",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "공간과 장소에 관심",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "여행지와 경로에 관심",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "관계·공동체",
+          "include": "대인관계와 공동체 구조를 탐색",
+          "exclude_or_neighbor": "실제로 타인의 말을 들었다면 관계 방식",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "대인관계에 관심",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "공동체 운영에 관심",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "일·학습",
+          "include": "직무·학습 주제나 학습법을 탐색",
+          "exclude_or_neighbor": "도달하려는 숙련 상태는 목표",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "일의 구조에 관심",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "학습 방법에 관심",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inquiry_depth",
+      "name": "탐구 깊이",
+      "regions": [
+        {
+          "number": 1,
+          "name": "발견",
+          "include": "새 대상이나 모순을 알아차리고 탐구를 엶",
+          "exclude_or_neighbor": "질문으로 풀어내면 질문 구역",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "새 현상을 알아차림",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "예상 밖 불일치를 발견",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "질문",
+          "include": "처음 확인하려는 범위와 질문을 제시",
+          "exclude_or_neighbor": "직전 답의 빈틈을 잇는 물음은 후속 질문",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "용어의 뜻을 물음",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "적용 범위를 물음",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "후속 질문",
+          "include": "앞선 질문이나 답을 이어 범위를 좁힘",
+          "exclude_or_neighbor": "동일 질문 반복만으로는 해당 없음",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "답의 빈틈을 다시 물음",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "범위를 좁혀 다시 물음",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "비교",
+          "include": "두 대상의 차이나 공통점을 찾아 질문",
+          "exclude_or_neighbor": "비교표 등을 실제로 사용한 방법은 사고 방식",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "두 사례의 차이를 물음",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "공통 조건을 물음",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "원인 탐구",
+          "include": "결과의 원인이나 발생 경로를 탐색",
+          "exclude_or_neighbor": "원인 구조를 직접 지어 분석하면 사고 방식",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "가능한 원인을 물음",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "원인이 이어지는 경로를 물음",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "근거 확인",
+          "include": "주장을 뒷받침하는 증거를 찾거나 대조",
+          "exclude_or_neighbor": "선택의 조건으로 근거를 요구하면 의사결정 기준",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "원출처를 요구",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "다른 출처와 대조를 요청",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "반례 탐색",
+          "include": "기존 주장과 충돌하는 상황을 탐색",
+          "exclude_or_neighbor": "다른 설명을 제안하는 행위는 가설",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "경계 사례를 요청",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "주장을 깨는 사례를 찾음",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "종합",
+          "include": "흩어진 탐구를 한 답이나 큰 그림으로 묶으려 함",
+          "exclude_or_neighbor": "스스로 묶은 사고 방식과 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "여러 답의 공통 결론을 요청",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "차이를 포함한 정리를 요청",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "재검토",
+          "include": "이미 받아들인 탐구 결과를 다시 검토",
+          "exclude_or_neighbor": "앞선 판단 없이 묻는 것은 첫 질문",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "새 근거로 기존 결론을 재검토",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "전제를 바꿔 같은 질문을 다시 검토",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "preferences",
+      "name": "선호",
+      "regions": [
+        {
+          "number": 1,
+          "name": "선호",
+          "include": "긍정적 취향을 직접 표현",
+          "exclude_or_neighbor": "시간·비용을 따져 고른 선택과 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "특정 방식이 좋다고 말함",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "특정 결과를 더 즐긴다고 말함",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "비선호",
+          "include": "싫음이나 피하고 싶은 취향을 직접 표현",
+          "exclude_or_neighbor": "위험을 피하는 결정과 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "감각적으로 싫다고 말함",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "사용 방식이 불편해 피한다고 말함",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "비교 선택",
+          "include": "같은 조건에서 A가 B보다 좋다고 표현",
+          "exclude_or_neighbor": "마감·가격처럼 선택 이유를 강조하면 의사결정 기준 후보",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "두 대안 중 하나 선호",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "세 대안 이상에서 최애를 밝힘",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "우선순위",
+          "include": "여러 선호의 상대 순서를 밝힘",
+          "exclude_or_neighbor": "한 번의 결정에서 적용한 기준과 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "최우선 취향 명시",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "차선 취향 순서 명시",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "조건부 선호",
+          "include": "명시한 조건이 있을 때만 좋아함",
+          "exclude_or_neighbor": "실제 다른 맥락을 대조하면 상황별 선택",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "조건 충족 시에만 선호",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "조건 실패 시 선호 철회",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "상황별 선택",
+          "include": "두 가지 이상의 상황에서 다른 취향을 명시",
+          "exclude_or_neighbor": "단일 조건만 말하면 조건부 선호",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "혼자와 함께일 때 다르게 선택",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "휴식과 작업에서 다르게 선택",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "새 선택 탐색",
+          "include": "기존과 다른 취향 후보를 탐색",
+          "exclude_or_neighbor": "질문만으로 새 취향이 형성됐다고 판단하지 않음",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "기존 취향 밖의 선택을 시험하고 싶어 함",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "아직 판단하지 않은 취향 후보를 열어둠",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "반복 선택",
+          "include": "같은 대상을 다시 고르고 싶다는 선호를 표현",
+          "exclude_or_neighbor": "실제 실행의 반복 횟수는 행동 패턴",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "같은 방식을 다시 선택할 의향",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "비교 후 기존 취향을 다시 확인",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "선호 변화",
+          "include": "이전과 현재의 취향 차이를 직접 밝힘",
+          "exclude_or_neighbor": "일시적으로 다른 상황이면 상황별 선택",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "좋아하던 것을 더 이상 선호하지 않음",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "예전보다 새 방향을 더 선호",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aesthetics_expression",
+      "name": "미학과 표현",
+      "regions": [
+        {
+          "number": 1,
+          "name": "언어 표현",
+          "include": "단어·문장·어조에 대한 표현 판단",
+          "exclude_or_neighbor": "문장의 주장에 동의하는 것과 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "어조의 온도를 선택",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "말의 리듬과 길이를 판단",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "서사",
+          "include": "사건 배치·인물 관점·전개의 미적 판단",
+          "exclude_or_neighbor": "작품 줄거리만 질문하면 관심 주제",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "시점 전환을 선호",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "결말의 여운을 선호",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "이미지",
+          "include": "장면·질감·시각적 묘사에 대한 판단",
+          "exclude_or_neighbor": "팔레트만 판단하면 색채",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "이미지 질감을 판단",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "대상과 배경의 구도를 판단",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "색채",
+          "include": "색상과 채도·명도·조합 판단",
+          "exclude_or_neighbor": "물체의 윤곽 판단은 형태",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "톤과 채도를 고름",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "색 사이 대비를 고름",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "형태",
+          "include": "실루엣·비례·공간적 구조 판단",
+          "exclude_or_neighbor": "장면 속 요소 배치는 이미지",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "단순한 윤곽을 고름",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "비례나 균형을 판단",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "소리",
+          "include": "음색·리듬·음향 구성의 미적 판단",
+          "exclude_or_neighbor": "장르가 궁금한 것은 관심",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "음색의 질감을 판단",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "리듬의 밀도를 판단",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "분위기",
+          "include": "여러 감각이 함께 만드는 정서적 톤을 판단",
+          "exclude_or_neighbor": "내가 기뻤다고 말하는 것은 감정",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "고요하거나 긴장된 분위기를 택함",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "밝기와 소리의 톤 조화를 판단",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "창작 방식",
+          "include": "만드는 과정의 표현 전략을 선택",
+          "exclude_or_neighbor": "실제 작업을 했다는 기록은 행동",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "덧붙이기보다 덜어내는 방식",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "초안을 변주하며 만드는 방식",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "미적 판단",
+          "include": "여러 표현 요소를 종합해 완성도를 판단",
+          "exclude_or_neighbor": "색·소리처럼 근거가 한 요소면 해당 구역 우선",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "절제와 과잉의 균형을 판단",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "표현 수단과 의도의 일치를 판단",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "core_values",
+      "name": "핵심 가치",
+      "regions": [
+        {
+          "number": 1,
+          "name": "진실성",
+          "include": "상황을 넘어 사실·자기 신념에 충실하려는 원칙",
+          "exclude_or_neighbor": "한 주장에 출처 요구는 탐구 깊이",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "불리해도 사실을 말한다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "외부 기대보다 자기 신념을 속이지 않는다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "자율성",
+          "include": "상황을 넘어 선택권을 지키려는 원칙",
+          "exclude_or_neighbor": "단순 선호나 실제 경계 전달과 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "내 결정권을 지킨다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "당사자의 결정권을 지킨다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "배려",
+          "include": "타인의 필요와 부담을 존중하려는 원칙",
+          "exclude_or_neighbor": "실제 도움을 전달한 한 행동은 관계 방식",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "상대 부담을 줄이는 것을 우선한다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "당사자의 상황을 먼저 헤아린다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "공정성",
+          "include": "차이 또는 이해관계 속 일관된 대우를 지키려 함",
+          "exclude_or_neighbor": "특정 팀에 소속되고 싶음은 동기",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "같은 조건에는 같은 기준을 적용한다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "불리한 출발 조건을 고려한다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "안전",
+          "include": "위해 예방과 보호를 지키려는 원칙",
+          "exclude_or_neighbor": "이번 선택에서 사고 확률을 비교하면 위험 기준",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "돌이킬 수 없는 피해를 피한다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "취약한 사람의 안전을 먼저 보장한다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "성취",
+          "include": "기준을 높이거나 어려운 과제를 해내는 것에 가치 부여",
+          "exclude_or_neighbor": "자격증 취득 희망은 목표",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "어려워도 숙련 기준을 높인다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "성과의 실제 완수를 중시한다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "책임",
+          "include": "약속·결과·영향을 스스로 감당하려는 원칙",
+          "exclude_or_neighbor": "실제로 마쳤다면 행동 후보는 별도",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "합의한 책임을 지킨다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "자기 선택이 남에게 미친 영향을 감당한다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "소속",
+          "include": "상호 연결이나 공동체에 지속적인 중요성을 부여",
+          "exclude_or_neighbor": "지금 외로워서 만나려 함은 동기 후보",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "함께 속할 자리를 중시한다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "공동체에서 서로의 자리를 지킨다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "삶의 의미",
+          "include": "삶에 방향을 주는 목적·의미를 명시",
+          "exclude_or_neighbor": "단기 목표 달성은 목표와 포부",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "삶의 방향과 선택을 일치시킨다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "받아들인 한계 속에서 의미를 찾는다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "decision_criteria",
+      "name": "의사결정 기준",
+      "regions": [
+        {
+          "number": 1,
+          "name": "목적 적합성",
+          "include": "지금 해결할 목표에 맞는지를 기준으로 선택",
+          "exclude_or_neighbor": "장차 되고 싶은 상태는 목표",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "현재 문제에 맞는 대안을 고름",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "목적 밖 기능은 제외",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "품질",
+          "include": "완성도·내구성 등 결과의 품질로 결정",
+          "exclude_or_neighbor": "표현의 미적 완성도만 평가하면 미학 후보",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "정확성을 우선",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "내구성이나 유지성을 우선",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "비용",
+          "include": "금전·자원 소모를 기준으로 결정",
+          "exclude_or_neighbor": "상한을 넘으면 선택 자체가 불가하면 제약 후보",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "초기 지출을 줄임",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "유지 비용을 줄임",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "시간",
+          "include": "기한이나 소요 시간을 기준으로 결정",
+          "exclude_or_neighbor": "장기 파급을 기준으로 보면 장기 영향",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "마감을 우선한다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "걸리는 시간을 줄인다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "위험",
+          "include": "가능한 손실·불확실성을 기준으로 결정",
+          "exclude_or_neighbor": "상황을 넘어 안전을 지키려는 원칙은 핵심 가치",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "큰 손실 가능성 회피",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "손실을 되돌릴 수 있는 안 선호",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "근거",
+          "include": "의사결정 전에 확인할 증거를 기준으로 삼음",
+          "exclude_or_neighbor": "출처 자체를 묻는 것은 탐구 깊이",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "자료가 확인된 대안 선택",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "불확실성이 줄 때까지 결정 유보",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "제약",
+          "include": "선택 가능 범위를 제한하는 조건을 반영",
+          "exclude_or_neighbor": "선호 순위의 부드러운 차이와 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "예산 상한으로 제외",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "접근·권한 조건으로 제외",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "대안 비교",
+          "include": "복수 후보의 장단점과 교환 관계를 기준으로 고름",
+          "exclude_or_neighbor": "비교 행위를 질문할 뿐이면 탐구 깊이",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "장단점 균형으로 선택",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "대안이 없을 때와 비교",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "장기 영향",
+          "include": "미래 결과나 다른 사람에게 미칠 파급을 봄",
+          "exclude_or_neighbor": "현재 걸리는 시간은 시간",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "향후 유지 부담 고려",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "타인에게 미치는 이후 영향 고려",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "goals_aspirations",
+      "name": "목표와 포부",
+      "regions": [
+        {
+          "number": 1,
+          "name": "학습",
+          "include": "앞으로 갖추고 싶은 이해·기술 상태를 밝힘",
+          "exclude_or_neighbor": "이미 학습을 시작한 행동과 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "개념을 설명할 수 있게 되기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "특정 기술을 독립 수행하기",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "직업",
+          "include": "직무·업무 형태의 미래 상태를 밝힘",
+          "exclude_or_neighbor": "취업 주제를 탐색한 것만으로는 목표 아님",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "새 역할로 전환하기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "원하는 업무 형태 마련하기",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "창작",
+          "include": "만들거나 완성하고 싶은 작품·산출물을 밝힘",
+          "exclude_or_neighbor": "그 창작을 원하는 이유는 동기",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "작품을 끝내기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "표현 형식을 시도해 결과 남기기",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "관계",
+          "include": "앞으로 만들고 싶은 관계 상태를 밝힘",
+          "exclude_or_neighbor": "이미 상대에게 한 행동은 관계 방식",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "특정 관계를 회복하기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "교류를 넓히기",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "건강",
+          "include": "본인이 원하는 몸·생활 건강 상태를 밝힘",
+          "exclude_or_neighbor": "의학적 진단이나 불안 상태를 추론하지 않음",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "규칙적인 운동 습관 만들기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "휴식 상태 개선하기",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "생활",
+          "include": "일상의 흐름·환경을 바꾸려는 목표",
+          "exclude_or_neighbor": "시간 절약으로 대안을 고르면 의사결정 기준",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "일상 루틴 마련하기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "생활 공간 정돈하기",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "재정",
+          "include": "돈의 관리·미래 상태에 관한 목표",
+          "exclude_or_neighbor": "현재 가격 비교는 의사결정 기준",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "비상 자금 모으기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "지출 구조 안정시키기",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "기여",
+          "include": "타인·공동체에 남기려는 구체적 변화를 밝힘",
+          "exclude_or_neighbor": "배려를 보편 원칙으로 말하면 핵심 가치",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "다른 사람이 재사용할 자료 만들기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "공동체 문제 해결에 참여하기",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "자기 성장",
+          "include": "스스로 키우고 싶은 태도·능력 상태를 밝힘",
+          "exclude_or_neighbor": "한 과목의 구체 학습 목표는 학습",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "자기 판단의 독립성 키우기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "피드백을 다루는 능력 높이기",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "motivation_drivers",
+      "name": "동기와 욕구",
+      "regions": [
+        {
+          "number": 1,
+          "name": "탐구",
+          "include": "알아가는 것 자체를 행동 이유로 밝힘",
+          "exclude_or_neighbor": "궁금한 것을 질문했을 뿐이면 탐구 깊이",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "모르는 것을 알고 싶어서",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "원리가 궁금해서",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "성취",
+          "include": "해냈다는 만족이나 실력 향상을 이유로 밝힘",
+          "exclude_or_neighbor": "달성할 구체 상태는 목표",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "난제를 풀고 싶어서",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "이전보다 나아지고 싶어서",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "자율",
+          "include": "스스로 방향을 정하려는 욕구를 이유로 밝힘",
+          "exclude_or_neighbor": "자율성이 보편 원칙이라는 말은 핵심 가치",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "내 방식으로 해보고 싶어서",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "결정 폭을 넓히고 싶어서",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "안정",
+          "include": "예측 가능성이나 불확실성 감소를 행동 이유로 밝힘",
+          "exclude_or_neighbor": "실제 위험을 비교한 결정과 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "생활 변동성을 줄이고 싶어서",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "예측 가능한 기반을 만들고 싶어서",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "연결",
+          "include": "타인과 이어지고 싶은 마음을 이유로 밝힘",
+          "exclude_or_neighbor": "실제 경청·교류 방식은 관계 방식",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "가까워지고 싶어서",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "공동체와 연결되고 싶어서",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "인정",
+          "include": "노력이나 결과를 알아주길 바란다고 직접 밝힘",
+          "exclude_or_neighbor": "칭찬받았다는 타인 평가만으로 추론 금지",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "기여를 알아주길 원해서",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "능력을 신뢰받고 싶어서",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "창조",
+          "include": "새로운 것을 만드는 욕구를 이유로 밝힘",
+          "exclude_or_neighbor": "결과물 완성이 목표라면 창작 목표",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "새 형태를 만들어보고 싶어서",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "내 생각을 새 방식으로 표현하고 싶어서",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "즐거움",
+          "include": "재미나 즐거움을 행동 이유로 밝힘",
+          "exclude_or_neighbor": "느낀 감정을 말했을 뿐이면 감정",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "과정이 재미있어서",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "가볍게 즐기고 싶어서",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "의미 추구",
+          "include": "행동이 삶의 방향에 닿길 원한다고 밝힘",
+          "exclude_or_neighbor": "삶 전체를 이끄는 원칙은 핵심 가치 후보",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "하는 일에 이유를 찾고 싶어서",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "선택을 내 삶의 방향과 맞추고 싶어서",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "thinking_style",
+      "name": "사고 방식",
+      "regions": [
+        {
+          "number": 1,
+          "name": "분석",
+          "include": "문제를 분해해 성분·조건을 직접 살핌",
+          "exclude_or_neighbor": "분해해 달라는 요청만 있으면 탐구 깊이",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "구성 요소로 나눔",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "조건별 영향을 따로 봄",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "종합",
+          "include": "여러 단서나 관점을 연결해 해석함",
+          "exclude_or_neighbor": "요약을 요청했다는 것만으로 추론 금지",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "흩어진 단서의 공통점을 연결",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "서로 다른 관점을 한 설명에 통합",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "비교",
+          "include": "공통 기준으로 둘 이상의 관측을 직접 대조",
+          "exclude_or_neighbor": "선택을 무엇으로 했는지는 의사결정 기준 후보",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "같은 척도로 차이를 비교",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "서로 다른 시기의 변화를 비교",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "인과",
+          "include": "원인·결과의 사슬이나 대안 원인을 구조화",
+          "exclude_or_neighbor": "어떤 원인인지 묻는 것은 탐구 깊이",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "중간 원인을 연결",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "대안 원인으로 기존 설명을 대조",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "가설",
+          "include": "검증될 수 있는 설명을 제안함",
+          "exclude_or_neighbor": "가정을 실제 사실로 해석하지 않음",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "가능한 설명을 제안",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "예상되는 관찰 결과를 미리 적음",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "추상화",
+          "include": "여러 사례에서 일반 원리를 도출",
+          "exclude_or_neighbor": "비슷한 단어를 묶기만 하면 부족",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "사례의 공통 규칙 도출",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "구체 특징에서 일반 관계 추출",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "구체화",
+          "include": "추상 내용을 사례·절차·숫자 등으로 바꿈",
+          "exclude_or_neighbor": "예시를 요구하는 질문과 구분",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "원리를 구체 사례로 표현",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "추상 목표를 관측 가능한 단계로 변환",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "비판",
+          "include": "전제·증거·한계를 직접 점검",
+          "exclude_or_neighbor": "반례를 찾아달라는 요청만 있으면 탐구 깊이",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "숨은 전제를 검토",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "증거가 뒷받침하지 않는 주장 지적",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "성찰",
+          "include": "자신의 앞선 판단·추론을 되돌아봄",
+          "exclude_or_neighbor": "외부 주장만 재질문하면 탐구 깊이",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "자기 판단의 근거를 재검토",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "자기 해석 오류를 인정하고 수정",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "emotional_responses",
+      "name": "감정 반응",
+      "regions": [
+        {
+          "number": 1,
+          "name": "기쁨",
+          "include": "본인이 느낀 긍정적 기쁨을 표현",
+          "exclude_or_neighbor": "좋아한다는 지속 취향은 선호",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "반가운 일에 기뻐함",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "완수 결과로 기뻐함",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "슬픔",
+          "include": "본인이 느낀 슬픔이나 상실감을 표현",
+          "exclude_or_neighbor": "작품 분위기가 슬프다는 평은 미학",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "상실을 슬퍼함",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "원하던 일이 이루어지지 않아 슬퍼함",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "두려움",
+          "include": "본인이 느낀 위협·불안을 감정으로 표현",
+          "exclude_or_neighbor": "사고 위험을 계산만 했다면 위험 기준",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "위협이 가까워 두려움",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "불확실한 결과를 두려워함",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "분노",
+          "include": "본인이 화가 났다고 표현",
+          "exclude_or_neighbor": "부당하다는 평가만으로 감정 추론 금지",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "침해에 분노함",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "약속 위반에 분노함",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "놀람",
+          "include": "예상 밖 일에 놀랐다고 표현",
+          "exclude_or_neighbor": "새 사실 발견만으로 감정 추론 금지",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "예상과 다른 결과에 놀람",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "갑작스러운 사건에 놀람",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "혐오",
+          "include": "본인이 느낀 강한 거부·역겨움을 표현",
+          "exclude_or_neighbor": "단순 비선호는 선호 축",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "감각적 역겨움을 표현",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "행위에 대한 혐오를 표현",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "애정",
+          "include": "보살핌·다정함 같은 애정을 직접 표현",
+          "exclude_or_neighbor": "대상을 선호한다는 말만으로 애정을 추론하지 않음",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "대상에 대한 애정을 진술",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "상대에게 애정을 직접 전함",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "기대",
+          "include": "앞으로의 일에 기대하는 감정을 표현",
+          "exclude_or_neighbor": "도달하고 싶은 상태만 말하면 목표",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "즐거운 일을 기대함",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "변화 가능성에 설렘을 표현",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "평온",
+          "include": "본인이 느낀 고요함·안도 같은 감정을 표현",
+          "exclude_or_neighbor": "평온한 배경이라는 묘사는 미학",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "긴장이 풀려 안도함",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "고요한 상태의 평온을 표현",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "behavior_patterns",
+      "name": "행동 패턴",
+      "regions": [
+        {
+          "number": 1,
+          "name": "시작",
+          "include": "실제로 새로운 행동의 첫걸음을 했다고 진술",
+          "exclude_or_neighbor": "할 계획이라는 말은 실행이 아님",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "새 활동을 처음 실행",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "준비에서 실행으로 넘어감",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "반복",
+          "include": "같은 행동을 별개 시점에 다시 했다고 진술",
+          "exclude_or_neighbor": "같은 행동을 여러 번 말한 것은 반복이 아님",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "다른 날 같은 행동을 재실행",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "일과 속에 반복 실행",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "지속",
+          "include": "일정 기간 같은 활동을 유지했다고 진술",
+          "exclude_or_neighbor": "한 번 재실행은 반복, 완료는 별도",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "중단 없이 일정 기간 지속",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "어려움에도 활동을 지속",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "전환",
+          "include": "하던 활동·방식에서 다른 쪽으로 실제 이동",
+          "exclude_or_neighbor": "방식을 바꾸고 싶다는 말은 의도",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "기존 방식을 대체해 전환",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "활동의 중심을 새 방향으로 이동",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "중단",
+          "include": "하던 행동을 멈췄다고 진술",
+          "exclude_or_neighbor": "회복을 위한 명시적 쉼은 휴식 후보",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "활동을 일시 중단",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "특정 활동을 종료",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "미루기",
+          "include": "하려던 일을 뒤로 보내거나 기한을 늦췄다고 진술",
+          "exclude_or_neighbor": "시작한 일을 멈춘 사실은 중단",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "정해둔 시작을 연기",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "정해둔 결정을 뒤로 미룸",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "완료",
+          "include": "과업을 실제로 끝냈다고 진술",
+          "exclude_or_neighbor": "계획이나 목표 도달을 추정하지 않음",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "정한 작업을 끝냄",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "필요한 결과물을 제출함",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "휴식",
+          "include": "회복·휴식을 위해 쉬었다고 진술",
+          "exclude_or_neighbor": "활동 종료에 회복 목적을 덧붙이지 않음",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "회복을 위한 계획된 휴식",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "쉬는 시간을 의도적으로 확보함",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "재개",
+          "include": "한때 멈춘 활동을 실제로 다시 시작",
+          "exclude_or_neighbor": "첫 실행은 시작, 중단 없는 반복은 반복",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "휴식 후 같은 활동을 재개",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "중단된 과제를 다시 이어감",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "relationship_style",
+      "name": "관계 방식",
+      "regions": [
+        {
+          "number": 1,
+          "name": "소통",
+          "include": "자기 생각·정보를 상대에게 실제 전달했다고 진술",
+          "exclude_or_neighbor": "듣는 쪽이 중심이면 경청",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "기대와 의도를 알림",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "필요한 상황 정보를 공유",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "name": "경청",
+          "include": "타인의 말·의견을 확인하며 들었다고 진술",
+          "exclude_or_neighbor": "선택권을 지키는 보편 원칙은 자율성",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "상대의 말을 끝까지 들음",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "이해한 내용을 되묻고 확인",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "name": "지지",
+          "include": "타인에게 실제 도움이나 격려를 제공했다고 진술",
+          "exclude_or_neighbor": "도와주고 싶다는 희망만으로 행동 추정 금지",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "정서적 격려를 건넴",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "필요한 실제 도움을 제공",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "name": "협력",
+          "include": "공동 목표 위해 역할이나 자원을 맞췄다고 진술",
+          "exclude_or_neighbor": "일방적 도움은 지지",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "역할을 나누어 수행",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "공동 결과를 함께 조정",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "name": "경계 설정",
+          "include": "상대에게 자기 범위나 상대 접근 조건을 전달",
+          "exclude_or_neighbor": "기분만 표현한 것은 감정 축",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "가능한 범위를 알린다",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "침범 중단을 요청한다",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "name": "갈등",
+          "include": "관계의 이견을 실제 다루었다고 진술",
+          "exclude_or_neighbor": "의견 차가 있을 거라는 가정은 제외",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "이견을 드러내고 논의",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "공동 결정에서 반대 의견을 밝힘",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 7,
+          "name": "화해",
+          "include": "충돌 뒤 관계 회복을 위해 실제 행동했다고 진술",
+          "exclude_or_neighbor": "갈등 논의만 했으면 갈등",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "사과나 인정으로 관계 회복 시도",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "합의로 관계를 다시 이어감",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "name": "신뢰",
+          "include": "타인에게 믿고 맡기거나 신뢰 조건을 확인했다고 진술",
+          "exclude_or_neighbor": "그저 호감이 있다는 말로 신뢰 추정 금지",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "책임이나 결정을 믿고 맡김",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "약속 이행을 확인하며 신뢰를 쌓음",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "name": "거리 조절",
+          "include": "접촉·관계 빈도를 의도적으로 바꿨다고 진술",
+          "exclude_or_neighbor": "요청이나 한계 전달 자체는 경계 설정",
+          "cells": [
+            {
+              "draft_index": 1,
+              "definition": "접촉 빈도를 줄임",
+              "status": "draft_not_reviewed"
+            },
+            {
+              "draft_index": 2,
+              "definition": "교류 범위를 의도적으로 넓힘",
+              "status": "draft_not_reviewed"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "initial_base_meaning_target": 10800,
+  "first_service_base_meanings_per_region": 100,
+  "long_term_derived_direction_cells": 1080000,
+  "base_meanings_without_draft": 10584,
+  "expansion": {
+    "directions_per_base_meaning": 100,
+    "axis_dimensions": 12,
+    "direction_cells_are_derived_not_new_meanings": true,
+    "direction_catalog_and_coefficients": "not_finalized"
+  }
+}
