@@ -15,7 +15,7 @@ import re
 
 from .rights import DescriptorBinding, authorize_current
 
-BASELINE_VERSION = "v0.5-m6-fixture-id-hlm-v1"
+BASELINE_VERSION = "v0.5-m6-frozen-small-development-rule-hlm-v1"
 MUSIC_CONCEPT_ID = "hlm:concept:preference:music"
 LOCK_SHA256 = "3c5166c9e35bac37ef1f8fab91e1565cd998484d3dc2ec34e4f4e663bf8cd963"
 DESCRIPTOR_SHA256 = "c98269a69202a953da04543bb1744133b987d76949d4687dc22e33130dc7c16d"
@@ -266,6 +266,6 @@ def evaluate_heldout(
     return HeldoutReport(
         BASELINE_VERSION, LOCK_SHA256, DESCRIPTOR_SHA256, RIGHTS_SHA256,
         EXPECTATIONS_SHA256, SOURCE_SHA256, tuple(results), tuple(summaries),
-        ("fixture_id_bound_only", "no_heldout_tuning", "pdm_not_evaluated",
+        ("frozen_small_development_rule_baseline", "no_heldout_tuning", "pdm_not_evaluated",
          "no_ai_judge", "not_human_gold", "no_generalized_rule_or_population_quality_claim"),
     )

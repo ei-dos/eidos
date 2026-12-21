@@ -26,7 +26,7 @@ class CountingSource:
 
 
 def test_baseline_frozen_on_separate_invented_development_examples():
-    assert BASELINE_VERSION == "v0.5-m6-fixture-id-hlm-v1"
+    assert BASELINE_VERSION == "v0.5-m6-frozen-small-development-rule-hlm-v1"
     for language, text in (("ko", "저는 음악을 좋아해요."), ("en", "I enjoy music.")):
         result = fixture_hlm_baseline(text, role="user", language=language)
         assert (result.decision, result.concept_id) == ("mapped", MUSIC_CONCEPT_ID)
@@ -73,6 +73,7 @@ def test_frozen_bilingual_release_reports_per_type_without_source_text(tmp_path)
     assert sum(item.false_positives for item in report.by_type) == 0
     assert all(case.source_locator and case.exact_text_sha256 for case in report.cases)
     assert all("text" not in case.__dict__ for case in report.cases)
+    assert "frozen_small_development_rule_baseline" in report.limits
     assert "no_generalized_rule_or_population_quality_claim" in report.limits
 
 
