@@ -844,6 +844,10 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
             if request is None or request["status"] not in {"completed", "completed_with_errors", "quarantined"}:
                 return False
+            job = connection.execute(text(
+                "SELECT state,result_ids FROM eidos_import_jobs "
+                "WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
             self._lock_import_and_quarantine_rows(connection, tenant_id, [initial])
             item = connection.execute(text(
                 "SELECT source_id,source_revision,import_id,quarantine_record_id "
@@ -860,6 +864,19 @@ class PostgresRepository:
             self._remove_active_selection_refs(
                 connection, tenant_id, request_id=request_id, item_order=item_order,
             )
+            if job is not None and job["result_ids"] is not None:
+                retained_job_results = [
+                    result for result in job["result_ids"]
+                    if result.get("item_order") != item_order
+                ]
+                if len(retained_job_results) != len(job["result_ids"]):
+                    connection.execute(text(
+                        "UPDATE eidos_import_jobs SET result_ids=:result_ids "
+                        "WHERE tenant_id=:tenant AND request_id=:request"
+                    ).bindparams(bindparam("result_ids", type_=JSON)), {
+                        "tenant": tenant_id, "request": request_id,
+                        "result_ids": retained_job_results,
+                    })
             outbox = connection.execute(text(
                 "SELECT state,result_ids FROM eidos_import_outbox "
                 "WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"

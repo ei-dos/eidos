@@ -276,6 +276,11 @@ def test_same_text_distinct_items_in_one_request_can_be_deleted_independently(re
     assert repo.get_request_import(tenant, request_id, 1) is not None
     assert repo.get_pdm_projection(tenant, import_a) is None
     assert repo.get_pdm_projection(tenant, import_b) == projection_b
+    replay_claim = repo.claim_import_job(
+        tenant, request_id, payloads, import_intents=intents,
+    )
+    assert replay_claim.state == "completed"
+    assert replay_claim.result_ids == ({"item_order": 1, "import_id": str(import_b)},)
     assert repo.get_request_evidence(tenant, request_id, 0) is None
     assert repo.get_request_evidence(tenant, request_id, 1)
     assert repo.get_moonphase_snapshot(tenant, stored.stored_snapshot_id, request_id, 0) is None
