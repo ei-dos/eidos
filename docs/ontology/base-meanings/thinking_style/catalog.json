@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "thinking_style",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "thinking_style/r01/m001",
+          "draft_id": "thinking_style/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "구성 요소로 나눔",
-          "definition": "구성 요소로 나눔",
-          "requires": "문제를 분해해 성분·조건을 직접 살핌",
-          "excludes": "분해해 달라는 요청만 있으면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "실패 지점을 입력·처리·출력으로 나눔",
+          "definition": "같은 문제를 단계별로 나눠 어느 지점에서 어긋났는지 직접 추적함.",
+          "requires": "같은 문제를 단계별로 나눠 어느 지점에서 어긋났는지 직접 추적함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "분해해 달라는 요청만 있으면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "thinking_style/r01/m002",
+          "draft_id": "thinking_style/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "조건별 영향을 따로 봄",
-          "definition": "조건별 영향을 따로 봄",
-          "requires": "문제를 분해해 성분·조건을 직접 살핌",
-          "excludes": "분해해 달라는 요청만 있으면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "단위와 전체의 효과를 나눔",
+          "definition": "개별 요소에서 보이는 영향과 전체가 합쳐졌을 때의 효과를 나눠 봄.",
+          "requires": "개별 요소에서 보이는 영향과 전체가 합쳐졌을 때의 효과를 나눠 봄. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "분해해 달라는 요청만 있으면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "thinking_style/r02/m001",
+          "draft_id": "thinking_style/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "흩어진 단서의 공통점을 연결",
-          "definition": "흩어진 단서의 공통점을 연결",
-          "requires": "여러 단서나 관점을 연결해 해석함",
-          "excludes": "요약을 요청했다는 것만으로 추론 금지",
+          "kind": "individually_authored_candidate",
+          "label": "서로 다른 증거에서 공통 전제를 도출",
+          "definition": "흩어진 증거가 공유하는 앞선 가정을 직접 찾아 묶음.",
+          "requires": "흩어진 증거가 공유하는 앞선 가정을 직접 찾아 묶음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "요약을 요청했다는 것만으로 추론 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "thinking_style/r02/m002",
+          "draft_id": "thinking_style/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "서로 다른 관점을 한 설명에 통합",
-          "definition": "서로 다른 관점을 한 설명에 통합",
-          "requires": "여러 단서나 관점을 연결해 해석함",
-          "excludes": "요약을 요청했다는 것만으로 추론 금지",
+          "kind": "individually_authored_candidate",
+          "label": "충돌이 남는 부분까지 포함해 통합",
+          "definition": "한 결론으로 덮지 않고 설명이 갈리는 조건도 포함해 결과를 조직함.",
+          "requires": "한 결론으로 덮지 않고 설명이 갈리는 조건도 포함해 결과를 조직함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "요약을 요청했다는 것만으로 추론 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "thinking_style/r03/m001",
+          "draft_id": "thinking_style/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "같은 척도로 차이를 비교",
-          "definition": "같은 척도로 차이를 비교",
-          "requires": "공통 기준으로 둘 이상의 관측을 직접 대조",
-          "excludes": "선택을 무엇으로 했는지는 의사결정 기준 후보",
+          "kind": "individually_authored_candidate",
+          "label": "같은 조건을 고정한 채 한 요소만 비교",
+          "definition": "가능한 조건을 같게 두고 바꾼 요소의 영향을 대조함.",
+          "requires": "가능한 조건을 같게 두고 바꾼 요소의 영향을 대조함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "선택을 무엇으로 했는지는 의사결정 기준 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "thinking_style/r03/m002",
+          "draft_id": "thinking_style/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "서로 다른 시기의 변화를 비교",
-          "definition": "서로 다른 시기의 변화를 비교",
-          "requires": "공통 기준으로 둘 이상의 관측을 직접 대조",
-          "excludes": "선택을 무엇으로 했는지는 의사결정 기준 후보",
+          "kind": "individually_authored_candidate",
+          "label": "차이가 없는 구간을 함께 확인",
+          "definition": "큰 차이만 옮기지 않고 두 후보가 같은 경우도 직접 비교함.",
+          "requires": "큰 차이만 옮기지 않고 두 후보가 같은 경우도 직접 비교함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "선택을 무엇으로 했는지는 의사결정 기준 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "thinking_style/r04/m001",
+          "draft_id": "thinking_style/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "중간 원인을 연결",
-          "definition": "중간 원인을 연결",
-          "requires": "원인·결과의 사슬이나 대안 원인을 구조화",
-          "excludes": "어떤 원인인지 묻는 것은 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "개입과 자연 변화 구분",
+          "definition": "원인을 바꾸는 조치 뒤 변화와 다른 이유로 동시에 생긴 변화를 나누어 해석함.",
+          "requires": "원인을 바꾸는 조치 뒤 변화와 다른 이유로 동시에 생긴 변화를 나누어 해석함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "어떤 원인인지 묻는 것은 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "thinking_style/r04/m002",
+          "draft_id": "thinking_style/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "대안 원인으로 기존 설명을 대조",
-          "definition": "대안 원인으로 기존 설명을 대조",
-          "requires": "원인·결과의 사슬이나 대안 원인을 구조화",
-          "excludes": "어떤 원인인지 묻는 것은 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "원인이 전파되는 경로를 특정",
+          "definition": "원인에서 곧장 결론으로 가지 않고 영향을 주고받는 중간 단계를 짚음.",
+          "requires": "원인에서 곧장 결론으로 가지 않고 영향을 주고받는 중간 단계를 짚음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "어떤 원인인지 묻는 것은 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "thinking_style/r05/m001",
+          "draft_id": "thinking_style/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "가능한 설명을 제안",
-          "definition": "가능한 설명을 제안",
-          "requires": "검증될 수 있는 설명을 제안함",
-          "excludes": "가정을 실제 사실로 해석하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "반대 관측도 나올 수 있게 가설 제시",
+          "definition": "자기 가설이 틀렸다고 볼 관측을 함께 밝혀 가설을 구성함.",
+          "requires": "자기 가설이 틀렸다고 볼 관측을 함께 밝혀 가설을 구성함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "가정을 실제 사실로 해석하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "thinking_style/r05/m002",
+          "draft_id": "thinking_style/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "예상되는 관찰 결과를 미리 적음",
-          "definition": "예상되는 관찰 결과를 미리 적음",
-          "requires": "검증될 수 있는 설명을 제안함",
-          "excludes": "가정을 실제 사실로 해석하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "경쟁 설명 두 개를 먼저 둠",
+          "definition": "하나를 사실로 잡기 전에 구분할 수 있는 두 설명을 제시함.",
+          "requires": "하나를 사실로 잡기 전에 구분할 수 있는 두 설명을 제시함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "가정을 실제 사실로 해석하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "thinking_style/r06/m001",
+          "draft_id": "thinking_style/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "사례의 공통 규칙 도출",
-          "definition": "사례의 공통 규칙 도출",
-          "requires": "여러 사례에서 일반 원리를 도출",
-          "excludes": "비슷한 단어를 묶기만 하면 부족",
+          "kind": "individually_authored_candidate",
+          "label": "다른 사례에 남는 동일한 구조 포착",
+          "definition": "표면이 다른 사례에서 유지되는 관계 구조를 묶어 표현함.",
+          "requires": "표면이 다른 사례에서 유지되는 관계 구조를 묶어 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "비슷한 단어를 묶기만 하면 부족. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "thinking_style/r06/m002",
+          "draft_id": "thinking_style/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "구체 특징에서 일반 관계 추출",
-          "definition": "구체 특징에서 일반 관계 추출",
-          "requires": "여러 사례에서 일반 원리를 도출",
-          "excludes": "비슷한 단어를 묶기만 하면 부족",
+          "kind": "individually_authored_candidate",
+          "label": "의미는 유지하고 구현 예시를 일반화",
+          "definition": "특정 도구의 구현을 넘어 적용할 수 있는 원칙을 도출함.",
+          "requires": "특정 도구의 구현을 넘어 적용할 수 있는 원칙을 도출함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "비슷한 단어를 묶기만 하면 부족. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "thinking_style/r07/m001",
+          "draft_id": "thinking_style/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "원리를 구체 사례로 표현",
-          "definition": "원리를 구체 사례로 표현",
-          "requires": "추상 내용을 사례·절차·숫자 등으로 바꿈",
-          "excludes": "예시를 요구하는 질문과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "추상 기준을 반례 하나로 구체화",
+          "definition": "일반 원칙을 어기는 구체적인 한 예를 먼저 만들어 경계를 보여 줌.",
+          "requires": "일반 원칙을 어기는 구체적인 한 예를 먼저 만들어 경계를 보여 줌. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "예시를 요구하는 질문과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "thinking_style/r07/m002",
+          "draft_id": "thinking_style/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "추상 목표를 관측 가능한 단계로 변환",
-          "definition": "추상 목표를 관측 가능한 단계로 변환",
-          "requires": "추상 내용을 사례·절차·숫자 등으로 바꿈",
-          "excludes": "예시를 요구하는 질문과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "완료 조건을 직접 보는 화면으로 정의",
+          "definition": "추상 완료 문구를 화면에서 실제로 확인할 한 동작·결과로 바꿈.",
+          "requires": "추상 완료 문구를 화면에서 실제로 확인할 한 동작·결과로 바꿈. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "예시를 요구하는 질문과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "thinking_style/r08/m001",
+          "draft_id": "thinking_style/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "숨은 전제를 검토",
-          "definition": "숨은 전제를 검토",
-          "requires": "전제·증거·한계를 직접 점검",
-          "excludes": "반례를 찾아달라는 요청만 있으면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "허용선이 움직이지 않았는지 지적",
+          "definition": "결과를 본 뒤 기준을 바꿔 통과시킨 부분이 있는지 검토함.",
+          "requires": "결과를 본 뒤 기준을 바꿔 통과시킨 부분이 있는지 검토함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "반례를 찾아달라는 요청만 있으면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "thinking_style/r08/m002",
+          "draft_id": "thinking_style/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "증거가 뒷받침하지 않는 주장 지적",
-          "definition": "증거가 뒷받침하지 않는 주장 지적",
-          "requires": "전제·증거·한계를 직접 점검",
-          "excludes": "반례를 찾아달라는 요청만 있으면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "검증 증거보다 넓어진 주장 구분",
+          "definition": "측정한 범위와 작성한 결론의 범위가 다름을 직접 지적함.",
+          "requires": "측정한 범위와 작성한 결론의 범위가 다름을 직접 지적함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "반례를 찾아달라는 요청만 있으면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "thinking_style/r09/m001",
+          "draft_id": "thinking_style/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "자기 판단의 근거를 재검토",
-          "definition": "자기 판단의 근거를 재검토",
-          "requires": "자신의 앞선 판단·추론을 되돌아봄",
-          "excludes": "외부 주장만 재질문하면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "결과보다 앞선 선택 기준을 돌아봄",
+          "definition": "성공·실패와 별개로 어떤 기준으로 선택했는지 스스로 검토함.",
+          "requires": "성공·실패와 별개로 어떤 기준으로 선택했는지 스스로 검토함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "외부 주장만 재질문하면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "thinking_style/r09/m002",
+          "draft_id": "thinking_style/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "자기 해석 오류를 인정하고 수정",
-          "definition": "자기 해석 오류를 인정하고 수정",
-          "requires": "자신의 앞선 판단·추론을 되돌아봄",
-          "excludes": "외부 주장만 재질문하면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "이전 표현이 만든 오해를 되짚음",
+          "definition": "자신의 문장이나 결론이 어떤 잘못된 인상을 줬는지 다시 봄.",
+          "requires": "자신의 문장이나 결론이 어떤 잘못된 인상을 줬는지 다시 봄. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "외부 주장만 재질문하면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "thinking_style/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

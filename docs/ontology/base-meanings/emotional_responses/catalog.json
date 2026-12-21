@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "emotional_responses",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "emotional_responses/r01/m001",
+          "draft_id": "emotional_responses/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "반가운 일에 기뻐함",
-          "definition": "반가운 일에 기뻐함",
-          "requires": "본인이 느낀 긍정적 기쁨을 표현",
-          "excludes": "좋아한다는 지속 취향은 선호",
+          "kind": "individually_authored_candidate",
+          "label": "기대하지 않은 성과의 기쁨",
+          "definition": "예상보다 나은 결과를 보고 직접 기쁨을 표현함.",
+          "requires": "예상보다 나은 결과를 보고 직접 기쁨을 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "좋아한다는 지속 취향은 선호. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "emotional_responses/r01/m002",
+          "draft_id": "emotional_responses/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "완수 결과로 기뻐함",
-          "definition": "완수 결과로 기뻐함",
-          "requires": "본인이 느낀 긍정적 기쁨을 표현",
-          "excludes": "좋아한다는 지속 취향은 선호",
+          "kind": "individually_authored_candidate",
+          "label": "타인이 기뻐하는 것을 보며 느낀 기쁨",
+          "definition": "타인의 기쁨을 보며 자신도 기뻤다고 직접 밝힘.",
+          "requires": "타인의 기쁨을 보며 자신도 기뻤다고 직접 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "좋아한다는 지속 취향은 선호. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "emotional_responses/r02/m001",
+          "draft_id": "emotional_responses/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "상실을 슬퍼함",
-          "definition": "상실을 슬퍼함",
-          "requires": "본인이 느낀 슬픔이나 상실감을 표현",
-          "excludes": "작품 분위기가 슬프다는 평은 미학",
+          "kind": "individually_authored_candidate",
+          "label": "되돌릴 수 없는 변화의 슬픔",
+          "definition": "이미 바꿀 수 없는 상태의 변화가 슬펐다고 표현함.",
+          "requires": "이미 바꿀 수 없는 상태의 변화가 슬펐다고 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "작품 분위기가 슬프다는 평은 미학. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "emotional_responses/r02/m002",
+          "draft_id": "emotional_responses/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "원하던 일이 이루어지지 않아 슬퍼함",
-          "definition": "원하던 일이 이루어지지 않아 슬퍼함",
-          "requires": "본인이 느낀 슬픔이나 상실감을 표현",
-          "excludes": "작품 분위기가 슬프다는 평은 미학",
+          "kind": "individually_authored_candidate",
+          "label": "말하지 못했던 일이 남긴 슬픔",
+          "definition": "할 말을 전하지 못한 뒤 그 사실을 슬펐다고 직접 말함.",
+          "requires": "할 말을 전하지 못한 뒤 그 사실을 슬펐다고 직접 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "작품 분위기가 슬프다는 평은 미학. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "emotional_responses/r03/m001",
+          "draft_id": "emotional_responses/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "위협이 가까워 두려움",
-          "definition": "위협이 가까워 두려움",
-          "requires": "본인이 느낀 위협·불안을 감정으로 표현",
-          "excludes": "사고 위험을 계산만 했다면 위험 기준",
+          "kind": "individually_authored_candidate",
+          "label": "소중한 것을 잃을 수 있다는 두려움",
+          "definition": "실제 상실을 가정할 때 두렵다고 본인이 표현함.",
+          "requires": "실제 상실을 가정할 때 두렵다고 본인이 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "사고 위험을 계산만 했다면 위험 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "emotional_responses/r03/m002",
+          "draft_id": "emotional_responses/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "불확실한 결과를 두려워함",
-          "definition": "불확실한 결과를 두려워함",
-          "requires": "본인이 느낀 위협·불안을 감정으로 표현",
-          "excludes": "사고 위험을 계산만 했다면 위험 기준",
+          "kind": "individually_authored_candidate",
+          "label": "어떤 일이 생길지 몰라 느끼는 두려움",
+          "definition": "가능한 결과를 모르기 때문에 불안을 느꼈다고 직접 말함.",
+          "requires": "가능한 결과를 모르기 때문에 불안을 느꼈다고 직접 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "사고 위험을 계산만 했다면 위험 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "emotional_responses/r04/m001",
+          "draft_id": "emotional_responses/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "침해에 분노함",
-          "definition": "침해에 분노함",
-          "requires": "본인이 화가 났다고 표현",
-          "excludes": "부당하다는 평가만으로 감정 추론 금지",
+          "kind": "individually_authored_candidate",
+          "label": "받아들여지지 않는 경계에 대한 분노",
+          "definition": "상대가 표현한 경계를 반복 무시했을 때 본인이 화를 느꼈다고 함.",
+          "requires": "상대가 표현한 경계를 반복 무시했을 때 본인이 화를 느꼈다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "부당하다는 평가만으로 감정 추론 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "emotional_responses/r04/m002",
+          "draft_id": "emotional_responses/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "약속 위반에 분노함",
-          "definition": "약속 위반에 분노함",
-          "requires": "본인이 화가 났다고 표현",
-          "excludes": "부당하다는 평가만으로 감정 추론 금지",
+          "kind": "individually_authored_candidate",
+          "label": "부당한 이중 기준을 본 분노",
+          "definition": "같은 상황에 다른 기준을 들이대는 것을 보고 자신이 화났다고 함.",
+          "requires": "같은 상황에 다른 기준을 들이대는 것을 보고 자신이 화났다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "부당하다는 평가만으로 감정 추론 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "emotional_responses/r05/m001",
+          "draft_id": "emotional_responses/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "예상과 다른 결과에 놀람",
-          "definition": "예상과 다른 결과에 놀람",
-          "requires": "예상 밖 일에 놀랐다고 표현",
-          "excludes": "새 사실 발견만으로 감정 추론 금지",
+          "kind": "individually_authored_candidate",
+          "label": "익숙한 사람이 낯선 반응을 보여 놀람",
+          "definition": "평소를 알던 사람에게서 예상 밖 응답을 보고 놀랐다고 밝힘.",
+          "requires": "평소를 알던 사람에게서 예상 밖 응답을 보고 놀랐다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "새 사실 발견만으로 감정 추론 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "emotional_responses/r05/m002",
+          "draft_id": "emotional_responses/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "갑작스러운 사건에 놀람",
-          "definition": "갑작스러운 사건에 놀람",
-          "requires": "예상 밖 일에 놀랐다고 표현",
-          "excludes": "새 사실 발견만으로 감정 추론 금지",
+          "kind": "individually_authored_candidate",
+          "label": "가정이 틀린 것을 깨닫고 놀람",
+          "definition": "사실이 자신의 가정과 반대라는 것을 확인하고 놀람을 직접 표현함.",
+          "requires": "사실이 자신의 가정과 반대라는 것을 확인하고 놀람을 직접 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "새 사실 발견만으로 감정 추론 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "emotional_responses/r06/m001",
+          "draft_id": "emotional_responses/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "감각적 역겨움을 표현",
-          "definition": "감각적 역겨움을 표현",
-          "requires": "본인이 느낀 강한 거부·역겨움을 표현",
-          "excludes": "단순 비선호는 선호 축",
+          "kind": "individually_authored_candidate",
+          "label": "직접 마주한 질감이 일으킨 강한 역겨움",
+          "definition": "대상의 질감이나 냄새에 실제 역겨움을 느꼈다고 표현함.",
+          "requires": "대상의 질감이나 냄새에 실제 역겨움을 느꼈다고 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "단순 비선호는 선호 축. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "emotional_responses/r06/m002",
+          "draft_id": "emotional_responses/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "행위에 대한 혐오를 표현",
-          "definition": "행위에 대한 혐오를 표현",
-          "requires": "본인이 느낀 강한 거부·역겨움을 표현",
-          "excludes": "단순 비선호는 선호 축",
+          "kind": "individually_authored_candidate",
+          "label": "타인을 대상화하는 행동에 역겨움",
+          "definition": "타인을 물건처럼 대하는 행동을 마주하고 자신이 혐오를 느꼈다고 말함.",
+          "requires": "타인을 물건처럼 대하는 행동을 마주하고 자신이 혐오를 느꼈다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "단순 비선호는 선호 축. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "emotional_responses/r07/m001",
+          "draft_id": "emotional_responses/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "대상에 대한 애정을 진술",
-          "definition": "대상에 대한 애정을 진술",
-          "requires": "보살핌·다정함 같은 애정을 직접 표현",
-          "excludes": "대상을 선호한다는 말만으로 애정을 추론하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "멀리 있어도 이어지는 애정",
+          "definition": "직접 만나지 못하지만 대상에 대한 애정은 남아 있다고 밝힘.",
+          "requires": "직접 만나지 못하지만 대상에 대한 애정은 남아 있다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "대상을 선호한다는 말만으로 애정을 추론하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "emotional_responses/r07/m002",
+          "draft_id": "emotional_responses/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "상대에게 애정을 직접 전함",
-          "definition": "상대에게 애정을 직접 전함",
-          "requires": "보살핌·다정함 같은 애정을 직접 표현",
-          "excludes": "대상을 선호한다는 말만으로 애정을 추론하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "상대가 무사하기를 바라는 다정함",
+          "definition": "타인의 안녕을 바라며 느끼는 애정을 직접 표현함.",
+          "requires": "타인의 안녕을 바라며 느끼는 애정을 직접 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "대상을 선호한다는 말만으로 애정을 추론하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "emotional_responses/r08/m001",
+          "draft_id": "emotional_responses/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "즐거운 일을 기대함",
-          "definition": "즐거운 일을 기대함",
-          "requires": "앞으로의 일에 기대하는 감정을 표현",
-          "excludes": "도달하고 싶은 상태만 말하면 목표",
+          "kind": "individually_authored_candidate",
+          "label": "완성된 것을 보여줄 순간이 기대됨",
+          "definition": "결과를 함께 확인할 미래의 순간을 기대한다고 표현함.",
+          "requires": "결과를 함께 확인할 미래의 순간을 기대한다고 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "도달하고 싶은 상태만 말하면 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "emotional_responses/r08/m002",
+          "draft_id": "emotional_responses/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "변화 가능성에 설렘을 표현",
-          "definition": "변화 가능성에 설렘을 표현",
-          "requires": "앞으로의 일에 기대하는 감정을 표현",
-          "excludes": "도달하고 싶은 상태만 말하면 목표",
+          "kind": "individually_authored_candidate",
+          "label": "좋아하는 사람과 나눌 경험이 설렘",
+          "definition": "다가오는 경험을 함께 나눌 생각에 설렌다고 말함.",
+          "requires": "다가오는 경험을 함께 나눌 생각에 설렌다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "도달하고 싶은 상태만 말하면 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "emotional_responses/r09/m001",
+          "draft_id": "emotional_responses/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "긴장이 풀려 안도함",
-          "definition": "긴장이 풀려 안도함",
-          "requires": "본인이 느낀 고요함·안도 같은 감정을 표현",
-          "excludes": "평온한 배경이라는 묘사는 미학",
+          "kind": "individually_authored_candidate",
+          "label": "확인한 뒤 남은 안도",
+          "definition": "불안하던 사실을 실제 확인하고 안도했다고 말함.",
+          "requires": "불안하던 사실을 실제 확인하고 안도했다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "평온한 배경이라는 묘사는 미학. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "emotional_responses/r09/m002",
+          "draft_id": "emotional_responses/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "고요한 상태의 평온을 표현",
-          "definition": "고요한 상태의 평온을 표현",
-          "requires": "본인이 느낀 고요함·안도 같은 감정을 표현",
-          "excludes": "평온한 배경이라는 묘사는 미학",
+          "kind": "individually_authored_candidate",
+          "label": "시간 압박이 사라진 뒤의 평온",
+          "definition": "기한이나 긴장이 풀린 뒤 상태가 평온해졌다고 직접 표현함.",
+          "requires": "기한이나 긴장이 풀린 뒤 상태가 평온해졌다고 직접 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "평온한 배경이라는 묘사는 미학. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "emotional_responses/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

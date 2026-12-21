@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "preferences",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "preferences/r01/m001",
+          "draft_id": "preferences/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "특정 방식이 좋다고 말함",
-          "definition": "특정 방식이 좋다고 말함",
-          "requires": "긍정적 취향을 직접 표현",
-          "excludes": "시간·비용을 따져 고른 선택과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "제어하기 쉬운 환경 선호",
+          "definition": "좋아하는 이유로 자신이 강도나 순서를 조절할 수 있다고 말함.",
+          "requires": "좋아하는 이유로 자신이 강도나 순서를 조절할 수 있다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "시간·비용을 따져 고른 선택과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "preferences/r01/m002",
+          "draft_id": "preferences/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "특정 결과를 더 즐긴다고 말함",
-          "definition": "특정 결과를 더 즐긴다고 말함",
-          "requires": "긍정적 취향을 직접 표현",
-          "excludes": "시간·비용을 따져 고른 선택과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "부드럽게 시작하는 방식 선호",
+          "definition": "갑작스러운 시작보다 강도를 천천히 높이는 방식을 좋아한다고 밝힘.",
+          "requires": "갑작스러운 시작보다 강도를 천천히 높이는 방식을 좋아한다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "시간·비용을 따져 고른 선택과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "preferences/r02/m001",
+          "draft_id": "preferences/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "감각적으로 싫다고 말함",
-          "definition": "감각적으로 싫다고 말함",
-          "requires": "싫음이나 피하고 싶은 취향을 직접 표현",
-          "excludes": "위험을 피하는 결정과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "지속되는 배경 자극 비선호",
+          "definition": "소리·움직임 등이 말하는 동안 계속 주의를 빼앗는 것을 싫어한다고 밝힘.",
+          "requires": "소리·움직임 등이 말하는 동안 계속 주의를 빼앗는 것을 싫어한다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "위험을 피하는 결정과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "preferences/r02/m002",
+          "draft_id": "preferences/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "사용 방식이 불편해 피한다고 말함",
-          "definition": "사용 방식이 불편해 피한다고 말함",
-          "requires": "싫음이나 피하고 싶은 취향을 직접 표현",
-          "excludes": "위험을 피하는 결정과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "중간에 흐름이 반복해서 끊기는 방식 비선호",
+          "definition": "스스로 흐름을 유지하기 어렵게 만드는 반복 중단을 싫어한다고 밝힘.",
+          "requires": "스스로 흐름을 유지하기 어렵게 만드는 반복 중단을 싫어한다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "위험을 피하는 결정과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "preferences/r03/m001",
+          "draft_id": "preferences/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "두 대안 중 하나 선호",
-          "definition": "두 대안 중 하나 선호",
-          "requires": "같은 조건에서 A가 B보다 좋다고 표현",
-          "excludes": "마감·가격처럼 선택 이유를 강조하면 의사결정 기준 후보",
+          "kind": "individually_authored_candidate",
+          "label": "확대 없이 한눈에 읽히는 대안 선호",
+          "definition": "같은 내용의 두 대안 중 들여다보지 않아도 구조가 보이는 쪽을 더 좋아함.",
+          "requires": "같은 내용의 두 대안 중 들여다보지 않아도 구조가 보이는 쪽을 더 좋아함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "마감·가격처럼 선택 이유를 강조하면 의사결정 기준 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "preferences/r03/m002",
+          "draft_id": "preferences/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "세 대안 이상에서 최애를 밝힘",
-          "definition": "세 대안 이상에서 최애를 밝힘",
-          "requires": "같은 조건에서 A가 B보다 좋다고 표현",
-          "excludes": "마감·가격처럼 선택 이유를 강조하면 의사결정 기준 후보",
+          "kind": "individually_authored_candidate",
+          "label": "덜 화려해도 차이가 분명한 대안 선호",
+          "definition": "두 시안을 보고 장식보다 대상을 구별하기 쉬운 쪽이 더 좋다고 함.",
+          "requires": "두 시안을 보고 장식보다 대상을 구별하기 쉬운 쪽이 더 좋다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "마감·가격처럼 선택 이유를 강조하면 의사결정 기준 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "preferences/r04/m001",
+          "draft_id": "preferences/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "최우선 취향 명시",
-          "definition": "최우선 취향 명시",
-          "requires": "여러 선호의 상대 순서를 밝힘",
-          "excludes": "한 번의 결정에서 적용한 기준과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "여러 선호 중 쉴 수 있는 여유 우선",
+          "definition": "활기·새로움 등 여러 취향에 비해 일정에 남는 여유를 우선한다고 말함.",
+          "requires": "활기·새로움 등 여러 취향에 비해 일정에 남는 여유를 우선한다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "한 번의 결정에서 적용한 기준과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "preferences/r04/m002",
+          "draft_id": "preferences/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "차선 취향 순서 명시",
-          "definition": "차선 취향 순서 명시",
-          "requires": "여러 선호의 상대 순서를 밝힘",
-          "excludes": "한 번의 결정에서 적용한 기준과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "화려함보다 사용의 편의 우선",
+          "definition": "시각적 매력과 사용 편의가 갈릴 때 편의가 앞선다고 취향의 순서를 밝힘.",
+          "requires": "시각적 매력과 사용 편의가 갈릴 때 편의가 앞선다고 취향의 순서를 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "한 번의 결정에서 적용한 기준과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "preferences/r05/m001",
+          "draft_id": "preferences/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "조건 충족 시에만 선호",
-          "definition": "조건 충족 시에만 선호",
-          "requires": "명시한 조건이 있을 때만 좋아함",
-          "excludes": "실제 다른 맥락을 대조하면 상황별 선택",
+          "kind": "individually_authored_candidate",
+          "label": "낯선 대상은 되돌릴 수 있을 때만 선호",
+          "definition": "처음 시도하는 선택은 취소나 복귀가 쉬운 경우에만 끌린다고 말함.",
+          "requires": "처음 시도하는 선택은 취소나 복귀가 쉬운 경우에만 끌린다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 다른 맥락을 대조하면 상황별 선택. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "preferences/r05/m002",
+          "draft_id": "preferences/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "조건 실패 시 선호 철회",
-          "definition": "조건 실패 시 선호 철회",
-          "requires": "명시한 조건이 있을 때만 좋아함",
-          "excludes": "실제 다른 맥락을 대조하면 상황별 선택",
+          "kind": "individually_authored_candidate",
+          "label": "자극적인 표현은 짧게 접할 때만 선호",
+          "definition": "강도가 높은 콘텐츠를 짧은 시간에 한해서 좋아한다고 밝힘.",
+          "requires": "강도가 높은 콘텐츠를 짧은 시간에 한해서 좋아한다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 다른 맥락을 대조하면 상황별 선택. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "preferences/r06/m001",
+          "draft_id": "preferences/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "혼자와 함께일 때 다르게 선택",
-          "definition": "혼자와 함께일 때 다르게 선택",
-          "requires": "두 가지 이상의 상황에서 다른 취향을 명시",
-          "excludes": "단일 조건만 말하면 조건부 선호",
+          "kind": "individually_authored_candidate",
+          "label": "혼자 쉴 때와 함께 모일 때 소리 선호 전환",
+          "definition": "혼자 있을 때와 사람을 만날 때 원하는 소리 환경이 다르다고 밝힘.",
+          "requires": "혼자 있을 때와 사람을 만날 때 원하는 소리 환경이 다르다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "단일 조건만 말하면 조건부 선호. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "preferences/r06/m002",
+          "draft_id": "preferences/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "휴식과 작업에서 다르게 선택",
-          "definition": "휴식과 작업에서 다르게 선택",
-          "requires": "두 가지 이상의 상황에서 다른 취향을 명시",
-          "excludes": "단일 조건만 말하면 조건부 선호",
+          "kind": "individually_authored_candidate",
+          "label": "정보 탐색과 실제 사용 시 밀도 전환",
+          "definition": "탐색 단계에는 정보를 많이 보지만 사용하는 화면은 단순한 편을 고른다고 함.",
+          "requires": "탐색 단계에는 정보를 많이 보지만 사용하는 화면은 단순한 편을 고른다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "단일 조건만 말하면 조건부 선호. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "preferences/r07/m001",
+          "draft_id": "preferences/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "기존 취향 밖의 선택을 시험하고 싶어 함",
-          "definition": "기존 취향 밖의 선택을 시험하고 싶어 함",
-          "requires": "기존과 다른 취향 후보를 탐색",
-          "excludes": "질문만으로 새 취향이 형성됐다고 판단하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "인접한 취향을 하나씩 넓히기",
+          "definition": "지금 좋아하는 것과 비슷하지만 한 요소 다른 선택을 시도하고 싶다고 말함.",
+          "requires": "지금 좋아하는 것과 비슷하지만 한 요소 다른 선택을 시도하고 싶다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "질문만으로 새 취향이 형성됐다고 판단하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "preferences/r07/m002",
+          "draft_id": "preferences/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "아직 판단하지 않은 취향 후보를 열어둠",
-          "definition": "아직 판단하지 않은 취향 후보를 열어둠",
-          "requires": "기존과 다른 취향 후보를 탐색",
-          "excludes": "질문만으로 새 취향이 형성됐다고 판단하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "익숙한 선택과 반대되는 경험을 맛보기",
+          "definition": "평소 취향의 반대쪽 예시를 결론 없이 잠깐 경험해 보고 싶다고 함.",
+          "requires": "평소 취향의 반대쪽 예시를 결론 없이 잠깐 경험해 보고 싶다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "질문만으로 새 취향이 형성됐다고 판단하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "preferences/r08/m001",
+          "draft_id": "preferences/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "같은 방식을 다시 선택할 의향",
-          "definition": "같은 방식을 다시 선택할 의향",
-          "requires": "같은 대상을 다시 고르고 싶다는 선호를 표현",
-          "excludes": "실제 실행의 반복 횟수는 행동 패턴",
+          "kind": "individually_authored_candidate",
+          "label": "조건이 같을 때 이전 동선을 다시 고르고 싶음",
+          "definition": "이미 이용한 경로나 순서를 같은 조건이면 다시 쓰고 싶다고 함.",
+          "requires": "이미 이용한 경로나 순서를 같은 조건이면 다시 쓰고 싶다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 실행의 반복 횟수는 행동 패턴. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "preferences/r08/m002",
+          "draft_id": "preferences/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "비교 후 기존 취향을 다시 확인",
-          "definition": "비교 후 기존 취향을 다시 확인",
-          "requires": "같은 대상을 다시 고르고 싶다는 선호를 표현",
-          "excludes": "실제 실행의 반복 횟수는 행동 패턴",
+          "kind": "individually_authored_candidate",
+          "label": "대안을 본 뒤 기존 감각 취향으로 돌아감",
+          "definition": "다른 스타일을 보았지만 다음에도 앞서 선호하던 톤을 고르겠다고 함.",
+          "requires": "다른 스타일을 보았지만 다음에도 앞서 선호하던 톤을 고르겠다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 실행의 반복 횟수는 행동 패턴. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "preferences/r09/m001",
+          "draft_id": "preferences/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "좋아하던 것을 더 이상 선호하지 않음",
-          "definition": "좋아하던 것을 더 이상 선호하지 않음",
-          "requires": "이전과 현재의 취향 차이를 직접 밝힘",
-          "excludes": "일시적으로 다른 상황이면 상황별 선택",
+          "kind": "individually_authored_candidate",
+          "label": "장식 중심에서 절제 쪽으로 취향 이동",
+          "definition": "이전에는 화려함을 좋아했지만 요즘은 단순한 표현을 선호한다고 밝힘.",
+          "requires": "이전에는 화려함을 좋아했지만 요즘은 단순한 표현을 선호한다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "일시적으로 다른 상황이면 상황별 선택. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "preferences/r09/m002",
+          "draft_id": "preferences/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "예전보다 새 방향을 더 선호",
-          "definition": "예전보다 새 방향을 더 선호",
-          "requires": "이전과 현재의 취향 차이를 직접 밝힘",
-          "excludes": "일시적으로 다른 상황이면 상황별 선택",
+          "kind": "individually_authored_candidate",
+          "label": "익숙한 방식보다 유연한 방식에 끌리게 됨",
+          "definition": "과거 고정 방식을 선호했으나 현재 조건이 바뀌면 조절 가능한 방식을 더 좋아한다고 말함.",
+          "requires": "과거 고정 방식을 선호했으나 현재 조건이 바뀌면 조절 가능한 방식을 더 좋아한다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "일시적으로 다른 상황이면 상황별 선택. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "preferences/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

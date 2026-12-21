@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "relationship_style",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "relationship_style/r01/m001",
+          "draft_id": "relationship_style/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "기대와 의도를 알림",
-          "definition": "기대와 의도를 알림",
-          "requires": "자기 생각·정보를 상대에게 실제 전달했다고 진술",
-          "excludes": "듣는 쪽이 중심이면 경청",
+          "kind": "individually_authored_candidate",
+          "label": "오해 생기기 전에 의도를 설명함",
+          "definition": "상대가 사실과 다르게 받아들이지 않도록 목적이나 기대를 먼저 전달했다고 말함.",
+          "requires": "상대가 사실과 다르게 받아들이지 않도록 목적이나 기대를 먼저 전달했다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "듣는 쪽이 중심이면 경청. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "relationship_style/r01/m002",
+          "draft_id": "relationship_style/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "필요한 상황 정보를 공유",
-          "definition": "필요한 상황 정보를 공유",
-          "requires": "자기 생각·정보를 상대에게 실제 전달했다고 진술",
-          "excludes": "듣는 쪽이 중심이면 경청",
+          "kind": "individually_authored_candidate",
+          "label": "서로 다른 전달 내용의 차이를 확인함",
+          "definition": "상대에게 무엇을 어떻게 전달했는지 다시 맞췄다고 진술함.",
+          "requires": "상대에게 무엇을 어떻게 전달했는지 다시 맞췄다고 진술함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "듣는 쪽이 중심이면 경청. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "relationship_style/r02/m001",
+          "draft_id": "relationship_style/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "상대의 말을 끝까지 들음",
-          "definition": "상대의 말을 끝까지 들음",
-          "requires": "타인의 말·의견을 확인하며 들었다고 진술",
-          "excludes": "선택권을 지키는 보편 원칙은 자율성",
+          "kind": "individually_authored_candidate",
+          "label": "해석하기 전에 상대 말을 되짚음",
+          "definition": "즉시 판단하지 않고 이해가 맞는지 상대에게 다시 말해 확인함.",
+          "requires": "즉시 판단하지 않고 이해가 맞는지 상대에게 다시 말해 확인함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "선택권을 지키는 보편 원칙은 자율성. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "relationship_style/r02/m002",
+          "draft_id": "relationship_style/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "이해한 내용을 되묻고 확인",
-          "definition": "이해한 내용을 되묻고 확인",
-          "requires": "타인의 말·의견을 확인하며 들었다고 진술",
-          "excludes": "선택권을 지키는 보편 원칙은 자율성",
+          "kind": "individually_authored_candidate",
+          "label": "불편한 의견도 끝까지 들음",
+          "definition": "동의하기 어려웠지만 상대가 말을 마칠 때까지 들었다고 진술함.",
+          "requires": "동의하기 어려웠지만 상대가 말을 마칠 때까지 들었다고 진술함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "선택권을 지키는 보편 원칙은 자율성. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "relationship_style/r03/m001",
+          "draft_id": "relationship_style/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "정서적 격려를 건넴",
-          "definition": "정서적 격려를 건넴",
-          "requires": "타인에게 실제 도움이나 격려를 제공했다고 진술",
-          "excludes": "도와주고 싶다는 희망만으로 행동 추정 금지",
+          "kind": "individually_authored_candidate",
+          "label": "당사자의 선택을 돕되 대신하지 않음",
+          "definition": "선택 필요한 정보를 제공하고 실제 결정은 당사자가 하게 했다고 진술함.",
+          "requires": "선택 필요한 정보를 제공하고 실제 결정은 당사자가 하게 했다고 진술함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "도와주고 싶다는 희망만으로 행동 추정 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "relationship_style/r03/m002",
+          "draft_id": "relationship_style/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "필요한 실제 도움을 제공",
-          "definition": "필요한 실제 도움을 제공",
-          "requires": "타인에게 실제 도움이나 격려를 제공했다고 진술",
-          "excludes": "도와주고 싶다는 희망만으로 행동 추정 금지",
+          "kind": "individually_authored_candidate",
+          "label": "상대가 감당하기 어려운 일만 분담함",
+          "definition": "상대가 원한 지원 범위만 실제 나눠 맡았다고 말함.",
+          "requires": "상대가 원한 지원 범위만 실제 나눠 맡았다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "도와주고 싶다는 희망만으로 행동 추정 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "relationship_style/r04/m001",
+          "draft_id": "relationship_style/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "역할을 나누어 수행",
-          "definition": "역할을 나누어 수행",
-          "requires": "공동 목표 위해 역할이나 자원을 맞췄다고 진술",
-          "excludes": "일방적 도움은 지지",
+          "kind": "individually_authored_candidate",
+          "label": "각자의 결과를 맞춰 공동 산출을 완성함",
+          "definition": "개인 결과를 대조해 연결되는 한 산출물을 같이 만들었다고 함.",
+          "requires": "개인 결과를 대조해 연결되는 한 산출물을 같이 만들었다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "일방적 도움은 지지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "relationship_style/r04/m002",
+          "draft_id": "relationship_style/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "공동 결과를 함께 조정",
-          "definition": "공동 결과를 함께 조정",
-          "requires": "공동 목표 위해 역할이나 자원을 맞췄다고 진술",
-          "excludes": "일방적 도움은 지지",
+          "kind": "individually_authored_candidate",
+          "label": "중복된 일을 발견해 역할을 재분담함",
+          "definition": "서로 맡은 범위를 확인한 뒤 실제 역할과 인계를 조정했다고 밝힘.",
+          "requires": "서로 맡은 범위를 확인한 뒤 실제 역할과 인계를 조정했다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "일방적 도움은 지지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "relationship_style/r05/m001",
+          "draft_id": "relationship_style/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "가능한 범위를 알린다",
-          "definition": "가능한 범위를 알린다",
-          "requires": "상대에게 자기 범위나 상대 접근 조건을 전달",
-          "excludes": "기분만 표현한 것은 감정 축",
+          "kind": "individually_authored_candidate",
+          "label": "개인 정보 공유 전에 상세 범위를 정함",
+          "definition": "누구에게 무엇을 공유할 수 있는지 직접 기준을 전달했다고 말함.",
+          "requires": "누구에게 무엇을 공유할 수 있는지 직접 기준을 전달했다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "기분만 표현한 것은 감정 축. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "relationship_style/r05/m002",
+          "draft_id": "relationship_style/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "침범 중단을 요청한다",
-          "definition": "침범 중단을 요청한다",
-          "requires": "상대에게 자기 범위나 상대 접근 조건을 전달",
-          "excludes": "기분만 표현한 것은 감정 축",
+          "kind": "individually_authored_candidate",
+          "label": "참여를 거절하면서 이후 가능한 조건을 밝힘",
+          "definition": "지금은 참가하지 않겠지만 어떤 상황이라면 가능한지 상대에게 말했다고 진술함.",
+          "requires": "지금은 참가하지 않겠지만 어떤 상황이라면 가능한지 상대에게 말했다고 진술함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "기분만 표현한 것은 감정 축. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "relationship_style/r06/m001",
+          "draft_id": "relationship_style/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "이견을 드러내고 논의",
-          "definition": "이견을 드러내고 논의",
-          "requires": "관계의 이견을 실제 다루었다고 진술",
-          "excludes": "의견 차가 있을 거라는 가정은 제외",
+          "kind": "individually_authored_candidate",
+          "label": "합의되지 않은 차이를 문장으로 명확히 함",
+          "definition": "상대의 동의 없이 합의로 기록하지 않고 이견을 직접 확인했다고 함.",
+          "requires": "상대의 동의 없이 합의로 기록하지 않고 이견을 직접 확인했다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "의견 차가 있을 거라는 가정은 제외. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "relationship_style/r06/m002",
+          "draft_id": "relationship_style/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "공동 결정에서 반대 의견을 밝힘",
-          "definition": "공동 결정에서 반대 의견을 밝힘",
-          "requires": "관계의 이견을 실제 다루었다고 진술",
-          "excludes": "의견 차가 있을 거라는 가정은 제외",
+          "kind": "individually_authored_candidate",
+          "label": "인격 판단 대신 충돌한 행동을 짚음",
+          "definition": "사람을 평가하지 않고 갈등을 만든 구체적 행동을 상대에게 짚어 말함.",
+          "requires": "사람을 평가하지 않고 갈등을 만든 구체적 행동을 상대에게 짚어 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "의견 차가 있을 거라는 가정은 제외. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "relationship_style/r07/m001",
+          "draft_id": "relationship_style/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "사과나 인정으로 관계 회복 시도",
-          "definition": "사과나 인정으로 관계 회복 시도",
-          "requires": "충돌 뒤 관계 회복을 위해 실제 행동했다고 진술",
-          "excludes": "갈등 논의만 했으면 갈등",
+          "kind": "individually_authored_candidate",
+          "label": "사과한 뒤 다시 할 행동을 합의함",
+          "definition": "잘못을 인정한 후 반복을 줄이기 위한 구체 행동을 상대와 정했다고 함.",
+          "requires": "잘못을 인정한 후 반복을 줄이기 위한 구체 행동을 상대와 정했다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "갈등 논의만 했으면 갈등. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "relationship_style/r07/m002",
+          "draft_id": "relationship_style/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "합의로 관계를 다시 이어감",
-          "definition": "합의로 관계를 다시 이어감",
-          "requires": "충돌 뒤 관계 회복을 위해 실제 행동했다고 진술",
-          "excludes": "갈등 논의만 했으면 갈등",
+          "kind": "individually_authored_candidate",
+          "label": "상대가 재접촉할 때까지 거리를 둠",
+          "definition": "회복을 재촉하지 않고 상대가 준비되기를 실제 기다렸다고 말함.",
+          "requires": "회복을 재촉하지 않고 상대가 준비되기를 실제 기다렸다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "갈등 논의만 했으면 갈등. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "relationship_style/r08/m001",
+          "draft_id": "relationship_style/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "책임이나 결정을 믿고 맡김",
-          "definition": "책임이나 결정을 믿고 맡김",
-          "requires": "타인에게 믿고 맡기거나 신뢰 조건을 확인했다고 진술",
-          "excludes": "그저 호감이 있다는 말로 신뢰 추정 금지",
+          "kind": "individually_authored_candidate",
+          "label": "작은 책임부터 맡겨가며 신뢰를 확인함",
+          "definition": "한번에 전부 맡기지 않고 약속 이행을 보며 조금씩 맡겼다고 진술함.",
+          "requires": "한번에 전부 맡기지 않고 약속 이행을 보며 조금씩 맡겼다고 진술함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "그저 호감이 있다는 말로 신뢰 추정 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "relationship_style/r08/m002",
+          "draft_id": "relationship_style/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "약속 이행을 확인하며 신뢰를 쌓음",
-          "definition": "약속 이행을 확인하며 신뢰를 쌓음",
-          "requires": "타인에게 믿고 맡기거나 신뢰 조건을 확인했다고 진술",
-          "excludes": "그저 호감이 있다는 말로 신뢰 추정 금지",
+          "kind": "individually_authored_candidate",
+          "label": "신뢰를 유지하되 중요한 결정은 상호 확인함",
+          "definition": "상대를 신뢰하면서도 큰 결정을 같이 확인하는 절차를 실제 지켰다고 밝힘.",
+          "requires": "상대를 신뢰하면서도 큰 결정을 같이 확인하는 절차를 실제 지켰다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "그저 호감이 있다는 말로 신뢰 추정 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "relationship_style/r09/m001",
+          "draft_id": "relationship_style/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "접촉 빈도를 줄임",
-          "definition": "접촉 빈도를 줄임",
-          "requires": "접촉·관계 빈도를 의도적으로 바꿨다고 진술",
-          "excludes": "요청이나 한계 전달 자체는 경계 설정",
+          "kind": "individually_authored_candidate",
+          "label": "연락 빈도를 합의해 과한 부담을 줄임",
+          "definition": "일방적으로 끊는 대신 서로 부담 없을 연락 빈도를 합의했다고 말함.",
+          "requires": "일방적으로 끊는 대신 서로 부담 없을 연락 빈도를 합의했다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "요청이나 한계 전달 자체는 경계 설정. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "relationship_style/r09/m002",
+          "draft_id": "relationship_style/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "교류 범위를 의도적으로 넓힘",
-          "definition": "교류 범위를 의도적으로 넓힘",
-          "requires": "접촉·관계 빈도를 의도적으로 바꿨다고 진술",
-          "excludes": "요청이나 한계 전달 자체는 경계 설정",
+          "kind": "individually_authored_candidate",
+          "label": "일시적으로 물러난 뒤 다시 만날 조건을 정함",
+          "definition": "당분간 거리를 두되 언제 어떤 조건에 다시 만날지 상대와 조정했다고 함.",
+          "requires": "당분간 거리를 두되 언제 어떤 조건에 다시 만날지 상대와 조정했다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "요청이나 한계 전달 자체는 경계 설정. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "relationship_style/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

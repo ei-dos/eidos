@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "decision_criteria",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "decision_criteria/r01/m001",
+          "draft_id": "decision_criteria/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "현재 문제에 맞는 대안을 고름",
-          "definition": "현재 문제에 맞는 대안을 고름",
-          "requires": "지금 해결할 목표에 맞는지를 기준으로 선택",
-          "excludes": "장차 되고 싶은 상태는 목표",
+          "kind": "individually_authored_candidate",
+          "label": "핵심 동작에 직접 닿는 안 선택",
+          "definition": "부가 기능보다 사용자가 하려는 핵심 행동을 완료시키는 안을 고름.",
+          "requires": "부가 기능보다 사용자가 하려는 핵심 행동을 완료시키는 안을 고름. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "장차 되고 싶은 상태는 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "decision_criteria/r01/m002",
+          "draft_id": "decision_criteria/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "목적 밖 기능은 제외",
-          "definition": "목적 밖 기능은 제외",
-          "requires": "지금 해결할 목표에 맞는지를 기준으로 선택",
-          "excludes": "장차 되고 싶은 상태는 목표",
+          "kind": "individually_authored_candidate",
+          "label": "다른 과제의 조건을 끌어오지 않기",
+          "definition": "현재 해결해야 할 목적과 다른 목표의 요구를 의사결정 범위에서 제외함.",
+          "requires": "현재 해결해야 할 목적과 다른 목표의 요구를 의사결정 범위에서 제외함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "장차 되고 싶은 상태는 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "decision_criteria/r02/m001",
+          "draft_id": "decision_criteria/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "정확성을 우선",
-          "definition": "정확성을 우선",
-          "requires": "완성도·내구성 등 결과의 품질로 결정",
-          "excludes": "표현의 미적 완성도만 평가하면 미학 후보",
+          "kind": "individually_authored_candidate",
+          "label": "부분 성공보다 통합 일치를 우선",
+          "definition": "각 부분의 테스트 성공보다 이어진 실제 결과가 맞는지로 고름.",
+          "requires": "각 부분의 테스트 성공보다 이어진 실제 결과가 맞는지로 고름. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "표현의 미적 완성도만 평가하면 미학 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "decision_criteria/r02/m002",
+          "draft_id": "decision_criteria/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "내구성이나 유지성을 우선",
-          "definition": "내구성이나 유지성을 우선",
-          "requires": "완성도·내구성 등 결과의 품질로 결정",
-          "excludes": "표현의 미적 완성도만 평가하면 미학 후보",
+          "kind": "individually_authored_candidate",
+          "label": "개인 환경 의존도가 낮은 결과를 우선",
+          "definition": "특정 환경에서만 잘 되기보다 다른 조건에서도 재현되는 결과를 더 좋은 것으로 고름.",
+          "requires": "특정 환경에서만 잘 되기보다 다른 조건에서도 재현되는 결과를 더 좋은 것으로 고름. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "표현의 미적 완성도만 평가하면 미학 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "decision_criteria/r03/m001",
+          "draft_id": "decision_criteria/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "초기 지출을 줄임",
-          "definition": "초기 지출을 줄임",
-          "requires": "금전·자원 소모를 기준으로 결정",
-          "excludes": "상한을 넘으면 선택 자체가 불가하면 제약 후보",
+          "kind": "individually_authored_candidate",
+          "label": "구매 가격과 실제 사용비 분리",
+          "definition": "가격이 싸도 운영·교체 비용까지 합산해 선택함.",
+          "requires": "가격이 싸도 운영·교체 비용까지 합산해 선택함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "상한을 넘으면 선택 자체가 불가하면 제약 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "decision_criteria/r03/m002",
+          "draft_id": "decision_criteria/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "유지 비용을 줄임",
-          "definition": "유지 비용을 줄임",
-          "requires": "금전·자원 소모를 기준으로 결정",
-          "excludes": "상한을 넘으면 선택 자체가 불가하면 제약 후보",
+          "kind": "individually_authored_candidate",
+          "label": "되돌림에 드는 비용까지 반영",
+          "definition": "결정이 틀렸을 때 고치거나 원복하는 비용을 선택 전에 고려함.",
+          "requires": "결정이 틀렸을 때 고치거나 원복하는 비용을 선택 전에 고려함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "상한을 넘으면 선택 자체가 불가하면 제약 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "decision_criteria/r04/m001",
+          "draft_id": "decision_criteria/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "마감을 우선한다",
-          "definition": "마감을 우선한다",
-          "requires": "기한이나 소요 시간을 기준으로 결정",
-          "excludes": "장기 파급을 기준으로 보면 장기 영향",
+          "kind": "individually_authored_candidate",
+          "label": "먼저 끝내야 하는 의존 작업 우선",
+          "definition": "내 과업의 소요시간이 아니라 다음 사람이 기다리는 선행 작업의 순서를 우선함.",
+          "requires": "내 과업의 소요시간이 아니라 다음 사람이 기다리는 선행 작업의 순서를 우선함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "장기 파급을 기준으로 보면 장기 영향. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "decision_criteria/r04/m002",
+          "draft_id": "decision_criteria/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "걸리는 시간을 줄인다",
-          "definition": "걸리는 시간을 줄인다",
-          "requires": "기한이나 소요 시간을 기준으로 결정",
-          "excludes": "장기 파급을 기준으로 보면 장기 영향",
+          "kind": "individually_authored_candidate",
+          "label": "반복 확인의 누적 지연 줄이기",
+          "definition": "한 번의 속도보다 반복 확인 때문에 생기는 총 대기 시간을 줄이는 안을 고름.",
+          "requires": "한 번의 속도보다 반복 확인 때문에 생기는 총 대기 시간을 줄이는 안을 고름. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "장기 파급을 기준으로 보면 장기 영향. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "decision_criteria/r05/m001",
+          "draft_id": "decision_criteria/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "큰 손실 가능성 회피",
-          "definition": "큰 손실 가능성 회피",
-          "requires": "가능한 손실·불확실성을 기준으로 결정",
-          "excludes": "상황을 넘어 안전을 지키려는 원칙은 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "권한을 적게 줄 수 있는 안 선택",
+          "definition": "같은 결과라면 노출되는 데이터와 권한 범위가 작은 대안을 고름.",
+          "requires": "같은 결과라면 노출되는 데이터와 권한 범위가 작은 대안을 고름. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "상황을 넘어 안전을 지키려는 원칙은 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "decision_criteria/r05/m002",
+          "draft_id": "decision_criteria/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "손실을 되돌릴 수 있는 안 선호",
-          "definition": "손실을 되돌릴 수 있는 안 선호",
-          "requires": "가능한 손실·불확실성을 기준으로 결정",
-          "excludes": "상황을 넘어 안전을 지키려는 원칙은 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "중단하고 원복할 수 있는 안 먼저 선택",
+          "definition": "실패 시 되돌리기 어려운 선택보다 취소나 원복이 가능한 안을 먼저 시험함.",
+          "requires": "실패 시 되돌리기 어려운 선택보다 취소나 원복이 가능한 안을 먼저 시험함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "상황을 넘어 안전을 지키려는 원칙은 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "decision_criteria/r06/m001",
+          "draft_id": "decision_criteria/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "자료가 확인된 대안 선택",
-          "definition": "자료가 확인된 대안 선택",
-          "requires": "의사결정 전에 확인할 증거를 기준으로 삼음",
-          "excludes": "출처 자체를 묻는 것은 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "실제 수신 증거로 완료 판단",
+          "definition": "보냈다는 표시만으로 완료하지 않고 받은 쪽의 기록을 근거로 고름.",
+          "requires": "보냈다는 표시만으로 완료하지 않고 받은 쪽의 기록을 근거로 고름. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "출처 자체를 묻는 것은 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "decision_criteria/r06/m002",
+          "draft_id": "decision_criteria/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "불확실성이 줄 때까지 결정 유보",
-          "definition": "불확실성이 줄 때까지 결정 유보",
-          "requires": "의사결정 전에 확인할 증거를 기준으로 삼음",
-          "excludes": "출처 자체를 묻는 것은 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "같은 조건의 측정 결과를 우선",
+          "definition": "사례 소개나 기대치보다 동일 조건의 대조 자료를 판단 기준으로 삼음.",
+          "requires": "사례 소개나 기대치보다 동일 조건의 대조 자료를 판단 기준으로 삼음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "출처 자체를 묻는 것은 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "decision_criteria/r07/m001",
+          "draft_id": "decision_criteria/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "예산 상한으로 제외",
-          "definition": "예산 상한으로 제외",
-          "requires": "선택 가능 범위를 제한하는 조건을 반영",
-          "excludes": "선호 순위의 부드러운 차이와 구분",
+          "kind": "individually_authored_candidate",
+          "label": "지원되는 기기만으로 가능한 안 선택",
+          "definition": "사용 가능한 기기에서 실제 동작하지 않는 대안을 제외함.",
+          "requires": "사용 가능한 기기에서 실제 동작하지 않는 대안을 제외함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "선호 순위의 부드러운 차이와 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "decision_criteria/r07/m002",
+          "draft_id": "decision_criteria/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "접근·권한 조건으로 제외",
-          "definition": "접근·권한 조건으로 제외",
-          "requires": "선택 가능 범위를 제한하는 조건을 반영",
-          "excludes": "선호 순위의 부드러운 차이와 구분",
+          "kind": "individually_authored_candidate",
+          "label": "승인된 자료 안에서만 가능한 안 선택",
+          "definition": "기능이 되더라도 허용 범위를 벗어난 입력을 요구하면 대안에서 제외함.",
+          "requires": "기능이 되더라도 허용 범위를 벗어난 입력을 요구하면 대안에서 제외함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "선호 순위의 부드러운 차이와 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "decision_criteria/r08/m001",
+          "draft_id": "decision_criteria/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "장단점 균형으로 선택",
-          "definition": "장단점 균형으로 선택",
-          "requires": "복수 후보의 장단점과 교환 관계를 기준으로 고름",
-          "excludes": "비교 행위를 질문할 뿐이면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "아무것도 바꾸지 않을 선택과 대조",
+          "definition": "도입의 장점뿐 아니라 현 상태 유지 결과와 나란히 놓고 고름.",
+          "requires": "도입의 장점뿐 아니라 현 상태 유지 결과와 나란히 놓고 고름. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "비교 행위를 질문할 뿐이면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "decision_criteria/r08/m002",
+          "draft_id": "decision_criteria/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "대안이 없을 때와 비교",
-          "definition": "대안이 없을 때와 비교",
-          "requires": "복수 후보의 장단점과 교환 관계를 기준으로 고름",
-          "excludes": "비교 행위를 질문할 뿐이면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "선택을 바꾸는 한 조건부터 찾기",
+          "definition": "모든 차이를 나열하는 대신 결론을 뒤집을 조건을 중심으로 비교함.",
+          "requires": "모든 차이를 나열하는 대신 결론을 뒤집을 조건을 중심으로 비교함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "비교 행위를 질문할 뿐이면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "decision_criteria/r09/m001",
+          "draft_id": "decision_criteria/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "향후 유지 부담 고려",
-          "definition": "향후 유지 부담 고려",
-          "requires": "미래 결과나 다른 사람에게 미칠 파급을 봄",
-          "excludes": "현재 걸리는 시간은 시간",
+          "kind": "individually_authored_candidate",
+          "label": "미래 변경을 쉽게 하는 안 우선",
+          "definition": "오늘의 구현 편의보다 향후 요구 변경에 드는 부담을 고려해 고름.",
+          "requires": "오늘의 구현 편의보다 향후 요구 변경에 드는 부담을 고려해 고름. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "현재 걸리는 시간은 시간. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "decision_criteria/r09/m002",
+          "draft_id": "decision_criteria/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "타인에게 미치는 이후 영향 고려",
-          "definition": "타인에게 미치는 이후 영향 고려",
-          "requires": "미래 결과나 다른 사람에게 미칠 파급을 봄",
-          "excludes": "현재 걸리는 시간은 시간",
+          "kind": "individually_authored_candidate",
+          "label": "설명하지 못할 운영 부담을 피함",
+          "definition": "당장은 빨라도 한 사람이 계속 수동 관리해야 하는 결정을 피함.",
+          "requires": "당장은 빨라도 한 사람이 계속 수동 관리해야 하는 결정을 피함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "현재 걸리는 시간은 시간. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "decision_criteria/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

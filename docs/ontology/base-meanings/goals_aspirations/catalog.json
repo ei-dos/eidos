@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "goals_aspirations",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "goals_aspirations/r01/m001",
+          "draft_id": "goals_aspirations/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "개념을 설명할 수 있게 되기",
-          "definition": "개념을 설명할 수 있게 되기",
-          "requires": "앞으로 갖추고 싶은 이해·기술 상태를 밝힘",
-          "excludes": "이미 학습을 시작한 행동과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "도움 없이 설명하는 수준에 도달",
+          "definition": "배운 내용을 타인의 표현을 그대로 옮기지 않고 자기 말로 설명하려는 목표.",
+          "requires": "배운 내용을 타인의 표현을 그대로 옮기지 않고 자기 말로 설명하려는 목표. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "이미 학습을 시작한 행동과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "goals_aspirations/r01/m002",
+          "draft_id": "goals_aspirations/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "특정 기술을 독립 수행하기",
-          "definition": "특정 기술을 독립 수행하기",
-          "requires": "앞으로 갖추고 싶은 이해·기술 상태를 밝힘",
-          "excludes": "이미 학습을 시작한 행동과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "새 입력에서도 원리를 적용하기",
+          "definition": "예제와 다른 사례를 들었을 때 배운 원리를 독립 적용하려는 목표.",
+          "requires": "예제와 다른 사례를 들었을 때 배운 원리를 독립 적용하려는 목표. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "이미 학습을 시작한 행동과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "goals_aspirations/r02/m001",
+          "draft_id": "goals_aspirations/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "새 역할로 전환하기",
-          "definition": "새 역할로 전환하기",
-          "requires": "직무·업무 형태의 미래 상태를 밝힘",
-          "excludes": "취업 주제를 탐색한 것만으로는 목표 아님",
+          "kind": "individually_authored_candidate",
+          "label": "계속 맡을 수 있는 책임 범위 마련",
+          "definition": "직함 변경보다 감당할 수 있는 책임 범위를 갖춘 업무 상태를 목표로 함.",
+          "requires": "직함 변경보다 감당할 수 있는 책임 범위를 갖춘 업무 상태를 목표로 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "취업 주제를 탐색한 것만으로는 목표 아님. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "goals_aspirations/r02/m002",
+          "draft_id": "goals_aspirations/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "원하는 업무 형태 마련하기",
-          "definition": "원하는 업무 형태 마련하기",
-          "requires": "직무·업무 형태의 미래 상태를 밝힘",
-          "excludes": "취업 주제를 탐색한 것만으로는 목표 아님",
+          "kind": "individually_authored_candidate",
+          "label": "두 역할을 잇는 일을 맡기",
+          "definition": "서로 다른 분야의 사람·요구를 연결하는 직무를 맡고 싶다고 밝힘.",
+          "requires": "서로 다른 분야의 사람·요구를 연결하는 직무를 맡고 싶다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "취업 주제를 탐색한 것만으로는 목표 아님. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "goals_aspirations/r03/m001",
+          "draft_id": "goals_aspirations/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "작품을 끝내기",
-          "definition": "작품을 끝내기",
-          "requires": "만들거나 완성하고 싶은 작품·산출물을 밝힘",
-          "excludes": "그 창작을 원하는 이유는 동기",
+          "kind": "individually_authored_candidate",
+          "label": "완성된 초안의 독자 반응 받기",
+          "definition": "창작물을 끝내 외부 독자가 무엇을 읽는지 확인하는 상태를 목표로 함.",
+          "requires": "창작물을 끝내 외부 독자가 무엇을 읽는지 확인하는 상태를 목표로 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "그 창작을 원하는 이유는 동기. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "goals_aspirations/r03/m002",
+          "draft_id": "goals_aspirations/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "표현 형식을 시도해 결과 남기기",
-          "definition": "표현 형식을 시도해 결과 남기기",
-          "requires": "만들거나 완성하고 싶은 작품·산출물을 밝힘",
-          "excludes": "그 창작을 원하는 이유는 동기",
+          "kind": "individually_authored_candidate",
+          "label": "연작의 각 편을 서로 이어 완성",
+          "definition": "여러 작업을 낱개 산출물이 아니라 연결된 작품으로 완성하는 것을 목표로 함.",
+          "requires": "여러 작업을 낱개 산출물이 아니라 연결된 작품으로 완성하는 것을 목표로 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "그 창작을 원하는 이유는 동기. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "goals_aspirations/r04/m001",
+          "draft_id": "goals_aspirations/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "특정 관계를 회복하기",
-          "definition": "특정 관계를 회복하기",
-          "requires": "앞으로 만들고 싶은 관계 상태를 밝힘",
-          "excludes": "이미 상대에게 한 행동은 관계 방식",
+          "kind": "individually_authored_candidate",
+          "label": "이견을 안전하게 말할 수 있는 관계 만들기",
+          "definition": "서로 생각이 달라도 불이익 없이 말할 수 있는 관계 상태를 바람.",
+          "requires": "서로 생각이 달라도 불이익 없이 말할 수 있는 관계 상태를 바람. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "이미 상대에게 한 행동은 관계 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "goals_aspirations/r04/m002",
+          "draft_id": "goals_aspirations/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "교류를 넓히기",
-          "definition": "교류를 넓히기",
-          "requires": "앞으로 만들고 싶은 관계 상태를 밝힘",
-          "excludes": "이미 상대에게 한 행동은 관계 방식",
+          "kind": "individually_authored_candidate",
+          "label": "부담이 한쪽에 몰리지 않는 교류 만들기",
+          "definition": "연락이나 돌봄이 한 사람에게만 쏠리지 않는 관계를 목표로 함.",
+          "requires": "연락이나 돌봄이 한 사람에게만 쏠리지 않는 관계를 목표로 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "이미 상대에게 한 행동은 관계 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "goals_aspirations/r05/m001",
+          "draft_id": "goals_aspirations/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "규칙적인 운동 습관 만들기",
-          "definition": "규칙적인 운동 습관 만들기",
-          "requires": "본인이 원하는 몸·생활 건강 상태를 밝힘",
-          "excludes": "의학적 진단이나 불안 상태를 추론하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "회복 상태를 스스로 알아차리기",
+          "definition": "피로·휴식 신호를 일찍 알아차리는 건강 습관을 만들고 싶다고 함.",
+          "requires": "피로·휴식 신호를 일찍 알아차리는 건강 습관을 만들고 싶다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "의학적 진단이나 불안 상태를 추론하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "goals_aspirations/r05/m002",
+          "draft_id": "goals_aspirations/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "휴식 상태 개선하기",
-          "definition": "휴식 상태 개선하기",
-          "requires": "본인이 원하는 몸·생활 건강 상태를 밝힘",
-          "excludes": "의학적 진단이나 불안 상태를 추론하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "무리하지 않고 지속할 활동량 마련",
+          "definition": "격한 순간 성과보다 감당 가능한 운동·활동 리듬에 이르려 함.",
+          "requires": "격한 순간 성과보다 감당 가능한 운동·활동 리듬에 이르려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "의학적 진단이나 불안 상태를 추론하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "goals_aspirations/r06/m001",
+          "draft_id": "goals_aspirations/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "일상 루틴 마련하기",
-          "definition": "일상 루틴 마련하기",
-          "requires": "일상의 흐름·환경을 바꾸려는 목표",
-          "excludes": "시간 절약으로 대안을 고르면 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "하루 일정에 빈 시간 남기기",
+          "definition": "활동을 빼곡히 채우지 않고 일정에 여유 시간을 유지하고 싶다고 함.",
+          "requires": "활동을 빼곡히 채우지 않고 일정에 여유 시간을 유지하고 싶다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "시간 절약으로 대안을 고르면 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "goals_aspirations/r06/m002",
+          "draft_id": "goals_aspirations/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "생활 공간 정돈하기",
-          "definition": "생활 공간 정돈하기",
-          "requires": "일상의 흐름·환경을 바꾸려는 목표",
-          "excludes": "시간 절약으로 대안을 고르면 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "반복적인 생활 확인을 줄이기",
+          "definition": "일상 관리에서 불필요한 수동 확인을 줄이는 상태를 목표로 함.",
+          "requires": "일상 관리에서 불필요한 수동 확인을 줄이는 상태를 목표로 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "시간 절약으로 대안을 고르면 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "goals_aspirations/r07/m001",
+          "draft_id": "goals_aspirations/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "비상 자금 모으기",
-          "definition": "비상 자금 모으기",
-          "requires": "돈의 관리·미래 상태에 관한 목표",
-          "excludes": "현재 가격 비교는 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "한 달 고정 지출을 예측할 수 있게 만들기",
+          "definition": "고정 지출을 모아 다음 달 부담을 전망할 수 있는 재정 상태를 바람.",
+          "requires": "고정 지출을 모아 다음 달 부담을 전망할 수 있는 재정 상태를 바람. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "현재 가격 비교는 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "goals_aspirations/r07/m002",
+          "draft_id": "goals_aspirations/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "지출 구조 안정시키기",
-          "definition": "지출 구조 안정시키기",
-          "requires": "돈의 관리·미래 상태에 관한 목표",
-          "excludes": "현재 가격 비교는 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "큰 비용 앞에 선택권을 남기기",
+          "definition": "예상치 못한 지출이 생겨도 한 가지 선택에 몰리지 않을 재정 여력을 목표로 함.",
+          "requires": "예상치 못한 지출이 생겨도 한 가지 선택에 몰리지 않을 재정 여력을 목표로 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "현재 가격 비교는 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "goals_aspirations/r08/m001",
+          "draft_id": "goals_aspirations/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "다른 사람이 재사용할 자료 만들기",
-          "definition": "다른 사람이 재사용할 자료 만들기",
-          "requires": "타인·공동체에 남기려는 구체적 변화를 밝힘",
-          "excludes": "배려를 보편 원칙으로 말하면 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "재현 가능한 설명을 남겨 타인 돕기",
+          "definition": "다른 사람이 되풀이할 수 있는 절차와 근거를 만들어 기여하고 싶다고 함.",
+          "requires": "다른 사람이 되풀이할 수 있는 절차와 근거를 만들어 기여하고 싶다고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "배려를 보편 원칙으로 말하면 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "goals_aspirations/r08/m002",
+          "draft_id": "goals_aspirations/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "공동체 문제 해결에 참여하기",
-          "definition": "공동체 문제 해결에 참여하기",
-          "requires": "타인·공동체에 남기려는 구체적 변화를 밝힘",
-          "excludes": "배려를 보편 원칙으로 말하면 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "참여 장벽 낮추기",
+          "definition": "공동 활동에 처음 온 사람이 쉽게 참여할 수 있도록 변화시키는 것을 목표로 함.",
+          "requires": "공동 활동에 처음 온 사람이 쉽게 참여할 수 있도록 변화시키는 것을 목표로 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "배려를 보편 원칙으로 말하면 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "goals_aspirations/r09/m001",
+          "draft_id": "goals_aspirations/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "자기 판단의 독립성 키우기",
-          "definition": "자기 판단의 독립성 키우기",
-          "requires": "스스로 키우고 싶은 태도·능력 상태를 밝힘",
-          "excludes": "한 과목의 구체 학습 목표는 학습",
+          "kind": "individually_authored_candidate",
+          "label": "불확실한 상태에서 판단을 유보할 수 있기",
+          "definition": "모르면서도 결론을 내는 습관을 줄이고 판단을 보류하는 능력을 키우려 함.",
+          "requires": "모르면서도 결론을 내는 습관을 줄이고 판단을 보류하는 능력을 키우려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "한 과목의 구체 학습 목표는 학습. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "goals_aspirations/r09/m002",
+          "draft_id": "goals_aspirations/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "피드백을 다루는 능력 높이기",
-          "definition": "피드백을 다루는 능력 높이기",
-          "requires": "스스로 키우고 싶은 태도·능력 상태를 밝힘",
-          "excludes": "한 과목의 구체 학습 목표는 학습",
+          "kind": "individually_authored_candidate",
+          "label": "잘못된 판단을 더 빨리 고칠 수 있기",
+          "definition": "오류를 방어하는 대신 근거가 생기면 제때 수정하는 역량을 기르려 함.",
+          "requires": "오류를 방어하는 대신 근거가 생기면 제때 수정하는 역량을 기르려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "한 과목의 구체 학습 목표는 학습. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "goals_aspirations/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

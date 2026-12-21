@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "motivation_drivers",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "motivation_drivers/r01/m001",
+          "draft_id": "motivation_drivers/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "모르는 것을 알고 싶어서",
-          "definition": "모르는 것을 알고 싶어서",
-          "requires": "알아가는 것 자체를 행동 이유로 밝힘",
-          "excludes": "궁금한 것을 질문했을 뿐이면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "낯선 사례가 왜 성립하는지 알고 싶어서",
+          "definition": "낯선 결과의 원리가 궁금한 점을 실제 행동의 동기로 밝힘.",
+          "requires": "낯선 결과의 원리가 궁금한 점을 실제 행동의 동기로 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "궁금한 것을 질문했을 뿐이면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "motivation_drivers/r01/m002",
+          "draft_id": "motivation_drivers/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "원리가 궁금해서",
-          "definition": "원리가 궁금해서",
-          "requires": "알아가는 것 자체를 행동 이유로 밝힘",
-          "excludes": "궁금한 것을 질문했을 뿐이면 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "누락된 연결을 이해하고 싶어서",
+          "definition": "부분들은 알지만 이어지는 경로가 궁금하다고 실행 이유를 밝힘.",
+          "requires": "부분들은 알지만 이어지는 경로가 궁금하다고 실행 이유를 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "궁금한 것을 질문했을 뿐이면 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "motivation_drivers/r02/m001",
+          "draft_id": "motivation_drivers/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "난제를 풀고 싶어서",
-          "definition": "난제를 풀고 싶어서",
-          "requires": "해냈다는 만족이나 실력 향상을 이유로 밝힘",
-          "excludes": "달성할 구체 상태는 목표",
+          "kind": "individually_authored_candidate",
+          "label": "어려운 기준을 넘었는지 확인하고 싶어서",
+          "definition": "외적 보상보다 스스로 인정할 만한 경계를 넘어 보고 싶은 마음을 이유로 말함.",
+          "requires": "외적 보상보다 스스로 인정할 만한 경계를 넘어 보고 싶은 마음을 이유로 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "달성할 구체 상태는 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "motivation_drivers/r02/m002",
+          "draft_id": "motivation_drivers/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "이전보다 나아지고 싶어서",
-          "definition": "이전보다 나아지고 싶어서",
-          "requires": "해냈다는 만족이나 실력 향상을 이유로 밝힘",
-          "excludes": "달성할 구체 상태는 목표",
+          "kind": "individually_authored_candidate",
+          "label": "실패했던 일도 끝낼 수 있음을 확인하고 싶어서",
+          "definition": "지난 미완료 경험과 달리 마무리할 수 있음을 확인하려는 동기를 밝힘.",
+          "requires": "지난 미완료 경험과 달리 마무리할 수 있음을 확인하려는 동기를 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "달성할 구체 상태는 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "motivation_drivers/r03/m001",
+          "draft_id": "motivation_drivers/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "내 방식으로 해보고 싶어서",
-          "definition": "내 방식으로 해보고 싶어서",
-          "requires": "스스로 방향을 정하려는 욕구를 이유로 밝힘",
-          "excludes": "자율성이 보편 원칙이라는 말은 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "언제 시작하고 멈출지를 직접 정하고 싶어서",
+          "definition": "타인이 정한 일정 대신 실행 시점과 중단을 결정하고 싶은 이유를 밝힘.",
+          "requires": "타인이 정한 일정 대신 실행 시점과 중단을 결정하고 싶은 이유를 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "자율성이 보편 원칙이라는 말은 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "motivation_drivers/r03/m002",
+          "draft_id": "motivation_drivers/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "결정 폭을 넓히고 싶어서",
-          "definition": "결정 폭을 넓히고 싶어서",
-          "requires": "스스로 방향을 정하려는 욕구를 이유로 밝힘",
-          "excludes": "자율성이 보편 원칙이라는 말은 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "선택의 결과를 자기 판단으로 받아들이고 싶어서",
+          "definition": "외부 강요보다 자기 선택과 책임이 일치하기를 바라는 것을 동기로 삼음.",
+          "requires": "외부 강요보다 자기 선택과 책임이 일치하기를 바라는 것을 동기로 삼음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "자율성이 보편 원칙이라는 말은 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "motivation_drivers/r04/m001",
+          "draft_id": "motivation_drivers/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "생활 변동성을 줄이고 싶어서",
-          "definition": "생활 변동성을 줄이고 싶어서",
-          "requires": "예측 가능성이나 불확실성 감소를 행동 이유로 밝힘",
-          "excludes": "실제 위험을 비교한 결정과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "갑작스러운 변동을 견딜 여유가 필요해서",
+          "definition": "행동 이유가 즉시 이익보다 변화에 대응할 여유라고 밝힘.",
+          "requires": "행동 이유가 즉시 이익보다 변화에 대응할 여유라고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 위험을 비교한 결정과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "motivation_drivers/r04/m002",
+          "draft_id": "motivation_drivers/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "예측 가능한 기반을 만들고 싶어서",
-          "definition": "예측 가능한 기반을 만들고 싶어서",
-          "requires": "예측 가능성이나 불확실성 감소를 행동 이유로 밝힘",
-          "excludes": "실제 위험을 비교한 결정과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "같은 실수를 반복하지 않을 기반을 갖고 싶어서",
+          "definition": "불확실성이나 반복 장애를 줄일 수 있는 조건 확보를 이유로 밝힘.",
+          "requires": "불확실성이나 반복 장애를 줄일 수 있는 조건 확보를 이유로 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 위험을 비교한 결정과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "motivation_drivers/r05/m001",
+          "draft_id": "motivation_drivers/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "가까워지고 싶어서",
-          "definition": "가까워지고 싶어서",
-          "requires": "타인과 이어지고 싶은 마음을 이유로 밝힘",
-          "excludes": "실제 경청·교류 방식은 관계 방식",
+          "kind": "individually_authored_candidate",
+          "label": "비슷한 경험을 나누고 싶어서",
+          "definition": "경험의 교환을 통해 서로 닿고 싶다는 동기를 직접 말함.",
+          "requires": "경험의 교환을 통해 서로 닿고 싶다는 동기를 직접 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 경청·교류 방식은 관계 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "motivation_drivers/r05/m002",
+          "draft_id": "motivation_drivers/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "공동체와 연결되고 싶어서",
-          "definition": "공동체와 연결되고 싶어서",
-          "requires": "타인과 이어지고 싶은 마음을 이유로 밝힘",
-          "excludes": "실제 경청·교류 방식은 관계 방식",
+          "kind": "individually_authored_candidate",
+          "label": "부담 없는 연결을 오래 유지하고 싶어서",
+          "definition": "즉각적인 화합보다 상대의 경계를 지키는 연결을 원하는 마음을 밝힘.",
+          "requires": "즉각적인 화합보다 상대의 경계를 지키는 연결을 원하는 마음을 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 경청·교류 방식은 관계 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "motivation_drivers/r06/m001",
+          "draft_id": "motivation_drivers/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "기여를 알아주길 원해서",
-          "definition": "기여를 알아주길 원해서",
-          "requires": "노력이나 결과를 알아주길 바란다고 직접 밝힘",
-          "excludes": "칭찬받았다는 타인 평가만으로 추론 금지",
+          "kind": "individually_authored_candidate",
+          "label": "보이지 않던 기여를 알아주길 원해서",
+          "definition": "결과의 공이 아닌 드러나지 않은 기여에 대한 인정 욕구를 직접 밝힘.",
+          "requires": "결과의 공이 아닌 드러나지 않은 기여에 대한 인정 욕구를 직접 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "칭찬받았다는 타인 평가만으로 추론 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "motivation_drivers/r06/m002",
+          "draft_id": "motivation_drivers/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "능력을 신뢰받고 싶어서",
-          "definition": "능력을 신뢰받고 싶어서",
-          "requires": "노력이나 결과를 알아주길 바란다고 직접 밝힘",
-          "excludes": "칭찬받았다는 타인 평가만으로 추론 금지",
+          "kind": "individually_authored_candidate",
+          "label": "자기 판단을 믿어 주길 원해서",
+          "definition": "일의 결과 외에 자신의 판단 능력을 신뢰받고 싶다고 이유를 말함.",
+          "requires": "일의 결과 외에 자신의 판단 능력을 신뢰받고 싶다고 이유를 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "칭찬받았다는 타인 평가만으로 추론 금지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "motivation_drivers/r07/m001",
+          "draft_id": "motivation_drivers/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "새 형태를 만들어보고 싶어서",
-          "definition": "새 형태를 만들어보고 싶어서",
-          "requires": "새로운 것을 만드는 욕구를 이유로 밝힘",
-          "excludes": "결과물 완성이 목표라면 창작 목표",
+          "kind": "individually_authored_candidate",
+          "label": "기존 표현으로 안 되는 감각을 만들고 싶어서",
+          "definition": "설명할 방법이 없던 감각에 새 형태를 주고 싶다고 말함.",
+          "requires": "설명할 방법이 없던 감각에 새 형태를 주고 싶다고 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "결과물 완성이 목표라면 창작 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "motivation_drivers/r07/m002",
+          "draft_id": "motivation_drivers/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "내 생각을 새 방식으로 표현하고 싶어서",
-          "definition": "내 생각을 새 방식으로 표현하고 싶어서",
-          "requires": "새로운 것을 만드는 욕구를 이유로 밝힘",
-          "excludes": "결과물 완성이 목표라면 창작 목표",
+          "kind": "individually_authored_candidate",
+          "label": "서로 먼 개념을 묶어 새 경험을 만들고 싶어서",
+          "definition": "기존에 연결되지 않는 것들의 조합을 만들고 싶은 창조 동기를 밝힘.",
+          "requires": "기존에 연결되지 않는 것들의 조합을 만들고 싶은 창조 동기를 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "결과물 완성이 목표라면 창작 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "motivation_drivers/r08/m001",
+          "draft_id": "motivation_drivers/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "과정이 재미있어서",
-          "definition": "과정이 재미있어서",
-          "requires": "재미나 즐거움을 행동 이유로 밝힘",
-          "excludes": "느낀 감정을 말했을 뿐이면 감정",
+          "kind": "individually_authored_candidate",
+          "label": "새 결과를 보는 재미 때문에",
+          "definition": "과정 끝에 무엇이 나올지 보는 즐거움을 행동 이유로 밝힘.",
+          "requires": "과정 끝에 무엇이 나올지 보는 즐거움을 행동 이유로 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "느낀 감정을 말했을 뿐이면 감정. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "motivation_drivers/r08/m002",
+          "draft_id": "motivation_drivers/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "가볍게 즐기고 싶어서",
-          "definition": "가볍게 즐기고 싶어서",
-          "requires": "재미나 즐거움을 행동 이유로 밝힘",
-          "excludes": "느낀 감정을 말했을 뿐이면 감정",
+          "kind": "individually_authored_candidate",
+          "label": "편안하게 몰입하는 시간이 좋아서",
+          "definition": "무리 없는 집중 상태의 즐거움을 행동의 동기로 밝힘.",
+          "requires": "무리 없는 집중 상태의 즐거움을 행동의 동기로 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "느낀 감정을 말했을 뿐이면 감정. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "motivation_drivers/r09/m001",
+          "draft_id": "motivation_drivers/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "하는 일에 이유를 찾고 싶어서",
-          "definition": "하는 일에 이유를 찾고 싶어서",
-          "requires": "행동이 삶의 방향에 닿길 원한다고 밝힘",
-          "excludes": "삶 전체를 이끄는 원칙은 핵심 가치 후보",
+          "kind": "individually_authored_candidate",
+          "label": "눈앞의 성과를 넘어 남길 것이 필요해서",
+          "definition": "단기 달성으로 충분치 않고 남겨야 할 방향이 행동 이유라고 밝힘.",
+          "requires": "단기 달성으로 충분치 않고 남겨야 할 방향이 행동 이유라고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "삶 전체를 이끄는 원칙은 핵심 가치 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "motivation_drivers/r09/m002",
+          "draft_id": "motivation_drivers/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "선택을 내 삶의 방향과 맞추고 싶어서",
-          "definition": "선택을 내 삶의 방향과 맞추고 싶어서",
-          "requires": "행동이 삶의 방향에 닿길 원한다고 밝힘",
-          "excludes": "삶 전체를 이끄는 원칙은 핵심 가치 후보",
+          "kind": "individually_authored_candidate",
+          "label": "중요한 것을 다시 확인하고 싶어서",
+          "definition": "행동으로 자신이 중요하게 여기는 바를 확인하고 싶다는 동기를 말함.",
+          "requires": "행동으로 자신이 중요하게 여기는 바를 확인하고 싶다는 동기를 말함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "삶 전체를 이끄는 원칙은 핵심 가치 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "motivation_drivers/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "aesthetics_expression",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "aesthetics_expression/r01/m001",
+          "draft_id": "aesthetics_expression/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "어조의 온도를 선택",
-          "definition": "어조의 온도를 선택",
-          "requires": "단어·문장·어조에 대한 표현 판단",
-          "excludes": "문장의 주장에 동의하는 것과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "특수어를 일상어로 낮추기",
+          "definition": "난해한 표현보다 쉬운 정확한 말로 고쳐 표현하고자 함.",
+          "requires": "난해한 표현보다 쉬운 정확한 말로 고쳐 표현하고자 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "문장의 주장에 동의하는 것과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "aesthetics_expression/r01/m002",
+          "draft_id": "aesthetics_expression/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "말의 리듬과 길이를 판단",
-          "definition": "말의 리듬과 길이를 판단",
-          "requires": "단어·문장·어조에 대한 표현 판단",
-          "excludes": "문장의 주장에 동의하는 것과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "반복 어구로 리듬 만들기",
+          "definition": "같은 어구를 의도적으로 다시 사용해 문장에 리듬을 만들고자 함.",
+          "requires": "같은 어구를 의도적으로 다시 사용해 문장에 리듬을 만들고자 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "문장의 주장에 동의하는 것과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "aesthetics_expression/r02/m001",
+          "draft_id": "aesthetics_expression/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "시점 전환을 선호",
-          "definition": "시점 전환을 선호",
-          "requires": "사건 배치·인물 관점·전개의 미적 판단",
-          "excludes": "작품 줄거리만 질문하면 관심 주제",
+          "kind": "individually_authored_candidate",
+          "label": "사건 뒤에 동기를 드러내기",
+          "definition": "행동을 먼저 독자에게 보여준 뒤 뒤늦게 이유를 밝혀 서사적 효과를 주려 함.",
+          "requires": "행동을 먼저 독자에게 보여준 뒤 뒤늦게 이유를 밝혀 서사적 효과를 주려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "작품 줄거리만 질문하면 관심 주제. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "aesthetics_expression/r02/m002",
+          "draft_id": "aesthetics_expression/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "결말의 여운을 선호",
-          "definition": "결말의 여운을 선호",
-          "requires": "사건 배치·인물 관점·전개의 미적 판단",
-          "excludes": "작품 줄거리만 질문하면 관심 주제",
+          "kind": "individually_authored_candidate",
+          "label": "서로의 오해를 교차 시점으로 보여주기",
+          "definition": "하나의 일을 서로 다른 화자의 장면으로 보여 오해가 어떻게 생겼는지 표현함.",
+          "requires": "하나의 일을 서로 다른 화자의 장면으로 보여 오해가 어떻게 생겼는지 표현함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "작품 줄거리만 질문하면 관심 주제. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "aesthetics_expression/r03/m001",
+          "draft_id": "aesthetics_expression/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "이미지 질감을 판단",
-          "definition": "이미지 질감을 판단",
-          "requires": "장면·질감·시각적 묘사에 대한 판단",
-          "excludes": "팔레트만 판단하면 색채",
+          "kind": "individually_authored_candidate",
+          "label": "전경을 비워 시선을 모으기",
+          "definition": "화면 앞쪽의 정보량을 줄여 시선이 주요 대상으로 가게 하려 함.",
+          "requires": "화면 앞쪽의 정보량을 줄여 시선이 주요 대상으로 가게 하려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "팔레트만 판단하면 색채. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "aesthetics_expression/r03/m002",
+          "draft_id": "aesthetics_expression/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "대상과 배경의 구도를 판단",
-          "definition": "대상과 배경의 구도를 판단",
-          "requires": "장면·질감·시각적 묘사에 대한 판단",
-          "excludes": "팔레트만 판단하면 색채",
+          "kind": "individually_authored_candidate",
+          "label": "반사를 통해 대상을 간접적으로 보여주기",
+          "definition": "대상을 직접 보여주지 않고 표면에 비친 모습으로 나타내려 함.",
+          "requires": "대상을 직접 보여주지 않고 표면에 비친 모습으로 나타내려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "팔레트만 판단하면 색채. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "aesthetics_expression/r04/m001",
+          "draft_id": "aesthetics_expression/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "톤과 채도를 고름",
-          "definition": "톤과 채도를 고름",
-          "requires": "색상과 채도·명도·조합 판단",
-          "excludes": "물체의 윤곽 판단은 형태",
+          "kind": "individually_authored_candidate",
+          "label": "중성색 위에 작은 고채도 포인트",
+          "definition": "전체 톤은 낮추고 작은 영역만 강한 색으로 강조함.",
+          "requires": "전체 톤은 낮추고 작은 영역만 강한 색으로 강조함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "물체의 윤곽 판단은 형태. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "aesthetics_expression/r04/m002",
+          "draft_id": "aesthetics_expression/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "색 사이 대비를 고름",
-          "definition": "색 사이 대비를 고름",
-          "requires": "색상과 채도·명도·조합 판단",
-          "excludes": "물체의 윤곽 판단은 형태",
+          "kind": "individually_authored_candidate",
+          "label": "명도 차이로 경계를 보존하기",
+          "definition": "색상 차이만이 아니라 밝기의 차이로 요소를 구분하려 함.",
+          "requires": "색상 차이만이 아니라 밝기의 차이로 요소를 구분하려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "물체의 윤곽 판단은 형태. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "aesthetics_expression/r05/m001",
+          "draft_id": "aesthetics_expression/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "단순한 윤곽을 고름",
-          "definition": "단순한 윤곽을 고름",
-          "requires": "실루엣·비례·공간적 구조 판단",
-          "excludes": "장면 속 요소 배치는 이미지",
+          "kind": "individually_authored_candidate",
+          "label": "작은 비대칭으로 무게 중심 옮기기",
+          "definition": "기본은 정돈하되 한 요소의 크기·위치를 달리해 균형점을 이동함.",
+          "requires": "기본은 정돈하되 한 요소의 크기·위치를 달리해 균형점을 이동함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "장면 속 요소 배치는 이미지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "aesthetics_expression/r05/m002",
+          "draft_id": "aesthetics_expression/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "비례나 균형을 판단",
-          "definition": "비례나 균형을 판단",
-          "requires": "실루엣·비례·공간적 구조 판단",
-          "excludes": "장면 속 요소 배치는 이미지",
+          "kind": "individually_authored_candidate",
+          "label": "윤곽과 내부 밀도 분리하기",
+          "definition": "외곽선은 단순하게 두고 내부 분포에만 복잡성을 줌.",
+          "requires": "외곽선은 단순하게 두고 내부 분포에만 복잡성을 줌. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "장면 속 요소 배치는 이미지. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "aesthetics_expression/r06/m001",
+          "draft_id": "aesthetics_expression/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "음색의 질감을 판단",
-          "definition": "음색의 질감을 판단",
-          "requires": "음색·리듬·음향 구성의 미적 판단",
-          "excludes": "장르가 궁금한 것은 관심",
+          "kind": "individually_authored_candidate",
+          "label": "음 사이에 침묵을 남기기",
+          "definition": "음을 이어 채우지 않고 간격을 통해 다음 소리를 돋보이게 함.",
+          "requires": "음을 이어 채우지 않고 간격을 통해 다음 소리를 돋보이게 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "장르가 궁금한 것은 관심. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "aesthetics_expression/r06/m002",
+          "draft_id": "aesthetics_expression/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "리듬의 밀도를 판단",
-          "definition": "리듬의 밀도를 판단",
-          "requires": "음색·리듬·음향 구성의 미적 판단",
-          "excludes": "장르가 궁금한 것은 관심",
+          "kind": "individually_authored_candidate",
+          "label": "미세한 소리 층으로 깊이 만들기",
+          "definition": "작은 소리를 멀고 가까운 층으로 겹쳐 음향 공간을 설계함.",
+          "requires": "작은 소리를 멀고 가까운 층으로 겹쳐 음향 공간을 설계함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "장르가 궁금한 것은 관심. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "aesthetics_expression/r07/m001",
+          "draft_id": "aesthetics_expression/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "고요하거나 긴장된 분위기를 택함",
-          "definition": "고요하거나 긴장된 분위기를 택함",
-          "requires": "여러 감각이 함께 만드는 정서적 톤을 판단",
-          "excludes": "내가 기뻤다고 말하는 것은 감정",
+          "kind": "individually_authored_candidate",
+          "label": "고요한 화면 속에 느린 움직임",
+          "definition": "정적인 인상을 유지하면서 거의 눈에 띄지 않는 움직임을 더하려 함.",
+          "requires": "정적인 인상을 유지하면서 거의 눈에 띄지 않는 움직임을 더하려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "내가 기뻤다고 말하는 것은 감정. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "aesthetics_expression/r07/m002",
+          "draft_id": "aesthetics_expression/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "밝기와 소리의 톤 조화를 판단",
-          "definition": "밝기와 소리의 톤 조화를 판단",
-          "requires": "여러 감각이 함께 만드는 정서적 톤을 판단",
-          "excludes": "내가 기뻤다고 말하는 것은 감정",
+          "kind": "individually_authored_candidate",
+          "label": "차갑지만 위협적이지 않은 톤",
+          "definition": "온도감은 차갑게 두되 부담감이나 공격성을 주지 않으려 함.",
+          "requires": "온도감은 차갑게 두되 부담감이나 공격성을 주지 않으려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "내가 기뻤다고 말하는 것은 감정. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "aesthetics_expression/r08/m001",
+          "draft_id": "aesthetics_expression/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "덧붙이기보다 덜어내는 방식",
-          "definition": "덧붙이기보다 덜어내는 방식",
-          "requires": "만드는 과정의 표현 전략을 선택",
-          "excludes": "실제 작업을 했다는 기록은 행동",
+          "kind": "individually_authored_candidate",
+          "label": "기준 예시 한 장에서 변형 시작",
+          "definition": "여러 시안을 무작정 만들기보다 기준 예시를 정하고 하나씩 변형함.",
+          "requires": "여러 시안을 무작정 만들기보다 기준 예시를 정하고 하나씩 변형함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 작업을 했다는 기록은 행동. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "aesthetics_expression/r08/m002",
+          "draft_id": "aesthetics_expression/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "초안을 변주하며 만드는 방식",
-          "definition": "초안을 변주하며 만드는 방식",
-          "requires": "만드는 과정의 표현 전략을 선택",
-          "excludes": "실제 작업을 했다는 기록은 행동",
+          "kind": "individually_authored_candidate",
+          "label": "한 가지 표현 제약 안에서 창작하기",
+          "definition": "제한된 색상·시점·재료 등 하나의 제약을 표현 원리로 삼음.",
+          "requires": "제한된 색상·시점·재료 등 하나의 제약을 표현 원리로 삼음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 작업을 했다는 기록은 행동. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "aesthetics_expression/r09/m001",
+          "draft_id": "aesthetics_expression/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "절제와 과잉의 균형을 판단",
-          "definition": "절제와 과잉의 균형을 판단",
-          "requires": "여러 표현 요소를 종합해 완성도를 판단",
-          "excludes": "색·소리처럼 근거가 한 요소면 해당 구역 우선",
+          "kind": "individually_authored_candidate",
+          "label": "부분의 과잉이 전체를 깬다고 판단",
+          "definition": "특정 요소가 너무 강해 의도했던 전체 인상을 약화시킨다고 평가함.",
+          "requires": "특정 요소가 너무 강해 의도했던 전체 인상을 약화시킨다고 평가함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "색·소리처럼 근거가 한 요소면 해당 구역 우선. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "aesthetics_expression/r09/m002",
+          "draft_id": "aesthetics_expression/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "표현 수단과 의도의 일치를 판단",
-          "definition": "표현 수단과 의도의 일치를 판단",
-          "requires": "여러 표현 요소를 종합해 완성도를 판단",
-          "excludes": "색·소리처럼 근거가 한 요소면 해당 구역 우선",
+          "kind": "individually_authored_candidate",
+          "label": "장식이 사용 목적을 가린다고 판단",
+          "definition": "예쁜 장식이 의도한 경험을 흐리거나 이해를 방해한다고 평가함.",
+          "requires": "예쁜 장식이 의도한 경험을 흐리거나 이해를 방해한다고 평가함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "색·소리처럼 근거가 한 요소면 해당 구역 우선. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "aesthetics_expression/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

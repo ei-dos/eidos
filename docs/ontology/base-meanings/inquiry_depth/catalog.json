@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "inquiry_depth",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "inquiry_depth/r01/m001",
+          "draft_id": "inquiry_depth/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "새 현상을 알아차림",
-          "definition": "새 현상을 알아차림",
-          "requires": "새 대상이나 모순을 알아차리고 탐구를 엶",
-          "excludes": "질문으로 풀어내면 질문 구역",
+          "kind": "individually_authored_candidate",
+          "label": "빠진 연결고리 포착",
+          "definition": "기존 설명에 있어야 할 중간 단계가 빠졌음을 먼저 알아차림.",
+          "requires": "기존 설명에 있어야 할 중간 단계가 빠졌음을 먼저 알아차림. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "질문으로 풀어내면 질문 구역. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "inquiry_depth/r01/m002",
+          "draft_id": "inquiry_depth/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "예상 밖 불일치를 발견",
-          "definition": "예상 밖 불일치를 발견",
-          "requires": "새 대상이나 모순을 알아차리고 탐구를 엶",
-          "excludes": "질문으로 풀어내면 질문 구역",
+          "kind": "individually_authored_candidate",
+          "label": "반복 중 예외 포착",
+          "definition": "여러 관찰이 반복되는 가운데 평소와 다른 관측 한 건을 처음 알아차림.",
+          "requires": "여러 관찰이 반복되는 가운데 평소와 다른 관측 한 건을 처음 알아차림. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "질문으로 풀어내면 질문 구역. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "inquiry_depth/r02/m001",
+          "draft_id": "inquiry_depth/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "용어의 뜻을 물음",
-          "definition": "용어의 뜻을 물음",
-          "requires": "처음 확인하려는 범위와 질문을 제시",
-          "excludes": "직전 답의 빈틈을 잇는 물음은 후속 질문",
+          "kind": "individually_authored_candidate",
+          "label": "판정의 경계 처음 질문",
+          "definition": "어느 지점부터 한 범주에 속하거나 제외되는지 처음 물음.",
+          "requires": "어느 지점부터 한 범주에 속하거나 제외되는지 처음 물음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "직전 답의 빈틈을 잇는 물음은 후속 질문. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "inquiry_depth/r02/m002",
+          "draft_id": "inquiry_depth/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "적용 범위를 물음",
-          "definition": "적용 범위를 물음",
-          "requires": "처음 확인하려는 범위와 질문을 제시",
-          "excludes": "직전 답의 빈틈을 잇는 물음은 후속 질문",
+          "kind": "individually_authored_candidate",
+          "label": "측정 단위 처음 질문",
+          "definition": "무엇을 분자나 분모로 삼아 어떤 단위로 셌는지 처음 물음.",
+          "requires": "무엇을 분자나 분모로 삼아 어떤 단위로 셌는지 처음 물음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "직전 답의 빈틈을 잇는 물음은 후속 질문. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "inquiry_depth/r03/m001",
+          "draft_id": "inquiry_depth/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "답의 빈틈을 다시 물음",
-          "definition": "답의 빈틈을 다시 물음",
-          "requires": "앞선 질문이나 답을 이어 범위를 좁힘",
-          "excludes": "동일 질문 반복만으로는 해당 없음",
+          "kind": "individually_authored_candidate",
+          "label": "앞선 답의 적용 대상 재질문",
+          "definition": "이미 들은 답이 구체적으로 어떤 대상을 가리키는지 다시 물음.",
+          "requires": "이미 들은 답이 구체적으로 어떤 대상을 가리키는지 다시 물음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "동일 질문 반복만으로는 해당 없음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "inquiry_depth/r03/m002",
+          "draft_id": "inquiry_depth/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "범위를 좁혀 다시 물음",
-          "definition": "범위를 좁혀 다시 물음",
-          "requires": "앞선 질문이나 답을 이어 범위를 좁힘",
-          "excludes": "동일 질문 반복만으로는 해당 없음",
+          "kind": "individually_authored_candidate",
+          "label": "앞선 답의 수치 산정 재질문",
+          "definition": "답변에 등장한 값이 어떤 단계로 산출됐는지 후속으로 물음.",
+          "requires": "답변에 등장한 값이 어떤 단계로 산출됐는지 후속으로 물음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "동일 질문 반복만으로는 해당 없음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "inquiry_depth/r04/m001",
+          "draft_id": "inquiry_depth/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "두 사례의 차이를 물음",
-          "definition": "두 사례의 차이를 물음",
-          "requires": "두 대상의 차이나 공통점을 찾아 질문",
-          "excludes": "비교표 등을 실제로 사용한 방법은 사고 방식",
+          "kind": "individually_authored_candidate",
+          "label": "결과 차이가 커지는 조건 비교",
+          "definition": "두 경우의 차이가 어떤 조건에서 더 커지는지 대조해 달라고 물음.",
+          "requires": "두 경우의 차이가 어떤 조건에서 더 커지는지 대조해 달라고 물음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "비교표 등을 실제로 사용한 방법은 사고 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "inquiry_depth/r04/m002",
+          "draft_id": "inquiry_depth/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "공통 조건을 물음",
-          "definition": "공통 조건을 물음",
-          "requires": "두 대상의 차이나 공통점을 찾아 질문",
-          "excludes": "비교표 등을 실제로 사용한 방법은 사고 방식",
+          "kind": "individually_authored_candidate",
+          "label": "두 기준이 갈리는 경계 비교",
+          "definition": "기준 A와 B가 서로 다른 결론을 내리는 입력을 비교해 달라고 물음.",
+          "requires": "기준 A와 B가 서로 다른 결론을 내리는 입력을 비교해 달라고 물음. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "비교표 등을 실제로 사용한 방법은 사고 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "inquiry_depth/r05/m001",
+          "draft_id": "inquiry_depth/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "가능한 원인을 물음",
-          "definition": "가능한 원인을 물음",
-          "requires": "결과의 원인이나 발생 경로를 탐색",
-          "excludes": "원인 구조를 직접 지어 분석하면 사고 방식",
+          "kind": "individually_authored_candidate",
+          "label": "직접 원인과 배경 원인 분리 요청",
+          "definition": "앞선 사건을 유발한 직접 조건과 가능하게 한 배경을 나눠 묻는 탐구.",
+          "requires": "앞선 사건을 유발한 직접 조건과 가능하게 한 배경을 나눠 묻는 탐구. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "원인 구조를 직접 지어 분석하면 사고 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "inquiry_depth/r05/m002",
+          "draft_id": "inquiry_depth/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "원인이 이어지는 경로를 물음",
-          "definition": "원인이 이어지는 경로를 물음",
-          "requires": "결과의 원인이나 발생 경로를 탐색",
-          "excludes": "원인 구조를 직접 지어 분석하면 사고 방식",
+          "kind": "individually_authored_candidate",
+          "label": "조건 제거 시 달라질 결과 탐구",
+          "definition": "특정 조건이 없었다면 같은 결과가 생겼을지 물어 인과를 가리려는 탐구.",
+          "requires": "특정 조건이 없었다면 같은 결과가 생겼을지 물어 인과를 가리려는 탐구. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "원인 구조를 직접 지어 분석하면 사고 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "inquiry_depth/r06/m001",
+          "draft_id": "inquiry_depth/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "원출처를 요구",
-          "definition": "원출처를 요구",
-          "requires": "주장을 뒷받침하는 증거를 찾거나 대조",
-          "excludes": "선택의 조건으로 근거를 요구하면 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "원문과 재인용의 차이 확인",
+          "definition": "전해진 문구가 실제 원문과 일치하는지 확인하려 함.",
+          "requires": "전해진 문구가 실제 원문과 일치하는지 확인하려 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "선택의 조건으로 근거를 요구하면 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "inquiry_depth/r06/m002",
+          "draft_id": "inquiry_depth/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "다른 출처와 대조를 요청",
-          "definition": "다른 출처와 대조를 요청",
-          "requires": "주장을 뒷받침하는 증거를 찾거나 대조",
-          "excludes": "선택의 조건으로 근거를 요구하면 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "측정 시점 확인",
+          "definition": "수치가 어느 시점의 관측 또는 집계인지 근거로 확인함.",
+          "requires": "수치가 어느 시점의 관측 또는 집계인지 근거로 확인함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "선택의 조건으로 근거를 요구하면 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "inquiry_depth/r07/m001",
+          "draft_id": "inquiry_depth/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "경계 사례를 요청",
-          "definition": "경계 사례를 요청",
-          "requires": "기존 주장과 충돌하는 상황을 탐색",
-          "excludes": "다른 설명을 제안하는 행위는 가설",
+          "kind": "individually_authored_candidate",
+          "label": "반대 결과를 내는 한 사례 찾기",
+          "definition": "보편적으로 맞는다는 주장과 충돌하는 단일 사례를 요구함.",
+          "requires": "보편적으로 맞는다는 주장과 충돌하는 단일 사례를 요구함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "다른 설명을 제안하는 행위는 가설. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "inquiry_depth/r07/m002",
+          "draft_id": "inquiry_depth/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "주장을 깨는 사례를 찾음",
-          "definition": "주장을 깨는 사례를 찾음",
-          "requires": "기존 주장과 충돌하는 상황을 탐색",
-          "excludes": "다른 설명을 제안하는 행위는 가설",
+          "kind": "individually_authored_candidate",
+          "label": "가정이 없는 경계 입력 찾기",
+          "definition": "의존 전제가 성립하지 않아 원래 주장이 적용되지 않는 사례를 요청함.",
+          "requires": "의존 전제가 성립하지 않아 원래 주장이 적용되지 않는 사례를 요청함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "다른 설명을 제안하는 행위는 가설. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "inquiry_depth/r08/m001",
+          "draft_id": "inquiry_depth/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "여러 답의 공통 결론을 요청",
-          "definition": "여러 답의 공통 결론을 요청",
-          "requires": "흩어진 탐구를 한 답이나 큰 그림으로 묶으려 함",
-          "excludes": "스스로 묶은 사고 방식과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "결론과 예외의 동시 정리 요청",
+          "definition": "주된 결론을 정리하면서 예외를 삭제하지 말라고 요청함.",
+          "requires": "주된 결론을 정리하면서 예외를 삭제하지 말라고 요청함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "스스로 묶은 사고 방식과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "inquiry_depth/r08/m002",
+          "draft_id": "inquiry_depth/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "차이를 포함한 정리를 요청",
-          "definition": "차이를 포함한 정리를 요청",
-          "requires": "흩어진 탐구를 한 답이나 큰 그림으로 묶으려 함",
-          "excludes": "스스로 묶은 사고 방식과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "근거가 합의되지 않은 지점의 종합 요청",
+          "definition": "여러 의견 가운데 일치한 점과 끝내 남은 이견을 함께 정리해 달라고 요청함.",
+          "requires": "여러 의견 가운데 일치한 점과 끝내 남은 이견을 함께 정리해 달라고 요청함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "스스로 묶은 사고 방식과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "inquiry_depth/r09/m001",
+          "draft_id": "inquiry_depth/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "새 근거로 기존 결론을 재검토",
-          "definition": "새 근거로 기존 결론을 재검토",
-          "requires": "이미 받아들인 탐구 결과를 다시 검토",
-          "excludes": "앞선 판단 없이 묻는 것은 첫 질문",
+          "kind": "individually_authored_candidate",
+          "label": "새 표본을 반영한 결론 재검토",
+          "definition": "새로 확보한 표본을 포함해 기존 판정을 다시 보라고 함.",
+          "requires": "새로 확보한 표본을 포함해 기존 판정을 다시 보라고 함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "앞선 판단 없이 묻는 것은 첫 질문. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "inquiry_depth/r09/m002",
+          "draft_id": "inquiry_depth/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "전제를 바꿔 같은 질문을 다시 검토",
-          "definition": "전제를 바꿔 같은 질문을 다시 검토",
-          "requires": "이미 받아들인 탐구 결과를 다시 검토",
-          "excludes": "앞선 판단 없이 묻는 것은 첫 질문",
+          "kind": "individually_authored_candidate",
+          "label": "판정 단위 변경 후 재검토",
+          "definition": "비교·셀·구역 등 분석 단위를 바꿨을 때 이전 결론이 유지되는지 다시 봄.",
+          "requires": "비교·셀·구역 등 분석 단위를 바꿨을 때 이전 결론이 유지되는지 다시 봄. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "앞선 판단 없이 묻는 것은 첫 질문. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "inquiry_depth/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

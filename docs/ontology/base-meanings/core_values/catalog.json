@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "core_values",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "core_values/r01/m001",
+          "draft_id": "core_values/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "불리해도 사실을 말한다",
-          "definition": "불리해도 사실을 말한다",
-          "requires": "상황을 넘어 사실·자기 신념에 충실하려는 원칙",
-          "excludes": "한 주장에 출처 요구는 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "확인하지 않은 사실을 단정하지 않기",
+          "definition": "불리하더라도 아직 확인하지 못한 내용을 사실처럼 말하지 않겠다는 원칙.",
+          "requires": "불리하더라도 아직 확인하지 못한 내용을 사실처럼 말하지 않겠다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "한 주장에 출처 요구는 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "core_values/r01/m002",
+          "draft_id": "core_values/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "외부 기대보다 자기 신념을 속이지 않는다",
-          "definition": "외부 기대보다 자기 신념을 속이지 않는다",
-          "requires": "상황을 넘어 사실·자기 신념에 충실하려는 원칙",
-          "excludes": "한 주장에 출처 요구는 탐구 깊이",
+          "kind": "individually_authored_candidate",
+          "label": "잘못된 인상을 유도하지 않기",
+          "definition": "문장 자체가 참이어도 상대가 사실과 다르게 이해하도록 일부러 유도하지 않겠다는 원칙.",
+          "requires": "문장 자체가 참이어도 상대가 사실과 다르게 이해하도록 일부러 유도하지 않겠다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "한 주장에 출처 요구는 탐구 깊이. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "core_values/r02/m001",
+          "draft_id": "core_values/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "내 결정권을 지킨다",
-          "definition": "내 결정권을 지킨다",
-          "requires": "상황을 넘어 선택권을 지키려는 원칙",
-          "excludes": "단순 선호나 실제 경계 전달과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "선택지와 결과를 알고 결정할 권리 존중",
+          "definition": "정보 부족으로 선택이 강제되지 않도록 당사자가 조건과 결과를 알고 결정해야 한다고 밝힘.",
+          "requires": "정보 부족으로 선택이 강제되지 않도록 당사자가 조건과 결과를 알고 결정해야 한다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "단순 선호나 실제 경계 전달과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "core_values/r02/m002",
+          "draft_id": "core_values/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "당사자의 결정권을 지킨다",
-          "definition": "당사자의 결정권을 지킨다",
-          "requires": "상황을 넘어 선택권을 지키려는 원칙",
-          "excludes": "단순 선호나 실제 경계 전달과 구분",
+          "kind": "individually_authored_candidate",
+          "label": "동의를 거둘 자유 보장",
+          "definition": "한 번 동의했다는 이유로 계속 묶어두지 않고 본인이 동의를 철회할 수 있어야 한다는 원칙.",
+          "requires": "한 번 동의했다는 이유로 계속 묶어두지 않고 본인이 동의를 철회할 수 있어야 한다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "단순 선호나 실제 경계 전달과 구분. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "core_values/r03/m001",
+          "draft_id": "core_values/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "상대 부담을 줄이는 것을 우선한다",
-          "definition": "상대 부담을 줄이는 것을 우선한다",
-          "requires": "타인의 필요와 부담을 존중하려는 원칙",
-          "excludes": "실제 도움을 전달한 한 행동은 관계 방식",
+          "kind": "individually_authored_candidate",
+          "label": "도움 전에 필요한지 확인하기",
+          "definition": "선의만 앞세우지 않고 당사자의 도움이 필요한지부터 확인해야 한다는 원칙.",
+          "requires": "선의만 앞세우지 않고 당사자의 도움이 필요한지부터 확인해야 한다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 도움을 전달한 한 행동은 관계 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "core_values/r03/m002",
+          "draft_id": "core_values/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "당사자의 상황을 먼저 헤아린다",
-          "definition": "당사자의 상황을 먼저 헤아린다",
-          "requires": "타인의 필요와 부담을 존중하려는 원칙",
-          "excludes": "실제 도움을 전달한 한 행동은 관계 방식",
+          "kind": "individually_authored_candidate",
+          "label": "상대가 거절할 여지를 남기기",
+          "definition": "배려하더라도 상대가 부담 없이 거절할 수 있게 해야 한다는 원칙.",
+          "requires": "배려하더라도 상대가 부담 없이 거절할 수 있게 해야 한다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제 도움을 전달한 한 행동은 관계 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "core_values/r04/m001",
+          "draft_id": "core_values/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "같은 조건에는 같은 기준을 적용한다",
-          "definition": "같은 조건에는 같은 기준을 적용한다",
-          "requires": "차이 또는 이해관계 속 일관된 대우를 지키려 함",
-          "excludes": "특정 팀에 소속되고 싶음은 동기",
+          "kind": "individually_authored_candidate",
+          "label": "결정 기준을 뒤늦게 바꾸지 않기",
+          "definition": "누가 유리한지 확인한 뒤 판정 기준을 바꾸면 안 된다는 원칙.",
+          "requires": "누가 유리한지 확인한 뒤 판정 기준을 바꾸면 안 된다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "특정 팀에 소속되고 싶음은 동기. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "core_values/r04/m002",
+          "draft_id": "core_values/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "불리한 출발 조건을 고려한다",
-          "definition": "불리한 출발 조건을 고려한다",
-          "requires": "차이 또는 이해관계 속 일관된 대우를 지키려 함",
-          "excludes": "특정 팀에 소속되고 싶음은 동기",
+          "kind": "individually_authored_candidate",
+          "label": "영향받는 사람에게 이의제기 기회 주기",
+          "definition": "결정을 받기만 하는 사람이 아니라 기준을 질문하고 반대할 수 있어야 한다는 원칙.",
+          "requires": "결정을 받기만 하는 사람이 아니라 기준을 질문하고 반대할 수 있어야 한다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "특정 팀에 소속되고 싶음은 동기. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "core_values/r05/m001",
+          "draft_id": "core_values/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "돌이킬 수 없는 피해를 피한다",
-          "definition": "돌이킬 수 없는 피해를 피한다",
-          "requires": "위해 예방과 보호를 지키려는 원칙",
-          "excludes": "이번 선택에서 사고 확률을 비교하면 위험 기준",
+          "kind": "individually_authored_candidate",
+          "label": "피해를 뒤늦게 감지하지 않도록 하기",
+          "definition": "위험해진 뒤에만 대응하지 말고 조기에 알 수 있는 장치를 두어야 한다고 밝힘.",
+          "requires": "위험해진 뒤에만 대응하지 말고 조기에 알 수 있는 장치를 두어야 한다고 밝힘. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "이번 선택에서 사고 확률을 비교하면 위험 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "core_values/r05/m002",
+          "draft_id": "core_values/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "취약한 사람의 안전을 먼저 보장한다",
-          "definition": "취약한 사람의 안전을 먼저 보장한다",
-          "requires": "위해 예방과 보호를 지키려는 원칙",
-          "excludes": "이번 선택에서 사고 확률을 비교하면 위험 기준",
+          "kind": "individually_authored_candidate",
+          "label": "안전한 중단권 지키기",
+          "definition": "진행 중 문제가 생기면 압박 없이 멈출 수 있어야 한다는 원칙.",
+          "requires": "진행 중 문제가 생기면 압박 없이 멈출 수 있어야 한다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "이번 선택에서 사고 확률을 비교하면 위험 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "core_values/r06/m001",
+          "draft_id": "core_values/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "어려워도 숙련 기준을 높인다",
-          "definition": "어려워도 숙련 기준을 높인다",
-          "requires": "기준을 높이거나 어려운 과제를 해내는 것에 가치 부여",
-          "excludes": "자격증 취득 희망은 목표",
+          "kind": "individually_authored_candidate",
+          "label": "실패 뒤 개선까지 성과로 보기",
+          "definition": "시험에 한 번 통과하는 것보다 실패 이유를 배우고 개선해 마무리하는 것을 중시함.",
+          "requires": "시험에 한 번 통과하는 것보다 실패 이유를 배우고 개선해 마무리하는 것을 중시함. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "자격증 취득 희망은 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "core_values/r06/m002",
+          "draft_id": "core_values/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "성과의 실제 완수를 중시한다",
-          "definition": "성과의 실제 완수를 중시한다",
-          "requires": "기준을 높이거나 어려운 과제를 해내는 것에 가치 부여",
-          "excludes": "자격증 취득 희망은 목표",
+          "kind": "individually_authored_candidate",
+          "label": "남과의 경쟁보다 자기 기준 향상",
+          "definition": "타인보다 앞서는 것과 별개로 이전 자기 기준보다 더 잘하는 것을 가치 있게 여김.",
+          "requires": "타인보다 앞서는 것과 별개로 이전 자기 기준보다 더 잘하는 것을 가치 있게 여김. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "자격증 취득 희망은 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "core_values/r07/m001",
+          "draft_id": "core_values/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "합의한 책임을 지킨다",
-          "definition": "합의한 책임을 지킨다",
-          "requires": "약속·결과·영향을 스스로 감당하려는 원칙",
-          "excludes": "실제로 마쳤다면 행동 후보는 별도",
+          "kind": "individually_authored_candidate",
+          "label": "책임을 맡기면 권한도 지켜주기",
+          "definition": "결과를 요구하면서 필요한 선택 권한을 빼앗으면 안 된다는 원칙.",
+          "requires": "결과를 요구하면서 필요한 선택 권한을 빼앗으면 안 된다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제로 마쳤다면 행동 후보는 별도. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "core_values/r07/m002",
+          "draft_id": "core_values/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "자기 선택이 남에게 미친 영향을 감당한다",
-          "definition": "자기 선택이 남에게 미친 영향을 감당한다",
-          "requires": "약속·결과·영향을 스스로 감당하려는 원칙",
-          "excludes": "실제로 마쳤다면 행동 후보는 별도",
+          "kind": "individually_authored_candidate",
+          "label": "약속 변경을 미리 알리기",
+          "definition": "지키기 어렵다고 판단되면 끝난 뒤 변명이 아니라 먼저 알리는 것이 책임이라고 봄.",
+          "requires": "지키기 어렵다고 판단되면 끝난 뒤 변명이 아니라 먼저 알리는 것이 책임이라고 봄. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제로 마쳤다면 행동 후보는 별도. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "core_values/r08/m001",
+          "draft_id": "core_values/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "함께 속할 자리를 중시한다",
-          "definition": "함께 속할 자리를 중시한다",
-          "requires": "상호 연결이나 공동체에 지속적인 중요성을 부여",
-          "excludes": "지금 외로워서 만나려 함은 동기 후보",
+          "kind": "individually_authored_candidate",
+          "label": "동의하지 않아도 소속을 잃지 않기",
+          "definition": "이견을 말한다고 해서 공동체에서 밀려나지 않아야 한다는 원칙.",
+          "requires": "이견을 말한다고 해서 공동체에서 밀려나지 않아야 한다는 원칙. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "지금 외로워서 만나려 함은 동기 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "core_values/r08/m002",
+          "draft_id": "core_values/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "공동체에서 서로의 자리를 지킨다",
-          "definition": "공동체에서 서로의 자리를 지킨다",
-          "requires": "상호 연결이나 공동체에 지속적인 중요성을 부여",
-          "excludes": "지금 외로워서 만나려 함은 동기 후보",
+          "kind": "individually_authored_candidate",
+          "label": "새 사람도 참여할 통로 열기",
+          "definition": "기존 구성원만 누리는 관계가 아니라 새 사람에게도 실제 참여 기회를 열어야 한다고 봄.",
+          "requires": "기존 구성원만 누리는 관계가 아니라 새 사람에게도 실제 참여 기회를 열어야 한다고 봄. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "지금 외로워서 만나려 함은 동기 후보. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "core_values/r09/m001",
+          "draft_id": "core_values/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "삶의 방향과 선택을 일치시킨다",
-          "definition": "삶의 방향과 선택을 일치시킨다",
-          "requires": "삶에 방향을 주는 목적·의미를 명시",
-          "excludes": "단기 목표 달성은 목표와 포부",
+          "kind": "individually_authored_candidate",
+          "label": "작은 일에도 지속할 이유 찾기",
+          "definition": "큰 성과가 없더라도 지속할 이유를 일상적 행동에서 중요하게 여김.",
+          "requires": "큰 성과가 없더라도 지속할 이유를 일상적 행동에서 중요하게 여김. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "단기 목표 달성은 목표와 포부. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "core_values/r09/m002",
+          "draft_id": "core_values/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "받아들인 한계 속에서 의미를 찾는다",
-          "definition": "받아들인 한계 속에서 의미를 찾는다",
-          "requires": "삶에 방향을 주는 목적·의미를 명시",
-          "excludes": "단기 목표 달성은 목표와 포부",
+          "kind": "individually_authored_candidate",
+          "label": "잘 사는 기준을 외부 평가와 분리하기",
+          "definition": "자신의 삶의 방향을 타인의 성과 척도나 평가와 동일하게 두지 않아야 한다고 봄.",
+          "requires": "자신의 삶의 방향을 타인의 성과 척도나 평가와 동일하게 두지 않아야 한다고 봄. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "단기 목표 달성은 목표와 포부. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "core_values/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {

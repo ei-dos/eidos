@@ -1,5 +1,5 @@
 {
-  "schema": "eidos-base-meaning-candidates-2",
+  "schema": "eidos-base-meaning-candidates-3",
   "status": "authoring_draft_not_approved",
   "identity": "draft_not_production_id",
   "axis_id": "interest_topics",
@@ -16,23 +16,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "interest_topics/r01/m001",
+          "draft_id": "interest_topics/r01/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "생태계 변화에 관심",
-          "definition": "생태계 변화에 관심",
-          "requires": "자연계나 환경 문제를 탐색",
-          "excludes": "환경 보호를 지켜야 한다는 원칙은 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "도시 녹지의 연결성",
+          "definition": "동식물이 도시의 녹지 사이를 어떻게 이동할 수 있는지 살피는 관심.",
+          "requires": "동식물이 도시의 녹지 사이를 어떻게 이동할 수 있는지 살피는 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "환경 보호를 지켜야 한다는 원칙은 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r01/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "interest_topics/r01/m002",
+          "draft_id": "interest_topics/r01/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "기후 대응에 관심",
-          "definition": "기후 대응에 관심",
-          "requires": "자연계나 환경 문제를 탐색",
-          "excludes": "환경 보호를 지켜야 한다는 원칙은 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "도시 열과 녹지의 관계",
+          "definition": "녹지의 그늘·증산이 생활 공간의 열을 바꾸는 현상에 대한 관심.",
+          "requires": "녹지의 그늘·증산이 생활 공간의 열을 바꾸는 현상에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "환경 보호를 지켜야 한다는 원칙은 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r01/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -2300,23 +2306,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "interest_topics/r02/m001",
+          "draft_id": "interest_topics/r02/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "자연과학 원리에 관심",
-          "definition": "자연과학 원리에 관심",
-          "requires": "과학 원리·기술 자체를 탐색",
-          "excludes": "배우겠다는 미래 목표는 목표와 포부",
+          "kind": "individually_authored_candidate",
+          "label": "오류를 줄이는 설계 원리",
+          "definition": "기계나 프로그램이 오류를 알아차리고 영향을 줄이는 원리 자체에 대한 관심.",
+          "requires": "기계나 프로그램이 오류를 알아차리고 영향을 줄이는 원리 자체에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "배우겠다는 미래 목표는 목표와 포부. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r02/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "interest_topics/r02/m002",
+          "draft_id": "interest_topics/r02/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "기술의 작동에 관심",
-          "definition": "기술의 작동에 관심",
-          "requires": "과학 원리·기술 자체를 탐색",
-          "excludes": "배우겠다는 미래 목표는 목표와 포부",
+          "kind": "individually_authored_candidate",
+          "label": "과학 측정의 한계",
+          "definition": "관측 도구의 분해능과 오차가 알 수 있는 범위를 어떻게 제한하는지에 대한 관심.",
+          "requires": "관측 도구의 분해능과 오차가 알 수 있는 범위를 어떻게 제한하는지에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "배우겠다는 미래 목표는 목표와 포부. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r02/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -4584,23 +4596,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "interest_topics/r03/m001",
+          "draft_id": "interest_topics/r03/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "공공 제도에 관심",
-          "definition": "공공 제도에 관심",
-          "requires": "제도·사회 현상·경제를 탐색",
-          "excludes": "이번 가격을 따지는 결정은 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "생활비 부담의 배분",
+          "definition": "가격 상승의 부담이 서로 다른 집단에 어떻게 돌아가는지에 대한 관심.",
+          "requires": "가격 상승의 부담이 서로 다른 집단에 어떻게 돌아가는지에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "이번 가격을 따지는 결정은 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r03/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "interest_topics/r03/m002",
+          "draft_id": "interest_topics/r03/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "경제 흐름에 관심",
-          "definition": "경제 흐름에 관심",
-          "requires": "제도·사회 현상·경제를 탐색",
-          "excludes": "이번 가격을 따지는 결정은 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "신기술과 일의 분업",
+          "definition": "기술이 사회적 업무 분담과 직무를 어떻게 재편하는지에 대한 관심.",
+          "requires": "기술이 사회적 업무 분담과 직무를 어떻게 재편하는지에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "이번 가격을 따지는 결정은 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r03/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -6868,23 +6886,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "interest_topics/r04/m001",
+          "draft_id": "interest_topics/r04/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "작품과 장르에 관심",
-          "definition": "작품과 장르에 관심",
-          "requires": "작품·장르·문화 활동을 탐색",
-          "excludes": "작품의 색채나 형식에 대한 평은 미학",
+          "kind": "individually_authored_candidate",
+          "label": "문화의 지역별 재해석",
+          "definition": "한 장르나 관습이 다른 지역에서 어떻게 변형되어 전해지는지에 대한 관심.",
+          "requires": "한 장르나 관습이 다른 지역에서 어떻게 변형되어 전해지는지에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "작품의 색채나 형식에 대한 평은 미학. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r04/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "interest_topics/r04/m002",
+          "draft_id": "interest_topics/r04/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "문화 활동에 관심",
-          "definition": "문화 활동에 관심",
-          "requires": "작품·장르·문화 활동을 탐색",
-          "excludes": "작품의 색채나 형식에 대한 평은 미학",
+          "kind": "individually_authored_candidate",
+          "label": "작품이 유통되는 경로",
+          "definition": "작품이 대중에게 닿는 매체 전환과 유통 구조에 대한 관심.",
+          "requires": "작품이 대중에게 닿는 매체 전환과 유통 구조에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "작품의 색채나 형식에 대한 평은 미학. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r04/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -9152,23 +9176,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "interest_topics/r05/m001",
+          "draft_id": "interest_topics/r05/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "과거 사건에 관심",
-          "definition": "과거 사건에 관심",
-          "requires": "과거 사건이나 철학 질문을 탐색",
-          "excludes": "삶의 목적에 대한 자기 원칙은 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "기억되는 역사와 기록된 역사",
+          "definition": "공적 기록과 공동체가 기억하는 경험의 차이에 대한 관심.",
+          "requires": "공적 기록과 공동체가 기억하는 경험의 차이에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "삶의 목적에 대한 자기 원칙은 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r05/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "interest_topics/r05/m002",
+          "draft_id": "interest_topics/r05/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "철학적 질문에 관심",
-          "definition": "철학적 질문에 관심",
-          "requires": "과거 사건이나 철학 질문을 탐색",
-          "excludes": "삶의 목적에 대한 자기 원칙은 핵심 가치",
+          "kind": "individually_authored_candidate",
+          "label": "개념의 역사적 변천",
+          "definition": "같은 철학 용어의 의미가 시대나 학파에 따라 어떻게 달라졌는지에 대한 관심.",
+          "requires": "같은 철학 용어의 의미가 시대나 학파에 따라 어떻게 달라졌는지에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "삶의 목적에 대한 자기 원칙은 핵심 가치. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r05/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -11436,23 +11466,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "interest_topics/r06/m001",
+          "draft_id": "interest_topics/r06/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "건강 정보에 관심",
-          "definition": "건강 정보에 관심",
-          "requires": "건강 정보·일상 운영을 탐색",
-          "excludes": "건강 상태나 진단을 추정하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "생활 리듬과 환경의 연관",
+          "definition": "빛·온도·소음 같은 환경이 일상의 리듬과 연결되는 방식에 대한 관심.",
+          "requires": "빛·온도·소음 같은 환경이 일상의 리듬과 연결되는 방식에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "건강 상태나 진단을 추정하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r06/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "interest_topics/r06/m002",
+          "draft_id": "interest_topics/r06/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "일상 관리에 관심",
-          "definition": "일상 관리에 관심",
-          "requires": "건강 정보·일상 운영을 탐색",
-          "excludes": "건강 상태나 진단을 추정하지 않음",
+          "kind": "individually_authored_candidate",
+          "label": "회복을 돕는 일상 조건",
+          "definition": "휴식 환경과 활동 순서가 피로 회복에 미치는 조건에 대한 관심.",
+          "requires": "휴식 환경과 활동 순서가 피로 회복에 미치는 조건에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "건강 상태나 진단을 추정하지 않음. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r06/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -13720,23 +13756,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "interest_topics/r07/m001",
+          "draft_id": "interest_topics/r07/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "공간과 장소에 관심",
-          "definition": "공간과 장소에 관심",
-          "requires": "장소와 이동·탐방을 탐색",
-          "excludes": "거리 때문에 경로를 고르면 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "보행 접근이 도시 경험에 미치는 영향",
+          "definition": "장소 간 거리를 걷기 쉬운 정도와 실제 공간 이용이 어떻게 달라지는지에 대한 관심.",
+          "requires": "장소 간 거리를 걷기 쉬운 정도와 실제 공간 이용이 어떻게 달라지는지에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "거리 때문에 경로를 고르면 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r07/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "interest_topics/r07/m002",
+          "draft_id": "interest_topics/r07/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "여행지와 경로에 관심",
-          "definition": "여행지와 경로에 관심",
-          "requires": "장소와 이동·탐방을 탐색",
-          "excludes": "거리 때문에 경로를 고르면 의사결정 기준",
+          "kind": "individually_authored_candidate",
+          "label": "여행지의 일상과 방문객 동선",
+          "definition": "같은 장소에서도 일상 생활 경로와 관광 동선이 어떻게 갈리는지에 대한 관심.",
+          "requires": "같은 장소에서도 일상 생활 경로와 관광 동선이 어떻게 갈리는지에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "거리 때문에 경로를 고르면 의사결정 기준. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r07/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -16004,23 +16046,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "interest_topics/r08/m001",
+          "draft_id": "interest_topics/r08/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "대인관계에 관심",
-          "definition": "대인관계에 관심",
-          "requires": "대인관계와 공동체 구조를 탐색",
-          "excludes": "실제로 타인의 말을 들었다면 관계 방식",
+          "kind": "individually_authored_candidate",
+          "label": "공동체의 신규 참여 방식",
+          "definition": "새로 들어온 구성원이 어떻게 참여하고 역할을 얻는지에 대한 관심.",
+          "requires": "새로 들어온 구성원이 어떻게 참여하고 역할을 얻는지에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제로 타인의 말을 들었다면 관계 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r08/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "interest_topics/r08/m002",
+          "draft_id": "interest_topics/r08/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "공동체 운영에 관심",
-          "definition": "공동체 운영에 관심",
-          "requires": "대인관계와 공동체 구조를 탐색",
-          "excludes": "실제로 타인의 말을 들었다면 관계 방식",
+          "kind": "individually_authored_candidate",
+          "label": "관계의 비공식 지원망",
+          "definition": "가족·이웃·친구 사이 도움을 주고받는 비공식 구조에 대한 관심.",
+          "requires": "가족·이웃·친구 사이 도움을 주고받는 비공식 구조에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "실제로 타인의 말을 들었다면 관계 방식. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r08/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
@@ -18288,23 +18336,29 @@
       "count": 100,
       "meanings": [
         {
-          "draft_id": "interest_topics/r09/m001",
+          "draft_id": "interest_topics/r09/r3-m001",
           "slot": 1,
-          "kind": "preserved_seed",
-          "label": "일의 구조에 관심",
-          "definition": "일의 구조에 관심",
-          "requires": "직무·학습 주제나 학습법을 탐색",
-          "excludes": "도달하려는 숙련 상태는 목표",
+          "kind": "individually_authored_candidate",
+          "label": "학습 피드백의 주기",
+          "definition": "피드백의 시점과 반복 주기가 배움에 미치는 영향에 대한 관심.",
+          "requires": "피드백의 시점과 반복 주기가 배움에 미치는 영향에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "도달하려는 숙련 상태는 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r09/r3-m002"
+          },
           "review_status": "not_reviewed"
         },
         {
-          "draft_id": "interest_topics/r09/m002",
+          "draft_id": "interest_topics/r09/r3-m002",
           "slot": 2,
-          "kind": "preserved_seed",
-          "label": "학습 방법에 관심",
-          "definition": "학습 방법에 관심",
-          "requires": "직무·학습 주제나 학습법을 탐색",
-          "excludes": "도달하려는 숙련 상태는 목표",
+          "kind": "individually_authored_candidate",
+          "label": "협업에서의 정보 전달 구조",
+          "definition": "담당자 사이에 어떤 정보가 언제 넘어가는지에 대한 관심.",
+          "requires": "담당자 사이에 어떤 정보가 언제 넘어가는지에 대한 관심. 이 차이를 보여주는 직접 근거가 있어야 한다.",
+          "excludes": "도달하려는 숙련 상태는 목표. 대상이나 상황만 비슷하고 판정 근거가 없으면 제외한다.",
+          "contrast_check": {
+            "other_anchor_candidate": "interest_topics/r09/r3-m001"
+          },
           "review_status": "not_reviewed"
         },
         {
