@@ -296,6 +296,49 @@ def test_same_text_distinct_items_in_one_request_can_be_deleted_independently(re
         source_revision=conversation_a.provenance.source_revision,
         source_sha256=conversation_a.provenance.source_sha256_utf8,
     ) is None
+    b_snapshot = _snapshot_for_imports(repo, tenant, [(request_id, 1, payload_b)])
+    stored_b = repo.persist_moonphase_snapshot(tenant, b_snapshot, [(request_id, 1)])
+    assert repo.get_moonphase_snapshot(tenant, stored_b.stored_snapshot_id, request_id, 1) == b_snapshot
+    assert repo.get_snapshot_cell_evidence(
+        tenant, stored_b.stored_snapshot_id, request_id, 1, slot_id
+    ) is not None
+    assert repo.get_snapshot_cell_lineage(
+        tenant, stored_b.stored_snapshot_id, request_id, 1, slot_id, "E1"
+    ) is not None
+
+
+def test_item_delete_preserves_acked_outbox_history_but_revokes_storage_access(repo):
+    """Acknowledged delivery is historical; stale item handles remain unreadable."""
+    tenant = _tenant()
+    request_id = f"e68-acked-{uuid4()}"
+    source_b = f"synthetic:e68-acked-b-{uuid4()}"
+    payload_a = _payload()
+    data_b = json.loads(_payload())
+    data_b["source"]["source_id"] = source_b
+    data_b["conversation_id"] = f"e68-acked-conversation-{uuid4()}"
+    payload_b = json.dumps(data_b, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    payloads = [payload_a, payload_b]
+    intents = ["e68-acked-a", "e68-acked-b"]
+    repo.prepare_request(tenant, request_id, payloads, import_intents=intents)
+    assert repo.process_request(tenant, request_id, payloads, import_intents=intents).status == "completed"
+    selection = repo.set_active_import_selection(tenant, [(request_id, 0), (request_id, 1)])
+    assert selection.generation == 1
+
+    events = repo.pending_import_events(tenant)
+    assert len(events) == 1 and {row["item_order"] for row in events[0]["result_ids"]} == {0, 1}
+    event_id = events[0]["event_id"]
+    assert repo.ack_import_event(tenant, event_id)
+    assert repo.delete_request_item(tenant, request_id, 0)
+
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        delivered = connection.execute(text(
+            "SELECT state,result_ids FROM eidos_import_outbox WHERE tenant_id=:tenant AND event_id=:event"
+        ), {"tenant": tenant, "event": event_id}).mappings().one()
+    assert delivered["state"] == "acked"
+    assert {row["item_order"] for row in delivered["result_ids"]} == {0, 1}
+    assert repo.get_request_evidence(tenant, request_id, 0) is None
+    assert repo.get_request_evidence(tenant, request_id, 1)
 
 
 def test_m1_user_evidence_selection_does_not_require_pdm_projection(repo, engine):
