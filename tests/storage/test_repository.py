@@ -103,7 +103,7 @@ def test_migration_is_applied_and_checksum_is_recorded(engine) -> None:
             text("SELECT sha256 FROM eidos_migration_checksums WHERE revision = :revision"),
             {"revision": revision},
         ).scalar_one()
-    assert revision == "0008_batch_artifact_lineage"
+    assert revision == "0009_native_provenance"
     migration = ROOT / "migrations/versions" / f"{revision}.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     assert checksum == hashlib.sha256(migration.read_bytes()).hexdigest()
@@ -119,6 +119,7 @@ def test_roundtrip_preserves_lineage_parts_evidence_roles_and_unknown_time(repo)
     assert imported["source_id"] == "synthetic:canonical-conversation"
     assert imported["conversation_id"] == "C1"
     assert imported["source_sha256"] == parse_document(_payload()).provenance.source_sha256_utf8
+    assert imported["identity_sha256"] == imported["source_sha256"]
     assert len(stored["messages"]) == 5
     assert stored["messages"][0]["role"] == "user"
     assert stored["messages"][0]["content_part_id"] == "M1-P1"
@@ -199,8 +200,8 @@ def test_process_request_still_requires_existing_prepared_request(repo, engine) 
         ), {"tenant": tenant, "request": request_id}).scalar_one() == 0
 
 
-def test_native_overlap_across_files_records_file_digest_identity_dependency(repo) -> None:
-    """Parser dedup is stable in one batch; separate imports expose file-hash coupling."""
+def test_native_overlap_across_files_links_provenance_and_deletes_aliases(repo) -> None:
+    """Stable conversation identity links exact per-request file provenance."""
     tenant = _tenant()
     fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
     conversation_a = json.loads((fixture_root / "export-a/conversations.json").read_bytes())[0]
@@ -244,9 +245,66 @@ def test_native_overlap_across_files_records_file_digest_identity_dependency(rep
         (message.source_message_id, message.content_parts) for message in native_a.messages
     ]
     second_request = f"native-overlap-second-{uuid4()}"
-    repo.prepare_native_request(tenant, second_request, [second_a])
-    result = repo.process_native_request(tenant, second_request, [second_a])
-    assert result.status == "quarantined"
+    repo.prepare_native_request(tenant, second_request, second_batch.conversations)
+    result = repo.process_native_request(tenant, second_request, second_batch.conversations)
+    assert result.status == "completed" and not result.replayed
+    second_a_import = repo.get_request_import(tenant, second_request, 0)
+    assert second_a_import is not None
+    assert second_a_import["import"]["import_id"] == first_a["import"]["import_id"]
+    assert second_a_import["request_provenance"] == {
+        "source_sha256": hashlib.sha256(file_b).hexdigest(),
+        "source_locator": "portfolio-b/conversations.json#/0",
+    }
+    first_a_again = repo.get_request_import(tenant, first_request, 0)
+    assert first_a_again is not None
+    assert first_a_again["request_provenance"] == {
+        "source_sha256": hashlib.sha256(file_a).hexdigest(),
+        "source_locator": "portfolio-a/conversations.json#/0",
+    }
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source AND status='accepted'"
+        ), {"tenant": tenant, "source": native_a.provenance.source_id}).scalar_one() == 1
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_imports WHERE tenant_id=:tenant "
+            "AND source_id LIKE 'chatgpt-native:synthetic-e67-overlap:%' AND status='accepted'"
+        ), {"tenant": tenant}).scalar_one() == 3
+
+    assert repo.delete_request_item(tenant, first_request, 0)
+    assert repo.get_request_import(tenant, first_request, 0) is None
+    assert repo.get_request_import(tenant, second_request, 0) is not None
+    assert repo.delete_request_item(tenant, second_request, 0)
+    assert repo.get_request_import(tenant, second_request, 0) is None
+    assert repo.get_request_import(tenant, first_request, 1) is not None
+    assert repo.get_request_import(tenant, second_request, 1) is not None
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source AND status='accepted'"
+        ), {"tenant": tenant, "source": native_a.provenance.source_id}).scalar_one() == 0
+
+    changed_tenant = _tenant()
+    initial_batch = parse_native_exports(
+        [("portfolio-a/conversations.json", file_a)],
+        export_namespace=namespace, import_intent=intent,
+    )
+    initial_request = f"native-overlap-baseline-{uuid4()}"
+    repo.prepare_native_request(changed_tenant, initial_request, initial_batch.conversations)
+    assert repo.process_native_request(
+        changed_tenant, initial_request, initial_batch.conversations,
+    ).status == "completed"
+    changed_a = json.loads(json.dumps(conversation_a))
+    changed_a["mapping"]["msg-a-user"]["message"]["content"]["parts"][0] = "changed invented text"
+    changed_file = json.dumps([changed_a], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    changed_batch = parse_native_exports(
+        [("portfolio-c/conversations.json", changed_file)],
+        export_namespace=namespace, import_intent=intent,
+    )
+    changed_request = f"native-overlap-changed-{uuid4()}"
+    repo.prepare_native_request(changed_tenant, changed_request, changed_batch.conversations)
+    changed_result = repo.process_native_request(changed_tenant, changed_request, changed_batch.conversations)
+    assert changed_result.status == "quarantined"
 
 
 def test_batched_message_parts_replay_and_transaction_rollback(repo, engine, monkeypatch) -> None:

@@ -188,6 +188,8 @@ class _RequestItem:
     source_id: str | None
     source_revision: str | None
     source_sha256: str
+    identity_sha256: str
+    source_locator: str | None
     import_intent: str
     parser_version: str
     contract_version: str
@@ -258,14 +260,14 @@ class PostgresRepository:
             candidates: dict[tuple[str, int], Any] = {}
             for alias in aliases:
                 candidates[alias] = connection.execute(text(
-                    "SELECT import_id,source_id,source_revision,source_sha256 FROM eidos_import_request_items "
+                    "SELECT import_id,source_id,source_revision,source_sha256,identity_sha256 FROM eidos_import_request_items "
                     "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                 ), {"tenant": tenant_id, "request": alias[0], "order": alias[1]}).mappings().one_or_none()
                 if candidates[alias] is None:
                     raise ValueError("selection contains an unavailable request item")
             import_ids = sorted({row["import_id"] for row in candidates.values() if row["import_id"]}, key=str)
             import_rows = connection.execute(text(
-                "SELECT import_id,status,source_id,source_revision,source_sha256 FROM eidos_imports "
+                "SELECT import_id,status,source_id,source_revision,source_sha256,identity_sha256 FROM eidos_imports "
                 "WHERE tenant_id=:tenant AND import_id=ANY(:imports) ORDER BY import_id FOR SHARE"
             ), {"tenant": tenant_id, "imports": import_ids}).mappings().all() if import_ids else []
             imports_by_id = {row["import_id"]: row for row in import_rows}
@@ -273,18 +275,18 @@ class PostgresRepository:
             selected: list[tuple[str, int, UUID]] = []
             for request_id, order in aliases:
                 item = connection.execute(text(
-                    "SELECT import_id,source_id,source_revision,source_sha256 FROM eidos_import_request_items "
+                    "SELECT import_id,source_id,source_revision,source_sha256,identity_sha256 FROM eidos_import_request_items "
                     "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order FOR SHARE"
                 ), {"tenant": tenant_id, "request": request_id, "order": order}).mappings().one_or_none()
                 imported = imports_by_id.get(item["import_id"]) if item and item["import_id"] else None
                 if (item is None or request_statuses[request_id] not in {"completed", "completed_with_errors"}
                         or imported is None or imported["status"] != "accepted"
-                        or (item["import_id"], item["source_id"], item["source_revision"], item["source_sha256"])
+                        or (item["import_id"], item["source_id"], item["source_revision"], item["identity_sha256"])
                         != (candidates[(request_id, order)]["import_id"], candidates[(request_id, order)]["source_id"],
-                            candidates[(request_id, order)]["source_revision"], candidates[(request_id, order)]["source_sha256"])
+                            candidates[(request_id, order)]["source_revision"], candidates[(request_id, order)]["identity_sha256"])
                         or item["source_id"] != imported["source_id"]
                         or item["source_revision"] != imported["source_revision"]
-                        or item["source_sha256"] != imported["source_sha256"]):
+                        or item["identity_sha256"] != imported["identity_sha256"]):
                     raise ValueError("selection aliases must be accepted items in completed requests")
                 evidence = connection.execute(text(
                     "SELECT e.source_role,e.start_offset,e.end_offset,e.exact_text,e.text_sha256,"
@@ -396,16 +398,20 @@ class PostgresRepository:
     def import_conversation(self, tenant_id: str, conversation: IngestedConversation) -> ImportResult:
         tenant_id = _required_tenant(tenant_id)
         provenance = conversation.provenance
+        identity_sha256 = _native_conversation_sha256(conversation) if provenance.source_id.startswith(
+            "chatgpt-native:"
+        ) else provenance.source_sha256_utf8
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             _lock_identities(connection, [(tenant_id, provenance.source_id, provenance.source_revision)])
-            return self._import_conversation(connection, tenant_id, conversation)
+            return self._import_conversation(connection, tenant_id, conversation, identity_sha256)
 
     def _import_conversation(self, connection: Any, tenant_id: str,
-                             conversation: IngestedConversation) -> ImportResult:
+                             conversation: IngestedConversation, identity_sha256: str | None = None) -> ImportResult:
         provenance = conversation.provenance
+        identity_sha256 = identity_sha256 or provenance.source_sha256_utf8
         self._observe_identity_digest(connection, tenant_id, provenance.source_id,
-                                      provenance.source_revision, provenance.source_sha256_utf8)
+                                      provenance.source_revision, identity_sha256)
         fence = connection.execute(text(
             "SELECT source_sha256, conflicted FROM eidos_source_identity_fences "
             "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision FOR UPDATE"
@@ -415,43 +421,44 @@ class PostgresRepository:
         metadata_digest = _canonical_sha256(metadata)
         previous_quarantine = connection.execute(text(
             "SELECT import_id FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source "
-            "AND source_revision=:revision AND source_sha256=:digest AND import_intent=:intent "
+            "AND source_revision=:revision AND identity_sha256=:identity AND import_intent=:intent "
             "AND parser_version=:parser AND contract_version=:contract "
             "AND source_time_metadata_sha256=:time_digest AND status='quarantined'"
         ), {"tenant": tenant_id, "source": provenance.source_id, "revision": provenance.source_revision,
-            "digest": provenance.source_sha256_utf8, "intent": provenance.import_intent,
+            "identity": identity_sha256, "intent": provenance.import_intent,
             "parser": provenance.parser_version, "contract": provenance.contract_version,
             "time_digest": metadata_digest}).scalar_one_or_none()
         if previous_quarantine:
             return ImportResult(previous_quarantine, "quarantined", True, "previously quarantined import identity")
 
         existing = connection.execute(text(
-            "SELECT import_id,source_sha256,source_time_metadata_sha256 FROM eidos_imports "
+            "SELECT import_id,identity_sha256,source_time_metadata_sha256 FROM eidos_imports "
             "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision "
             "AND import_intent=:intent AND contract_version=:contract AND parser_version=:parser AND status='accepted'"
         ), {"tenant": tenant_id, "source": provenance.source_id, "revision": provenance.source_revision,
             "intent": provenance.import_intent, "contract": provenance.contract_version,
             "parser": provenance.parser_version}).mappings().first()
         if existing:
-            if existing["source_sha256"] == provenance.source_sha256_utf8 and self._stored_source_time_matches(
+            if existing["identity_sha256"] == identity_sha256 and self._stored_source_time_matches(
                 connection, tenant_id, existing["import_id"], conversation,
                 existing["source_time_metadata_sha256"], metadata_digest,
             ):
                 return ImportResult(existing["import_id"], "accepted", True)
-            return self._quarantine_conflict(connection, tenant_id, conversation,
+            return self._quarantine_conflict(connection, tenant_id, conversation, identity_sha256,
                                               "changed bytes or source-time metadata for import identity")
-        if fence["conflicted"] or fence["source_sha256"] != provenance.source_sha256_utf8:
-            return self._quarantine_conflict(connection, tenant_id, conversation,
+        if fence["conflicted"] or fence["source_sha256"] != identity_sha256:
+            return self._quarantine_conflict(connection, tenant_id, conversation, identity_sha256,
                                               "conflicting source identity digest")
 
         import_id = uuid4()
         connection.execute(text(
             "INSERT INTO eidos_imports (tenant_id,import_id,source_id,source_revision,source_kind,source_locator,"
-            "source_sha256,import_intent,contract_version,parser_version,conversation_id,status,source_time_metadata_sha256) "
-            "VALUES (:tenant,:id,:source,:revision,:kind,:locator,:digest,:intent,:contract,:parser,:conversation,'accepted',:time_digest)"
+            "source_sha256,identity_sha256,import_intent,contract_version,parser_version,conversation_id,status,source_time_metadata_sha256) "
+            "VALUES (:tenant,:id,:source,:revision,:kind,:locator,:digest,:identity,:intent,:contract,:parser,:conversation,'accepted',:time_digest)"
         ), {"tenant": tenant_id, "id": import_id, "source": provenance.source_id,
             "revision": provenance.source_revision, "kind": provenance.source_kind,
             "locator": provenance.source_locator, "digest": provenance.source_sha256_utf8,
+            "identity": identity_sha256,
             "intent": provenance.import_intent, "contract": provenance.contract_version,
             "parser": provenance.parser_version, "conversation": conversation.conversation_id,
             "time_digest": metadata_digest})
@@ -507,11 +514,12 @@ class PostgresRepository:
             for item in items:
                 connection.execute(text(
                     "INSERT INTO eidos_import_request_items (tenant_id,request_id,item_order,source_id,source_revision,source_sha256,"
-                    "import_intent,parser_version,contract_version,source_time_metadata) VALUES "
-                    "(:tenant,:request,:order,:source,:revision,:digest,:intent,:parser,:contract,:metadata)"
+                    "identity_sha256,source_locator,import_intent,parser_version,contract_version,source_time_metadata) VALUES "
+                    "(:tenant,:request,:order,:source,:revision,:digest,:identity,:locator,:intent,:parser,:contract,:metadata)"
                 ).bindparams(bindparam("metadata", type_=JSON)), {
                     "tenant": tenant_id, "request": request_id, "order": item.item_order,
                     "source": item.source_id, "revision": item.source_revision, "digest": item.source_sha256,
+                    "identity": item.identity_sha256, "locator": item.source_locator,
                     "intent": item.import_intent, "parser": item.parser_version, "contract": item.contract_version,
                     "metadata": item.source_time_metadata,
                 })
@@ -636,7 +644,9 @@ class PostgresRepository:
             reason_codes: set[str] = set()
             for item in items:
                 if item.conversation is not None:
-                    result = self._import_conversation(connection, tenant_id, item.conversation)
+                    result = self._import_conversation(
+                        connection, tenant_id, item.conversation, item.identity_sha256,
+                    )
                     connection.execute(text(
                         "UPDATE eidos_import_request_items SET import_id=:import_id WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                     ), {"import_id": result.import_id, "tenant": tenant_id, "request": request_id, "order": item.item_order})
@@ -1075,7 +1085,7 @@ class PostgresRepository:
                 "FROM eidos_import_jobs WHERE tenant_id=:tenant AND request_id=:request FOR SHARE"
             ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
             item = connection.execute(text(
-                "SELECT item_order,import_id,quarantine_record_id,source_id,source_revision,source_sha256,"
+                "SELECT item_order,import_id,quarantine_record_id,source_id,source_revision,source_sha256,identity_sha256,"
                 "contract_version,parser_version FROM eidos_import_request_items "
                 "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order FOR SHARE"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().one_or_none()
@@ -1095,13 +1105,13 @@ class PostgresRepository:
             if item["import_id"] is not None:
                 imported = connection.execute(text(
                     "SELECT status FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:import_id "
-                    "AND source_id=:source AND source_revision=:revision AND source_sha256=:digest"
+                    "AND source_id=:source AND source_revision=:revision AND identity_sha256=:digest"
                 ), {
                     "tenant": tenant_id,
                     "import_id": item["import_id"],
                     "source": item["source_id"],
                     "revision": item["source_revision"],
-                    "digest": item["source_sha256"],
+                    "digest": item["identity_sha256"],
                 }).mappings().one_or_none()
 
             request_phase = request["status"]
@@ -1165,7 +1175,8 @@ class PostgresRepository:
             if request is None:
                 return None
             items = connection.execute(text(
-                "SELECT item_order,source_id,source_revision,source_sha256,import_intent,import_id,quarantine_record_id "
+                "SELECT item_order,source_id,source_revision,source_sha256,identity_sha256,source_locator,"
+                "import_intent,import_id,quarantine_record_id "
                 "FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request ORDER BY item_order"
             ), {"tenant": tenant_id, "request": request_id}).mappings().all()
             summaries = []
@@ -1200,7 +1211,8 @@ class PostgresRepository:
             if request is None or request["status"] not in {"completed", "completed_with_errors"}:
                 return None
             item = connection.execute(text(
-                "SELECT import_id FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+                "SELECT import_id,source_sha256,source_locator FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().first()
             if item is None or item["import_id"] is None:
                 return None
@@ -1209,7 +1221,13 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "id": item["import_id"]}).scalar_one_or_none()
             if imported != "accepted":
                 return None
-            return _get_import(connection, tenant_id, item["import_id"])
+            result = _get_import(connection, tenant_id, item["import_id"])
+            if result is not None:
+                result["request_provenance"] = {
+                    "source_sha256": item["source_sha256"],
+                    "source_locator": item["source_locator"],
+                }
+            return result
 
     def get_request_evidence(self, tenant_id: str, request_id: str, item_order: int) -> list[dict[str, Any]] | None:
         """Return only validated evidence for an active completed request item."""
@@ -1286,6 +1304,7 @@ class PostgresRepository:
                 "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
                 "WHERE r.tenant_id=:tenant AND r.request_id=:request AND ri.item_order=:order "
                 "AND ri.source_id=:source AND ri.source_revision=:revision AND ri.source_sha256=:digest "
+                "AND ri.identity_sha256=i.identity_sha256 "
                 "AND r.status IN ('completed','completed_with_errors') AND i.status='accepted' AND i.source_kind='synthetic_fixture' "
                 "AND i.source_id='synthetic:canonical-conversation' AND i.source_revision='1' "
                 "AND i.source_sha256='cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2' "
@@ -2069,8 +2088,9 @@ class PostgresRepository:
                 "SELECT req.request_id,req.status AS request_status,item.item_order,item.import_id AS item_import_id,"
                 "item.import_intent AS item_intent,item.source_id AS item_source_id,"
                 "item.source_revision AS item_source_revision,item.source_sha256 AS item_source_sha256,"
+                "item.identity_sha256 AS item_identity_sha256,item.source_locator AS item_source_locator,"
                 "item.contract_version AS item_contract_version,item.parser_version AS item_parser_version,"
-                "i.import_id,i.status AS import_status,i.import_intent,i.source_kind,i.source_id,i.source_revision,i.source_sha256,"
+                "i.import_id,i.status AS import_status,i.import_intent,i.source_kind,i.source_id,i.source_revision,i.source_sha256,i.identity_sha256,"
                 "i.contract_version,i.parser_version,"
                 "selected_alias.observation_id,selected_alias.evidence_id AS alias_evidence_id,"
                 "selected_alias.source_message_locator,selected_alias.hlm_resolution_id,"
@@ -2150,7 +2170,7 @@ class PostgresRepository:
                 or row["item_intent"] != row["import_intent"]
                 or row["item_source_id"] != row["source_id"]
                 or row["item_source_revision"] != row["source_revision"]
-                or row["item_source_sha256"] != row["source_sha256"]
+                or row["item_identity_sha256"] != row["identity_sha256"]
                 or row["item_contract_version"] != row["contract_version"]
                 or row["item_parser_version"] != row["parser_version"]
                 or row["alias_evidence_id"] != row["evidence_id"]
@@ -2215,6 +2235,10 @@ class PostgresRepository:
                     "source_sha256": row["source_sha256"],
                     "contract_version": row["contract_version"],
                     "parser_version": row["parser_version"],
+                },
+                "request_provenance": {
+                    "source_sha256": row["item_source_sha256"],
+                    "source_locator": row["item_source_locator"],
                 },
                 "message": {
                     "source_message_id": row["message_source_id"],
@@ -2458,17 +2482,21 @@ class PostgresRepository:
                 self._clear_empty_fence(connection, tenant_id, identity["source_id"], identity["source_revision"])
             return deleted.rowcount == 1
 
-    def _quarantine_conflict(self, connection: Any, tenant_id: str, conversation: IngestedConversation,
-                             reason: str = "conflicting payload for existing source ID and revision") -> ImportResult:
+    def _quarantine_conflict(
+        self, connection: Any, tenant_id: str, conversation: IngestedConversation,
+        identity_sha256: str | None = None,
+        reason: str = "conflicting payload for existing source ID and revision",
+    ) -> ImportResult:
         provenance = conversation.provenance
+        identity_sha256 = identity_sha256 or provenance.source_sha256_utf8
         time_digest = _canonical_sha256(_source_time_metadata(conversation))
         previous = connection.execute(text(
             "SELECT import_id FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source "
-            "AND source_revision=:revision AND source_sha256=:digest AND import_intent=:intent "
+            "AND source_revision=:revision AND identity_sha256=:identity AND import_intent=:intent "
             "AND parser_version=:parser AND contract_version=:contract AND source_time_metadata_sha256=:time_digest "
             "AND status='quarantined'"
         ), {"tenant": tenant_id, "source": provenance.source_id, "revision": provenance.source_revision,
-            "digest": provenance.source_sha256_utf8, "intent": provenance.import_intent,
+            "identity": identity_sha256, "intent": provenance.import_intent,
             "parser": provenance.parser_version, "contract": provenance.contract_version,
             "time_digest": time_digest}).scalar_one_or_none()
         if previous:
@@ -2477,9 +2505,9 @@ class PostgresRepository:
         connection.execute(
             text(
                 "INSERT INTO eidos_imports (tenant_id, import_id, source_id, source_revision, source_kind, "
-                "source_locator, source_sha256, import_intent, contract_version, parser_version, conversation_id, status, quarantine_reason, source_time_metadata_sha256) "
+                "source_locator, source_sha256, identity_sha256, import_intent, contract_version, parser_version, conversation_id, status, quarantine_reason, source_time_metadata_sha256) "
                 "VALUES (:tenant_id, :import_id, :source_id, :source_revision, :source_kind, :source_locator, "
-                ":source_sha256, :import_intent, :contract_version, :parser_version, :conversation_id, 'quarantined', :reason, :time_digest)"
+                ":source_sha256, :identity_sha256, :import_intent, :contract_version, :parser_version, :conversation_id, 'quarantined', :reason, :time_digest)"
             ),
             {
                 "tenant_id": tenant_id,
@@ -2489,6 +2517,7 @@ class PostgresRepository:
                 "source_kind": provenance.source_kind,
                 "source_locator": provenance.source_locator,
                 "source_sha256": provenance.source_sha256_utf8,
+                "identity_sha256": identity_sha256,
                 "import_intent": provenance.import_intent,
                 "contract_version": provenance.contract_version,
                 "parser_version": provenance.parser_version,
@@ -2722,7 +2751,7 @@ def _lock_active_snapshot_aliases(
 
     import_ids = sorted({import_id for _, _, import_id in aliases}, key=str)
     import_rows = connection.execute(text(
-        "SELECT import_id,status,source_id,source_revision,source_sha256 FROM eidos_imports "
+        "SELECT import_id,status,source_id,source_revision,identity_sha256 FROM eidos_imports "
         "WHERE tenant_id=:tenant AND import_id=ANY(:imports) ORDER BY import_id FOR SHARE"
     ), {"tenant": tenant_id, "imports": import_ids}).mappings().all()
     imports = {row["import_id"]: row for row in import_rows}
@@ -2731,7 +2760,7 @@ def _lock_active_snapshot_aliases(
 
     for request_id, order, expected_import_id in sorted(aliases, key=lambda alias: (alias[0], alias[1])):
         item = connection.execute(text(
-            "SELECT import_id,source_id,source_revision,source_sha256 FROM eidos_import_request_items "
+            "SELECT import_id,source_id,source_revision,identity_sha256 FROM eidos_import_request_items "
             "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order FOR SHARE"
         ), {"tenant": tenant_id, "request": request_id, "order": order}).mappings().one_or_none()
         imported = imports[expected_import_id]
@@ -2739,7 +2768,7 @@ def _lock_active_snapshot_aliases(
                 or imported["status"] != "accepted" or item["import_id"] != expected_import_id
                 or item["source_id"] != imported["source_id"]
                 or item["source_revision"] != imported["source_revision"]
-                or item["source_sha256"] != imported["source_sha256"]):
+                or item["identity_sha256"] != imported["identity_sha256"]):
             return False
     return True
 
@@ -2817,8 +2846,11 @@ def _prepare_items(payloads: Sequence[bytes], intents: Sequence[str] | None) -> 
                 metadata = []
         if not isinstance(intent, str) or not intent.strip():
             raise ValueError("import_intent must be a non-empty string")
-        prepared.append(_RequestItem(order, source_id, revision, digest, intent, parser, contract,
-                                     metadata, conversation, quarantine))
+        prepared.append(_RequestItem(
+            order, source_id, revision, digest, digest,
+            None,
+            intent, parser, contract, metadata, conversation, quarantine,
+        ))
     if not prepared:
         raise ValueError("an import request must contain at least one input")
     return prepared
@@ -2849,6 +2881,7 @@ def _prepare_native_conversations(conversations: Sequence[IngestedConversation])
         identities.add(identity)
         prepared.append(_RequestItem(
             order, provenance.source_id, provenance.source_revision, digest,
+            _native_conversation_sha256(conversation), provenance.source_locator,
             provenance.import_intent, provenance.parser_version, provenance.contract_version,
             _source_time_metadata(conversation), conversation, None,
         ))
@@ -2877,6 +2910,9 @@ def _request_fingerprint(items: Sequence[_RequestItem]) -> str:
     envelope = {
         "contract": "eidos-request/v1",
         "items": [{
+            **({"conversation_identity_sha256": item.identity_sha256}
+               if item.identity_sha256 != item.source_sha256 else {}),
+            **({"native_source_locator": item.source_locator} if item.source_locator else {}),
             "source_id": item.source_id,
             "source_revision": item.source_revision,
             "sha256": item.source_sha256,
@@ -2887,6 +2923,40 @@ def _request_fingerprint(items: Sequence[_RequestItem]) -> str:
         } for item in items],
     }
     return _canonical_sha256(envelope)
+
+
+def _native_conversation_sha256(conversation: IngestedConversation) -> str:
+    """Hash persisted conversation content without its containing export file."""
+    envelope = {
+        "conversation_id": conversation.conversation_id,
+        "messages": [{
+            "source_message_id": message.source_message_id,
+            "order": message.order,
+            "role": message.role,
+            "content_parts": [dict(part) for part in message.content_parts],
+            "source_time_original": message.source_time_original,
+            "source_time_zone": message.source_time_zone,
+            "source_time_utc": message.source_time_utc,
+        } for message in conversation.messages],
+        "evidence_spans": [{
+            "evidence_id": evidence.evidence_id,
+            "source_message_id": evidence.source_message_id,
+            "content_part_id": evidence.content_part_id,
+            "start": evidence.start,
+            "end": evidence.end,
+            "text": evidence.text,
+            "sha256_utf8": evidence.sha256_utf8,
+        } for evidence in conversation.evidence_spans],
+        "quarantined_evidence": [{
+            "evidence_id": evidence.evidence_id,
+            "source_message_id": evidence.source_message_id,
+            "content_part_id": evidence.content_part_id,
+            "reason": evidence.reason,
+        } for evidence in conversation.quarantined_evidence],
+    }
+    canonical = json.dumps(envelope, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), allow_nan=False)
+    return sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _get_import(connection: Any, tenant_id: str, import_id: UUID, imported: Any = None) -> dict[str, Any] | None:
