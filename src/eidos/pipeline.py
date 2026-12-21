@@ -16,9 +16,11 @@ from eidos.ingestion.parser import (
     M2_CONTRACT_VERSION,
     M2_PARSER_VERSION,
     PARSER_VERSION,
+    QuarantineRecord,
     parse_documents,
     validate_evidence_span,
 )
+from eidos.ingestion.native import parse_native_exports
 from eidos.moonphase import Snapshot, aggregate_fixture, utc_bounds_for_local_dates
 from eidos.pdm import Membership, Observation, Unassigned, observation_from_evidence
 from eidos.pdm.crosswalk import (
@@ -175,6 +177,39 @@ def run_pipeline(
         import_validation=import_validation,
         quarantine_validation=quarantine_validation,
     )
+
+
+def run_native_pipeline(
+    exports: Iterable[tuple[str, bytes]], *, export_namespace: str,
+    tenant_id: str, repository: PostgresRepository,
+    import_intent: str = "native-export",
+) -> PipelineResult:
+    """Send native multi-file exports through the existing repository import path.
+
+    The adapter preserves the exact file digest and native locator by passing
+    parsed conversations directly to the repository's accepted import method;
+    it does not flatten them back into internal payload bytes and reparse them.
+    """
+    batch = parse_native_exports(
+        exports, export_namespace=export_namespace, import_intent=import_intent
+    )
+    imported = tuple(
+        repository.import_conversation(tenant_id, conversation)
+        for conversation in batch.conversations
+    )
+    parser_records = tuple(
+        QuarantineRecord(
+            source_id=outcome.source_id,
+            source_revision=outcome.source_revision,
+            reason=outcome.reason_code or "native_conversation_abstained",
+            source_sha256_utf8=outcome.source_sha256_utf8,
+        )
+        for outcome in batch.outcomes
+        if outcome.status == "abstained"
+    )
+    quarantined = (repository.persist_parser_quarantines(tenant_id, parser_records)
+                   if parser_records else ())
+    return PipelineResult(imports=imported, quarantined=tuple(quarantined))
 
 
 def _contract_selector_for_digest(payloads: Sequence[bytes], source_digest: str) -> str | None:

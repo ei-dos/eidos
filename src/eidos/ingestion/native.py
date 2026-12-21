@@ -26,6 +26,8 @@ class NativeItemOutcome:
     source_updated_time_original: str | None = None
     source_updated_time_utc: str | None = None
     export_namespace: str | None = None
+    source_id: str | None = None
+    source_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -95,13 +97,15 @@ def _native_timestamp(value: object) -> tuple[str | None, str | None]:
     return str(value), normalized
 
 
-def _selected_native_messages(conversation: dict[str, object]) -> list[tuple[str, dict[str, object]]]:
+def _selected_native_messages(
+    conversation: dict[str, object],
+) -> list[tuple[str, dict[str, object], dict[str, object]]]:
     mapping = conversation.get("mapping")
     current_node = conversation.get("current_node")
     if not isinstance(mapping, dict) or not isinstance(current_node, str) or not current_node:
         raise ContractError("native conversation mapping or current node is missing")
     node_id = current_node
-    reverse_path: list[tuple[str, dict[str, object]]] = []
+    reverse_path: list[tuple[str, dict[str, object], dict[str, object]]] = []
     seen: set[str] = set()
     while node_id is not None:
         if node_id in seen:
@@ -110,7 +114,12 @@ def _selected_native_messages(conversation: dict[str, object]) -> list[tuple[str
         node = mapping.get(node_id)
         if not isinstance(node, dict) or node.get("id") != node_id:
             raise ContractError("native selected branch references an unknown node")
+        children = node.get("children")
+        if not isinstance(children, list) or any(not isinstance(child, str) for child in children):
+            raise ContractError("native selected branch child IDs are invalid")
         parent_id = node.get("parent")
+        if parent_id is not None and not isinstance(parent_id, str):
+            raise ContractError("native selected branch parent ID is invalid")
         if parent_id is not None:
             parent = mapping.get(parent_id)
             if (not isinstance(parent, dict) or not isinstance(parent.get("children"), list)
@@ -120,7 +129,7 @@ def _selected_native_messages(conversation: dict[str, object]) -> list[tuple[str
         if message is not None:
             if not isinstance(message, dict):
                 raise ContractError("native message node is ambiguous")
-            reverse_path.append((node_id, message))
+            reverse_path.append((node_id, node, message))
         node_id = parent_id
     if not reverse_path:
         raise ContractError("native selected branch has no messages")
@@ -145,10 +154,13 @@ def _convert_native_conversation(
     created_original, created_utc = _native_timestamp(raw.get("create_time"))
     updated_original, updated_utc = _native_timestamp(raw.get("update_time"))
     revision = updated_original or "unknown"
+    source_id = f"chatgpt-native:{export_namespace}:{conversation_id}"
     source_locator = f"{file_id}#/{item_index}"
     messages: list[dict[str, object]] = []
     original_times: list[str | None] = []
-    for order, (node_id, native_message) in enumerate(_selected_native_messages(raw)):
+    selected_path = _selected_native_messages(raw)
+    selected_branch_node_ids = [node_id for node_id, _node, _message in selected_path]
+    for order, (node_id, node, native_message) in enumerate(selected_path):
         message_id = native_message.get("id")
         author = native_message.get("author")
         content = native_message.get("content")
@@ -171,8 +183,13 @@ def _convert_native_conversation(
                 "type": "text",
                 "text": text,
                 "native_node_id": node_id,
+                "native_parent_node_id": node["parent"],
+                "native_child_node_ids": list(node["children"]),
+                "native_selected_branch_node_ids": selected_branch_node_ids,
+                "native_current_node_id": selected_branch_node_ids[-1],
                 "native_part_index": part_index,
                 "native_content_type": content["content_type"],
+                "source_offsets_available": False,
             })
         original_time, normalized_time = _native_timestamp(native_message.get("create_time"))
         original_times.append(original_time)
@@ -193,7 +210,7 @@ def _convert_native_conversation(
         "contract_version": "m1",
         "conversation_id": conversation_id,
         "source": {
-            "source_id": f"chatgpt-native:{export_namespace}:{conversation_id}",
+            "source_id": source_id,
             "revision": revision,
             "kind": "person_provided",
             "locator": source_locator,
@@ -212,7 +229,7 @@ def _convert_native_conversation(
                          source_locator=source_locator)
     timestamps = (created_original, created_utc, updated_original, updated_utc)
     return (replace(converted, provenance=provenance, messages=preserved_messages),
-            (export_namespace, conversation_id, revision), fingerprint, timestamps)
+            (export_namespace, conversation_id, revision), fingerprint, timestamps, source_id)
 
 
 def parse_native_exports(
@@ -263,16 +280,22 @@ def parse_native_exports(
         for item_index, raw in enumerate(document):
             candidate_id = raw.get("id") if isinstance(raw, dict) and isinstance(raw.get("id"), str) else None
             try:
-                conversation, identity, fingerprint, timestamps = _convert_native_conversation(
+                conversation, identity, fingerprint, timestamps, source_id = _convert_native_conversation(
                     export_namespace, file_id, file_hash, item_index, raw, import_intent)
             except (ContractError, TypeError, ValueError, OverflowError):
+                candidate_revision = (str(raw.get("update_time"))
+                                      if isinstance(raw, dict) and isinstance(raw.get("update_time"), (int, float))
+                                      and not isinstance(raw.get("update_time"), bool) else "unknown")
                 outcomes[ordinal] = NativeItemOutcome(file_id, candidate_id, "abstained",
                                                       "native_conversation_unsupported", file_hash,
-                                                      export_namespace=export_namespace)
+                                                      export_namespace=export_namespace,
+                                                      source_id=(f"chatgpt-native:{export_namespace}:{candidate_id}"
+                                                                 if candidate_id else None),
+                                                      source_revision=candidate_revision if candidate_id else None)
                 ordinal += 1
                 continue
             outcome = NativeItemOutcome(file_id, conversation.conversation_id, "accepted", None,
-                                        file_hash, *timestamps, export_namespace)
+                                        file_hash, *timestamps, export_namespace, source_id, identity[2])
             prepared.append(_PreparedNativeItem(ordinal, outcome, identity, fingerprint, conversation))
             ordinal += 1
 
