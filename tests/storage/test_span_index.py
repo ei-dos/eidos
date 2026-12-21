@@ -46,9 +46,10 @@ def cleanup_test_tenants(engine):
         with engine.begin() as connection:
             connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
             for table in (
-                "eidos_native_span_index", "eidos_native_span_rights", "eidos_active_import_selection_refs",
+                "eidos_moonphase_snapshots", "eidos_active_import_selection_refs",
+                "eidos_native_span_index", "eidos_native_span_rights", "eidos_active_import_selections",
                 "eidos_import_request_items", "eidos_import_requests", "eidos_parser_quarantine_records",
-                "eidos_imports", "eidos_source_identity_fences", "eidos_active_import_selections",
+                "eidos_imports", "eidos_source_identity_fences",
             ):
                 connection.execute(text(f"DELETE FROM {table} WHERE tenant_id=:tenant"), {"tenant": tenant})
     _TENANTS.clear()
@@ -241,3 +242,100 @@ def test_rights_withdrawal_tombstone_blocks_old_manifest_and_never_regrants(repo
             "AND source_sha256=:source AND rights_manifest_sha256=:rights"
         ), {"tenant": tenant, "source": source_sha256, "rights": RIGHTS_SHA256}).scalar_one()
         assert state == "withdrawn"
+
+
+def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_projection(repo) -> None:
+    from datetime import date
+
+    from eidos.pipeline import project_stored_request
+
+    tenant, request_id, evidence, _generation, source_sha256 = _authorized_native_import(repo)
+    stored = repo.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    source_id = stored["import"]["source_id"]
+    source_revision = stored["import"]["source_revision"]
+    projection = project_stored_request(
+        repo,
+        tenant_id=tenant,
+        request_id=request_id,
+        item_order=0,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 1, 2),
+        timezone_name="UTC",
+    )
+    assert projection.observation_count == 1
+    repo.index_evidence_span(
+        tenant, request_id, 0, evidence["evidence_id"], embedding_version="synthetic-sha-v1",
+        vector=[0.125, -0.25, 0.5, 0.75], rights_manifest_bytes=RIGHTS_PATH.read_bytes(),
+    )
+
+    result = repo.search_music_preference_evidence(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, embedding_version="synthetic-sha-v1",
+        rights_manifest_bytes=RIGHTS_PATH.read_bytes(),
+    )
+    assert result is not None and result.decision == "supported"
+    assert result.claim == "사용자는 음악을 좋아한다고 말했습니다."
+    assert [row["evidence_id"] for row in result.evidence] == [
+        "native-evidence:native-api-conversation:native-api-user:part:0"
+    ]
+    assert result.unknown_time_evidence == ()
+    assert result.evidence[0]["source_id"] == source_id
+    assert result.evidence[0]["source_revision"] == source_revision
+    assert result.evidence[0]["exact_text"] == "I enjoy listening to music."
+
+
+def test_native_music_lookup_fences_identity_selection_reindex_withdrawal_and_delete(repo) -> None:
+    from datetime import date
+
+    from eidos.pipeline import project_stored_request
+
+    tenant, request_id, evidence, initial_generation, source_sha256 = _authorized_native_import(repo)
+    stored = repo.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    source_id = stored["import"]["source_id"]
+    source_revision = stored["import"]["source_revision"]
+    rights_bytes = RIGHTS_PATH.read_bytes()
+    project_stored_request(
+        repo, tenant_id=tenant, request_id=request_id, item_order=0,
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
+    )
+
+    def lookup(*, revision=source_revision, digest=source_sha256, version="synthetic-sha-v1"):
+        return repo.search_music_preference_evidence(
+            tenant, request_id, 0, source_id=source_id, source_revision=revision,
+            source_sha256=digest, embedding_version=version, rights_manifest_bytes=rights_bytes,
+        )
+
+    repo.index_evidence_span(
+        tenant, request_id, 0, evidence["evidence_id"], embedding_version="synthetic-sha-v1",
+        vector=[0.125, -0.25, 0.5, 0.75], rights_manifest_bytes=rights_bytes,
+    )
+    assert lookup() is not None
+    assert lookup(revision="different-revision") is None
+    assert lookup(digest="0" * 64) is None
+
+    assert repo.set_active_import_selection(tenant, []).generation > initial_generation
+    assert lookup() is None
+    new_selection = repo.set_active_import_selection(tenant, [(request_id, 0)])
+    assert new_selection.generation > initial_generation + 1
+    assert lookup() is None  # prior-generation index is stale after selection replay
+    repo.index_evidence_span(
+        tenant, request_id, 0, evidence["evidence_id"], embedding_version="synthetic-sha-v2",
+        vector=[-0.5, 0.25, 0.125, 0.0], rights_manifest_bytes=rights_bytes,
+    )
+    assert lookup(version="synthetic-sha-v2") is not None
+
+    revoked = repo.withdraw_native_span_rights(
+        tenant, source_sha256, rights_manifest_bytes=rights_bytes,
+    )
+    assert revoked.withdrawn
+    assert lookup(version="synthetic-sha-v2") is None
+    with pytest.raises(ValueError, match="withdrawn"):
+        repo.index_evidence_span(
+            tenant, request_id, 0, evidence["evidence_id"], embedding_version="synthetic-sha-v2",
+            vector=[-0.5, 0.25, 0.125, 0.0], rights_manifest_bytes=rights_bytes,
+        )
+
+    assert repo.delete_request_item(tenant, request_id, 0)
+    assert lookup(version="synthetic-sha-v2") is None
