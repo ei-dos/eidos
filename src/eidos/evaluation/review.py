@@ -1,7 +1,8 @@
-"""Rights-gated human reference review of the fixed synthetic M5 release.
+"""Rights-gated synthetic expectation review of the fixed M5 release.
 
-The human reference is an independently frozen metadata fixture. This module
-never accepts product output or treats an E73 candidate as an approved label.
+The EIDOS-authored expectations were fixed before product output was seen.
+They are neither human review nor human gold. This module never accepts product
+output or treats an E73 candidate as an approved label.
 """
 
 from __future__ import annotations
@@ -18,10 +19,10 @@ from .transform import (
     E71_DESCRIPTOR, E72_RIGHTS_SHA256, E73_SOURCE_SHA256, Transformation,
 )
 
-REFERENCE_VERSION = "v0.5-m5-human-reference-v1"
+REFERENCE_VERSION = "v0.5-m5-synthetic-expectation-v2"
 M2_CONTRACT_VERSION = "v0.5-m2-label-metadata-v1"
 E73_OUTPUT_SHA256 = "05f66b862a0e8ea28568055458022eec1711f6083911d5c0b961e385b161f409"
-REFERENCE_SHA256 = "04d23465a0430d5ba4e420c6e252613ee3028e118938dbf0212d3aa57f608730"
+REFERENCE_SHA256 = "25437f73fdf87e47b6108000b34a6ab1ee6e001acb9e4ab01661b73daaf20400"
 
 
 class ReviewNotAuthorized(PermissionError):
@@ -29,14 +30,15 @@ class ReviewNotAuthorized(PermissionError):
 
 
 @dataclass(frozen=True)
-class ReviewedLabel:
+class ReferenceExpectation:
     label_record_id: str
     candidate_id: str
     label_domain: str
     hlm_role: str | None
     pdm_category_id: str | None
     candidate_label_id: str | None
-    reviewer_judgment: str
+    synthetic_judgment: str
+    synthetic_expected_label_id: str | None
     reference_state: str
     reference_label_id: str | None
     adjudication: str
@@ -60,7 +62,10 @@ class Review:
     transform_output_sha256: str
     reference_sha256: str
     reference_version: str
-    labels: tuple[ReviewedLabel, ...]
+    authoring_role: str
+    authoring_method: str
+    limits: tuple[str, ...]
+    labels: tuple[ReferenceExpectation, ...]
 
 
 def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -106,8 +111,8 @@ def review_synthetic_evidence(
 ) -> Review:
     """Reauthorize review before reading source and retain metadata-only results.
 
-    The caller supplies E73's pinned transformation and the pre-fixed human
-    reference. Product output is deliberately absent from the interface.
+    The caller supplies E73's pinned transformation and pre-fixed synthetic
+    expectations. Product output is deliberately absent from the interface.
     """
     if not _verified_transform(transformation):
         raise ReviewNotAuthorized("unapproved_transform_output")
@@ -138,7 +143,9 @@ def review_synthetic_evidence(
         "source_revision": E71_DESCRIPTOR.source_revision,
         "source_sha256": E73_SOURCE_SHA256,
         "transform_output_sha256": E73_OUTPUT_SHA256,
-        "reviewer": "Slave07",
+        "authoring_role": "Slave07",
+        "authoring_method": "agent_authored_from_pinned_synthetic_source_before_product_output",
+        "limits": ["synthetic_only", "not_human_review", "not_human_gold", "not_real_user_quality"],
         "model_candidate": {"state": "not_run"},
         "ai_evaluation": {"state": "not_run"},
     }.items()):
@@ -149,7 +156,7 @@ def review_synthetic_evidence(
     outcomes = {item.candidate_id: item for item in transformation.outcomes}
     if len(outcomes) != len(transformation.outcomes):
         raise ReviewNotAuthorized("ambiguous_candidate_tie")
-    labels: list[ReviewedLabel] = []
+    labels: list[ReferenceExpectation] = []
     seen: set[str] = set()
     for record in records:
         if not isinstance(record, dict) or not isinstance(record.get("label_record_id"), str):
@@ -183,8 +190,10 @@ def review_synthetic_evidence(
         reference_value = record.get("reference_value")
         if not isinstance(reference_value, dict):
             raise ReviewNotAuthorized("invalid_reference_value")
-        if (reference_value.get("reviewer") != "Slave07"
-                or reference_value.get("provenance") != "human_source_review"
+        if (reference_value != {
+                    "state": "not_reviewed", "label_id": None,
+                    "reviewer": None, "provenance": None,
+                }
                 or record.get("observation") != {
                     "state": "observed_synthetic",
                     "evidence_ref": {
@@ -198,27 +207,29 @@ def review_synthetic_evidence(
                     for slot in ("evaluation_a", "evaluation_b")
                 ]):
             raise ReviewNotAuthorized("m2_metadata_mismatch")
-        judgment = record.get("reviewer_judgment")
+        judgment = record.get("synthetic_judgment")
+        expected_label = record.get("synthetic_expected_label_id")
         ref_state = reference_value.get("state")
         ref_label = reference_value.get("label_id")
         abstention = record.get("abstention_reason")
         if judgment == "supported":
-            if (ref_state != "reviewed" or not isinstance(ref_label, str) or not ref_label
-                    or record.get("adjudication") != "resolved" or abstention is not None):
-                raise ReviewNotAuthorized("invalid_supported_reference")
+            if (not isinstance(expected_label, str) or not expected_label
+                    or record.get("adjudication") != "pending" or abstention is not None
+                    or (domain == "hlm" and not expected_label.startswith("synthetic:hlm:"))
+                    or (domain == "pdm" and (not category or not expected_label.startswith("synthetic:pdm:")))):
+                raise ReviewNotAuthorized("invalid_synthetic_expectation")
         elif judgment == "abstained":
-            if (ref_state != "not_assigned" or ref_label is not None
-                    or record.get("adjudication") != "abstained"
+            if (expected_label is not None or record.get("adjudication") != "abstained"
                     or not isinstance(abstention, str) or not abstention):
                 raise ReviewNotAuthorized("invalid_abstention")
         else:
             raise ReviewNotAuthorized("invalid_judgment")
         if not lineage:
-            judgment, ref_state, ref_label = "abstained", "not_assigned", None
+            judgment, expected_label = "abstained", None
             abstention = "evidence_lineage_mismatch"
-        labels.append(ReviewedLabel(
+        labels.append(ReferenceExpectation(
             record_id, outcome.candidate_id, domain, role, category, None,
-            judgment, ref_state, ref_label,
+            judgment, expected_label, ref_state, ref_label,
             "abstained" if not lineage else record["adjudication"], abstention,
             outcome.source_locator if lineage else None,
             start if lineage else None, end if lineage else None,
@@ -229,5 +240,6 @@ def review_synthetic_evidence(
     return Review(
         E71_DESCRIPTOR.source_id, E71_DESCRIPTOR.source_revision, E73_SOURCE_SHA256,
         E72_RIGHTS_SHA256, E71_DESCRIPTOR.sha256, E73_OUTPUT_SHA256,
-        REFERENCE_SHA256, REFERENCE_VERSION, tuple(labels),
+        REFERENCE_SHA256, REFERENCE_VERSION, reference["authoring_role"],
+        reference["authoring_method"], tuple(reference["limits"]), tuple(labels),
     )
