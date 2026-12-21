@@ -319,11 +319,24 @@ def test_native_selection_projects_through_api_and_delete_invalidates_readback(
     assert status == 200
     assert headers["cache-control"] == "no-store"
     snapshot_id = projected["stored_snapshot_id"]
-    evidence_path = _evidence_path(snapshot_id, "pdm:slot:fixture:preferences:music", request_id)
+    status, headers, summary = _request(
+        api_server, _summary_path(snapshot_id, request_id), api_server.token_a
+    )
+    assert status == 200
+    assert headers["cache-control"] == "no-store"
+    assert summary["active_cell_count"] == 1
+    music_slot = "pdm:slot:fixture:preferences:music"
+    assert [cell["slot_id"] for cell in summary["cell_states"]] == [music_slot]
+    assert summary["cell_states"][0]["observation_count"] == 1
+
+    evidence_path = _evidence_path(snapshot_id, music_slot, request_id)
     status, _, evidence = _request(api_server, evidence_path, api_server.token_a)
     assert status == 200
     assert [item["evidence_id"] for item in evidence["evidence"]] == [
         "native-evidence:native-api-conversation:native-api-user:part:0"
+    ]
+    assert [item["observation_id"] for item in evidence["evidence"]] == [
+        "pdm-observation:native-evidence:native-api-conversation:native-api-user:part:0"
     ]
 
     assert _delete_request_item(
@@ -340,6 +353,11 @@ def test_native_selection_projects_through_api_and_delete_invalidates_readback(
             "end_date": "2026-01-02",
             "timezone_name": "UTC",
         },
+    )
+    assert status == 404
+    assert headers["cache-control"] == "no-store"
+    status, headers, _ = _request(
+        api_server, _summary_path(snapshot_id, request_id), api_server.token_a
     )
     assert status == 404
     assert headers["cache-control"] == "no-store"
