@@ -272,7 +272,6 @@ def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_proj
     result = repo.search_music_preference_evidence(
         tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
         source_sha256=source_sha256, embedding_version="synthetic-sha-v1",
-        rights_manifest_bytes=RIGHTS_PATH.read_bytes(),
     )
     assert result is not None and result.decision == "supported"
     assert result.claim == "사용자는 음악을 좋아한다고 말했습니다."
@@ -304,7 +303,7 @@ def test_native_music_lookup_fences_identity_selection_reindex_withdrawal_and_de
     def lookup(*, revision=source_revision, digest=source_sha256, version="synthetic-sha-v1"):
         return repo.search_music_preference_evidence(
             tenant, request_id, 0, source_id=source_id, source_revision=revision,
-            source_sha256=digest, embedding_version=version, rights_manifest_bytes=rights_bytes,
+            source_sha256=digest, embedding_version=version,
         )
 
     repo.index_evidence_span(

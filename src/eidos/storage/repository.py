@@ -1681,7 +1681,6 @@ class PostgresRepository:
         source_sha256: str,
         slot_id: str = MUSIC_PREFERENCE_SLOT,
         embedding_version: str | None = None,
-        rights_manifest_bytes: bytes | None = None,
         start_utc: datetime | None = None,
         end_utc: datetime | None = None,
     ) -> EvidenceSearchResult | None:
@@ -1704,14 +1703,12 @@ class PostgresRepository:
             if end_utc <= start_utc:
                 raise ValueError("end_utc must be later than start_utc")
         if source_id.startswith("chatgpt-native:"):
-            if not isinstance(embedding_version, str) or not embedding_version.strip() or rights_manifest_bytes is None:
-                raise ValueError("native music lookup requires an indexed embedding version and approved rights manifest")
-            rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "query")
-            if source_sha256 not in allowed_source_hashes:
-                return None
+            if not isinstance(embedding_version, str) or not embedding_version.strip():
+                raise ValueError("native music lookup requires an indexed embedding version")
             return self._search_indexed_native_music_preference_evidence(
                 tenant_id, request_id, item_order, source_id=source_id, source_revision=source_revision,
-                source_sha256=source_sha256, embedding_version=embedding_version, rights_sha=rights_sha,
+                source_sha256=source_sha256, embedding_version=embedding_version,
+                rights_sha=SPAN_RIGHTS_MANIFEST_SHA256,
                 slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
             )
         with self._engine.begin() as connection:
