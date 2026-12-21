@@ -133,6 +133,7 @@ def test_native_delete_revokes_overlapping_conversation_aliases_and_fences_repla
 ) -> None:
     fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
     conversation_a = json.loads((fixture_root / "export-a/conversations.json").read_bytes())[0]
+    conversation_b = json.loads((fixture_root / "export-b/conversations.json").read_bytes())[0]
     conversation_c = json.loads(json.dumps(conversation_b))
     conversation_c["id"] = f"conv-synthetic-c-{uuid4()}"
     export_one = json.dumps([conversation_a, conversation_b], ensure_ascii=False,
