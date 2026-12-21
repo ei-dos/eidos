@@ -6,7 +6,7 @@ the authenticated product import path. No model or external service is used.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -14,6 +14,13 @@ from pathlib import Path
 import unicodedata
 
 from .rights import DescriptorBinding, authorize_current
+from .heldout import (
+    DESCRIPTOR_SHA256 as HELDOUT_DESCRIPTOR_SHA256,
+    EXPECTATIONS_SHA256 as HELDOUT_EXPECTATIONS_SHA256,
+    RIGHTS_SHA256 as HELDOUT_RIGHTS_SHA256,
+    SOURCE_SHA256 as HELDOUT_SOURCE_SHA256,
+    _fixed_metadata as _fixed_heldout_metadata,
+)
 
 TRANSFORM_VERSION = "v0.5-m4-unicode-evidence-v1"
 NORMALIZATION_VERSION = "NFC-Unicode-16.0.0"
@@ -78,6 +85,135 @@ class Transformation:
     split_version: str
     outcomes: tuple[SpanOutcome, ...]
     output_sha256: str
+
+
+HELDOUT_TRANSFORM_VERSION = "v0.5-m8-heldout-json-records-v1"
+
+
+@dataclass(frozen=True)
+class HeldoutRecord:
+    record_id: str
+    group_id: str
+    split: str
+    language: str
+    role: str
+    source_locator: str
+    start: int
+    end: int
+    exact_text_sha256: str
+    normalized_text_sha256: str
+
+
+@dataclass(frozen=True)
+class HeldoutTransformation:
+    source_id: str
+    source_revision: str
+    source_sha256: str
+    rights_manifest_sha256: str
+    descriptor_sha256: str
+    expectations_sha256: str
+    transform_version: str
+    normalization_version: str
+    records: tuple[HeldoutRecord, ...]
+    output_sha256: str
+
+
+def _heldout_output_sha256(transformation: HeldoutTransformation) -> str:
+    envelope = {
+        "source_id": transformation.source_id,
+        "source_revision": transformation.source_revision,
+        "source_sha256": transformation.source_sha256,
+        "rights_manifest_sha256": transformation.rights_manifest_sha256,
+        "descriptor_sha256": transformation.descriptor_sha256,
+        "expectations_sha256": transformation.expectations_sha256,
+        "transform_version": transformation.transform_version,
+        "normalization_version": transformation.normalization_version,
+        "records": [asdict(record) for record in transformation.records],
+    }
+    return sha256(json.dumps(envelope, ensure_ascii=False, sort_keys=True,
+                             separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def transform_heldout_records(
+    source_path: Path, *, fixture_dir: Path, withdrawal_registry: Path,
+    evaluated_at: datetime,
+) -> HeldoutTransformation:
+    """Transform only E75 JSON records after E72 read and transform grants."""
+    _lock, descriptor, expectations, rights_bytes = _fixed_heldout_metadata(fixture_dir)
+    binding = DescriptorBinding(
+        descriptor["descriptor_version"], HELDOUT_DESCRIPTOR_SHA256,
+        descriptor["source_id"], descriptor["source_revision"],
+    )
+    for operation in ("read", "transform"):
+        decision = authorize_current(
+            rights_bytes, registry=withdrawal_registry,
+            expected_manifest_sha256=HELDOUT_RIGHTS_SHA256,
+            expected_descriptor=binding, operation=operation,
+            evaluated_at=evaluated_at,
+        )
+        if not decision.allowed:
+            raise SourceNotAuthorized(f"{operation}:{decision.reason}")
+    source_bytes = source_path.read_bytes()
+    if sha256(source_bytes).hexdigest() != HELDOUT_SOURCE_SHA256:
+        raise SourceNotAuthorized("source_digest_mismatch")
+    if unicodedata.unidata_version != "16.0.0":
+        raise SourceNotAuthorized("normalization_version_unavailable")
+    try:
+        source = json.loads(source_bytes)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise SourceNotAuthorized("invalid_source_json") from exc
+    if not isinstance(source, dict) or (
+        source.get("source_id"), source.get("source_revision"),
+        source.get("release_id")) != (
+            binding.source_id, binding.source_revision,
+            "invented:v05-heldout-bilingual-001"):
+        raise SourceNotAuthorized("source_identity_mismatch")
+    source_records, expected_cases = source.get("records"), expectations.get("cases")
+    if (not isinstance(source_records, list) or not isinstance(expected_cases, list)
+            or len(source_records) != len(expected_cases) or len(expected_cases) != 12):
+        raise SourceNotAuthorized("case_count_mismatch")
+    by_id = {record.get("record_id"): record for record in source_records if isinstance(record, dict)}
+    if len(by_id) != len(source_records):
+        raise SourceNotAuthorized("duplicate_source_record")
+    group_languages = {item["group_id"]: item["language"] for item in descriptor["groups"]}
+    records: list[HeldoutRecord] = []
+    for expected in expected_cases:
+        if not isinstance(expected, dict) or expected.get("record_id") not in by_id:
+            raise SourceNotAuthorized("expected_record_missing")
+        record = by_id[expected["record_id"]]
+        text = record.get("text")
+        if not isinstance(text, str) or not text:
+            raise SourceNotAuthorized("invalid_source_text")
+        locator = f"{binding.source_id}@{binding.source_revision}#record={expected['record_id']}"
+        exact_hash = sha256(text.encode("utf-8")).hexdigest()
+        if (expected.get("source_locator") != locator
+                or expected.get("exact_text_sha256") != exact_hash
+                or any(record.get(key) != expected.get(key) for key in (
+                    "record_id", "group_id", "language", "role"))
+                or group_languages.get(record["group_id"]) != record["language"]):
+            raise SourceNotAuthorized("record_lineage_mismatch")
+        records.append(HeldoutRecord(
+            expected["record_id"], record["group_id"], "held_out",
+            record["language"], record["role"], locator, 0, len(text),
+            exact_hash, sha256(unicodedata.normalize("NFC", text).encode("utf-8")).hexdigest(),
+        ))
+    if len({record.record_id for record in records}) != len(records):
+        raise SourceNotAuthorized("duplicate_expected_record")
+    initial = HeldoutTransformation(
+        binding.source_id, binding.source_revision, HELDOUT_SOURCE_SHA256,
+        HELDOUT_RIGHTS_SHA256, HELDOUT_DESCRIPTOR_SHA256,
+        HELDOUT_EXPECTATIONS_SHA256, HELDOUT_TRANSFORM_VERSION,
+        NORMALIZATION_VERSION, tuple(records), "",
+    )
+    final_gate = authorize_current(
+        rights_bytes, registry=withdrawal_registry,
+        expected_manifest_sha256=HELDOUT_RIGHTS_SHA256,
+        expected_descriptor=binding, operation="transform",
+        evaluated_at=evaluated_at,
+    )
+    if not final_gate.allowed:
+        raise SourceNotAuthorized(f"transform:{final_gate.reason}")
+    return replace(initial, output_sha256=_heldout_output_sha256(initial))
 
 
 def transform_synthetic_source(

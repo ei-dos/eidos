@@ -14,9 +14,17 @@ import json
 from pathlib import Path
 import unicodedata
 
-from .rights import authorize_current
+from .rights import DescriptorBinding, authorize_current
+from .heldout import (
+    DESCRIPTOR_SHA256 as HELDOUT_DESCRIPTOR_SHA256,
+    EXPECTATIONS_SHA256 as HELDOUT_EXPECTATIONS_SHA256,
+    RIGHTS_SHA256 as HELDOUT_RIGHTS_SHA256,
+    SOURCE_SHA256 as HELDOUT_SOURCE_SHA256,
+    _fixed_metadata as _fixed_heldout_metadata,
+)
 from .transform import (
     E71_DESCRIPTOR, E72_RIGHTS_SHA256, E73_SOURCE_SHA256, Transformation,
+    HeldoutTransformation, _heldout_output_sha256, transform_heldout_records,
 )
 
 REFERENCE_VERSION = "v0.5-m5-synthetic-expectation-v2"
@@ -66,6 +74,115 @@ class Review:
     authoring_method: str
     limits: tuple[str, ...]
     labels: tuple[ReferenceExpectation, ...]
+
+
+@dataclass(frozen=True)
+class HeldoutReferenceRecord:
+    record_id: str
+    group_id: str
+    language: str
+    role: str
+    source_locator: str
+    start: int
+    end: int
+    exact_text_sha256: str
+    expected_hlm_decision: str
+    synthetic_expected_hlm_concept_id: str | None
+    expected_pdm_decision: str
+    reference_state: str
+
+
+@dataclass(frozen=True)
+class HeldoutReview:
+    source_id: str
+    source_revision: str
+    source_sha256: str
+    rights_manifest_sha256: str
+    descriptor_sha256: str
+    expectations_sha256: str
+    transform_output_sha256: str
+    expectation_version: str
+    authoring_role: str
+    authoring_method: str
+    limits: tuple[str, ...]
+    records: tuple[HeldoutReferenceRecord, ...]
+
+
+def review_heldout_records(
+    source_path: Path, *, transformation: HeldoutTransformation,
+    fixture_dir: Path, withdrawal_registry: Path, evaluated_at: datetime,
+) -> HeldoutReview:
+    """Review E75 JSON-record lineage against frozen synthetic expectations."""
+    _lock, descriptor, expectations, rights_bytes = _fixed_heldout_metadata(fixture_dir)
+    binding = DescriptorBinding(
+        descriptor["descriptor_version"], HELDOUT_DESCRIPTOR_SHA256,
+        descriptor["source_id"], descriptor["source_revision"],
+    )
+    if (not isinstance(transformation, HeldoutTransformation)
+            or transformation.source_id != binding.source_id
+            or transformation.source_revision != binding.source_revision
+            or transformation.source_sha256 != HELDOUT_SOURCE_SHA256
+            or transformation.rights_manifest_sha256 != HELDOUT_RIGHTS_SHA256
+            or transformation.descriptor_sha256 != HELDOUT_DESCRIPTOR_SHA256
+            or transformation.expectations_sha256 != HELDOUT_EXPECTATIONS_SHA256
+            or transformation.output_sha256 != _heldout_output_sha256(transformation)):
+        raise ReviewNotAuthorized("unapproved_heldout_transform")
+    for operation in ("read", "review"):
+        decision = authorize_current(
+            rights_bytes, registry=withdrawal_registry,
+            expected_manifest_sha256=HELDOUT_RIGHTS_SHA256,
+            expected_descriptor=binding, operation=operation,
+            evaluated_at=evaluated_at,
+        )
+        if not decision.allowed:
+            raise ReviewNotAuthorized(f"{operation}:{decision.reason}")
+    reproduced = transform_heldout_records(
+        source_path, fixture_dir=fixture_dir,
+        withdrawal_registry=withdrawal_registry, evaluated_at=evaluated_at,
+    )
+    if reproduced != transformation:
+        raise ReviewNotAuthorized("heldout_transform_mismatch")
+    by_id = {record.record_id: record for record in transformation.records}
+    references: list[HeldoutReferenceRecord] = []
+    for expected in expectations["cases"]:
+        record = by_id.get(expected["record_id"])
+        if (record is None or record.source_locator != expected.get("source_locator")
+                or record.exact_text_sha256 != expected.get("exact_text_sha256")
+                or record.group_id != expected.get("group_id")
+                or record.language != expected.get("language")
+                or record.role != expected.get("role")
+                or expected.get("reference_state") != "synthetic_expected_not_human_reviewed"
+                or expected.get("expected_pdm_decision") != "abstain"):
+            raise ReviewNotAuthorized("heldout_reference_lineage_mismatch")
+        hlm_decision = expected.get("expected_hlm_decision")
+        hlm_concept = expected.get("expected_hlm_concept_id")
+        if not ((hlm_decision == "mapped" and hlm_concept == "hlm:concept:preference:music")
+                or (hlm_decision == "abstain" and hlm_concept is None)):
+            raise ReviewNotAuthorized("unsupported_synthetic_reference")
+        references.append(HeldoutReferenceRecord(
+            record.record_id, record.group_id, record.language, record.role,
+            record.source_locator, record.start, record.end,
+            record.exact_text_sha256, hlm_decision, hlm_concept,
+            "abstain", "synthetic_expected_not_human_reviewed",
+        ))
+    if len(references) != len(transformation.records):
+        raise ReviewNotAuthorized("heldout_reference_count_mismatch")
+    final_gate = authorize_current(
+        rights_bytes, registry=withdrawal_registry,
+        expected_manifest_sha256=HELDOUT_RIGHTS_SHA256,
+        expected_descriptor=binding, operation="review",
+        evaluated_at=evaluated_at,
+    )
+    if not final_gate.allowed:
+        raise ReviewNotAuthorized(f"review:{final_gate.reason}")
+    return HeldoutReview(
+        binding.source_id, binding.source_revision, HELDOUT_SOURCE_SHA256,
+        HELDOUT_RIGHTS_SHA256, HELDOUT_DESCRIPTOR_SHA256,
+        HELDOUT_EXPECTATIONS_SHA256, transformation.output_sha256,
+        expectations["expectation_version"], expectations["authoring_role"],
+        expectations["authoring_method"], tuple(expectations["limits"]),
+        tuple(references),
+    )
 
 
 def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:

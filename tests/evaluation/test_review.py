@@ -97,3 +97,90 @@ def test_changed_source_is_rejected_at_exact_digest_boundary(context):
     with pytest.raises(ReviewNotAuthorized, match="source_digest_mismatch"):
         review(source, registry, transformed)
     assert source.reads == 2
+
+
+def test_e75_json_record_transform_review_keeps_current_rights_and_lineage(tmp_path):
+    from eidos.evaluation.transform import transform_heldout_records
+    from eidos.evaluation.review import review_heldout_records
+
+    fixture_dir = Path(__file__).parent / "fixtures"
+    registry = tmp_path / "withdrawals"
+    registry.mkdir()
+
+    class CountingHeldoutSource:
+        def __init__(self):
+            self.reads = 0
+
+        def read_bytes(self):
+            self.reads += 1
+            return (fixture_dir / "heldout_source.json").read_bytes()
+
+    source = CountingHeldoutSource()
+    when = datetime(2026, 12, 21, tzinfo=timezone.utc)
+    transformed = transform_heldout_records(
+        source, fixture_dir=fixture_dir, withdrawal_registry=registry,
+        evaluated_at=when,
+    )
+    reviewed = review_heldout_records(
+        source, transformation=transformed, fixture_dir=fixture_dir,
+        withdrawal_registry=registry, evaluated_at=when,
+    )
+    assert source.reads == 2
+    assert len(transformed.records) == len(reviewed.records) == 12
+    assert {record.record_id for record in transformed.records} == {
+        record.record_id for record in reviewed.records
+    }
+    assert all(record.source_locator and record.exact_text_sha256 for record in reviewed.records)
+    assert all(record.reference_state == "synthetic_expected_not_human_reviewed"
+               for record in reviewed.records)
+    assert all("text" not in record.__dict__ for record in reviewed.records)
+
+    withdraw(registry, "d8d3b585f5a5af8a13afdb49292ee1809cdeda74ef14958d88a0930556de7233")
+    with pytest.raises(PermissionError, match="withdrawn_or_unknown_state"):
+        review_heldout_records(
+            source, transformation=transformed, fixture_dir=fixture_dir,
+            withdrawal_registry=registry, evaluated_at=when,
+        )
+    assert source.reads == 2
+
+
+def test_e75_transform_denies_missing_withdrawal_state_before_source_read(tmp_path):
+    from eidos.evaluation.transform import SourceNotAuthorized, transform_heldout_records
+
+    class UnreadableSource:
+        def read_bytes(self):
+            raise AssertionError("source read before authorization")
+
+    with pytest.raises(SourceNotAuthorized, match="withdrawal_state_unavailable"):
+        transform_heldout_records(
+            UnreadableSource(), fixture_dir=Path(__file__).parent / "fixtures",
+            withdrawal_registry=tmp_path / "missing",
+            evaluated_at=datetime(2026, 12, 21, tzinfo=timezone.utc),
+        )
+
+
+def test_e75_transform_replay_is_deterministic_and_tamper_blocks_review(tmp_path):
+    from eidos.evaluation.transform import transform_heldout_records
+    from eidos.evaluation.review import ReviewNotAuthorized, review_heldout_records
+
+    fixture_dir = Path(__file__).parent / "fixtures"
+    registry = tmp_path / "withdrawals"
+    registry.mkdir()
+    when = datetime(2026, 12, 21, tzinfo=timezone.utc)
+    source = fixture_dir / "heldout_source.json"
+    first = transform_heldout_records(
+        source, fixture_dir=fixture_dir, withdrawal_registry=registry,
+        evaluated_at=when,
+    )
+    second = transform_heldout_records(
+        source, fixture_dir=fixture_dir, withdrawal_registry=registry,
+        evaluated_at=when,
+    )
+    assert first == second
+    assert first.output_sha256
+    tampered = replace(first, records=(replace(first.records[0], start=1), *first.records[1:]))
+    with pytest.raises(ReviewNotAuthorized, match="unapproved_heldout_transform"):
+        review_heldout_records(
+            source, transformation=tampered, fixture_dir=fixture_dir,
+            withdrawal_registry=registry, evaluated_at=when,
+        )
