@@ -103,7 +103,7 @@ def test_migration_is_applied_and_checksum_is_recorded(engine) -> None:
             text("SELECT sha256 FROM eidos_migration_checksums WHERE revision = :revision"),
             {"revision": revision},
         ).scalar_one()
-    assert revision == "0010_native_span_index"
+    assert revision == "0011_native_span_rights"
     migration = ROOT / "migrations/versions" / f"{revision}.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     assert checksum == hashlib.sha256(migration.read_bytes()).hexdigest()

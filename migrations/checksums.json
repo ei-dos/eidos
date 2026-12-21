@@ -8,5 +8,6 @@
   "0007_import_job_outbox.py": "b1a23e5a104c70d7fc375821f3e91318ace3fc8f5c25acbef6501b82eb2610d8",
   "0008_batch_artifact_lineage.py": "4ce35c790f88c21ec3e991623f5be68dea614e207cd0771aab0e4546c6ec848d",
   "0009_native_provenance.py": "0c0b8e2eac49f75a5c288181fbbf0a64ccf04d3c37e765234d7bb7df1f071dc7",
-  "0010_native_span_index.py": "fc1f1f9c2c5aec0d341ed162dd7c47bd169e3781522ebef19378c71df42a630e"
+  "0010_native_span_index.py": "fc1f1f9c2c5aec0d341ed162dd7c47bd169e3781522ebef19378c71df42a630e",
+  "0011_native_span_rights.py": "009850dfc9989db34c99d4346af58f72f94b98b9b963bdcd28043fddb61a5ee6"
 }

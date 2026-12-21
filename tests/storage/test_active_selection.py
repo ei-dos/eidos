@@ -495,7 +495,7 @@ def test_migration_head_and_checksum(engine):
     migration = ROOT / "migrations/versions/0007_import_job_outbox.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0010_native_span_index"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0011_native_span_rights"
         assert connection.execute(text(
             "SELECT sha256 FROM eidos_migration_checksums WHERE revision='0007_import_job_outbox'"
         )).scalar_one() == manifest[migration.name] == hashlib.sha256(migration.read_bytes()).hexdigest()

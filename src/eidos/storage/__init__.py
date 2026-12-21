@@ -7,9 +7,10 @@ from .repository import (
     QuarantineResult,
     SpanIndexMatch,
     SpanIndexWrite,
+    SpanRightsWithdrawal,
 )
 
 __all__ = [
     "ImportResult", "NativeRequestItem", "PostgresRepository", "QuarantineResult",
-    "SpanIndexMatch", "SpanIndexWrite",
+    "SpanIndexMatch", "SpanIndexWrite", "SpanRightsWithdrawal",
 ]

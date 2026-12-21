@@ -143,6 +143,13 @@ class SpanIndexWrite:
 
 
 @dataclass(frozen=True)
+class SpanRightsWithdrawal:
+    source_sha256: str
+    rights_manifest_sha256: str
+    withdrawn: bool
+
+
+@dataclass(frozen=True)
 class SpanIndexMatch:
     tenant_id: str
     index_id: UUID
@@ -163,8 +170,14 @@ class SpanIndexMatch:
     distance: float
 
 
-SPAN_RIGHTS_MANIFEST_SHA256 = "64f041c7fa0046f2d4f10575c58033b41d82992d832b9fad05709bcda122ab2b"
+SPAN_RIGHTS_MANIFEST_SHA256 = "07f49690b72d3878e2d0eead3262e0a8fc4bd4950012fb63e5a9e45110f8c31e"
 _SPAN_RIGHTS_OPERATIONS = frozenset({"embed", "index", "query", "rebuild", "delete"})
+_SPAN_RIGHTS_ALLOWED_PATHS = frozenset({
+    "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json",
+    "tests/ingestion/fixtures/native_chatgpt/export-b/conversations.json",
+    "tests/storage/fixtures/native_m1_music.json",
+    "tests/fixtures/m1_synthetic.json",
+})
 
 
 @dataclass(frozen=True)
@@ -315,6 +328,18 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "import_id": item["import_id"], "evidence": evidence_id}).mappings().one_or_none()
             if evidence is None or not _valid_index_evidence(evidence):
                 raise ValueError("span index requires validated direct-user text evidence")
+            connection.execute(text(
+                "INSERT INTO eidos_native_span_rights "
+                "(tenant_id,source_sha256,rights_manifest_sha256,state) "
+                "VALUES (:tenant,:source_sha,:rights,'active') ON CONFLICT "
+                "(tenant_id,source_sha256,rights_manifest_sha256) DO NOTHING"
+            ), {"tenant": tenant_id, "source_sha": item["source_sha256"], "rights": rights_sha})
+            rights_state = connection.execute(text(
+                "SELECT state FROM eidos_native_span_rights WHERE tenant_id=:tenant "
+                "AND source_sha256=:source_sha AND rights_manifest_sha256=:rights FOR SHARE"
+            ), {"tenant": tenant_id, "source_sha": item["source_sha256"], "rights": rights_sha}).scalar_one_or_none()
+            if rights_state != "active":
+                raise ValueError("native span rights have been withdrawn for this tenant and source")
             dimension = connection.execute(text(
                 "SELECT vector_dims(embedding) FROM eidos_native_span_index "
                 "WHERE tenant_id=:tenant AND embedding_version=:version LIMIT 1"
@@ -389,6 +414,9 @@ class PostgresRepository:
                 "AND r.request_id=x.request_id AND r.item_order=x.item_order AND r.import_id=x.import_id "
                 "JOIN eidos_import_requests q ON q.tenant_id=x.tenant_id AND q.request_id=x.request_id "
                 "JOIN eidos_imports i ON i.tenant_id=x.tenant_id AND i.import_id=x.import_id "
+                "JOIN eidos_native_span_rights w ON w.tenant_id=x.tenant_id "
+                "AND w.source_sha256=x.source_sha256 AND w.rights_manifest_sha256=x.rights_manifest_sha256 "
+                "AND w.state='active' "
                 "JOIN eidos_evidence_spans e ON e.tenant_id=x.tenant_id AND e.import_id=x.import_id "
                 "AND e.evidence_id=x.evidence_id AND e.source_message_id=x.source_message_id "
                 "JOIN eidos_messages m ON m.tenant_id=e.tenant_id AND m.import_id=e.import_id "
@@ -418,6 +446,25 @@ class PostgresRepository:
                 embedding_version=row["embedding_version"], selection_generation=row["selection_generation"],
                 distance=float(row["distance"]),
             ) for row in valid_rows]
+
+    def withdraw_native_span_rights(
+        self, tenant_id: str, source_sha256: str, *, rights_manifest_bytes: bytes,
+    ) -> SpanRightsWithdrawal:
+        """Persist a tenant-scoped, non-regrantable tombstone for one authorized source."""
+        tenant_id = _required_tenant(tenant_id)
+        rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "delete")
+        if not isinstance(source_sha256, str) or source_sha256 not in allowed_source_hashes:
+            raise ValueError("source is not bound by the frozen native span rights manifest")
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            connection.execute(text(
+                "INSERT INTO eidos_native_span_rights "
+                "(tenant_id,source_sha256,rights_manifest_sha256,state,withdrawn_at) "
+                "VALUES (:tenant,:source_sha,:rights,'withdrawn',clock_timestamp()) "
+                "ON CONFLICT (tenant_id,source_sha256,rights_manifest_sha256) DO UPDATE "
+                "SET state='withdrawn',withdrawn_at=COALESCE(eidos_native_span_rights.withdrawn_at,clock_timestamp())"
+            ), {"tenant": tenant_id, "source_sha": source_sha256, "rights": rights_sha})
+        return SpanRightsWithdrawal(source_sha256, rights_sha, True)
 
     def get_active_import_selection(self, tenant_id: str) -> ActiveImportSelection | None:
         tenant_id = _required_tenant(tenant_id)
@@ -3312,7 +3359,7 @@ def _validate_native_span_rights(raw: bytes, operation: str) -> tuple[str, tuple
         raise ValueError("native span rights manifest is invalid")
     operations = manifest.get("operations")
     sources = manifest.get("sources")
-    if (manifest.get("manifest_version") != "eidos-native-span-rights-v1"
+    if (manifest.get("manifest_version") != "eidos-native-span-rights-v2"
             or manifest.get("source_owner") != "EIDOS"
             or manifest.get("dataset_kind") != "authored_synthetic_nonpersonal"
             or manifest.get("scope") != "local_tests_only"
@@ -3327,7 +3374,7 @@ def _validate_native_span_rights(raw: bytes, operation: str) -> tuple[str, tuple
             raise ValueError("native span rights manifest source binding is invalid")
         digest = source.get("sha256")
         path = source.get("path")
-        if (not isinstance(path, str) or not path.startswith("tests/ingestion/fixtures/native_chatgpt/")
+        if (not isinstance(path, str) or path not in _SPAN_RIGHTS_ALLOWED_PATHS
                 or not isinstance(digest, str) or len(digest) != 64
                 or any(character not in "0123456789abcdef" for character in digest)):
             raise ValueError("native span rights manifest source binding is invalid")
