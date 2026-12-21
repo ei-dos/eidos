@@ -23,7 +23,7 @@ def test_native_multijson_preserves_selected_branch_ids_times_and_file_hashes():
     batch = parse_native_exports([
         ("export-a/conversations.json", first_path.read_bytes()),
         ("export-b/conversations.json", second_path.read_bytes()),
-    ], import_intent="eidos-67-native-fixture")
+    ], export_namespace="synthetic-request-67", import_intent="eidos-67-native-fixture")
 
     accepted = batch.conversations
     assert [conversation.conversation_id for conversation in accepted] == [
@@ -50,15 +50,22 @@ def test_native_multijson_preserves_selected_branch_ids_times_and_file_hashes():
     assert first.messages[0].source_time_utc == "2026-01-01T00:00:01Z"
     assert all("start" not in part and "end" not in part for message in first.messages
                for part in message.content_parts)
-    assert first.provenance.source_id == "chatgpt-native:conv-synthetic-a"
+    assert first.provenance.source_id == "chatgpt-native:synthetic-request-67:conv-synthetic-a"
+    assert accepted[1].provenance.source_id == "chatgpt-native:synthetic-request-67:conv-synthetic-b"
     assert first.provenance.source_locator == "export-a/conversations.json#/0"
     assert first.provenance.source_sha256_utf8 == sha256(first_path.read_bytes()).hexdigest()
     assert accepted[1].provenance.source_sha256_utf8 == sha256(second_path.read_bytes()).hexdigest()
     assert batch.outcomes[0].file_id == "export-a/conversations.json"
     assert batch.outcomes[0].conversation_id == first.conversation_id
+    assert batch.outcomes[0].export_namespace == batch.export_namespace == "synthetic-request-67"
     assert batch.outcomes[0].source_created_time_utc == "2026-01-01T00:00:00Z"
     assert batch.outcomes[0].source_updated_time_original == "1767225603.0"
     assert batch.outcomes[0].source_updated_time_utc == "2026-01-01T00:00:03Z"
+    by_item_identity = {conversation.provenance.source_id: conversation for conversation in accepted}
+    del by_item_identity[first.provenance.source_id]
+    assert tuple(conversation.conversation_id for conversation in by_item_identity.values()) == (
+        "conv-synthetic-b",
+    )
 
 
 def test_native_overlapping_export_replays_only_verified_conversation_identity():
@@ -68,7 +75,7 @@ def test_native_overlapping_export_replays_only_verified_conversation_identity()
     batch = parse_native_exports([
         ("first/conversations.json", payload),
         ("second/conversations.json", overlapping_payload),
-    ])
+    ], export_namespace="synthetic-overlap-67")
     assert batch.accepted_count == 1 and batch.duplicate_count == 1
     assert batch.abstained_count == 0 and len(batch.conversations) == 1
     assert batch.outcomes[0].status == "accepted"
@@ -82,11 +89,14 @@ def test_native_overlapping_export_replays_only_verified_conversation_identity()
     conflict = parse_native_exports([
         ("first/conversations.json", payload),
         ("changed/conversations.json", json.dumps(changed, separators=(",", ":")).encode()),
-    ])
+    ], export_namespace="synthetic-overlap-conflict-67")
     assert conflict.conversations == ()
     assert conflict.accepted_count == conflict.duplicate_count == 0
     assert conflict.abstained_count == 2
     assert all(outcome.reason_code == "native_identity_conflict" for outcome in conflict.outcomes)
+    other_namespace = parse_native_exports(
+        [("first/conversations.json", payload)], export_namespace="different-request-67")
+    assert other_namespace.conversations[0].provenance.source_id != batch.conversations[0].provenance.source_id
 
 
 def test_native_unsupported_and_malformed_files_abstain_with_reconciled_counts():
@@ -96,7 +106,7 @@ def test_native_unsupported_and_malformed_files_abstain_with_reconciled_counts()
     batch = parse_native_exports([
         ("unsupported/conversations.json", json.dumps(unsupported).encode()),
         ("malformed/conversations.json", b"{not-json"),
-    ])
+    ], export_namespace="synthetic-abstention-67")
     assert batch.conversations == ()
     assert batch.file_count == 2
     assert batch.conversation_item_count == 1

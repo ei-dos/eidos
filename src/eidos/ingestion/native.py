@@ -25,6 +25,7 @@ class NativeItemOutcome:
     source_created_time_utc: str | None = None
     source_updated_time_original: str | None = None
     source_updated_time_utc: str | None = None
+    export_namespace: str | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class NativeExportBatch:
     conversations: tuple[IngestedConversation, ...]
     outcomes: tuple[NativeItemOutcome, ...]
     file_count: int
+    export_namespace: str
 
     @property
     def accepted_count(self) -> int:
@@ -60,7 +62,7 @@ class NativeExportBatch:
 class _PreparedNativeItem:
     ordinal: int
     outcome: NativeItemOutcome
-    identity: tuple[str, str]
+    identity: tuple[str, str, str]
     fingerprint: str
     conversation: IngestedConversation
 
@@ -127,12 +129,14 @@ def _selected_native_messages(conversation: dict[str, object]) -> list[tuple[str
 
 
 def _convert_native_conversation(
+    export_namespace: str,
     file_id: str,
     file_hash: str,
     item_index: int,
     raw: object,
     import_intent: str,
-) -> tuple[IngestedConversation, tuple[str, str], str, tuple[str | None, str | None, str | None, str | None]]:
+) -> tuple[IngestedConversation, tuple[str, str, str], str,
+           tuple[str | None, str | None, str | None, str | None]]:
     if not isinstance(raw, dict):
         raise ContractError("native conversation must be an object")
     conversation_id = raw.get("id")
@@ -189,7 +193,7 @@ def _convert_native_conversation(
         "contract_version": "m1",
         "conversation_id": conversation_id,
         "source": {
-            "source_id": f"chatgpt-native:{conversation_id}",
+            "source_id": f"chatgpt-native:{export_namespace}:{conversation_id}",
             "revision": revision,
             "kind": "person_provided",
             "locator": source_locator,
@@ -208,11 +212,12 @@ def _convert_native_conversation(
                          source_locator=source_locator)
     timestamps = (created_original, created_utc, updated_original, updated_utc)
     return (replace(converted, provenance=provenance, messages=preserved_messages),
-            (conversation_id, revision), fingerprint, timestamps)
+            (export_namespace, conversation_id, revision), fingerprint, timestamps)
 
 
 def parse_native_exports(
-    exports: Iterable[tuple[str, bytes]], *, import_intent: str = "native-export"
+    exports: Iterable[tuple[str, bytes]], *, export_namespace: str,
+    import_intent: str = "native-export",
 ) -> NativeExportBatch:
     """Parse native `conversations.json` exports without flattening branches or IDs.
 
@@ -221,6 +226,8 @@ def parse_native_exports(
     """
     if not isinstance(import_intent, str) or not import_intent.strip():
         raise ContractError("import_intent must be a non-empty string")
+    if not isinstance(export_namespace, str) or not export_namespace.strip():
+        raise ContractError("export_namespace must be a non-empty trusted identity")
 
     file_count = 0
     outcomes: dict[int, NativeItemOutcome] = {}
@@ -234,7 +241,8 @@ def parse_native_exports(
                 raise ValueError("invalid export file identity or bytes")
         except (TypeError, ValueError):
             outcomes[ordinal] = NativeItemOutcome("unknown-file", None, "abstained",
-                                                  "native_file_input_invalid", "")
+                                                  "native_file_input_invalid", "",
+                                                  export_namespace=export_namespace)
             ordinal += 1
             continue
         file_hash = sha256(payload).hexdigest()
@@ -242,30 +250,33 @@ def parse_native_exports(
             document = _strict_native_json(payload)
         except (UnicodeDecodeError, ValueError, json.JSONDecodeError):
             outcomes[ordinal] = NativeItemOutcome(file_id, None, "abstained",
-                                                  "native_json_invalid", file_hash)
+                                                  "native_json_invalid", file_hash,
+                                                  export_namespace=export_namespace)
             ordinal += 1
             continue
         if not isinstance(document, list):
             outcomes[ordinal] = NativeItemOutcome(file_id, None, "abstained",
-                                                  "native_export_not_array", file_hash)
+                                                  "native_export_not_array", file_hash,
+                                                  export_namespace=export_namespace)
             ordinal += 1
             continue
         for item_index, raw in enumerate(document):
             candidate_id = raw.get("id") if isinstance(raw, dict) and isinstance(raw.get("id"), str) else None
             try:
                 conversation, identity, fingerprint, timestamps = _convert_native_conversation(
-                    file_id, file_hash, item_index, raw, import_intent)
+                    export_namespace, file_id, file_hash, item_index, raw, import_intent)
             except (ContractError, TypeError, ValueError, OverflowError):
                 outcomes[ordinal] = NativeItemOutcome(file_id, candidate_id, "abstained",
-                                                      "native_conversation_unsupported", file_hash)
+                                                      "native_conversation_unsupported", file_hash,
+                                                      export_namespace=export_namespace)
                 ordinal += 1
                 continue
             outcome = NativeItemOutcome(file_id, conversation.conversation_id, "accepted", None,
-                                        file_hash, *timestamps)
+                                        file_hash, *timestamps, export_namespace)
             prepared.append(_PreparedNativeItem(ordinal, outcome, identity, fingerprint, conversation))
             ordinal += 1
 
-    grouped: dict[tuple[str, str], list[_PreparedNativeItem]] = {}
+    grouped: dict[tuple[str, str, str], list[_PreparedNativeItem]] = {}
     for item in prepared:
         grouped.setdefault(item.identity, []).append(item)
 
@@ -283,4 +294,4 @@ def parse_native_exports(
     ordered_outcomes = tuple(outcomes[index] for index in range(ordinal))
     accepted = tuple(item.conversation for item in prepared
                      if outcomes[item.ordinal].status == "accepted")
-    return NativeExportBatch(accepted, ordered_outcomes, file_count)
+    return NativeExportBatch(accepted, ordered_outcomes, file_count, export_namespace)
