@@ -1,0 +1,203 @@
+{
+  "contract_version": "v0.5-m2-label-metadata-v1",
+  "reference_version": "v0.5-m5-human-reference-v1",
+  "descriptor_sha256": "c7aa26faa9e830505f1eaaa33e2cc484ce9790fe5f1af35eeb56be895edc35e9",
+  "rights_manifest_sha256": "7b9e17c62b42a52fa5931c6fdda7a4ef29016f5a94d9beee12f0d3871736e989",
+  "source_id": "synthetic:eval-catalog-row-001",
+  "source_revision": "r1",
+  "source_sha256": "5bd82c122b817d490dc0907dae74e660ef81aab1f517f496c289a1e247e6a2bc",
+  "transform_output_sha256": "05f66b862a0e8ea28568055458022eec1711f6083911d5c0b961e385b161f409",
+  "reviewer": "Slave07",
+  "model_candidate": {
+    "state": "not_run"
+  },
+  "ai_evaluation": {
+    "state": "not_run"
+  },
+  "records": [
+    {
+      "label_record_id": "synthetic-review-001-hlm",
+      "candidate_id": "candidate-fox",
+      "group_id": "synthetic-conversation-A",
+      "split": "train",
+      "language": "ko",
+      "source_locator": "synthetic:eval-catalog-row-001@r1#chars=3:5",
+      "start": 3,
+      "end": 5,
+      "exact_text_sha256": "d600b99daf4af7749ed8ee92ceb8d72d5bd030378b2a279105f9bd58f480f940",
+      "label_domain": "hlm",
+      "hlm_role": "participant",
+      "pdm_category_id": null,
+      "candidate_label_id": null,
+      "reviewer_judgment": "supported",
+      "reference_value": {
+        "state": "reviewed",
+        "label_id": "synthetic:hlm:participant:fox",
+        "provenance": "human_source_review",
+        "reviewer": "Slave07"
+      },
+      "adjudication": "resolved",
+      "abstention_reason": null,
+      "observation": {
+        "state": "observed_synthetic",
+        "evidence_ref": {
+          "source_locator": "synthetic:eval-catalog-row-001@r1#chars=3:5",
+          "exact_text_sha256": "d600b99daf4af7749ed8ee92ceb8d72d5bd030378b2a279105f9bd58f480f940"
+        }
+      },
+      "proposed_interpretation": {
+        "state": "not_available"
+      },
+      "evaluation_judgments": [
+        {
+          "evaluator_slot": "evaluation_a",
+          "state": "not_run",
+          "judgment": null
+        },
+        {
+          "evaluator_slot": "evaluation_b",
+          "state": "not_run",
+          "judgment": null
+        }
+      ]
+    },
+    {
+      "label_record_id": "synthetic-review-001-pdm",
+      "candidate_id": "candidate-fox",
+      "group_id": "synthetic-conversation-A",
+      "split": "train",
+      "language": "ko",
+      "source_locator": "synthetic:eval-catalog-row-001@r1#chars=3:5",
+      "start": 3,
+      "end": 5,
+      "exact_text_sha256": "d600b99daf4af7749ed8ee92ceb8d72d5bd030378b2a279105f9bd58f480f940",
+      "label_domain": "pdm",
+      "hlm_role": null,
+      "pdm_category_id": null,
+      "candidate_label_id": null,
+      "reviewer_judgment": "abstained",
+      "reference_value": {
+        "state": "not_assigned",
+        "label_id": null,
+        "provenance": "human_source_review",
+        "reviewer": "Slave07"
+      },
+      "adjudication": "abstained",
+      "abstention_reason": "no_approved_pdm_category",
+      "observation": {
+        "state": "observed_synthetic",
+        "evidence_ref": {
+          "source_locator": "synthetic:eval-catalog-row-001@r1#chars=3:5",
+          "exact_text_sha256": "d600b99daf4af7749ed8ee92ceb8d72d5bd030378b2a279105f9bd58f480f940"
+        }
+      },
+      "proposed_interpretation": {
+        "state": "not_available"
+      },
+      "evaluation_judgments": [
+        {
+          "evaluator_slot": "evaluation_a",
+          "state": "not_run",
+          "judgment": null
+        },
+        {
+          "evaluator_slot": "evaluation_b",
+          "state": "not_run",
+          "judgment": null
+        }
+      ]
+    },
+    {
+      "label_record_id": "synthetic-review-002-hlm",
+      "candidate_id": "candidate-cafe",
+      "group_id": "synthetic-conversation-B",
+      "split": "validation",
+      "language": "en",
+      "source_locator": "synthetic:eval-catalog-row-001@r1#chars=12:17",
+      "start": 12,
+      "end": 17,
+      "exact_text_sha256": "c42cc7a1ca08364b6fd859fa50d2454730a8236290a423373cc630da77c6d711",
+      "label_domain": "hlm",
+      "hlm_role": "action",
+      "pdm_category_id": null,
+      "candidate_label_id": null,
+      "reviewer_judgment": "abstained",
+      "reference_value": {
+        "state": "not_assigned",
+        "label_id": null,
+        "provenance": "human_source_review",
+        "reviewer": "Slave07"
+      },
+      "adjudication": "abstained",
+      "abstention_reason": "insufficient_situation_evidence",
+      "observation": {
+        "state": "observed_synthetic",
+        "evidence_ref": {
+          "source_locator": "synthetic:eval-catalog-row-001@r1#chars=12:17",
+          "exact_text_sha256": "c42cc7a1ca08364b6fd859fa50d2454730a8236290a423373cc630da77c6d711"
+        }
+      },
+      "proposed_interpretation": {
+        "state": "not_available"
+      },
+      "evaluation_judgments": [
+        {
+          "evaluator_slot": "evaluation_a",
+          "state": "not_run",
+          "judgment": null
+        },
+        {
+          "evaluator_slot": "evaluation_b",
+          "state": "not_run",
+          "judgment": null
+        }
+      ]
+    },
+    {
+      "label_record_id": "synthetic-review-002-pdm",
+      "candidate_id": "candidate-cafe",
+      "group_id": "synthetic-conversation-B",
+      "split": "validation",
+      "language": "en",
+      "source_locator": "synthetic:eval-catalog-row-001@r1#chars=12:17",
+      "start": 12,
+      "end": 17,
+      "exact_text_sha256": "c42cc7a1ca08364b6fd859fa50d2454730a8236290a423373cc630da77c6d711",
+      "label_domain": "pdm",
+      "hlm_role": null,
+      "pdm_category_id": null,
+      "candidate_label_id": null,
+      "reviewer_judgment": "abstained",
+      "reference_value": {
+        "state": "not_assigned",
+        "label_id": null,
+        "provenance": "human_source_review",
+        "reviewer": "Slave07"
+      },
+      "adjudication": "abstained",
+      "abstention_reason": "no_approved_pdm_category",
+      "observation": {
+        "state": "observed_synthetic",
+        "evidence_ref": {
+          "source_locator": "synthetic:eval-catalog-row-001@r1#chars=12:17",
+          "exact_text_sha256": "c42cc7a1ca08364b6fd859fa50d2454730a8236290a423373cc630da77c6d711"
+        }
+      },
+      "proposed_interpretation": {
+        "state": "not_available"
+      },
+      "evaluation_judgments": [
+        {
+          "evaluator_slot": "evaluation_a",
+          "state": "not_run",
+          "judgment": null
+        },
+        {
+          "evaluator_slot": "evaluation_b",
+          "state": "not_run",
+          "judgment": null
+        }
+      ]
+    }
+  ]
+}
