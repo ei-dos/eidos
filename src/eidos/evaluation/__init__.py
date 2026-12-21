@@ -1,0 +1,1 @@
+"""Metadata-only evaluation contracts."""
