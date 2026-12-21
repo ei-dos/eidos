@@ -105,3 +105,63 @@ def test_durable_withdrawal_is_rechecked_for_stale_replay(tmp_path):
     withdraw(registry, SHA)
     for operation in OPERATIONS:
         assert decision(operation).reason == "withdrawn_or_unknown_state"
+
+
+def test_withdrawal_marker_lookup_error_denies_instead_of_allowing(tmp_path, monkeypatch):
+    registry = tmp_path / "withdrawals"
+    registry.mkdir()
+    marker = registry / SHA
+    original_stat = Path.stat
+    original_lstat = Path.lstat
+
+    def inaccessible_stat(path, *args, **kwargs):
+        if path == marker:
+            raise PermissionError("synthetic marker lookup denied")
+        return original_stat(path, *args, **kwargs)
+
+    def inaccessible_lstat(path, *args, **kwargs):
+        if path == marker:
+            raise PermissionError("synthetic marker lookup denied")
+        return original_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", inaccessible_stat)
+    monkeypatch.setattr(Path, "lstat", inaccessible_lstat)
+    decision = authorize_current(
+        BYTES, registry=registry, expected_manifest_sha256=SHA,
+        expected_descriptor=DESCRIPTOR, operation="read", evaluated_at=NOW,
+    )
+    assert not decision.allowed
+    assert decision.reason == "withdrawal_state_unavailable"
+
+
+def test_withdrawal_registry_removed_during_marker_lookup_denies(tmp_path, monkeypatch):
+    registry = tmp_path / "withdrawals"
+    registry.mkdir()
+    marker = registry / SHA
+    original_lstat = Path.lstat
+
+    def disappearing_lstat(path, *args, **kwargs):
+        if path == marker:
+            registry.rmdir()
+            raise FileNotFoundError("synthetic registry removed")
+        return original_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "lstat", disappearing_lstat)
+    decision = authorize_current(
+        BYTES, registry=registry, expected_manifest_sha256=SHA,
+        expected_descriptor=DESCRIPTOR, operation="read", evaluated_at=NOW,
+    )
+    assert not decision.allowed
+    assert decision.reason == "withdrawal_state_unavailable"
+
+
+def test_dangling_withdrawal_marker_remains_withdrawn(tmp_path):
+    registry = tmp_path / "withdrawals"
+    registry.mkdir()
+    (registry / SHA).symlink_to(registry / "missing-target")
+    decision = authorize_current(
+        BYTES, registry=registry, expected_manifest_sha256=SHA,
+        expected_descriptor=DESCRIPTOR, operation="read", evaluated_at=NOW,
+    )
+    assert not decision.allowed
+    assert decision.reason == "withdrawn_or_unknown_state"

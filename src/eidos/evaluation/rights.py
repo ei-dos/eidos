@@ -178,9 +178,15 @@ def authorize_current(
         return Decision(False, "withdrawal_state_unavailable", digest, operation)
     marker = registry / digest
     try:
-        withdrawn = marker.exists()
+        marker.lstat()
+    except FileNotFoundError:
+        if not registry.is_dir():
+            return Decision(False, "withdrawal_state_unavailable", digest, operation)
+        withdrawn = False
     except OSError:
         return Decision(False, "withdrawal_state_unavailable", digest, operation)
+    else:
+        withdrawn = True
     return authorize(
         manifest_bytes, expected_manifest_sha256=expected_manifest_sha256,
         expected_descriptor=expected_descriptor, operation=operation,
