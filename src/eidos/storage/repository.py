@@ -486,8 +486,7 @@ class PostgresRepository:
         return self._prepare_request_items(tenant_id, request_id, _prepare_items(payloads, import_intents))
 
     def _prepare_request_items(
-        self, tenant_id: str, request_id: str, items: Sequence[_RequestItem], *,
-        tombstone_message: str = "request_id is tombstoned",
+        self, tenant_id: str, request_id: str, items: Sequence[_RequestItem],
     ) -> RequestResult:
         fingerprint = _request_fingerprint(items)
         with self._engine.begin() as connection:
@@ -500,7 +499,7 @@ class PostgresRepository:
                 if previous["fingerprint"] != fingerprint:
                     raise ValueError("request_id is already bound to a different fingerprint")
                 if previous["status"] in {"deleted", "cancelled", "source_deleted"}:
-                    raise ValueError(tombstone_message)
+                    raise ValueError("request_id is tombstoned")
                 return RequestResult(request_id, fingerprint, previous["status"], True)
             connection.execute(text(
                 "INSERT INTO eidos_import_requests (tenant_id,request_id,fingerprint,status) VALUES (:tenant,:request,:fingerprint,'received')"
@@ -689,7 +688,16 @@ class PostgresRepository:
         """Synchronously claim and finalize one durable tenant-scoped import job."""
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
         items = _prepare_items(payloads, import_intents)
-        return self._process_request_items(tenant_id, request_id, items)
+        return self._execute_request_items(tenant_id, request_id, items)
+
+    def prepare_native_request(
+        self, tenant_id: str, request_id: str, conversations: Sequence[IngestedConversation],
+    ) -> RequestResult:
+        """Prepare parsed native items as a normal durable request."""
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        return self._prepare_request_items(
+            tenant_id, request_id, _prepare_native_conversations(conversations),
+        )
 
     def process_native_request(
         self, tenant_id: str, request_id: str, conversations: Sequence[IngestedConversation],
@@ -702,15 +710,12 @@ class PostgresRepository:
         """
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
         items = _prepare_native_conversations(conversations)
-        return self._process_request_items(tenant_id, request_id, items)
+        return self._execute_request_items(tenant_id, request_id, items)
 
-    def _process_request_items(
+    def _execute_request_items(
         self, tenant_id: str, request_id: str, items: Sequence[_RequestItem],
     ) -> RequestResult:
         fingerprint = _request_fingerprint(items)
-        self._prepare_request_items(
-            tenant_id, request_id, items, tombstone_message="request is terminal or tombstoned",
-        )
         claim = self._claim_import_job(tenant_id, request_id, items, fingerprint, 60)
         if claim.state == "busy":
             raise ImportJobBusyError("import request has a live worker lease")
