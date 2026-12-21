@@ -60,6 +60,23 @@ class RequestResult:
 
 
 @dataclass(frozen=True)
+class NativeRequestItem:
+    """One ordered native export item, including aliases and parser abstentions."""
+
+    item_order: int
+    disposition: Literal["accepted", "duplicate", "abstained"]
+    source_id: str | None
+    source_revision: str | None
+    source_sha256: str
+    source_locator: str
+    import_intent: str
+    parser_version: str
+    contract_version: str
+    conversation: IngestedConversation | None = None
+    quarantine_reason: str | None = None
+
+
+@dataclass(frozen=True)
 class ImportJobClaim:
     request_id: str
     fingerprint: str
@@ -109,7 +126,7 @@ class RequestItemStatus:
         "not_started", "not_recorded", "claimed", "retryable",
         "completed", "completed_with_errors", "quarantined", "cancelled",
     ]
-    item_outcome: Literal["pending", "accepted", "quarantined", "cancelled"]
+    item_outcome: Literal["pending", "accepted", "duplicate", "quarantined", "cancelled"]
     reason_code: Literal["parser_quarantine", "identity_conflict"] | None
     selected: bool
     selection_generation: int | None
@@ -196,6 +213,7 @@ class _RequestItem:
     source_time_metadata: list[dict[str, str | None]]
     conversation: IngestedConversation | None
     quarantine: QuarantineRecord | None
+    native_disposition: Literal["accepted", "duplicate", "abstained"] | None = None
 
 
 class PostgresRepository:
@@ -514,12 +532,13 @@ class PostgresRepository:
             for item in items:
                 connection.execute(text(
                     "INSERT INTO eidos_import_request_items (tenant_id,request_id,item_order,source_id,source_revision,source_sha256,"
-                    "identity_sha256,source_locator,import_intent,parser_version,contract_version,source_time_metadata) VALUES "
-                    "(:tenant,:request,:order,:source,:revision,:digest,:identity,:locator,:intent,:parser,:contract,:metadata)"
+                    "identity_sha256,source_locator,native_disposition,import_intent,parser_version,contract_version,source_time_metadata) VALUES "
+                    "(:tenant,:request,:order,:source,:revision,:digest,:identity,:locator,:native_disposition,:intent,:parser,:contract,:metadata)"
                 ).bindparams(bindparam("metadata", type_=JSON)), {
                     "tenant": tenant_id, "request": request_id, "order": item.item_order,
                     "source": item.source_id, "revision": item.source_revision, "digest": item.source_sha256,
                     "identity": item.identity_sha256, "locator": item.source_locator,
+                    "native_disposition": item.native_disposition,
                     "intent": item.import_intent, "parser": item.parser_version, "contract": item.contract_version,
                     "metadata": item.source_time_metadata,
                 })
@@ -650,7 +669,10 @@ class PostgresRepository:
                     connection.execute(text(
                         "UPDATE eidos_import_request_items SET import_id=:import_id WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                     ), {"import_id": result.import_id, "tenant": tenant_id, "request": request_id, "order": item.item_order})
-                    result_ids.append({"item_order": item.item_order, "import_id": str(result.import_id)})
+                    result_item = {"item_order": item.item_order, "import_id": str(result.import_id)}
+                    if item.native_disposition is not None:
+                        result_item["native_disposition"] = item.native_disposition
+                    result_ids.append(result_item)
                     if result.status == "accepted":
                         accepted_count += 1
                     else:
@@ -663,7 +685,13 @@ class PostgresRepository:
                     result = self._record_quarantine(connection, tenant_id, item.quarantine)
                     quarantined_count += 1
                     reason_codes.add("parser_quarantine")
-                    result_ids.append({"item_order": item.item_order, "quarantine_record_id": str(result.record_id)})
+                    result_item = {
+                        "item_order": item.item_order,
+                        "quarantine_record_id": str(result.record_id),
+                    }
+                    if item.native_disposition is not None:
+                        result_item["native_disposition"] = item.native_disposition
+                    result_ids.append(result_item)
                     connection.execute(text(
                         "UPDATE eidos_import_request_items SET quarantine_record_id=:record_id WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                     ), {"record_id": result.record_id, "tenant": tenant_id, "request": request_id, "order": item.item_order})
@@ -701,16 +729,18 @@ class PostgresRepository:
         return self._execute_request_items(tenant_id, request_id, items)
 
     def prepare_native_request(
-        self, tenant_id: str, request_id: str, conversations: Sequence[IngestedConversation],
+        self, tenant_id: str, request_id: str,
+        items: Sequence[NativeRequestItem | IngestedConversation],
     ) -> RequestResult:
-        """Prepare parsed native items as a normal durable request."""
+        """Prepare accepted, duplicate, and abstained native items as one request."""
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
         return self._prepare_request_items(
-            tenant_id, request_id, _prepare_native_conversations(conversations),
+            tenant_id, request_id, _prepare_native_request_items(items),
         )
 
     def process_native_request(
-        self, tenant_id: str, request_id: str, conversations: Sequence[IngestedConversation],
+        self, tenant_id: str, request_id: str,
+        items: Sequence[NativeRequestItem | IngestedConversation],
     ) -> RequestResult:
         """Persist already-parsed native conversations through the request/job path.
 
@@ -719,8 +749,8 @@ class PostgresRepository:
         documents. File and conversation identities remain distinct request items.
         """
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
-        items = _prepare_native_conversations(conversations)
-        return self._execute_request_items(tenant_id, request_id, items)
+        prepared = _prepare_native_request_items(items)
+        return self._execute_request_items(tenant_id, request_id, prepared)
 
     def _execute_request_items(
         self, tenant_id: str, request_id: str, items: Sequence[_RequestItem],
@@ -978,6 +1008,8 @@ class PostgresRepository:
         tenant_id = _required_tenant(tenant_id)
         if not source_id or not source_revision:
             raise ValueError("source identity must be recoverable")
+        if source_id.startswith("chatgpt-native:"):
+            return self._delete_native_source_once(tenant_id, source_id, source_revision)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             initial_request_ids = connection.execute(text(
@@ -1058,6 +1090,140 @@ class PostgresRepository:
                 self._clear_empty_fence(connection, tenant_id, identity["source_id"], identity["source_revision"])
             return True
 
+    def _delete_native_source_once(self, tenant_id: str, source_id: str, source_revision: str) -> bool:
+        """Atomically remove every native alias while preserving request siblings."""
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            initial_aliases = connection.execute(text(
+                "SELECT request_id,item_order FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision "
+                "ORDER BY request_id,item_order"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision}).mappings().all()
+            request_ids = sorted({row["request_id"] for row in initial_aliases})
+            other_identities = connection.execute(text(
+                "SELECT DISTINCT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=ANY(:requests) "
+                "ORDER BY source_id,source_revision"
+            ), {"tenant": tenant_id, "requests": request_ids}).mappings().all() if request_ids else []
+            _lock_identities(connection, [
+                (tenant_id, source_id, source_revision),
+                *((tenant_id, row["source_id"], row["source_revision"]) for row in other_identities),
+            ])
+            aliases = connection.execute(text(
+                "SELECT request_id,item_order FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision "
+                "ORDER BY request_id,item_order"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision}).mappings().all()
+            if [(row["request_id"], row["item_order"]) for row in aliases] != [
+                (row["request_id"], row["item_order"]) for row in initial_aliases
+            ]:
+                raise RuntimeError("source deletion raced with a request; retry the deletion")
+
+            request_rows = connection.execute(text(
+                "SELECT request_id,status FROM eidos_import_requests "
+                "WHERE tenant_id=:tenant AND request_id=ANY(:requests) ORDER BY request_id FOR UPDATE"
+            ), {"tenant": tenant_id, "requests": request_ids}).mappings().all() if request_ids else []
+            if any(row["status"] not in {
+                "completed", "completed_with_errors", "quarantined", "cancelled"
+            } for row in request_rows):
+                raise ValueError("native source deletion requires completed or cancelled requests")
+            jobs = connection.execute(text(
+                "SELECT request_id,state,result_ids FROM eidos_import_jobs "
+                "WHERE tenant_id=:tenant AND request_id=ANY(:requests) ORDER BY request_id FOR UPDATE"
+            ), {"tenant": tenant_id, "requests": request_ids}).mappings().all() if request_ids else []
+            if any(row["state"] == "claimed" for row in jobs):
+                raise ValueError("native source deletion cannot race an active import lease")
+
+            target_items = connection.execute(text(
+                "SELECT request_id,item_order,import_id,quarantine_record_id,source_id,source_revision "
+                "FROM eidos_import_request_items WHERE tenant_id=:tenant AND source_id=:source "
+                "AND source_revision=:revision ORDER BY request_id,item_order"
+            ), {"tenant": tenant_id, "source": source_id,
+                "revision": source_revision}).mappings().all()
+            self._lock_import_and_quarantine_rows(connection, tenant_id, target_items)
+            locked_items = connection.execute(text(
+                "SELECT request_id,item_order,import_id,quarantine_record_id,source_id,source_revision "
+                "FROM eidos_import_request_items WHERE tenant_id=:tenant AND source_id=:source "
+                "AND source_revision=:revision ORDER BY request_id,item_order FOR UPDATE"
+            ), {"tenant": tenant_id, "source": source_id,
+                "revision": source_revision}).mappings().all()
+            if [(row["request_id"], row["item_order"], row["import_id"], row["quarantine_record_id"])
+                for row in locked_items] != [
+                (row["request_id"], row["item_order"], row["import_id"], row["quarantine_record_id"])
+                for row in target_items
+            ]:
+                raise RuntimeError("source deletion raced with a request; retry the deletion")
+
+            items_by_request: dict[str, set[int]] = {}
+            for row in locked_items:
+                items_by_request.setdefault(row["request_id"], set()).add(row["item_order"])
+                self._remove_active_selection_refs(
+                    connection, tenant_id, request_id=row["request_id"], item_order=row["item_order"],
+                )
+            jobs_by_request = {row["request_id"]: row for row in jobs}
+            for request_id, orders in items_by_request.items():
+                job = jobs_by_request.get(request_id)
+                if job is not None and job["result_ids"] is not None:
+                    results = [item for item in job["result_ids"] if item.get("item_order") not in orders]
+                    connection.execute(text(
+                        "UPDATE eidos_import_jobs SET result_ids=:results "
+                        "WHERE tenant_id=:tenant AND request_id=:request"
+                    ).bindparams(bindparam("results", type_=JSON)), {
+                        "tenant": tenant_id, "request": request_id, "results": results,
+                    })
+                outbox = connection.execute(text(
+                    "SELECT state,result_ids FROM eidos_import_outbox "
+                    "WHERE tenant_id=:tenant AND request_id=:request FOR UPDATE"
+                ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
+                if outbox is not None and outbox["state"] == "pending":
+                    results = [item for item in outbox["result_ids"] if item.get("item_order") not in orders]
+                    connection.execute(text(
+                        "UPDATE eidos_import_outbox SET result_ids=:results "
+                        "WHERE tenant_id=:tenant AND request_id=:request AND state='pending'"
+                    ).bindparams(bindparam("results", type_=JSON)), {
+                        "tenant": tenant_id, "request": request_id, "results": results,
+                    })
+
+            connection.execute(text(
+                "DELETE FROM eidos_import_request_items WHERE tenant_id=:tenant "
+                "AND source_id=:source AND source_revision=:revision"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision})
+
+            import_ids = sorted({row["import_id"] for row in locked_items if row["import_id"]}, key=str)
+            quarantine_ids = sorted({row["quarantine_record_id"] for row in locked_items
+                                     if row["quarantine_record_id"]}, key=str)
+            for import_id in import_ids:
+                live = connection.execute(text(
+                    "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r "
+                    "USING(tenant_id,request_id) WHERE i.tenant_id=:tenant AND i.import_id=:id "
+                    "AND r.status IN ('received','completed','completed_with_errors','quarantined') LIMIT 1"
+                ), {"tenant": tenant_id, "id": import_id}).first()
+                if not live:
+                    self._delete_import_and_purge_pdm(connection, tenant_id, import_id)
+            for record_id in quarantine_ids:
+                live = connection.execute(text(
+                    "SELECT 1 FROM eidos_import_request_items i JOIN eidos_import_requests r "
+                    "USING(tenant_id,request_id) WHERE i.tenant_id=:tenant AND i.quarantine_record_id=:id "
+                    "AND r.status IN ('received','completed','completed_with_errors','quarantined') LIMIT 1"
+                ), {"tenant": tenant_id, "id": record_id}).first()
+                if not live:
+                    connection.execute(text(
+                        "DELETE FROM eidos_parser_quarantine_records "
+                        "WHERE tenant_id=:tenant AND quarantine_record_id=:id"
+                    ), {"tenant": tenant_id, "id": record_id})
+            connection.execute(text(
+                "DELETE FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision})
+            connection.execute(text(
+                "DELETE FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant "
+                "AND source_id=:source AND source_revision=:revision"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision})
+            connection.execute(text(
+                "DELETE FROM eidos_source_identity_fences WHERE tenant_id=:tenant "
+                "AND source_id=:source AND source_revision=:revision"
+            ), {"tenant": tenant_id, "source": source_id, "revision": source_revision})
+            return True
+
     def get_request_item_status(
         self, tenant_id: str, request_id: str, item_order: int
     ) -> RequestItemStatus | None:
@@ -1086,7 +1252,7 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
             item = connection.execute(text(
                 "SELECT item_order,import_id,quarantine_record_id,source_id,source_revision,source_sha256,identity_sha256,"
-                "contract_version,parser_version FROM eidos_import_request_items "
+                "contract_version,parser_version,native_disposition FROM eidos_import_request_items "
                 "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order FOR SHARE"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().one_or_none()
             if item is None:
@@ -1136,14 +1302,14 @@ class PostgresRepository:
                 item_outcome = "quarantined"
                 reason_code = "identity_conflict"
             elif imported is not None and imported["status"] == "accepted":
-                item_outcome = "accepted"
+                item_outcome = "duplicate" if item["native_disposition"] == "duplicate" else "accepted"
                 reason_code = None
             else:
                 item_outcome = "pending"
                 reason_code = None
 
             selected = (
-                item_outcome == "accepted"
+                item_outcome in {"accepted", "duplicate"}
                 and item["import_id"] is not None
                 and selected_import_id == item["import_id"]
             )
@@ -1175,7 +1341,7 @@ class PostgresRepository:
             if request is None:
                 return None
             items = connection.execute(text(
-                "SELECT item_order,source_id,source_revision,source_sha256,identity_sha256,source_locator,"
+                "SELECT item_order,source_id,source_revision,source_sha256,identity_sha256,source_locator,native_disposition,"
                 "import_intent,import_id,quarantine_record_id "
                 "FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request ORDER BY item_order"
             ), {"tenant": tenant_id, "request": request_id}).mappings().all()
@@ -2856,34 +3022,81 @@ def _prepare_items(payloads: Sequence[bytes], intents: Sequence[str] | None) -> 
     return prepared
 
 
-def _prepare_native_conversations(conversations: Sequence[IngestedConversation]) -> list[_RequestItem]:
-    if not isinstance(conversations, Sequence) or not conversations:
-        raise ValueError("an import request must contain at least one parsed conversation")
+def _prepare_native_request_items(
+    items: Sequence[NativeRequestItem | IngestedConversation],
+) -> list[_RequestItem]:
+    if not isinstance(items, Sequence) or not items:
+        raise ValueError("an import request must contain at least one native item")
     prepared: list[_RequestItem] = []
-    identities: set[tuple[str, str]] = set()
-    for order, conversation in enumerate(conversations):
-        if not isinstance(conversation, IngestedConversation):
-            raise TypeError("native request items must be parsed conversations")
-        provenance = conversation.provenance
-        required = (
-            provenance.source_id, provenance.source_revision, provenance.source_locator,
-            provenance.import_intent, provenance.contract_version, provenance.parser_version,
-        )
-        if any(not isinstance(value, str) or not value.strip() for value in required):
-            raise ValueError("native conversation provenance is incomplete")
-        digest = provenance.source_sha256_utf8
+    identity_digests: dict[tuple[str, str], str] = {}
+    for order, value in enumerate(items):
+        if isinstance(value, IngestedConversation):
+            provenance = value.provenance
+            native_item = NativeRequestItem(
+                order, "accepted", provenance.source_id, provenance.source_revision,
+                provenance.source_sha256_utf8, provenance.source_locator,
+                provenance.import_intent, provenance.parser_version, provenance.contract_version,
+                conversation=value,
+            )
+        elif isinstance(value, NativeRequestItem):
+            native_item = value
+        else:
+            raise TypeError("native request items must be parsed conversations or NativeRequestItem values")
+        if isinstance(native_item.item_order, bool) or native_item.item_order != order:
+            raise ValueError("native request item orders must be contiguous and match input order")
+        if native_item.disposition not in {"accepted", "duplicate", "abstained"}:
+            raise ValueError("native request item disposition is invalid")
+        required = (native_item.source_sha256, native_item.source_locator,
+                    native_item.import_intent, native_item.parser_version, native_item.contract_version)
+        if any(not isinstance(field, str) or not field.strip() for field in required):
+            raise ValueError("native request item provenance is incomplete")
+        digest = native_item.source_sha256
         if (not isinstance(digest, str) or len(digest) != 64
                 or any(character not in "0123456789abcdef" for character in digest)):
             raise ValueError("native source file digest must be a lowercase SHA-256")
-        identity = (provenance.source_id, provenance.source_revision)
-        if identity in identities:
-            raise ValueError("native request conversations must have distinct source identities")
-        identities.add(identity)
+        source_id, source_revision = native_item.source_id, native_item.source_revision
+        if (source_id is None) != (source_revision is None):
+            raise ValueError("native source identity must include both source_id and source_revision")
+        identity = (source_id, source_revision) if source_id is not None else None
+
+        if native_item.disposition == "abstained":
+            if native_item.conversation is not None or not isinstance(native_item.quarantine_reason, str) \
+                    or not native_item.quarantine_reason.strip():
+                raise ValueError("abstained native items require a reason and no conversation")
+            prepared.append(_RequestItem(
+                order, source_id, source_revision, digest, digest, native_item.source_locator,
+                native_item.import_intent, native_item.parser_version, native_item.contract_version,
+                [], None, QuarantineRecord(source_id, source_revision,
+                                            native_item.quarantine_reason, digest), "abstained",
+            ))
+            continue
+
+        conversation = native_item.conversation
+        if conversation is None or native_item.quarantine_reason is not None or identity is None:
+            raise ValueError("accepted and duplicate native items require a conversation and source identity")
+        provenance = conversation.provenance
+        if (provenance.source_id != source_id or provenance.source_revision != source_revision
+                or provenance.source_sha256_utf8 != digest
+                or provenance.source_locator != native_item.source_locator
+                or provenance.import_intent != native_item.import_intent
+                or provenance.parser_version != native_item.parser_version
+                or provenance.contract_version != native_item.contract_version):
+            raise ValueError("native request item disagrees with parsed conversation provenance")
+        identity_digest = _native_conversation_sha256(conversation)
+        previous_digest = identity_digests.get(identity)
+        if native_item.disposition == "accepted":
+            if previous_digest is not None:
+                raise ValueError("repeated native source identity must be marked duplicate")
+            identity_digests[identity] = identity_digest
+        else:
+            if previous_digest is None:
+                raise ValueError("duplicate native alias must follow an accepted item")
+            if previous_digest != identity_digest:
+                raise ValueError("duplicate native alias content does not match the accepted item")
         prepared.append(_RequestItem(
-            order, provenance.source_id, provenance.source_revision, digest,
-            _native_conversation_sha256(conversation), provenance.source_locator,
-            provenance.import_intent, provenance.parser_version, provenance.contract_version,
-            _source_time_metadata(conversation), conversation, None,
+            order, source_id, source_revision, digest, identity_digest, native_item.source_locator,
+            native_item.import_intent, native_item.parser_version, native_item.contract_version,
+            _source_time_metadata(conversation), conversation, None, native_item.disposition,
         ))
     return prepared
 
@@ -2913,6 +3126,8 @@ def _request_fingerprint(items: Sequence[_RequestItem]) -> str:
             **({"conversation_identity_sha256": item.identity_sha256}
                if item.identity_sha256 != item.source_sha256 else {}),
             **({"native_source_locator": item.source_locator} if item.source_locator else {}),
+            **({"native_disposition": item.native_disposition}
+               if item.native_disposition is not None else {}),
             "source_id": item.source_id,
             "source_revision": item.source_revision,
             "sha256": item.source_sha256,

@@ -15,7 +15,7 @@ from sqlalchemy import create_engine, text
 
 from eidos.ingestion.parser import parse_document, parse_documents, QuarantineRecord
 from eidos.ingestion.native import parse_native_exports
-from eidos.storage import PostgresRepository
+from eidos.storage import NativeRequestItem, PostgresRepository
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -305,6 +305,150 @@ def test_native_overlap_across_files_links_provenance_and_deletes_aliases(repo) 
     repo.prepare_native_request(changed_tenant, changed_request, changed_batch.conversations)
     changed_result = repo.process_native_request(changed_tenant, changed_request, changed_batch.conversations)
     assert changed_result.status == "quarantined"
+
+
+def test_native_typed_items_keep_duplicate_aliases_and_revoke_all_source_aliases(repo, engine) -> None:
+    tenant = _tenant()
+    fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
+    conversation_a = json.loads((fixture_root / "export-a/conversations.json").read_bytes())[0]
+    conversation_b = json.loads((fixture_root / "export-b/conversations.json").read_bytes())[0]
+    conversation_c = json.loads(json.dumps(conversation_b))
+    conversation_c["id"] = "conv-synthetic-c"
+    file_a = json.dumps([conversation_a, conversation_b], ensure_ascii=False,
+                        separators=(",", ":")).encode("utf-8")
+    file_b = json.dumps([conversation_a, conversation_c], ensure_ascii=False,
+                        separators=(",", ":")).encode("utf-8")
+    namespace, intent = "synthetic-e67-typed", "eidos-67-typed-items"
+    first = parse_native_exports([("first/conversations.json", file_a)],
+                                 export_namespace=namespace, import_intent=intent)
+    second = parse_native_exports([("second/conversations.json", file_b)],
+                                  export_namespace=namespace, import_intent=intent)
+    first_a, b = first.conversations
+    second_a, c = second.conversations
+
+    def accepted(order, conversation, disposition="accepted"):
+        provenance = conversation.provenance
+        return NativeRequestItem(
+            item_order=order, disposition=disposition, source_id=provenance.source_id,
+            source_revision=provenance.source_revision, source_sha256=provenance.source_sha256_utf8,
+            source_locator=provenance.source_locator, import_intent=provenance.import_intent,
+            parser_version=provenance.parser_version, contract_version=provenance.contract_version,
+            conversation=conversation,
+        )
+
+    items = [accepted(0, first_a), accepted(1, second_a, "duplicate"),
+             accepted(2, b), accepted(3, c)]
+    request_id = f"native-typed-{uuid4()}"
+    prepared = repo.prepare_native_request(tenant, request_id, items)
+    result = repo.process_native_request(tenant, request_id, items)
+    assert prepared.status == "received"
+    assert result.status == "completed" and not result.replayed
+    assert repo.get_request_item_status(tenant, request_id, 0).item_outcome == "accepted"
+    assert repo.get_request_item_status(tenant, request_id, 1).item_outcome == "duplicate"
+    a0, a1 = repo.get_request_import(tenant, request_id, 0), repo.get_request_import(tenant, request_id, 1)
+    assert a0 is not None and a1 is not None
+    assert a0["import"]["import_id"] == a1["import"]["import_id"]
+    assert a0["request_provenance"] == {
+        "source_sha256": hashlib.sha256(file_a).hexdigest(),
+        "source_locator": "first/conversations.json#/0",
+    }
+    assert a1["request_provenance"] == {
+        "source_sha256": hashlib.sha256(file_b).hexdigest(),
+        "source_locator": "second/conversations.json#/0",
+    }
+    replay = repo.process_native_request(tenant, request_id, items)
+    assert replay.replayed and replay.status == "completed"
+    events = repo.pending_import_events(tenant)
+    assert len(events) == 1
+    event = next(item for item in events if item["request_id"] == request_id)
+    assert [(item["item_order"], item["native_disposition"]) for item in event["result_ids"]] == [
+        (0, "accepted"), (1, "duplicate"), (2, "accepted"), (3, "accepted"),
+    ]
+
+    second_request_id = f"native-typed-second-{uuid4()}"
+    other_alias = [accepted(0, second_a)]
+    repo.prepare_native_request(tenant, second_request_id, other_alias)
+    assert repo.process_native_request(tenant, second_request_id, other_alias).status == "completed"
+    assert repo.delete_source(tenant, first_a.provenance.source_id, first_a.provenance.source_revision)
+
+    assert repo.get_request_import(tenant, request_id, 0) is None
+    assert repo.get_request_import(tenant, request_id, 1) is None
+    assert repo.get_request_import(tenant, second_request_id, 0) is None
+    assert repo.get_request_import(tenant, request_id, 2) is not None
+    assert repo.get_request_import(tenant, request_id, 3) is not None
+    assert repo.process_native_request(tenant, request_id, items).replayed
+    assert repo.get_request_import(tenant, request_id, 0) is None
+    events = repo.pending_import_events(tenant)
+    event = next(item for item in events if item["request_id"] == request_id)
+    assert {item["item_order"] for item in event["result_ids"]} == {2, 3}
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_import_request_items WHERE tenant_id=:tenant "
+            "AND source_id=:source AND source_revision=:revision"
+        ), {"tenant": tenant, "source": first_a.provenance.source_id,
+            "revision": first_a.provenance.source_revision}).scalar_one() == 0
+        assert connection.execute(text(
+            "SELECT count(*) FROM eidos_imports WHERE tenant_id=:tenant AND source_id=:source "
+            "AND source_revision=:revision"
+        ), {"tenant": tenant, "source": first_a.provenance.source_id,
+            "revision": first_a.provenance.source_revision}).scalar_one() == 0
+
+
+def test_native_abstention_is_a_durable_quarantine_request_and_outbox_item(repo, engine) -> None:
+    tenant = _tenant()
+    accepted = parse_native_exports(
+        [("accepted/conversations.json", (ROOT / "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json").read_bytes())],
+        export_namespace="synthetic-e67-abstention-storage", import_intent="eidos-67-abstention",
+    ).conversations[0]
+    rejected_file = (ROOT / "tests/ingestion/fixtures/native_chatgpt/export-b/conversations.json").read_bytes()
+    rejected_json = json.loads(rejected_file)
+    rejected_json[0]["mapping"]["msg-b-user"]["message"]["content"]["content_type"] = "image"
+    rejected_file = json.dumps(rejected_json, separators=(",", ":")).encode("utf-8")
+    rejected = parse_native_exports(
+        [("unsupported/conversations.json", rejected_file)],
+        export_namespace="synthetic-e67-abstention-storage", import_intent="eidos-67-abstention",
+    ).outcomes[0]
+    intent, parser, contract = (
+        accepted.provenance.import_intent, accepted.provenance.parser_version,
+        accepted.provenance.contract_version,
+    )
+    items = [
+        NativeRequestItem(
+            0, "accepted", accepted.provenance.source_id, accepted.provenance.source_revision,
+            accepted.provenance.source_sha256_utf8, accepted.provenance.source_locator,
+            intent, parser, contract, conversation=accepted,
+        ),
+        NativeRequestItem(
+            1, "abstained", rejected.source_id, rejected.source_revision,
+            rejected.source_sha256_utf8, "unsupported/conversations.json#/0",
+            intent, parser, contract, quarantine_reason="native_conversation_unsupported",
+        ),
+    ]
+    request_id = f"native-abstained-{uuid4()}"
+    repo.prepare_native_request(tenant, request_id, items)
+    result = repo.process_native_request(tenant, request_id, items)
+    assert result.status == "completed_with_errors"
+    assert repo.get_request_item_status(tenant, request_id, 0).item_outcome == "accepted"
+    assert repo.get_request_item_status(tenant, request_id, 1).item_outcome == "quarantined"
+    request = repo.get_request(tenant, request_id)
+    rejected_item = request["items"][1]
+    assert rejected_item["source_sha256"] == hashlib.sha256(rejected_file).hexdigest()
+    assert rejected_item["source_locator"] == "unsupported/conversations.json#/0"
+    assert rejected_item["native_disposition"] == "abstained"
+    events = repo.pending_import_events(tenant)
+    event = next(item for item in events if item["request_id"] == request_id)
+    assert len(event["result_ids"]) == 2
+    assert event["result_ids"][1]["native_disposition"] == "abstained"
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        record = connection.execute(text(
+            "SELECT source_sha256_utf8,reason FROM eidos_parser_quarantine_records "
+            "WHERE tenant_id=:tenant AND source_id=:source AND source_revision=:revision"
+        ), {"tenant": tenant, "source": rejected.source_id,
+            "revision": rejected.source_revision}).mappings().one()
+        assert record["source_sha256_utf8"] == hashlib.sha256(rejected_file).hexdigest()
+        assert record["reason"] == "native_conversation_unsupported"
 
 
 def test_batched_message_parts_replay_and_transaction_rollback(repo, engine, monkeypatch) -> None:
