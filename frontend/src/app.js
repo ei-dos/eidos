@@ -137,6 +137,7 @@ function renderRequestStatus(status) {
   const outcomes = {
     pending: "Pending",
     accepted: "Accepted",
+    duplicate: "Duplicate",
     quarantined: "Quarantined",
     cancelled: "Cancelled",
   };
