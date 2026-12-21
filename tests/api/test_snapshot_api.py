@@ -130,6 +130,8 @@ def repo(engine):
             connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant})
             for table in (
                 "eidos_moonphase_snapshots",
+                "eidos_active_import_selection_refs",
+                "eidos_active_import_selections",
                 "eidos_import_request_items",
                 "eidos_import_requests",
                 "eidos_pdm_memberships",
