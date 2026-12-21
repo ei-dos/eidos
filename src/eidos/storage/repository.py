@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from sqlalchemy import JSON, Engine, bindparam, create_engine, text
 
@@ -136,6 +137,37 @@ class RequestItemStatus:
 
 
 @dataclass(frozen=True)
+class SpanIndexWrite:
+    index_id: UUID
+    replayed: bool
+
+
+@dataclass(frozen=True)
+class SpanIndexMatch:
+    tenant_id: str
+    index_id: UUID
+    request_id: str
+    item_order: int
+    import_id: UUID
+    evidence_id: str
+    source_message_id: str
+    content_part_id: str
+    start_offset: int
+    end_offset: int
+    text_sha256: str
+    source_sha256: str
+    source_locator: str
+    rights_manifest_sha256: str
+    embedding_version: str
+    selection_generation: int
+    distance: float
+
+
+SPAN_RIGHTS_MANIFEST_SHA256 = "64f041c7fa0046f2d4f10575c58033b41d82992d832b9fad05709bcda122ab2b"
+_SPAN_RIGHTS_OPERATIONS = frozenset({"embed", "index", "query", "rebuild", "delete"})
+
+
+@dataclass(frozen=True)
 class EvidenceSearchResult:
     """Grounded result for the fixed synthetic music-preference search."""
 
@@ -221,6 +253,171 @@ class PostgresRepository:
 
     def __init__(self, engine: Engine | str) -> None:
         self._engine = create_engine(engine, pool_pre_ping=True) if isinstance(engine, str) else engine
+
+    def index_evidence_span(
+        self, tenant_id: str, request_id: str, item_order: int, evidence_id: str, *,
+        embedding_version: str, vector: Sequence[float], rights_manifest_bytes: bytes,
+    ) -> SpanIndexWrite:
+        """Idempotently index one currently selected, rights-bound user span."""
+        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
+        if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
+            raise ValueError("item_order must be a non-negative integer")
+        if not isinstance(evidence_id, str) or not evidence_id.strip():
+            raise ValueError("evidence_id is required")
+        if not isinstance(embedding_version, str) or not embedding_version.strip():
+            raise ValueError("embedding_version is required")
+        rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "index")
+        vector_value, vector_literal = _validated_span_vector(vector)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            identity = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().one_or_none()
+            if identity is None or not identity["source_id"] or not identity["source_revision"]:
+                raise ValueError("span index request item is unavailable")
+            if not identity["source_id"].startswith("chatgpt-native:"):
+                raise ValueError("span index rights apply only to native synthetic imports")
+            _lock_identities(connection, [(tenant_id, identity["source_id"], identity["source_revision"])])
+            request = connection.execute(text(
+                "SELECT status FROM eidos_import_requests WHERE tenant_id=:tenant AND request_id=:request FOR SHARE"
+            ), {"tenant": tenant_id, "request": request_id}).mappings().one_or_none()
+            selection = connection.execute(text(
+                "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR SHARE"
+            ), {"tenant": tenant_id}).mappings().one_or_none()
+            if request is None or request["status"] not in {"completed", "completed_with_errors"} or selection is None:
+                raise ValueError("span index requires an active completed request selection")
+            item = connection.execute(text(
+                "SELECT i.import_id,i.source_sha256,i.source_locator,i.identity_sha256,imp.status AS import_status "
+                "FROM eidos_import_request_items i JOIN eidos_imports imp "
+                "ON imp.tenant_id=i.tenant_id AND imp.import_id=i.import_id "
+                "WHERE i.tenant_id=:tenant AND i.request_id=:request AND i.item_order=:order "
+                "AND i.source_id=:source AND i.source_revision=:revision FOR SHARE OF i,imp"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order,
+                "source": identity["source_id"], "revision": identity["source_revision"]}).mappings().one_or_none()
+            if item is None or item["import_status"] != "accepted":
+                raise ValueError("span index request item is not accepted")
+            active = connection.execute(text(
+                "SELECT 1 FROM eidos_active_import_selection_refs WHERE tenant_id=:tenant "
+                "AND request_id=:request AND item_order=:order AND import_id=:import_id"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order,
+                "import_id": item["import_id"]}).first()
+            if active is None or item["source_sha256"] not in allowed_source_hashes:
+                raise ValueError("span index source is not authorized and currently selected")
+            evidence = connection.execute(text(
+                "SELECT e.source_message_id,e.source_role,e.content_part_id,e.start_offset,e.end_offset,"
+                "e.exact_text,e.text_sha256,m.role AS message_role,p.part_type,p.text_content "
+                "FROM eidos_evidence_spans e JOIN eidos_messages m ON m.tenant_id=e.tenant_id "
+                "AND m.import_id=e.import_id AND m.source_message_id=e.source_message_id "
+                "JOIN eidos_content_parts p ON p.tenant_id=e.tenant_id AND p.import_id=e.import_id "
+                "AND p.source_message_id=e.source_message_id AND p.content_part_id=e.content_part_id "
+                "WHERE e.tenant_id=:tenant AND e.import_id=:import_id AND e.evidence_id=:evidence"
+            ), {"tenant": tenant_id, "import_id": item["import_id"], "evidence": evidence_id}).mappings().one_or_none()
+            if evidence is None or not _valid_index_evidence(evidence):
+                raise ValueError("span index requires validated direct-user text evidence")
+            dimension = connection.execute(text(
+                "SELECT vector_dims(embedding) FROM eidos_native_span_index "
+                "WHERE tenant_id=:tenant AND embedding_version=:version LIMIT 1"
+            ), {"tenant": tenant_id, "version": embedding_version}).scalar_one_or_none()
+            if dimension is not None and dimension != len(vector_value):
+                raise ValueError("embedding version has a different stored vector dimension")
+            deterministic_index_id = uuid5(NAMESPACE_URL, ":".join((
+                "eidos-native-span-index-v1", tenant_id, request_id, str(item_order),
+                str(item["import_id"]), evidence_id, embedding_version, rights_sha,
+                str(selection["generation"]),
+            )))
+            existing = connection.execute(text(
+                "INSERT INTO eidos_native_span_index (tenant_id,index_id,request_id,item_order,import_id,evidence_id,"
+                "source_message_id,source_sha256,source_locator,rights_manifest_sha256,embedding_version,"
+                "selection_generation,embedding) VALUES (:tenant,:index_id,:request,:order,:import_id,:evidence,"
+                ":message,:source_sha,:locator,:rights,:version,:generation,CAST(:embedding AS vector)) "
+                "ON CONFLICT (tenant_id,request_id,item_order,evidence_id,embedding_version,"
+                "rights_manifest_sha256,selection_generation) DO NOTHING RETURNING index_id"
+            ), {"tenant": tenant_id, "index_id": deterministic_index_id, "request": request_id, "order": item_order,
+                "import_id": item["import_id"], "evidence": evidence_id,
+                "message": evidence["source_message_id"], "source_sha": item["source_sha256"],
+                "locator": item["source_locator"], "rights": rights_sha, "version": embedding_version,
+                "generation": selection["generation"], "embedding": vector_literal}).scalar_one_or_none()
+            if existing is not None:
+                return SpanIndexWrite(existing, False)
+            previous = connection.execute(text(
+                "SELECT index_id,embedding = CAST(:embedding AS vector) AS same_embedding,"
+                "source_message_id,source_sha256,source_locator FROM eidos_native_span_index "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order AND evidence_id=:evidence "
+                "AND embedding_version=:version AND rights_manifest_sha256=:rights AND selection_generation=:generation"
+            ), {"tenant": tenant_id, "request": request_id, "order": item_order, "evidence": evidence_id,
+                "version": embedding_version, "rights": rights_sha, "generation": selection["generation"],
+                "embedding": vector_literal}).mappings().one()
+            if (not previous["same_embedding"] or previous["source_message_id"] != evidence["source_message_id"]
+                    or previous["source_sha256"] != item["source_sha256"]
+                    or previous["source_locator"] != item["source_locator"]):
+                raise ValueError("span index replay conflicts with previously indexed immutable identity")
+            return SpanIndexWrite(previous["index_id"], True)
+
+    def search_indexed_spans(
+        self, tenant_id: str, query_vector: Sequence[float], *, embedding_version: str,
+        rights_manifest_bytes: bytes, limit: int = 10,
+    ) -> list[SpanIndexMatch]:
+        """Return nearest currently valid selected spans with exact reverse provenance."""
+        tenant_id = _required_tenant(tenant_id)
+        if not isinstance(embedding_version, str) or not embedding_version.strip():
+            raise ValueError("embedding_version is required")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "query")
+        _vector_value, vector_literal = _validated_span_vector(query_vector)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            selection = connection.execute(text(
+                "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR SHARE"
+            ), {"tenant": tenant_id}).mappings().one_or_none()
+            if selection is None:
+                return []
+            dimension = connection.execute(text(
+                "SELECT vector_dims(embedding) FROM eidos_native_span_index "
+                "WHERE tenant_id=:tenant AND embedding_version=:version LIMIT 1"
+            ), {"tenant": tenant_id, "version": embedding_version}).scalar_one_or_none()
+            if dimension is not None and dimension != len(_vector_value):
+                raise ValueError("query vector dimension does not match the embedding version")
+            rows = connection.execute(text(
+                "SELECT x.tenant_id,x.index_id,x.request_id,x.item_order,x.import_id,x.evidence_id,"
+                "x.source_message_id,x.source_sha256,x.source_locator,x.rights_manifest_sha256,"
+                "x.embedding_version,x.selection_generation,x.embedding <=> CAST(:vector AS vector) AS distance,"
+                "e.content_part_id,e.start_offset,e.end_offset,e.exact_text,e.text_sha256,p.text_content "
+                "FROM eidos_native_span_index x "
+                "JOIN eidos_active_import_selection_refs r ON r.tenant_id=x.tenant_id "
+                "AND r.request_id=x.request_id AND r.item_order=x.item_order AND r.import_id=x.import_id "
+                "JOIN eidos_import_requests q ON q.tenant_id=x.tenant_id AND q.request_id=x.request_id "
+                "JOIN eidos_imports i ON i.tenant_id=x.tenant_id AND i.import_id=x.import_id "
+                "JOIN eidos_evidence_spans e ON e.tenant_id=x.tenant_id AND e.import_id=x.import_id "
+                "AND e.evidence_id=x.evidence_id AND e.source_message_id=x.source_message_id "
+                "JOIN eidos_messages m ON m.tenant_id=e.tenant_id AND m.import_id=e.import_id "
+                "AND m.source_message_id=e.source_message_id AND m.role='user' "
+                "JOIN eidos_content_parts p ON p.tenant_id=e.tenant_id AND p.import_id=e.import_id "
+                "AND p.source_message_id=e.source_message_id AND p.content_part_id=e.content_part_id "
+                "AND p.part_type='text' "
+                "WHERE x.tenant_id=:tenant AND x.embedding_version=:version AND x.rights_manifest_sha256=:rights "
+                "AND x.selection_generation=:generation AND x.source_sha256=ANY(:sources) "
+                "AND e.source_role='user' AND q.status IN ('completed','completed_with_errors') AND i.status='accepted' "
+                "AND e.start_offset>=0 AND e.end_offset>e.start_offset AND e.end_offset<=char_length(p.text_content) "
+                "AND substring(p.text_content FROM e.start_offset+1 FOR e.end_offset-e.start_offset)=e.exact_text "
+                "ORDER BY distance,x.request_id,x.item_order,x.evidence_id LIMIT :limit"
+            ), {"tenant": tenant_id, "version": embedding_version, "rights": rights_sha,
+                "generation": selection["generation"], "sources": list(allowed_source_hashes),
+                "vector": vector_literal, "limit": limit}).mappings().all()
+            valid_rows = [row for row in rows if row["text_sha256"] == sha256(
+                row["exact_text"].encode("utf-8")
+            ).hexdigest() and row["text_content"][row["start_offset"]:row["end_offset"]] == row["exact_text"]]
+            return [SpanIndexMatch(
+                tenant_id=row["tenant_id"], index_id=row["index_id"], request_id=row["request_id"],
+                item_order=row["item_order"], import_id=row["import_id"], evidence_id=row["evidence_id"],
+                source_message_id=row["source_message_id"], content_part_id=row["content_part_id"],
+                start_offset=row["start_offset"], end_offset=row["end_offset"], text_sha256=row["text_sha256"],
+                source_sha256=row["source_sha256"],
+                source_locator=row["source_locator"], rights_manifest_sha256=row["rights_manifest_sha256"],
+                embedding_version=row["embedding_version"], selection_generation=row["selection_generation"],
+                distance=float(row["distance"]),
+            ) for row in valid_rows]
 
     def get_active_import_selection(self, tenant_id: str) -> ActiveImportSelection | None:
         tenant_id = _required_tenant(tenant_id)
@@ -855,6 +1052,9 @@ class PostgresRepository:
             self._remove_active_selection_refs(connection, tenant_id, request_id=request_id)
             connection.execute(text(
                 "UPDATE eidos_import_requests SET status='deleted',updated_at=now() WHERE tenant_id=:tenant AND request_id=:request"
+            ), {"tenant": tenant_id, "request": request_id})
+            connection.execute(text(
+                "DELETE FROM eidos_native_span_index WHERE tenant_id=:tenant AND request_id=:request"
             ), {"tenant": tenant_id, "request": request_id})
             imports = [r["import_id"] for r in rows if r["import_id"]]
             quarantines = [r["quarantine_record_id"] for r in rows if r["quarantine_record_id"]]
@@ -3099,6 +3299,69 @@ def _prepare_native_request_items(
             _source_time_metadata(conversation), conversation, None, native_item.disposition,
         ))
     return prepared
+
+
+def _validate_native_span_rights(raw: bytes, operation: str) -> tuple[str, tuple[str, ...]]:
+    if not isinstance(raw, bytes) or sha256(raw).hexdigest() != SPAN_RIGHTS_MANIFEST_SHA256:
+        raise ValueError("native span rights manifest is not the frozen approved version")
+    try:
+        manifest = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("native span rights manifest is invalid") from exc
+    if not isinstance(manifest, dict):
+        raise ValueError("native span rights manifest is invalid")
+    operations = manifest.get("operations")
+    sources = manifest.get("sources")
+    if (manifest.get("manifest_version") != "eidos-native-span-rights-v1"
+            or manifest.get("source_owner") != "EIDOS"
+            or manifest.get("dataset_kind") != "authored_synthetic_nonpersonal"
+            or manifest.get("scope") != "local_tests_only"
+            or not isinstance(operations, list) or operation not in operations
+            or any(not isinstance(value, str) for value in operations)
+            or not _SPAN_RIGHTS_OPERATIONS.issubset(set(operations))
+            or not isinstance(sources, list)):
+        raise ValueError("native span rights manifest does not grant the required local operation")
+    source_hashes = []
+    for source in sources:
+        if not isinstance(source, dict):
+            raise ValueError("native span rights manifest source binding is invalid")
+        digest = source.get("sha256")
+        path = source.get("path")
+        if (not isinstance(path, str) or not path.startswith("tests/ingestion/fixtures/native_chatgpt/")
+                or not isinstance(digest, str) or len(digest) != 64
+                or any(character not in "0123456789abcdef" for character in digest)):
+            raise ValueError("native span rights manifest source binding is invalid")
+        source_hashes.append(digest)
+    if not source_hashes or len(source_hashes) != len(set(source_hashes)):
+        raise ValueError("native span rights manifest source bindings must be unique")
+    return SPAN_RIGHTS_MANIFEST_SHA256, tuple(sorted(source_hashes))
+
+
+def _validated_span_vector(vector: Sequence[float]) -> tuple[tuple[float, ...], str]:
+    if not isinstance(vector, Sequence) or isinstance(vector, (str, bytes)) or not 1 <= len(vector) <= 2000:
+        raise ValueError("span vector must have between 1 and 2000 dimensions")
+    values: list[float] = []
+    for value in vector:
+        if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value):
+            raise ValueError("span vector values must be finite numbers")
+        values.append(float(value))
+    if not any(value != 0 for value in values):
+        raise ValueError("span vector must be nonzero for cosine indexing")
+    normalized = tuple(values)
+    return normalized, "[" + ",".join(format(value, ".17g") for value in normalized) + "]"
+
+
+def _valid_index_evidence(row: Mapping[str, Any]) -> bool:
+    start, end = row["start_offset"], row["end_offset"]
+    exact_text, content = row["exact_text"], row["text_content"]
+    return (
+        row["source_role"] == "user" and row["message_role"] == "user" and row["part_type"] == "text"
+        and isinstance(start, int) and not isinstance(start, bool)
+        and isinstance(end, int) and not isinstance(end, bool)
+        and isinstance(exact_text, str) and isinstance(content, str)
+        and 0 <= start < end <= len(content) and content[start:end] == exact_text
+        and sha256(exact_text.encode("utf-8")).hexdigest() == row["text_sha256"]
+    )
 
 
 def _canonical_json(value: Any) -> str:

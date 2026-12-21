@@ -12,4 +12,5 @@ SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'app_user', :'app_password') 
 SELECT format('ALTER DATABASE %I OWNER TO %I', :'db_name', :'app_user') \gexec
 SELECT format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO %I', :'db_name', :'app_user') \gexec
 GRANT USAGE, CREATE ON SCHEMA public TO :"app_user";
+CREATE EXTENSION IF NOT EXISTS vector;
 SQL

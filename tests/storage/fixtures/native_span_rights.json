@@ -1,0 +1,25 @@
+{
+  "manifest_version": "eidos-native-span-rights-v1",
+  "source_owner": "EIDOS",
+  "dataset_kind": "authored_synthetic_nonpersonal",
+  "scope": "local_tests_only",
+  "operations": [
+    "local_read",
+    "transform",
+    "embed",
+    "index",
+    "query",
+    "rebuild",
+    "delete"
+  ],
+  "sources": [
+    {
+      "path": "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json",
+      "sha256": "840300de17ddf29ebd42ffa428a5e92c254899a78765dd090a3b26127fe06159"
+    },
+    {
+      "path": "tests/ingestion/fixtures/native_chatgpt/export-b/conversations.json",
+      "sha256": "6a6cf84185b50a94d97dfc09108b96d78601dddbb3292ef9d08ab5bf5790b904"
+    }
+  ]
+}

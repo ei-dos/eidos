@@ -161,7 +161,8 @@ def main() -> int:
             row = connection.execute(
                 "SELECT current_database(), current_user, current_setting('server_version'), "
                 "(SELECT rolsuper FROM pg_roles WHERE rolname = current_user), "
-                "(SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database())"
+                "(SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()), "
+                "(SELECT extversion FROM pg_extension WHERE extname='vector')"
             ).fetchone()
         if (
             row is None
@@ -169,6 +170,7 @@ def main() -> int:
             or row[1] != values["EIDOS_DB_USER"]
             or row[3]
             or row[4] != values["EIDOS_DB_USER"]
+            or row[5] is None
         ):
             print("The isolated database role or ownership check failed.", file=sys.stderr)
             return 1
@@ -182,6 +184,18 @@ def main() -> int:
     if args.action == "migrate":
         print("Running Alembic with the validated EIDOS M1 database URL.", flush=True)
         return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode
+
+    if args.action == "up":
+        initialized = subprocess.run(command, cwd=ROOT, env=env, check=False)
+        if initialized.returncode:
+            return initialized.returncode
+        extension = [
+            *compose, "exec", "--no-TTY", "db", "psql",
+            "--username", values["EIDOS_DB_ADMIN_USER"],
+            "--dbname", values["EIDOS_DB_NAME"],
+            "--set", "ON_ERROR_STOP=1", "--command", "CREATE EXTENSION IF NOT EXISTS vector",
+        ]
+        return subprocess.run(extension, cwd=ROOT, env=env, check=False).returncode
 
     print(f"Running guarded action: {args.action}", flush=True)
     return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode

@@ -2,7 +2,7 @@ name: eidos_m1
 
 services:
   db:
-    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    image: pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     environment:
       POSTGRES_DB: ${EIDOS_DB_NAME:?copy .env.example to .env first}
       POSTGRES_USER: ${EIDOS_DB_ADMIN_USER:?copy .env.example to .env first}
