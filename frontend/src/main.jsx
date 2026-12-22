@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import AnalyticsExplorer from "./analytics.jsx";
 import EvidenceExplorer from "./evidence-explorer.jsx";
+import { openCurrentCellEvidence } from "./current-evidence.js";
 import "./app.js";
 
 const axes = [
@@ -79,7 +80,7 @@ function MoonParticles() {
     target.addEventListener("sphere:update", update);
     return () => target.removeEventListener("sphere:update", update);
   }, []);
-  return <><g aria-hidden="true">{moonDust.map((point, index) => <circle className="moon-dust" key={index} cx={point.x} cy={point.y} r={point.r} opacity={point.opacity} />)}</g>{markers.map((point) => <circle key={point.slotId} className={point.brightness == null ? "sphere-slot sphere-slot-inactive" : "sphere-slot"} cx={point.cx} cy={point.cy} r={point.radius} fillOpacity={point.opacity} data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}><title>{point.brightness == null ? `${point.slotId}; no active observations` : `${point.slotId}; brightness ${point.brightness.toFixed(4)}`}</title></circle>)}</>;
+  return <><g aria-hidden="true">{moonDust.map((point, index) => <circle className="moon-dust" key={index} cx={point.x} cy={point.y} r={point.r} opacity={point.opacity} />)}</g>{markers.map((point) => <g key={point.slotId} className="sphere-slot-target" role="button" tabIndex={0} aria-label={`Request direct evidence for ${point.label}`} onClick={() => openCurrentCellEvidence(point.slotId)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } }}><circle className={point.brightness == null ? "sphere-slot sphere-slot-inactive" : "sphere-slot"} cx={point.cx} cy={point.cy} r={point.radius} fillOpacity={point.opacity} data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}><title>{point.brightness == null ? `${point.label}; no active observations` : `${point.label}; brightness ${point.brightness.toFixed(4)}`}</title></circle></g>)}</>;
 }
 
 function BatchStatusPanel() {

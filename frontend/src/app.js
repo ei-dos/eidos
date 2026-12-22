@@ -1,3 +1,5 @@
+import { clearVisibleMoonphase, openCurrentCellEvidence } from "./current-evidence.js";
+
 const form = document.querySelector("#snapshot-form");
 const tokenInput = document.querySelector("#api-token");
 const requestInput = document.querySelector("#request-id");
@@ -56,7 +58,7 @@ axisNav.addEventListener("axis-select", (event) => {
   clearEvidenceSearch(); clearLineage();
   setStatus(`${label} selected. Request evidence for a cell to reveal it.`);
   if (!currentSnapshot) { axisDetailRoot.dispatchEvent(new CustomEvent("axis:detail", { detail: { id, projected: false, cells: [] } })); renderSphere([], `${label}: Unknown until projected.`); cellsRoot.replaceChildren(element("p", "empty-state", `${label}: Unknown until projected.`)); return; }
-  renderAxisCells(currentSnapshot, requestInput.value, orderInput.value, tokenInput.value, generation);
+  renderAxisCells(currentSnapshot);
 });
 
 let currentController;
@@ -203,6 +205,7 @@ function clearEvidenceSearch() {
 }
 
 function clearResults({ forgetGeometry = false } = {}) {
+  clearVisibleMoonphase();
   currentSnapshot = undefined;
   summaryRoot.replaceChildren();
   summaryRoot.hidden = true;
@@ -226,7 +229,7 @@ function makeMetric(label, value, wide = false) {
   return metric;
 }
 
-function renderSummary(snapshot) {
+function renderSummary(snapshot, { includeStoredSnapshotId = true } = {}) {
   const provenance = element("details", "snapshot-provenance");
   provenance.append(element("summary", "", "Snapshot status and provenance"));
   const fields = element("div", "snapshot-provenance-fields");
@@ -235,10 +238,10 @@ function renderSummary(snapshot) {
     makeMetric("Mapped active cells", safeCount(snapshot.active_cell_count)),
     makeMetric("Unknown-time observations", `${safeCount(snapshot.unknown_time_observation_count)} · outside the dated interval`),
     makeMetric("Unassigned observations", safeCount(snapshot.unassigned_count)),
-    makeMetric("Stored snapshot ID", snapshot.stored_snapshot_id, true),
     makeMetric("Timezone", snapshot.timezone_name || "Unavailable"),
     makeMetric("Date window · half-open UTC", `${snapshot.start_utc || "Unavailable"} → ${snapshot.end_utc || "Unavailable"}`, true),
   );
+  if (includeStoredSnapshotId && snapshot.stored_snapshot_id) fields.append(makeMetric("Stored snapshot ID", snapshot.stored_snapshot_id, true));
   provenance.append(fields);
   summaryRoot.replaceChildren(provenance);
   summaryRoot.hidden = false;
@@ -271,6 +274,11 @@ function spherePosition(coordinates) {
   return { cx: 140 + horizontal * 120, cy: 140 - vertical * 120 };
 }
 
+function displaySlotLabel(slotId) {
+  const axis = axes.find(([id]) => slotId.startsWith(`pdm:slot:fixture:${id}:`));
+  return axis ? `${axis[1]} cell` : "Moonphase cell";
+}
+
 function renderSphere(activeCells, message) {
   const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
   const markers = [];
@@ -278,7 +286,7 @@ function renderSphere(activeCells, message) {
     if (selectedAxis && !slotId.startsWith(`pdm:slot:fixture:${selectedAxis}:`)) continue;
     const active = activeById.get(slotId);
     const { cx, cy } = spherePosition(coordinates);
-    markers.push({ slotId, cx, cy, radius: active ? 2.5 + 4 * active.brightness : 2.5,
+    markers.push({ slotId, label: displaySlotLabel(slotId), cx, cy, radius: active ? 2.5 + 4 * active.brightness : 2.5,
       brightness: active?.brightness ?? null, coordinates,
       opacity: active ? 0.28 + 0.72 * active.brightness : 0.5 });
   }
@@ -294,63 +302,13 @@ function renderSphere(activeCells, message) {
   }
 }
 
-function evidenceButton(cell, snapshot, request, order, token, requestGeneration) {
+function evidenceButton(cell) {
   const button = element("button", "button button-secondary", "Request evidence");
   button.type = "button";
-  button.setAttribute("aria-label", `Request source evidence for ${cell.slot_id}`);
+  const label = displaySlotLabel(cell.slot_id);
+  button.setAttribute("aria-label", `Request direct evidence for ${label}`);
   button.dataset.slotId = cell.slot_id;
-  button.addEventListener("click", async () => {
-    if (requestGeneration !== generation) return;
-    clearEvidenceSearch();
-    clearLineage();
-    currentController?.abort();
-    const controller = new AbortController();
-    currentController = controller;
-    currentOperation = "cell-evidence";
-    selectedEvidenceRoot.dispatchEvent(new Event("evidence:clear"));
-    setStatus(`Requesting evidence for ${cell.slot_id}…`);
-    button.disabled = true;
-    try {
-      const query = new URLSearchParams({ request_id: request, item_order: order });
-      const url = `/v1/snapshots/${encodeURIComponent(snapshot.stored_snapshot_id)}/cells/${encodeURIComponent(cell.slot_id)}/evidence?${query}`;
-      const response = await fetch(url, {
-        method: "GET",
-        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-        cache: "no-store",
-        credentials: "same-origin",
-        signal: controller.signal,
-      });
-      if (!response.ok) throw Object.assign(new Error("evidence"), { status: response.status });
-      const result = await response.json();
-      if (requestGeneration !== generation) return;
-      renderEvidence(result, cell.slot_id, { cell, snapshot, request, order, token, requestGeneration });
-      setStatus(result.status === "unobserved" ? "No source evidence is available for this cell." : "Evidence disclosed for the selected cell.", "success");
-    } catch (error) {
-      if (error.name === "AbortError" || requestGeneration !== generation) return;
-      if (error.status === 401 || error.status === 403) {
-        tokenInput.value = "";
-        storedSnapshotIdInput.value = "";
-        stopRequestStatus({ resetGeneration: true, message: "Access was not authorized. Enter a valid token and refresh." });
-        clearResults({ forgetGeometry: true });
-        setStatus("Access was not authorized. Check the bearer token and try again.", "error");
-      } else if (error.status === 404) {
-        storedSnapshotIdInput.value = "";
-        stopRequestStatus({ resetGeneration: true, message: "The request or current snapshot is unavailable." });
-        clearResults({ forgetGeometry: true });
-        setStatus("This projection or cell is no longer available. Select the date range again.", "error");
-      } else {
-        selectedEvidenceRoot.dispatchEvent(new Event("evidence:clear"));
-        clearLineage();
-        setStatus(friendlyError(error.status), "error");
-      }
-    } finally {
-      if (requestGeneration === generation) button.disabled = false;
-      if (currentController === controller) {
-        currentController = undefined;
-        currentOperation = undefined;
-      }
-    }
-  });
+  button.addEventListener("click", () => openCurrentCellEvidence(cell.slot_id));
   return button;
 }
 
@@ -528,7 +486,7 @@ function lineageButton(span, slotId, context, existingButton) {
   return button;
 }
 
-function renderCells(cells, snapshot, request, order, token, requestGeneration) {
+function renderCells(cells, snapshot) {
   cellsRoot.replaceChildren();
   const activeCells = Array.isArray(cells) ? cells : [];
   if (activeCells.length === 0) {
@@ -539,7 +497,8 @@ function renderCells(cells, snapshot, request, order, token, requestGeneration) 
     const card = element("article", "cell-card");
     const heading = element("div", "cell-top");
     const label = element("div");
-    label.append(element("h3", "", "Active cell"), element("p", "slot-id", cell.slot_id));
+    const displayLabel = displaySlotLabel(cell.slot_id);
+    label.append(element("h3", "", displayLabel), element("p", "slot-id", "Observed in selected period"));
     heading.append(label, element("span", "pill", `${safeCount(cell.observation_count)} observations`));
 
     const values = element("div", "cell-values");
@@ -553,7 +512,7 @@ function renderCells(cells, snapshot, request, order, token, requestGeneration) 
       values.append(item);
     }
     const controls = element("div", "actions");
-    controls.append(evidenceButton(cell, snapshot, request, order, token, requestGeneration));
+    controls.append(evidenceButton(cell));
     card.append(heading, values, controls);
     cellsRoot.append(card);
   }
@@ -564,14 +523,15 @@ function renderCells(cells, snapshot, request, order, token, requestGeneration) 
     const card = element("article", "cell-card cell-card-inactive");
     card.append(
       element("h3", "", "Known slot · no active observations"),
-      element("p", "slot-id", slotId),
+      element("p", "slot-id", displaySlotLabel(slotId)),
       element("p", "inactive-note", `No observations in this date range. Fixed coordinates: ${coordinates.map((value) => formatNumber(value, 6)).join(", ")}.`),
+      evidenceButton({ slot_id: slotId }),
     );
     cellsRoot.append(card);
   }
 }
 
-function renderAxisCells(snapshot, requestId, itemOrder, token, requestGeneration) {
+function renderAxisCells(snapshot) {
   const axisCells = selectedAxis
     ? snapshot.cell_states.filter((cell) => cell.slot_id.startsWith(`pdm:slot:fixture:${selectedAxis}:`))
     : snapshot.cell_states;
@@ -583,8 +543,47 @@ function renderAxisCells(snapshot, requestId, itemOrder, token, requestGeneratio
     activeCount: snapshot.active_cell_count, unknownTimeCount: snapshot.unknown_time_observation_count,
     unassignedCount: snapshot.unassigned_count } }));
   renderSphere(axisCells, message);
-  renderCells(axisCells, snapshot, requestId, itemOrder, token, requestGeneration);
+  renderCells(axisCells, snapshot);
 }
+
+document.addEventListener("eidos:visible-moonphase", (event) => {
+  const snapshot = event.detail;
+  if (!snapshot || !Array.isArray(snapshot.cell_states)) return;
+  generation += 1;
+  currentController?.abort();
+  currentController = undefined;
+  currentOperation = undefined;
+  clearEvidenceSearch();
+  clearLineage();
+  currentSnapshot = snapshot;
+  currentSourceKey = undefined;
+  rememberSlotCoordinates(snapshot);
+  statusPill.textContent = snapshot.status === "empty" ? "Current range is empty" : "Current Moonphase";
+  statusPill.className = snapshot.status === "empty" ? "pill pill-muted" : "pill";
+  renderSummary(snapshot, { includeStoredSnapshotId: false });
+  renderAxisCells(snapshot);
+  setStatus(snapshot.status === "empty" ? "The current Moonphase has no active observations in this period." : "Current server-authorized Moonphase loaded.");
+});
+
+document.addEventListener("eidos:clear-visible-moonphase", () => {
+  generation += 1;
+  currentController?.abort();
+  currentController = undefined;
+  currentOperation = undefined;
+  currentSnapshot = undefined;
+  currentSourceKey = undefined;
+  clearEvidenceSearch();
+  clearLineage();
+  clearGeometry();
+  summaryRoot.replaceChildren();
+  summaryRoot.hidden = true;
+  cellsRoot.replaceChildren();
+  axisDetailRoot.dispatchEvent(new CustomEvent("axis:detail", { detail: { id: selectedAxis, projected: false, cells: [] } }));
+  renderSphere([], "Choose a visible conversation and time to load the current Moonphase.");
+  statusPill.textContent = "Not projected";
+  statusPill.className = "pill pill-muted";
+  setStatus("Choose a visible conversation and time to load the current Moonphase.");
+});
 
 function renderEvidence(result, slotId, context) {
   selectedEvidenceRoot.dispatchEvent(new CustomEvent("evidence:requested", { detail: { result, slotId, context } }));
@@ -679,6 +678,7 @@ function utcQueryBound(value) {
 }
 
 function renderVerifiedSnapshot(snapshot, requestId, itemOrder, token, requestGeneration, { syncDates = false } = {}) {
+  clearVisibleMoonphase();
   currentSnapshot = snapshot;
   currentSourceKey = `${requestId}\u0000${itemOrder}`;
   if (syncDates) {
@@ -691,7 +691,7 @@ function renderVerifiedSnapshot(snapshot, requestId, itemOrder, token, requestGe
   statusPill.textContent = snapshot.status === "empty" ? "Empty range" : "Snapshot ready";
   statusPill.className = "pill";
   renderSummary(snapshot);
-  renderAxisCells(snapshot, requestId, itemOrder, token, requestGeneration);
+  renderAxisCells(snapshot);
 }
 
 async function refreshRequestStatus(options = {}) {

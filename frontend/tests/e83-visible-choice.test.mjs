@@ -4,6 +4,9 @@ import test from "node:test";
 
 const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
 const app = await readFile(new URL("../src/evidence-explorer.jsx", import.meta.url), "utf8").catch(() => "");
+const legacy = await readFile(new URL("../src/app.js", import.meta.url), "utf8");
+const react = await readFile(new URL("../src/main.jsx", import.meta.url), "utf8");
+const shared = await readFile(new URL("../src/current-evidence.js", import.meta.url), "utf8");
 
 test("E83 exposes visible evidence choices without developer identifiers", () => {
   assert.ok(html.includes('id="evidence-explorer"'), "the explorer is reachable in the rendered UI");
@@ -16,8 +19,16 @@ test("E83 exposes visible evidence choices without developer identifiers", () =>
   assert.match(app, /Loading available conversations/);
   assert.match(app, /No eligible conversations are available/);
   assert.match(app, /Unsupported question/);
-  assert.match(app, /Reveal reason and source details/);
-  assert.match(app, /Semantic search is unavailable in this M5 release/);
+  assert.match(app, /Reveal reason and exact source spans/);
+  assert.match(app, /Semantic · unavailable/);
+  assert.match(app, /\/v1\/moonphase\/current\?/);
+  assert.match(app, /\/v1\/moonphase\/current\/cells/);
+  assert.match(app, /index === "" \? null : timeOptions\[Number\(index\)\]/);
+  assert.match(app, /requestGeneration\.current\s*(?:\+\+|\+=\s*1)/);
+  assert.match(app, /controller\.abort\(\)/);
+  assert.match(shared, /openCurrentCellEvidence\(slotId\)/);
+  assert.match(legacy, /openCurrentCellEvidence\(cell\.slot_id\)/);
+  assert.match(react, /openCurrentCellEvidence\(point\.slotId\)/);
   assert.doesNotMatch(app, /name=["'](?:request_id|item_order|source_id|source_revision|source_sha256|result_id)["']/);
   assert.doesNotMatch(app, /name=["'](?:api-token|dev-token|bearer-token)["']/);
 });
