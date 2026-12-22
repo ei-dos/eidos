@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
+import re
 import sys
+import unicodedata
 from uuid import uuid4
 
 import pytest
@@ -92,6 +95,133 @@ def _authorized_native_import(repo: PostgresRepository) -> tuple[str, str, dict,
     assert evidence["exact_text"] == "I enjoy listening to music."
     evidence["import_id"] = stored["import"]["import_id"]
     return tenant, request_id, evidence, selection.generation, stored["request_provenance"]["source_sha256"]
+
+
+def _local_lexical_hash_vector(value: str, version: str = "local-lexical-hash-v1") -> list[float]:
+    assert unicodedata.unidata_version == "16.0.0"
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    counts = [0.0] * 64
+    for token in re.findall(r"[^\W_]+", normalized, flags=re.UNICODE):
+        digest = hashlib.sha256(version.encode("utf-8") + b"\0" + token.encode("utf-8")).digest()
+        bucket = int.from_bytes(digest[:8], "big") % 64
+        counts[bucket] += 1.0 if digest[8] & 1 == 0 else -1.0
+    norm = math.sqrt(sum(count * count for count in counts))
+    assert norm > 0
+    return [count / norm for count in counts]
+
+
+def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_similarity(repo, engine) -> None:
+    from datetime import date
+
+    from eidos.pipeline import project_stored_request
+
+    tenant, request_id, evidence, _generation, source_sha256 = _authorized_native_import(repo)
+    stored = repo.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    source_id = stored["import"]["source_id"]
+    source_revision = stored["import"]["source_revision"]
+    project_stored_request(
+        repo, tenant_id=tenant, request_id=request_id, item_order=0,
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
+    )
+    version = "local-lexical-hash-v1"
+    query_text = "I enjoy hearing music"
+    rights_bytes = RIGHTS_PATH.read_bytes()
+    repo.index_evidence_span(
+        tenant, request_id, 0, evidence["evidence_id"], embedding_version=version,
+        vector=_local_lexical_hash_vector(evidence["exact_text"], version), rights_manifest_bytes=rights_bytes,
+    )
+
+    def projection_counts() -> tuple[int, int, int]:
+        with engine.begin() as connection:
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+            return tuple(connection.execute(text(
+                "SELECT (SELECT count(*) FROM eidos_pdm_observations WHERE tenant_id=:tenant),"
+                "(SELECT count(*) FROM eidos_pdm_memberships WHERE tenant_id=:tenant),"
+                "(SELECT count(*) FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant)"
+            ), {"tenant": tenant}).one())
+
+    before_search = projection_counts()
+
+    result = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+
+    assert result.decision == "direct"
+    assert len(result.matches) == 1
+    hit = result.matches[0]
+    assert hit.slot_id == "pdm:slot:fixture:preferences:music"
+    assert hit.evidence_id == evidence["evidence_id"]
+    assert (hit.tenant_id, hit.request_id, hit.item_order, hit.import_id) == (
+        tenant, request_id, 0, stored["import"]["import_id"],
+    )
+    assert (hit.source_message_id, hit.content_part_id, hit.start_offset, hit.end_offset,
+            hit.text_sha256, hit.exact_text) == (
+        evidence["source_message_id"], evidence["content_part_id"], evidence["start_offset"],
+        evidence["end_offset"], evidence["text_sha256"], evidence["exact_text"],
+    )
+    assert hit.direct_match is True
+    assert hit.similarity == pytest.approx(0.6708, abs=0.0001)
+    assert hit.brightness == 67
+    assert hit.embedding_version == version
+    assert projection_counts() == before_search
+
+    unrelated = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="weather forecast", embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert unrelated.decision == "abstain" and unrelated.matches == ()
+    foreign = repo.search_keyword_vector_fusion(
+        f"foreign-{tenant}", request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert foreign.decision == "abstain" and foreign.matches == ()
+
+    empty = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="___", embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert empty.decision == "abstain" and empty.matches == ()
+
+    prior_generation = repo.set_active_import_selection(tenant, []).generation
+    stale = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert stale.decision == "abstain" and stale.matches == ()
+    assert repo.set_active_import_selection(tenant, [(request_id, 0)]).generation > prior_generation
+    repo.index_evidence_span(
+        tenant, request_id, 0, evidence["evidence_id"], embedding_version=version,
+        vector=_local_lexical_hash_vector(evidence["exact_text"], version), rights_manifest_bytes=rights_bytes,
+    )
+    assert repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    ).matches
+
+    assert repo.withdraw_native_span_rights(
+        tenant, source_sha256, rights_manifest_bytes=rights_bytes,
+    ).withdrawn
+    withdrawn = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert withdrawn.decision == "abstain" and withdrawn.matches == ()
+    assert repo.delete_request(tenant, request_id)
+    deleted = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert deleted.decision == "abstain" and deleted.matches == ()
 
 
 def test_versioned_span_index_rebuild_reverse_lookup_and_stale_fences(repo, engine) -> None:

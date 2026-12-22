@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import math
+import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -171,9 +173,38 @@ class SpanIndexMatch:
     distance: float
 
 
+@dataclass(frozen=True)
+class FusedSpanMatch:
+    tenant_id: str
+    request_id: str
+    item_order: int
+    import_id: UUID
+    slot_id: str
+    evidence_id: str
+    source_message_id: str
+    content_part_id: str
+    start_offset: int
+    end_offset: int
+    text_sha256: str
+    exact_text: str
+    direct_match: bool
+    similarity: float
+    brightness: int
+    embedding_version: str
+
+
+@dataclass(frozen=True)
+class KeywordVectorFusionResult:
+    decision: Literal["direct", "abstain"]
+    matches: tuple[FusedSpanMatch, ...]
+
+
 SPAN_RIGHTS_MANIFEST_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca"
 SPAN_UNICODE_RIGHTS_MANIFEST_SHA256 = "cd3933e08cc040fa220aee7bc022f42d5d0f2110b8730749553639b3816efb72"
 SPAN_TO_INDEX_TRANSFORM_VERSION = "whole-validated-span-v1"
+LOCAL_LEXICAL_HASH_VERSION = "local-lexical-hash-v1"
+LOCAL_LEXICAL_HASH_DIMENSIONS = 64
+KEYWORD_VECTOR_MIN_SIMILARITY = 0.35
 _SPAN_RIGHTS_OPERATIONS = frozenset({"embed", "index", "query", "rebuild", "delete"})
 _SPAN_RIGHTS_ALLOWED_PATHS = frozenset({
     "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json",
@@ -531,6 +562,65 @@ class PostgresRepository:
                 selection_generation=row["selection_generation"],
                 distance=float(row["distance"]),
             ) for row in valid_rows]
+
+    def search_keyword_vector_fusion(
+        self, tenant_id: str, request_id: str, item_order: int, *,
+        source_id: str, source_revision: str, source_sha256: str, query_text: str,
+        embedding_version: str, rights_manifest_bytes: bytes,
+    ) -> KeywordVectorFusionResult:
+        """Fuse the fixed keyword claim with matching, currently valid vector spans."""
+        if embedding_version != LOCAL_LEXICAL_HASH_VERSION:
+            raise ValueError("keyword/vector fusion requires local-lexical-hash-v1")
+        query_vector = _local_lexical_hash_vector(query_text, embedding_version)
+        if query_vector is None:
+            return KeywordVectorFusionResult("abstain", ())
+
+        keyword = self.search_music_preference_evidence(
+            tenant_id, request_id, item_order, source_id=source_id,
+            source_revision=source_revision, source_sha256=source_sha256,
+            embedding_version=embedding_version,
+        )
+        if keyword is None or keyword.decision != "supported":
+            return KeywordVectorFusionResult("abstain", ())
+        keyword_by_id = {
+            row["evidence_id"]: row for row in (*keyword.evidence, *keyword.unknown_time_evidence)
+        }
+        vector_hits = self.search_indexed_spans(
+            tenant_id, query_vector, embedding_version=embedding_version,
+            rights_manifest_bytes=rights_manifest_bytes, limit=100,
+        )
+        deduplicated: dict[tuple[str, int, UUID, str, str], FusedSpanMatch] = {}
+        for vector_hit in vector_hits:
+            keyword_span = keyword_by_id.get(vector_hit.evidence_id)
+            if (keyword_span is None or vector_hit.tenant_id != tenant_id
+                    or vector_hit.request_id != request_id or vector_hit.item_order != item_order
+                    or str(vector_hit.import_id) != keyword_span.get("import_id")
+                    or vector_hit.source_message_id != keyword_span.get("source_message_id")
+                    or vector_hit.content_part_id != keyword_span.get("content_part_id")
+                    or vector_hit.start_offset != keyword_span.get("start_offset")
+                    or vector_hit.end_offset != keyword_span.get("end_offset")
+                    or vector_hit.text_sha256 != keyword_span.get("text_sha256")
+                    or vector_hit.source_sha256 != source_sha256):
+                continue
+            similarity = 1.0 - vector_hit.distance
+            if (not math.isfinite(similarity) or similarity < -1.0 or similarity > 1.0
+                    or similarity < KEYWORD_VECTOR_MIN_SIMILARITY):
+                continue
+            brightness = min(100, max(0, round(100.0 * similarity)))
+            if brightness <= 0:
+                continue
+            key = (request_id, item_order, vector_hit.import_id, MUSIC_PREFERENCE_SLOT, vector_hit.evidence_id)
+            deduplicated.setdefault(key, FusedSpanMatch(
+                tenant_id=tenant_id, request_id=request_id, item_order=item_order,
+                import_id=vector_hit.import_id, slot_id=MUSIC_PREFERENCE_SLOT,
+                evidence_id=vector_hit.evidence_id, source_message_id=vector_hit.source_message_id,
+                content_part_id=vector_hit.content_part_id, start_offset=vector_hit.start_offset,
+                end_offset=vector_hit.end_offset, text_sha256=vector_hit.text_sha256,
+                exact_text=keyword_span["exact_text"], direct_match=True,
+                similarity=similarity, brightness=brightness, embedding_version=vector_hit.embedding_version,
+            ))
+        matches = tuple(deduplicated.values())
+        return KeywordVectorFusionResult("direct" if matches else "abstain", matches)
 
     def withdraw_native_span_rights(
         self, tenant_id: str, source_sha256: str, *, rights_manifest_bytes: bytes,
@@ -3804,6 +3894,28 @@ def _validated_span_vector(vector: Sequence[float]) -> tuple[tuple[float, ...], 
         raise ValueError("span vector must be nonzero for cosine indexing")
     normalized = tuple(values)
     return normalized, "[" + ",".join(format(value, ".17g") for value in normalized) + "]"
+
+
+def _local_lexical_hash_vector(value: str, version: str) -> tuple[float, ...] | None:
+    if not isinstance(value, str):
+        raise ValueError("local lexical hash input must be text")
+    if version != LOCAL_LEXICAL_HASH_VERSION:
+        raise ValueError("unsupported local lexical hash version")
+    if unicodedata.unidata_version != "16.0.0":
+        raise RuntimeError("local lexical hash requires Unicode database 16.0.0")
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    tokens = re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+    if not tokens:
+        return None
+    counts = [0.0] * LOCAL_LEXICAL_HASH_DIMENSIONS
+    for token in tokens:
+        digest = sha256(version.encode("utf-8") + b"\0" + token.encode("utf-8")).digest()
+        bucket = int.from_bytes(digest[:8], "big") % LOCAL_LEXICAL_HASH_DIMENSIONS
+        counts[bucket] += 1.0 if digest[8] & 1 == 0 else -1.0
+    norm = math.sqrt(sum(count * count for count in counts))
+    if not math.isfinite(norm) or norm <= 0:
+        return None
+    return tuple(count / norm for count in counts)
 
 
 def _valid_index_evidence(row: Mapping[str, Any]) -> bool:
