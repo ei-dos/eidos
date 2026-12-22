@@ -27,6 +27,8 @@ from eidos.storage import PostgresRepository
 
 
 ROOT = Path(__file__).resolve().parents[2]
+NATIVE_MUSIC_PATH = ROOT / "tests/storage/fixtures/native_m1_music.json"
+NATIVE_RIGHTS_PATH = ROOT / "tests/storage/fixtures/native_span_rights_v2.json"
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
 
@@ -132,6 +134,8 @@ def repo(engine):
                 "eidos_moonphase_snapshots",
                 "eidos_active_import_selection_refs",
                 "eidos_active_import_selections",
+                "eidos_native_span_index",
+                "eidos_native_span_rights",
                 "eidos_import_request_items",
                 "eidos_import_requests",
                 "eidos_pdm_memberships",
@@ -519,3 +523,46 @@ def test_api_returns_empty_snapshot_and_preserves_timezone_dst_bounds(
         assert body["end_utc"] == expected_end
     assert body["status"] == "empty"
     assert body["cell_states"] == []
+
+
+def test_native_rights_withdrawal_revokes_legacy_snapshot_routes(repo, api_server) -> None:
+    request_id = f"native-rights-withdrawal-{uuid4()}"
+    relative_path = "tests/storage/fixtures/native_m1_music.json"
+    source_file = NATIVE_MUSIC_PATH.read_bytes()
+    rights_bytes = NATIVE_RIGHTS_PATH.read_bytes()
+    result = run_native_pipeline(
+        [(relative_path, source_file)], export_namespace="eidos-m1-span-rights-v1",
+        tenant_id=_TENANT_A, request_id=request_id, repository=repo,
+    )
+    assert result.request.status == "completed"
+    outcome = result.outcomes[0]
+    selection = repo.set_active_import_selection(_TENANT_A, [(request_id, 0)])
+    assert selection.generation > 0
+    evidence = repo.get_request_evidence(_TENANT_A, request_id, 0)[0]
+    repo.index_evidence_span(
+        _TENANT_A, request_id, 0, evidence["evidence_id"], embedding_version="e86-rights-test-v1",
+        vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
+    )
+    projection = project_stored_request(
+        repo, tenant_id=_TENANT_A, request_id=request_id, item_order=0,
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
+    )
+    snapshot_id = projection.stored_snapshot_id
+    slot_id = "pdm:slot:fixture:preferences:music"
+    summary_path = _summary_path(snapshot_id, request_id)
+    evidence_path = _evidence_path(snapshot_id, slot_id, request_id)
+    lineage_path = (
+        f"/v1/snapshots/{snapshot_id}/cells/{slot_id}/lineage?"
+        + urlencode({"request_id": request_id, "item_order": 0, "evidence_id": evidence["evidence_id"]})
+    )
+    assert _request(api_server, summary_path, api_server.token_a)[0] == 200
+    assert _request(api_server, evidence_path, api_server.token_a)[0] == 200
+    assert _request(api_server, lineage_path, api_server.token_a)[0] == 200
+    assert _request(api_server, summary_path, api_server.token_b)[0] == 404
+
+    repo.withdraw_native_span_rights(
+        _TENANT_A, outcome.source_sha256, rights_manifest_bytes=rights_bytes,
+    )
+    assert _request(api_server, summary_path, api_server.token_a)[0] == 404
+    assert _request(api_server, evidence_path, api_server.token_a)[0] == 404
+    assert _request(api_server, lineage_path, api_server.token_a)[0] == 404

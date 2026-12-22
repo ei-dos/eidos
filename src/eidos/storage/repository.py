@@ -320,6 +320,32 @@ def _lock_snapshot_request_aliases(connection: Any, tenant_id: str, stored_snaps
     return refs, selected_import_id
 
 
+def _snapshot_native_rights_are_current(connection: Any, tenant_id: str,
+                                        stored_snapshot_id: str) -> bool:
+    """Fence legacy snapshot reads after any tenant/source native-rights withdrawal."""
+    rows = connection.execute(text(
+        "SELECT DISTINCT i.source_kind,i.source_id,i.source_sha256,ri.source_sha256 AS item_source_sha256 "
+        "FROM eidos_moonphase_selection_refs ref "
+        "JOIN eidos_import_request_items ri ON ri.tenant_id=ref.tenant_id "
+        "AND ri.request_id=ref.request_id AND ri.item_order=ref.item_order AND ri.import_id=ref.import_id "
+        "JOIN eidos_imports i ON i.tenant_id=ref.tenant_id AND i.import_id=ref.import_id "
+        "WHERE ref.tenant_id=:tenant AND ref.stored_snapshot_id=:snapshot"
+    ), {"tenant": tenant_id, "snapshot": stored_snapshot_id}).mappings().all()
+    native_sources = set()
+    for row in rows:
+        if row["source_id"].startswith("chatgpt-native:"):
+            if row["source_kind"] != "person_provided" or row["source_sha256"] != row["item_source_sha256"]:
+                return False
+            native_sources.add(row["source_sha256"])
+    if not native_sources:
+        return True
+    rights = connection.execute(text(
+        "SELECT source_sha256,state FROM eidos_native_span_rights "
+        "WHERE tenant_id=:tenant AND source_sha256=ANY(:sources) FOR SHARE"
+    ), {"tenant": tenant_id, "sources": sorted(native_sources)}).mappings().all()
+    return not any(row["state"] == "withdrawn" for row in rights)
+
+
 def _snapshot_slots(snapshot: Any) -> Mapping[str, tuple[float, float, float]] | None:
     """Return fixed geometry slots only for a recognized map/crosswalk pair."""
     pair = (snapshot["map_version"], snapshot["crosswalk_version"])
@@ -431,6 +457,12 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "import_id": item["import_id"], "evidence": evidence_id}).mappings().one_or_none()
             if evidence is None or not _valid_index_evidence(evidence):
                 raise ValueError("span index requires validated direct-user text evidence")
+            prior_rights = connection.execute(text(
+                "SELECT state FROM eidos_native_span_rights "
+                "WHERE tenant_id=:tenant AND source_sha256=:source_sha FOR UPDATE"
+            ), {"tenant": tenant_id, "source_sha": item["source_sha256"]}).scalars().all()
+            if any(state == "withdrawn" for state in prior_rights):
+                raise ValueError("native span rights have been withdrawn for this tenant and source")
             connection.execute(text(
                 "INSERT INTO eidos_native_span_rights "
                 "(tenant_id,source_sha256,rights_manifest_sha256,state) "
@@ -508,6 +540,9 @@ class PostgresRepository:
             if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
                 raise ValueError("item_order must be a non-negative integer")
         rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "query")
+        compatible_rights_shas = [rights_sha]
+        if rights_sha == SPAN_UNICODE_RIGHTS_MANIFEST_SHA256:
+            compatible_rights_shas.append(SPAN_RIGHTS_MANIFEST_SHA256)
         _vector_value, vector_literal = _validated_span_vector(query_vector)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
@@ -525,7 +560,7 @@ class PostgresRepository:
             request_filter = ""
             query_params = {
                 "tenant": tenant_id, "version": embedding_version,
-                "transform_version": span_transform_version, "rights": rights_sha,
+                "transform_version": span_transform_version, "rights": compatible_rights_shas,
                 "generation": selection["generation"], "sources": list(allowed_source_hashes),
                 "vector": vector_literal, "limit": limit,
             }
@@ -554,7 +589,7 @@ class PostgresRepository:
                 "AND p.source_message_id=e.source_message_id AND p.content_part_id=e.content_part_id "
                 "AND p.part_type='text' "
                 "WHERE x.tenant_id=:tenant AND x.embedding_version=:version "
-                "AND x.span_transform_version=:transform_version AND x.rights_manifest_sha256=:rights "
+                "AND x.span_transform_version=:transform_version AND x.rights_manifest_sha256=ANY(:rights) "
                 "AND x.selection_generation=:generation AND x.source_sha256=ANY(:sources) "
                 + request_filter +
                 "AND e.source_role='user' AND q.status IN ('completed','completed_with_errors') AND i.status='accepted' "
@@ -704,6 +739,18 @@ class PostgresRepository:
             raise ValueError("source is not bound by the frozen native span rights manifest")
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
+            identities = connection.execute(text(
+                "SELECT source_id,source_revision FROM eidos_imports "
+                "WHERE tenant_id=:tenant AND source_sha256=:source_sha"
+            ), {"tenant": tenant_id, "source_sha": source_sha256}).mappings().all()
+            _lock_identities(connection, [
+                (tenant_id, row["source_id"], row["source_revision"]) for row in identities
+            ])
+            connection.execute(text(
+                "UPDATE eidos_native_span_rights SET state='withdrawn',"
+                "withdrawn_at=COALESCE(withdrawn_at,clock_timestamp()) "
+                "WHERE tenant_id=:tenant AND source_sha256=:source_sha"
+            ), {"tenant": tenant_id, "source_sha": source_sha256})
             connection.execute(text(
                 "INSERT INTO eidos_native_span_rights "
                 "(tenant_id,source_sha256,rights_manifest_sha256,state,withdrawn_at) "
@@ -2768,7 +2815,8 @@ class PostgresRepository:
             row = connection.execute(text(
                 "SELECT * FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant AND stored_snapshot_id=:id FOR SHARE"
             ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().one_or_none()
-            if row is None or not _snapshot_selection_is_current(connection, tenant_id, row, refs):
+            if (row is None or not _snapshot_selection_is_current(connection, tenant_id, row, refs)
+                    or not _snapshot_native_rights_are_current(connection, tenant_id, stored_snapshot_id)):
                 return None
             cell_rows = connection.execute(text(
                 "SELECT * FROM eidos_moonphase_cells WHERE tenant_id=:tenant AND stored_snapshot_id=:id ORDER BY slot_id"
@@ -2914,6 +2962,7 @@ class PostgresRepository:
                 or geometry_slots is None
                 or slot_id not in geometry_slots
                 or not _snapshot_selection_is_current(connection, tenant_id, snapshot, refs)
+                or not _snapshot_native_rights_are_current(connection, tenant_id, stored_snapshot_id)
             ):
                 return None
             cell = connection.execute(text(
@@ -3059,6 +3108,7 @@ class PostgresRepository:
                 snapshot is None
                 or snapshot["active_selection_generation"] is None
                 or not _snapshot_selection_is_current(connection, tenant_id, snapshot, refs)
+                or not _snapshot_native_rights_are_current(connection, tenant_id, stored_snapshot_id)
             ):
                 return None
             geometry_slots = _snapshot_slots(snapshot)
@@ -3957,7 +4007,7 @@ def _validate_native_span_rights(raw: bytes, operation: str) -> tuple[str, tuple
         source_hashes.append(digest)
     if not source_hashes or len(source_hashes) != len(set(source_hashes)):
         raise ValueError("native span rights manifest source bindings must be unique")
-    return SPAN_RIGHTS_MANIFEST_SHA256, tuple(sorted(source_hashes))
+    return manifest_sha256, tuple(sorted(source_hashes))
 
 
 def _validated_span_vector(vector: Sequence[float]) -> tuple[tuple[float, ...], str]:

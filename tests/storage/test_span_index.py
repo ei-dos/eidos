@@ -554,7 +554,7 @@ def test_rights_withdrawal_tombstone_blocks_old_manifest_and_never_regrants(repo
         assert state == "withdrawn"
 
 
-def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo) -> None:
+def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, engine) -> None:
     from datetime import date
 
     from eidos.pipeline import project_stored_request
@@ -600,6 +600,13 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo) ->
         tenant, request_id, 0, korean["evidence_id"], embedding_version="e82-unicode-v1",
         vector=[0.0, 1.0, 0.0], rights_manifest_bytes=rights_bytes,
     )
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        stored_rights_sha = connection.execute(text(
+            "SELECT rights_manifest_sha256 FROM eidos_native_span_rights "
+            "WHERE tenant_id=:tenant AND source_sha256=:source"
+        ), {"tenant": tenant, "source": source_sha256}).scalar_one()
+    assert stored_rights_sha == UNICODE_RIGHTS_SHA256
 
     keyword = repo.search_music_preference_evidence(
         tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
@@ -659,12 +666,41 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo) ->
         tenant, request_id, 0, english["evidence_id"], embedding_version="e82-unicode-v3",
         vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
     )
-    assert repo.withdraw_native_span_rights(
+    # Recreate the old Unicode-key bug in this disposable synthetic tenant so
+    # withdrawal proves it reconciles both the legacy and exact manifest keys.
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        connection.execute(text(
+            "UPDATE eidos_native_span_index SET rights_manifest_sha256=:legacy "
+            "WHERE tenant_id=:tenant AND source_sha256=:source"
+        ), {"tenant": tenant, "source": source_sha256, "legacy": RIGHTS_SHA256})
+        connection.execute(text(
+            "UPDATE eidos_native_span_rights SET rights_manifest_sha256=:legacy "
+            "WHERE tenant_id=:tenant AND source_sha256=:source"
+        ), {"tenant": tenant, "source": source_sha256, "legacy": RIGHTS_SHA256})
+    legacy_hit = repo.search_indexed_spans(
+        tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v3", rights_manifest_bytes=rights_bytes,
+    )
+    assert any(row.evidence_id == english["evidence_id"] for row in legacy_hit)
+    withdrawn = repo.withdraw_native_span_rights(
         tenant, source_sha256, rights_manifest_bytes=rights_bytes,
-    ).withdrawn
+    )
+    assert withdrawn.withdrawn and withdrawn.rights_manifest_sha256 == UNICODE_RIGHTS_SHA256
     assert repo.search_indexed_spans(
         tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v3", rights_manifest_bytes=rights_bytes,
     ) == []
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        rights_states = connection.execute(text(
+            "SELECT rights_manifest_sha256,state FROM eidos_native_span_rights "
+            "WHERE tenant_id=:tenant AND source_sha256=:source"
+        ), {"tenant": tenant, "source": source_sha256}).all()
+    assert dict(rights_states) == {RIGHTS_SHA256: "withdrawn", UNICODE_RIGHTS_SHA256: "withdrawn"}
+    with pytest.raises(ValueError, match="withdrawn"):
+        repo.index_evidence_span(
+            tenant, request_id, 0, english["evidence_id"], embedding_version="e82-unicode-v4",
+            vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
+        )
     assert repo.delete_request(tenant, request_id)
 
 
