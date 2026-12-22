@@ -201,6 +201,15 @@ class KeywordVectorFusionResult:
 
 SPAN_RIGHTS_MANIFEST_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca"
 SPAN_UNICODE_RIGHTS_MANIFEST_SHA256 = "cd3933e08cc040fa220aee7bc022f42d5d0f2110b8730749553639b3816efb72"
+# Bind each frozen native source payload to the exact manifest that approved
+# it. This lets read paths enforce rights without consulting test fixtures or
+# accepting a manifest hash from a different source cohort.
+_SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256 = {
+    "840300de17ddf29ebd42ffa428a5e92c254899a78765dd090a3b26127fe06159": SPAN_RIGHTS_MANIFEST_SHA256,
+    "6a6cf84185b50a94d97dfc09108b96d78601dddbb3292ef9d08ab5bf5790b904": SPAN_RIGHTS_MANIFEST_SHA256,
+    "a84a2ae90b0b02dfae9b57c7422242f40d34d37df5b6970b342cd4b6b0cde7bd": SPAN_RIGHTS_MANIFEST_SHA256,
+    "5030d8f777a9537dab8d5242362ae3d0812f1b2255b0d3ab99255900cc8b1dd3": SPAN_UNICODE_RIGHTS_MANIFEST_SHA256,
+}
 SPAN_TO_INDEX_TRANSFORM_VERSION = "whole-validated-span-v1"
 LOCAL_LEXICAL_HASH_VERSION = "local-lexical-hash-v1"
 LOCAL_LEXICAL_HASH_DIMENSIONS = 64
@@ -1999,14 +2008,18 @@ class PostgresRepository:
             start_utc, end_utc = start_utc.astimezone(timezone.utc), end_utc.astimezone(timezone.utc)
             if end_utc <= start_utc:
                 raise ValueError("end_utc must be later than start_utc")
+        source_rights_sha = None
         if source_id.startswith("chatgpt-native:"):
+            source_rights_sha = _SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256.get(source_sha256)
+            if source_rights_sha is None:
+                return None
             if embedding_version is not None:
                 if not isinstance(embedding_version, str) or not embedding_version.strip():
                     raise ValueError("embedding_version must be non-empty when provided")
                 return self._search_indexed_native_music_preference_evidence(
                     tenant_id, request_id, item_order, source_id=source_id, source_revision=source_revision,
                     source_sha256=source_sha256, embedding_version=embedding_version,
-                    rights_shas=(SPAN_RIGHTS_MANIFEST_SHA256, SPAN_UNICODE_RIGHTS_MANIFEST_SHA256),
+                    rights_shas=(source_rights_sha,),
                     slot_id=slot_id, expected_result_id=expected_result_id,
                     start_utc=start_utc, end_utc=end_utc,
                 )
@@ -2040,7 +2053,8 @@ class PostgresRepository:
                 "FOR SHARE OF r,ri,i,selection"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order,
                 "source": source_id, "revision": source_revision, "digest": source_sha256,
-                "rights_shas": [SPAN_RIGHTS_MANIFEST_SHA256, SPAN_UNICODE_RIGHTS_MANIFEST_SHA256]}).mappings().one_or_none()
+                "rights_shas": [source_rights_sha] if source_rights_sha is not None else []
+            }).mappings().one_or_none()
             if active is None:
                 return None
             if slot_id != MUSIC_PREFERENCE_SLOT:
@@ -2049,7 +2063,7 @@ class PostgresRepository:
                     source_id=active["source_id"], source_revision=active["source_revision"],
                     source_sha256=active["source_sha256"], import_id=active["import_id"],
                     selection_generation=active["generation"], embedding_version=embedding_version,
-                    rights_sha=None, slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
+                    rights_sha=source_rights_sha, slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
                     decision="abstain", claim=None, evidence=(), unknown_time_evidence=(),
                     reason="unsupported", expected_result_id=expected_result_id,
                 )
@@ -2165,7 +2179,7 @@ class PostgresRepository:
                     source_id=active["source_id"], source_revision=active["source_revision"],
                     source_sha256=active["source_sha256"], import_id=active["import_id"],
                     selection_generation=active["generation"], embedding_version=embedding_version,
-                    rights_sha=None, slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
+                    rights_sha=source_rights_sha, slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
                     decision="supported", claim="사용자는 음악을 좋아한다고 말했습니다.",
                     evidence=tuple(supported), unknown_time_evidence=tuple(unknown), reason=None,
                     expected_result_id=expected_result_id,
@@ -2181,7 +2195,7 @@ class PostgresRepository:
                 source_id=active["source_id"], source_revision=active["source_revision"],
                 source_sha256=active["source_sha256"], import_id=active["import_id"],
                 selection_generation=active["generation"], embedding_version=embedding_version,
-                rights_sha=None, slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
+                rights_sha=source_rights_sha, slot_id=slot_id, start_utc=start_utc, end_utc=end_utc,
                 decision="abstain", claim=None, evidence=(), unknown_time_evidence=tuple(unknown),
                 reason=reason, expected_result_id=expected_result_id,
             )

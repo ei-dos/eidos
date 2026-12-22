@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from eidos.ingestion.native import parse_native_exports
-from eidos.storage.repository import PostgresRepository
+from eidos.storage.repository import LOCAL_LEXICAL_HASH_VERSION, PostgresRepository, _local_lexical_hash_vector
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -641,6 +641,19 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
         hashlib.sha256("음악을 좋아해.".encode("utf-8")).hexdigest(),
     )
 
+    fusion_version = LOCAL_LEXICAL_HASH_VERSION
+    fusion_vector = _local_lexical_hash_vector("I enjoy listening to music.", fusion_version)
+    repo.index_evidence_span(
+        tenant, request_id, 0, english["evidence_id"], embedding_version=fusion_version,
+        vector=fusion_vector, rights_manifest_bytes=rights_bytes,
+    )
+    valid_fusion = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="I enjoy listening to music.",
+        rights_manifest_bytes=rights_bytes, embedding_version=fusion_version,
+    )
+    assert any(match.direct_match for match in valid_fusion.matches)
+
     rebuilt = repo.index_evidence_span(
         tenant, request_id, 0, english["evidence_id"], embedding_version="e82-unicode-v2",
         vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
@@ -686,6 +699,17 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
     # Unicode-authorized provenance. They remain unavailable until a
     # controlled reconciliation rebuilds them under the exact Unicode hash.
     assert legacy_hit == []
+    legacy_keyword = repo.search_music_preference_evidence(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, embedding_version=fusion_version,
+    )
+    assert legacy_keyword is None
+    legacy_fusion = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="I enjoy listening to music.",
+        rights_manifest_bytes=rights_bytes, embedding_version=fusion_version,
+    )
+    assert legacy_fusion.matches == ()
     withdrawn = repo.withdraw_native_span_rights(
         tenant, source_sha256, rights_manifest_bytes=rights_bytes,
     )
