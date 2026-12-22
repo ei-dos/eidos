@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time as datetime_time, timedelta, timezone
+import hashlib
 import ipaddress
 import os
 import json
@@ -38,6 +39,9 @@ from eidos.api.schemas import (
     VisibleMoonphaseCellEvidenceResponse,
     VisibleMoonphaseEvidenceSpan,
     VisibleMoonphaseSnapshotResponse,
+    VisibleFusionSearchRequest,
+    VisibleFusionSearchResponse,
+    VisibleFusionMatchResponse,
 )
 from eidos.moonphase import Snapshot
 from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
@@ -116,6 +120,19 @@ def create_app() -> FastAPI:
     app = FastAPI(title="EIDOS Read API", version="0.1.0", lifespan=lifespan)
     app.state.principals = principals
     app.state.repository = repository
+    app.state.synthetic_rights_manifest = None
+    rights_path_raw = os.environ.get("EIDOS_SYNTHETIC_RIGHTS_MANIFEST")
+    if rights_path_raw:
+        rights_path = FilePath(rights_path_raw)
+        try:
+            if rights_path.is_symlink() or not rights_path.is_file():
+                raise ValueError("rights manifest path is not a regular file")
+            rights_bytes = rights_path.read_bytes()
+        except OSError as exc:
+            raise RuntimeError("synthetic rights manifest is unavailable") from exc
+        if hashlib.sha256(rights_bytes).hexdigest() != "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca":
+            raise RuntimeError("synthetic rights manifest is not approved")
+        app.state.synthetic_rights_manifest = rights_bytes
     demo_session_token = os.environ.get("EIDOS_API_DEMO_SESSION_TOKEN")
     configured_demo_principal = principals.get(demo_session_token) if demo_session_token else None
     configured_demo_tenant = os.environ.get("EIDOS_API_DEMO_TENANT")
@@ -765,6 +782,64 @@ def create_app() -> FastAPI:
                 EvidenceSearchSpanResponse(**span) for span in result.unknown_time_evidence
             ),
             reason=result.reason,
+        )
+
+    @app.post("/v1/evidence/search", response_model=VisibleFusionSearchResponse)
+    def search_visible_synthetic_evidence(
+        request_body: VisibleFusionSearchRequest,
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> VisibleFusionSearchResponse:
+        if not principal.synthetic_demo:
+            raise HTTPException(403, "synthetic demo session required")
+        rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
+        if rights_bytes is None:
+            raise HTTPException(503, "synthetic evidence search is not configured")
+        if request_body.conversation_choice < 1 or request_body.selection_generation < 1:
+            raise HTTPException(422, "visible selection is invalid")
+        start_utc, end_utc = request_body.start_utc, request_body.end_utc
+        if (start_utc is None) != (end_utc is None):
+            raise HTTPException(422, "invalid UTC bounds")
+        if start_utc is not None and (
+            start_utc.utcoffset() is None or end_utc is None or end_utc.utcoffset() is None
+            or end_utc <= start_utc
+        ):
+            raise HTTPException(422, "invalid UTC bounds")
+        selection = repository.get_active_import_selection(principal.tenant_id)
+        if selection is None or selection.generation != request_body.selection_generation:
+            raise HTTPException(404, "visible selection is stale or unavailable")
+        if request_body.conversation_choice > len(selection.aliases):
+            raise HTTPException(404, "visible conversation is unavailable")
+        request_id, item_order, selected_import_id = selection.aliases[request_body.conversation_choice - 1]
+        stored = repository.get_request_import(principal.tenant_id, request_id, item_order)
+        if stored is None or str(stored["import"]["import_id"]) != str(selected_import_id):
+            raise HTTPException(404, "visible conversation is unavailable")
+        imported = stored["import"]
+        source_id = imported.get("source_id")
+        source_revision = imported.get("source_revision")
+        source_sha256 = stored.get("request_provenance", {}).get("source_sha256")
+        if (not isinstance(source_id, str) or not source_id.startswith("chatgpt-native:")
+                or not isinstance(source_revision, str) or not isinstance(source_sha256, str)):
+            raise HTTPException(404, "visible synthetic source is unavailable")
+        result = repository.search_keyword_vector_fusion(
+            principal.tenant_id, request_id, item_order,
+            source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
+            query_text=request_body.query_text, embedding_version="local-lexical-hash-v1",
+            rights_manifest_bytes=rights_bytes, start_utc=start_utc, end_utc=end_utc,
+        )
+        if not result.matches:
+            return VisibleFusionSearchResponse(
+                decision="abstain", source="approved_synthetic", reason=result.decision,
+                matches=(),
+            )
+        matches = tuple(VisibleFusionMatchResponse(
+            slot_id=hit.slot_id, exact_text=hit.exact_text, source_role="user",
+            start_offset=hit.start_offset, end_offset=hit.end_offset,
+            direct_match=hit.direct_match, similarity=hit.similarity,
+            brightness=hit.brightness, reason="approved_synthetic_evidence",
+        ) for hit in result.matches)
+        return VisibleFusionSearchResponse(
+            decision=result.decision, source="approved_synthetic", reason=None, matches=matches,
         )
 
     app.mount(

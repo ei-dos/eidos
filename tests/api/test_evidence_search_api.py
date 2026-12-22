@@ -74,6 +74,7 @@ def api_server(database_url: str):
         ),
         "EIDOS_API_DEMO_SESSION_TOKEN": token_a,
         "EIDOS_API_DEMO_TENANT": _TENANT_A,
+        "EIDOS_SYNTHETIC_RIGHTS_MANIFEST": str(_NATIVE_RIGHTS_PATH),
         "PYTHONPATH": str(ROOT / "src"),
     }
     with socket.socket() as probe:
@@ -540,6 +541,109 @@ def _request_with_session(api_server, path: str, session_cookie: str):
     except HTTPError as error:
         response = error
     return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
+
+
+def _post_json_with_session(api_server, path: str, session_cookie: str, body: dict):
+    request = Request(api_server["base_url"] + path, data=json.dumps(body).encode(), method="POST")
+    request.add_header("Content-Type", "application/json")
+    request.add_header("Cookie", f"eidos_demo_session={session_cookie}")
+    try:
+        response = urlopen(request, timeout=5)
+    except HTTPError as error:
+        response = error
+    return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
+
+
+def test_authenticated_visible_lexical_search_fuses_and_fails_closed(repo, api_server):
+    request_id = f"api-visible-fusion-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    evidence = repo.get_request_evidence(_TENANT_A, request_id, 0)[0]
+    rights_bytes = _NATIVE_RIGHTS_PATH.read_bytes()
+    version = "local-lexical-hash-v1"
+    from eidos.storage.repository import _local_lexical_hash_vector
+
+    repo.index_evidence_span(
+        _TENANT_A, request_id, 0, evidence["evidence_id"], embedding_version=version,
+        vector=_local_lexical_hash_vector(evidence["exact_text"], version),
+        rights_manifest_bytes=rights_bytes,
+    )
+    status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
+    assert status == 204 and session_cookie is not None
+    selection = repo.get_active_import_selection(_TENANT_A)
+    assert selection is not None
+    body = {"conversation_choice": 1, "selection_generation": selection.generation,
+            "query_text": "I enjoy hearing music"}
+    response_status, headers, body_out = _post_json_with_session(
+        api_server, "/v1/evidence/search", session_cookie.value, body,
+    )
+    assert response_status == 200 and headers["cache-control"] == "no-store"
+    assert body_out["decision"] == "direct" and len(body_out["matches"]) == 1
+    assert body_out["matches"][0]["slot_id"] == "pdm:slot:fixture:preferences:music"
+    assert body_out["matches"][0]["similarity"] == pytest.approx(0.6708, abs=0.0001)
+    assert not ({"evidence_id", "request_id", "import_id", "source_message_id", "source_path"}
+                & set(body_out["matches"][0]))
+    assert body_out["matches"][0]["brightness"] == 67
+
+    candidate_status, _, candidate = _post_json_with_session(
+        api_server, "/v1/evidence/search", session_cookie.value,
+        {**body, "query_text": "music"},
+    )
+    assert candidate_status == 200 and candidate["decision"] == "candidate"
+    assert len(candidate["matches"]) == 1 and candidate["matches"][0]["direct_match"] is False
+
+    abstain_status, _, abstain = _post_json_with_session(
+        api_server, "/v1/evidence/search", session_cookie.value,
+        {**body, "query_text": "quasar"},
+    )
+    assert abstain_status == 200 and abstain["decision"] == "abstain" and abstain["matches"] == []
+
+    no_auth = Request(api_server["base_url"] + "/v1/evidence/search",
+                      data=json.dumps(body).encode(), method="POST")
+    no_auth.add_header("Content-Type", "application/json")
+    try:
+        no_auth_response = urlopen(no_auth, timeout=5)
+    except HTTPError as error:
+        no_auth_response = error
+    assert no_auth_response.status == 401
+
+    stale_status, _, _ = _post_json_with_session(
+        api_server, "/v1/evidence/search", session_cookie.value,
+        {**body, "selection_generation": selection.generation + 1},
+    )
+    assert stale_status == 404
+
+    foreign_request = Request(api_server["base_url"] + "/v1/evidence/search",
+                              data=json.dumps(body).encode(), method="POST")
+    foreign_request.add_header("Content-Type", "application/json")
+    foreign_request.add_header("Authorization", f"Bearer {api_server['token_b']}")
+    try:
+        foreign_response = urlopen(foreign_request, timeout=5)
+    except HTTPError as error:
+        foreign_response = error
+    assert foreign_response.status == 403
+    repo.withdraw_native_span_rights(
+        _TENANT_A, source["source_sha256"], rights_manifest_bytes=rights_bytes,
+    )
+    withdrawn_status, _, withdrawn = _post_json_with_session(
+        api_server, "/v1/evidence/search", session_cookie.value, body,
+    )
+    assert withdrawn_status == 200 and withdrawn["matches"] == []
+
+
+def test_visible_lexical_search_denies_deleted_selection(repo, api_server):
+    request_id = f"api-visible-fusion-deleted-{uuid4()}"
+    _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
+    assert status == 204 and session_cookie is not None
+    selection = repo.get_active_import_selection(_TENANT_A)
+    assert selection is not None
+    assert repo.delete_request(_TENANT_A, request_id)
+    denied, _, body = _post_json_with_session(
+        api_server, "/v1/evidence/search", session_cookie.value,
+        {"conversation_choice": 1, "selection_generation": selection.generation,
+         "query_text": "I enjoy hearing music"},
+    )
+    assert denied == 404 and "matches" not in body
 
 
 def test_authenticated_visible_scope_search_uses_no_storage_identifiers(repo, api_server):

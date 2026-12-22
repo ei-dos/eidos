@@ -71,8 +71,7 @@ def current_principal(
             principal, expires_at = session
             if expires_at > time.monotonic():
                 safe_reads = (
-                    request.method == "GET"
-                    and (
+                    (request.method == "GET" and (
                         request.url.path in {
                             "/v1/evidence/options",
                             "/v1/evidence/music-preference",
@@ -82,7 +81,8 @@ def current_principal(
                         or re.fullmatch(r"/v1/moonphase/current/cells/[^/]+", request.url.path)
                         or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
                         or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)
-                    )
+                    ))
+                    or (request.method == "POST" and request.url.path == "/v1/evidence/search")
                 )
                 if not safe_reads:
                     raise HTTPException(403, "demo session cannot access this operation")

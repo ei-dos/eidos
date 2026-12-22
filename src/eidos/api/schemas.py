@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CellSummary(BaseModel):
@@ -203,6 +203,41 @@ class EvidenceSearchResponse(BaseModel):
     evidence: tuple[EvidenceSearchSpanResponse, ...]
     unknown_time_evidence: tuple[EvidenceSearchSpanResponse, ...]
     reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None
+
+
+class VisibleFusionMatchResponse(BaseModel):
+    """Safe display fields for one currently permitted synthetic evidence hit."""
+
+    model_config = ConfigDict(frozen=True)
+
+    slot_id: str
+    exact_text: str
+    source_role: Literal["user"]
+    start_offset: int
+    end_offset: int
+    direct_match: bool
+    similarity: float
+    brightness: int
+    reason: Literal["approved_synthetic_evidence"]
+
+
+class VisibleFusionSearchResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    decision: Literal["direct", "candidate", "abstain"]
+    source: Literal["approved_synthetic"]
+    reason: str | None
+    matches: tuple[VisibleFusionMatchResponse, ...]
+
+
+class VisibleFusionSearchRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    conversation_choice: int = Field(ge=1)
+    selection_generation: int = Field(ge=1)
+    query_text: str = Field(min_length=1, max_length=512)
+    start_utc: datetime | None = None
+    end_utc: datetime | None = None
 
 
 class EvidenceTimeOption(BaseModel):
