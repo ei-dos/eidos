@@ -362,6 +362,45 @@ def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_simila
     assert deleted.decision == "abstain" and deleted.matches == ()
 
 
+def test_indexed_span_request_filter_precedes_distance_limit(repo) -> None:
+    tenant, request_id, evidence, _generation, _source_sha256 = _authorized_native_import(repo)
+    rights_bytes = RIGHTS_PATH.read_bytes()
+    source = next(
+        item for item in json.loads(rights_bytes)["sources"]
+        if item["path"].endswith("native_m1_music.json")
+    )
+    source_bytes = (ROOT / source["path"]).read_bytes()
+    batch = parse_native_exports(
+        [(source["path"], source_bytes)], export_namespace="eidos-m1-span-rights-v1",
+        import_intent="eidos-m1-span-index-test-v1",
+    )
+    competing_request = f"span-index-closer-{uuid4()}"
+    repo.prepare_native_request(tenant, competing_request, batch.conversations)
+    assert repo.process_native_request(tenant, competing_request, batch.conversations).status == "completed"
+    repo.set_active_import_selection(tenant, [(request_id, 0), (competing_request, 0)])
+
+    version = "local-lexical-hash-v1"
+    query_vector = [1.0] + [0.0] * 63
+    repo.index_evidence_span(
+        tenant, request_id, 0, evidence["evidence_id"], embedding_version=version,
+        vector=[0.0, 1.0] + [0.0] * 62, rights_manifest_bytes=rights_bytes,
+    )
+    repo.index_evidence_span(
+        tenant, competing_request, 0, evidence["evidence_id"], embedding_version=version,
+        vector=query_vector, rights_manifest_bytes=rights_bytes,
+    )
+
+    unscoped = repo.search_indexed_spans(
+        tenant, query_vector, embedding_version=version, rights_manifest_bytes=rights_bytes, limit=1,
+    )
+    assert len(unscoped) == 1 and unscoped[0].request_id == competing_request
+    scoped = repo.search_indexed_spans(
+        tenant, query_vector, embedding_version=version, rights_manifest_bytes=rights_bytes,
+        request_id=request_id, item_order=0, limit=1,
+    )
+    assert len(scoped) == 1 and scoped[0].request_id == request_id
+
+
 def test_versioned_span_index_rebuild_reverse_lookup_and_stale_fences(repo, engine) -> None:
     tenant, request_id, evidence, generation, _source_sha256 = _authorized_native_import(repo)
     import_id = evidence["import_id"]

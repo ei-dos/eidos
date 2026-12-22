@@ -489,7 +489,7 @@ class PostgresRepository:
     def search_indexed_spans(
         self, tenant_id: str, query_vector: Sequence[float], *, embedding_version: str,
         rights_manifest_bytes: bytes, span_transform_version: str = SPAN_TO_INDEX_TRANSFORM_VERSION,
-        limit: int = 10,
+        limit: int = 10, request_id: str | None = None, item_order: int | None = None,
     ) -> list[SpanIndexMatch]:
         """Return nearest currently valid selected spans with exact reverse provenance."""
         tenant_id = _required_tenant(tenant_id)
@@ -501,6 +501,12 @@ class PostgresRepository:
             raise ValueError("unsupported span_transform_version")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise ValueError("limit must be between 1 and 100")
+        if (request_id is None) != (item_order is None):
+            raise ValueError("request_id and item_order must be provided together")
+        if request_id is not None:
+            request_id = _required_request_id(request_id)
+            if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
+                raise ValueError("item_order must be a non-negative integer")
         rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "query")
         _vector_value, vector_literal = _validated_span_vector(query_vector)
         with self._engine.begin() as connection:
@@ -516,6 +522,16 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "version": embedding_version}).scalar_one_or_none()
             if dimension is not None and dimension != len(_vector_value):
                 raise ValueError("query vector dimension does not match the embedding version")
+            request_filter = ""
+            query_params = {
+                "tenant": tenant_id, "version": embedding_version,
+                "transform_version": span_transform_version, "rights": rights_sha,
+                "generation": selection["generation"], "sources": list(allowed_source_hashes),
+                "vector": vector_literal, "limit": limit,
+            }
+            if request_id is not None:
+                request_filter = "AND x.request_id=:request_id AND x.item_order=:item_order "
+                query_params.update({"request_id": request_id, "item_order": item_order})
             rows = connection.execute(text(
                 "SELECT x.tenant_id,x.index_id,x.request_id,x.item_order,x.import_id,x.evidence_id,"
                 "x.source_message_id,x.source_sha256,x.source_locator,x.rights_manifest_sha256,"
@@ -540,14 +556,12 @@ class PostgresRepository:
                 "WHERE x.tenant_id=:tenant AND x.embedding_version=:version "
                 "AND x.span_transform_version=:transform_version AND x.rights_manifest_sha256=:rights "
                 "AND x.selection_generation=:generation AND x.source_sha256=ANY(:sources) "
+                + request_filter +
                 "AND e.source_role='user' AND q.status IN ('completed','completed_with_errors') AND i.status='accepted' "
                 "AND e.start_offset>=0 AND e.end_offset>e.start_offset AND e.end_offset<=char_length(p.text_content) "
                 "AND substring(p.text_content FROM e.start_offset+1 FOR e.end_offset-e.start_offset)=e.exact_text "
                 "ORDER BY distance,x.request_id,x.item_order,x.evidence_id LIMIT :limit"
-            ), {"tenant": tenant_id, "version": embedding_version,
-                "transform_version": span_transform_version, "rights": rights_sha,
-                "generation": selection["generation"], "sources": list(allowed_source_hashes),
-                "vector": vector_literal, "limit": limit}).mappings().all()
+            ), query_params).mappings().all()
             valid_rows = [row for row in rows if row["text_sha256"] == sha256(
                 row["exact_text"].encode("utf-8")
             ).hexdigest() and row["text_content"][row["start_offset"]:row["end_offset"]] == row["exact_text"]]
@@ -588,6 +602,7 @@ class PostgresRepository:
         vector_hits = self.search_indexed_spans(
             tenant_id, query_vector, embedding_version=embedding_version,
             rights_manifest_bytes=rights_manifest_bytes, limit=100,
+            request_id=request_id, item_order=item_order,
         )
         request_evidence = self.get_request_evidence(tenant_id, request_id, item_order) or []
         stored_import = self.get_request_import(tenant_id, request_id, item_order)
