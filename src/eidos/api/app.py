@@ -20,6 +20,7 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 
 from eidos.api.auth import Principal, current_principal, load_principals
+from eidos.api.search_metrics import SearchMetrics
 from eidos.batch.api_status import read_operations
 from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
 from eidos.api.schemas import (
@@ -120,6 +121,10 @@ def create_app() -> FastAPI:
     app = FastAPI(title="EIDOS Read API", version="0.1.0", lifespan=lifespan)
     app.state.principals = principals
     app.state.repository = repository
+    metrics_setting = os.environ.get("EIDOS_SEARCH_METRICS_ENABLED", "true").strip().casefold()
+    if metrics_setting not in {"true", "false"}:
+        raise RuntimeError("EIDOS_SEARCH_METRICS_ENABLED must be true or false")
+    app.state.search_metrics = SearchMetrics(enabled=metrics_setting == "true")
     app.state.synthetic_rights_manifest = None
     rights_path_raw = os.environ.get("EIDOS_SYNTHETIC_RIGHTS_MANIFEST")
     if rights_path_raw:
@@ -427,10 +432,24 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def no_store(request: Request, call_next):
+        measure_search = (
+            request.url.path == "/v1/evidence/music-preference"
+            and app.state.search_metrics.enabled
+        )
+        started_at = app.state.search_metrics.start() if measure_search else None
         try:
             response = await call_next(request)
         except Exception:
             response = JSONResponse({"detail": "internal error"}, status_code=500)
+        if (measure_search and started_at is not None
+                and getattr(request.state, "search_metrics_eligible", False)):
+            outcome = getattr(request.state, "search_metric_outcome", None)
+            status = (
+                outcome if response.status_code < 400 and outcome in {"direct", "abstain"}
+                else "error"
+            )
+            for name, value in app.state.search_metrics.record(status, started_at).items():
+                response.headers[name] = value
         response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -671,6 +690,7 @@ def create_app() -> FastAPI:
         response_model=EvidenceSearchResponse,
     )
     def search_music_preference(
+        request: Request,
         request_id: str | None = Query(default=None, min_length=1, max_length=256),
         item_order: int | None = Query(default=None, ge=0),
         source_id: str | None = Query(default=None, min_length=1, max_length=256),
@@ -686,6 +706,7 @@ def create_app() -> FastAPI:
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> EvidenceSearchResponse:
+        request.state.search_metrics_eligible = principal.synthetic_demo
         visible_selection = conversation_choice is not None or selection_generation is not None
         if visible_selection:
             if not principal.synthetic_demo:
@@ -729,10 +750,14 @@ def create_app() -> FastAPI:
             if result is None:
                 raise HTTPException(404, "visible evidence is stale or unavailable")
             if query_text.strip().casefold() != "do i enjoy music?":
+                request.state.search_metric_outcome = "abstain"
                 return EvidenceSearchResponse(
                     result_id=None, decision="abstain", claim=None,
                     evidence=(), unknown_time_evidence=(), reason="unsupported",
                 )
+            request.state.search_metric_outcome = (
+                "direct" if result.decision == "supported" else "abstain"
+            )
             return EvidenceSearchResponse(
                 result_id=result.result_id, decision=result.decision, claim=result.claim,
                 evidence=tuple(EvidenceSearchSpanResponse(**span) for span in result.evidence),
@@ -773,6 +798,7 @@ def create_app() -> FastAPI:
         )
         if result is None:
             raise HTTPException(404, "evidence search source not found")
+        request.state.search_metric_outcome = "direct" if result.decision == "supported" else "abstain"
         return EvidenceSearchResponse(
             result_id=result.result_id,
             decision=result.decision,

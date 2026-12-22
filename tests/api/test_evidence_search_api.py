@@ -74,6 +74,7 @@ def api_server(database_url: str):
         ),
         "EIDOS_API_DEMO_SESSION_TOKEN": token_a,
         "EIDOS_API_DEMO_TENANT": _TENANT_A,
+        "EIDOS_SEARCH_METRICS_ENABLED": "true",
         "EIDOS_SYNTHETIC_RIGHTS_MANIFEST": str(_NATIVE_RIGHTS_PATH),
         "PYTHONPATH": str(ROOT / "src"),
     }
@@ -727,6 +728,104 @@ def test_authenticated_visible_scope_search_uses_no_storage_identifiers(repo, ap
         api_server, "/v1/evidence/music-preference?" + query, session_cookie.value,
     )
     assert stale_status == 404 and stale_headers["cache-control"] == "no-store"
+
+
+def test_authenticated_search_metrics_are_allowlisted_and_collection_is_optional(
+    repo, api_server, database_url, monkeypatch,
+):
+    request_id = f"api-search-metrics-{uuid4()}"
+    _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
+    assert status == 204 and session_cookie is not None
+    selection = repo.get_active_import_selection(_TENANT_A)
+    assert selection is not None
+    base_query = {
+        "conversation_choice": 1,
+        "selection_generation": selection.generation,
+        "query_text": "Do I enjoy music?",
+    }
+
+    direct_status, direct_headers, direct = _request_with_session(
+        api_server,
+        "/v1/evidence/music-preference?" + urlencode(base_query),
+        session_cookie.value,
+    )
+    assert direct_status == 200 and direct["decision"] == "supported"
+    assert direct_headers["x-eidos-search-status"] == "direct"
+    assert float(direct_headers["x-eidos-search-duration-ms"]) >= 0
+    assert direct_headers["x-eidos-search-call-count"] == "1"
+    metric_header_names = {key for key in direct_headers if key.startswith("x-eidos-search-")}
+    assert metric_header_names == {
+        "x-eidos-search-status", "x-eidos-search-duration-ms", "x-eidos-search-call-count",
+    }
+
+    abstain_status, abstain_headers, abstain = _request_with_session(
+        api_server,
+        "/v1/evidence/music-preference?" + urlencode({**base_query, "query_text": "unrelated fact"}),
+        session_cookie.value,
+    )
+    assert abstain_status == 200 and abstain["decision"] == "abstain"
+    assert abstain_headers["x-eidos-search-status"] == "abstain"
+    assert float(abstain_headers["x-eidos-search-duration-ms"]) >= 0
+    assert abstain_headers["x-eidos-search-call-count"] == "1"
+
+    error_status, error_headers, _ = _request_with_session(
+        api_server,
+        "/v1/evidence/music-preference?" + urlencode({
+            **base_query, "selection_generation": selection.generation + 1,
+        }),
+        session_cookie.value,
+    )
+    assert error_status == 404 and error_headers["x-eidos-search-status"] == "error"
+    assert float(error_headers["x-eidos-search-duration-ms"]) >= 0
+    assert error_headers["x-eidos-search-call-count"] == "1"
+
+    off_token = secrets.token_urlsafe(32)
+    monkeypatch.setenv("EIDOS_DATABASE_URL", database_url)
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({off_token: _TENANT_A}))
+    monkeypatch.setenv("EIDOS_API_DEMO_SESSION_TOKEN", off_token)
+    monkeypatch.setenv("EIDOS_API_DEMO_TENANT", _TENANT_A)
+    from eidos.api.app import create_app
+
+    def run_bounded_sample(enabled: bool) -> tuple[list[dict], list[float], dict]:
+        monkeypatch.setenv("EIDOS_SEARCH_METRICS_ENABLED", "true" if enabled else "false")
+        app = create_app()
+        bodies: list[dict] = []
+        elapsed_ms: list[float] = []
+        with TestClient(
+            app, base_url="http://127.0.0.1", client=("127.0.0.1", 51321),
+        ) as client:
+            opened = client.post("/v1/session", headers={"Origin": "http://127.0.0.1"})
+            assert opened.status_code == 204
+            for _ in range(9):
+                started_at = time.perf_counter()
+                response = client.get(
+                    "/v1/evidence/music-preference?" + urlencode(base_query),
+                )
+                elapsed_ms.append((time.perf_counter() - started_at) * 1000.0)
+                assert response.status_code == direct_status
+                bodies.append(response.json())
+                has_metric_headers = any(
+                    key.startswith("x-eidos-search-") for key in response.headers
+                )
+                assert has_metric_headers is enabled
+        return bodies, elapsed_ms, app.state.search_metrics.snapshot()
+
+    measured, measured_ms, enabled_totals = run_bounded_sample(True)
+    unmeasured, unmeasured_ms, disabled_totals = run_bounded_sample(False)
+    assert measured == unmeasured == [direct] * 9
+    assert enabled_totals["direct"]["call_count"] == 9
+    assert disabled_totals["direct"]["call_count"] == 0
+    assert set(enabled_totals) == {"direct", "abstain", "error"}
+    assert all(set(value) == {"duration_ms_total", "call_count"} for value in enabled_totals.values())
+    assert all(set(value) == {"duration_ms_total", "call_count"} for value in disabled_totals.values())
+    print(
+        "bounded synthetic API sample n=9: "
+        f"collection_on_median_ms={sorted(measured_ms)[4]:.3f}, "
+        f"collection_off_median_ms={sorted(unmeasured_ms)[4]:.3f}, "
+        f"calls_on={enabled_totals['direct']['call_count']}, "
+        f"calls_off={disabled_totals['direct']['call_count']}, cost=0"
+    )
 
 
 def test_visible_scope_search_denies_withdrawn_and_deleted_sources(repo, api_server):
