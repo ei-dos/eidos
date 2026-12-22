@@ -635,6 +635,7 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
         tenant, [0.0, 1.0, 0.0], embedding_version="e82-unicode-v1", rights_manifest_bytes=rights_bytes,
     ) if row.evidence_id == korean["evidence_id"])
     assert unicode_hit.index_id == korean_index.index_id
+    assert unicode_hit.rights_manifest_sha256 == UNICODE_RIGHTS_SHA256
     assert (unicode_hit.start_offset, unicode_hit.end_offset, unicode_hit.text_sha256) == (
         korean["start_offset"], korean["end_offset"],
         hashlib.sha256("음악을 좋아해.".encode("utf-8")).hexdigest(),
@@ -681,7 +682,10 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
     legacy_hit = repo.search_indexed_spans(
         tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v3", rights_manifest_bytes=rights_bytes,
     )
-    assert any(row.evidence_id == english["evidence_id"] for row in legacy_hit)
+    # Legacy rows keyed to the old default manifest cannot be represented as
+    # Unicode-authorized provenance. They remain unavailable until a
+    # controlled reconciliation rebuilds them under the exact Unicode hash.
+    assert legacy_hit == []
     withdrawn = repo.withdraw_native_span_rights(
         tenant, source_sha256, rights_manifest_bytes=rights_bytes,
     )

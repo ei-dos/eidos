@@ -536,6 +536,7 @@ def test_native_rights_withdrawal_revokes_legacy_snapshot_routes(repo, api_serve
     )
     assert result.request.status == "completed"
     outcome = result.outcomes[0]
+    alias_source_sha = outcome.source_sha256
     selection = repo.set_active_import_selection(_TENANT_A, [(request_id, 0)])
     assert selection.generation > 0
     evidence = repo.get_request_evidence(_TENANT_A, request_id, 0)[0]
@@ -547,6 +548,28 @@ def test_native_rights_withdrawal_revokes_legacy_snapshot_routes(repo, api_serve
         repo, tenant_id=_TENANT_A, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
     )
+    stored_import = repo.get_request_import(_TENANT_A, request_id, 0)
+    assert stored_import is not None
+    # Model the overlap shape after the snapshot is built: the canonical import
+    # digest differs from the request item's exact full-export digest, whose
+    # active rights row remains the authority for this alias.
+    rights_doc = json.loads(rights_bytes)
+    other_export_sha = next(
+        item["sha256"] for item in rights_doc["sources"] if "export-a/conversations.json" in item["path"]
+    )
+    assert other_export_sha != alias_source_sha
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
+        connection.execute(text(
+            "UPDATE eidos_imports SET source_sha256=:import_sha "
+            "WHERE tenant_id=:tenant AND import_id=:import_id"
+        ), {"import_sha": other_export_sha, "tenant": _TENANT_A,
+            "import_id": str(stored_import["import"]["import_id"])})
+        assert connection.execute(text(
+            "SELECT ri.source_sha256 <> i.source_sha256 FROM eidos_import_request_items ri "
+            "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
+            "WHERE ri.tenant_id=:tenant AND ri.request_id=:request AND ri.item_order=0"
+        ), {"tenant": _TENANT_A, "request": request_id}).scalar_one()
     snapshot_id = projection.stored_snapshot_id
     slot_id = "pdm:slot:fixture:preferences:music"
     summary_path = _summary_path(snapshot_id, request_id)
@@ -561,7 +584,7 @@ def test_native_rights_withdrawal_revokes_legacy_snapshot_routes(repo, api_serve
     assert _request(api_server, summary_path, api_server.token_b)[0] == 404
 
     repo.withdraw_native_span_rights(
-        _TENANT_A, outcome.source_sha256, rights_manifest_bytes=rights_bytes,
+        _TENANT_A, alias_source_sha, rights_manifest_bytes=rights_bytes,
     )
     assert _request(api_server, summary_path, api_server.token_a)[0] == 404
     assert _request(api_server, evidence_path, api_server.token_a)[0] == 404

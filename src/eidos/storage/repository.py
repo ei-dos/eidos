@@ -334,9 +334,13 @@ def _snapshot_native_rights_are_current(connection: Any, tenant_id: str,
     native_sources = set()
     for row in rows:
         if row["source_id"].startswith("chatgpt-native:"):
-            if row["source_kind"] != "person_provided" or row["source_sha256"] != row["item_source_sha256"]:
+            if row["source_kind"] != "person_provided" or not row["item_source_sha256"]:
                 return False
-            native_sources.add(row["source_sha256"])
+            # Rights attach to the exact native export file carried by this
+            # request item. A deduplicated import may have originated from a
+            # different overlapping export file, so its conversation digest
+            # is not required to equal this item's file digest.
+            native_sources.add(row["item_source_sha256"])
     if not native_sources:
         return True
     rights = connection.execute(text(
@@ -540,9 +544,6 @@ class PostgresRepository:
             if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
                 raise ValueError("item_order must be a non-negative integer")
         rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "query")
-        compatible_rights_shas = [rights_sha]
-        if rights_sha == SPAN_UNICODE_RIGHTS_MANIFEST_SHA256:
-            compatible_rights_shas.append(SPAN_RIGHTS_MANIFEST_SHA256)
         _vector_value, vector_literal = _validated_span_vector(query_vector)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
@@ -560,7 +561,7 @@ class PostgresRepository:
             request_filter = ""
             query_params = {
                 "tenant": tenant_id, "version": embedding_version,
-                "transform_version": span_transform_version, "rights": compatible_rights_shas,
+                "transform_version": span_transform_version, "rights": [rights_sha],
                 "generation": selection["generation"], "sources": list(allowed_source_hashes),
                 "vector": vector_literal, "limit": limit,
             }
