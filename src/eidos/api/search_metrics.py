@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from threading import Lock
 from time import perf_counter
 from typing import Literal
 
 
-SearchStatus = Literal["direct", "abstain", "error"]
-_ALLOWED_STATUSES = ("direct", "abstain", "error")
+SearchStatus = Literal["direct", "candidate", "abstain", "error"]
+_ALLOWED_STATUSES = ("direct", "candidate", "abstain", "error")
+_logger = logging.getLogger("eidos.api.search_metrics")
 
 
 class SearchMetrics:
@@ -34,6 +36,12 @@ class SearchMetrics:
             total = self._totals[status]
             total["duration_ms_total"] += duration_ms
             total["call_count"] += 1
+            duration_total = total["duration_ms_total"]
+            call_count = total["call_count"]
+        _logger.info(
+            "search_metrics status=%s duration_ms_total=%.3f call_count=%d",
+            status, duration_total, call_count,
+        )
         return {
             "x-eidos-search-status": status,
             "x-eidos-search-duration-ms": f"{duration_ms:.3f}",

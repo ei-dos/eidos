@@ -433,7 +433,9 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def no_store(request: Request, call_next):
         measure_search = (
-            request.url.path == "/v1/evidence/music-preference"
+            request.url.path in {
+                "/v1/evidence/music-preference", "/v1/evidence/search",
+            }
             and app.state.search_metrics.enabled
         )
         started_at = app.state.search_metrics.start() if measure_search else None
@@ -445,7 +447,8 @@ def create_app() -> FastAPI:
                 and getattr(request.state, "search_metrics_eligible", False)):
             outcome = getattr(request.state, "search_metric_outcome", None)
             status = (
-                outcome if response.status_code < 400 and outcome in {"direct", "abstain"}
+                outcome if response.status_code < 400
+                and outcome in {"direct", "candidate", "abstain"}
                 else "error"
             )
             for name, value in app.state.search_metrics.record(status, started_at).items():
@@ -812,10 +815,12 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/evidence/search", response_model=VisibleFusionSearchResponse)
     def search_visible_synthetic_evidence(
+        request: Request,
         request_body: VisibleFusionSearchRequest,
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> VisibleFusionSearchResponse:
+        request.state.search_metrics_eligible = principal.synthetic_demo
         if not principal.synthetic_demo:
             raise HTTPException(403, "synthetic demo session required")
         rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
@@ -854,10 +859,12 @@ def create_app() -> FastAPI:
             rights_manifest_bytes=rights_bytes, start_utc=start_utc, end_utc=end_utc,
         )
         if not result.matches:
+            request.state.search_metric_outcome = "abstain"
             return VisibleFusionSearchResponse(
                 decision="abstain", source="approved_synthetic", reason=result.decision,
                 matches=(),
             )
+        request.state.search_metric_outcome = result.decision
         matches = tuple(VisibleFusionMatchResponse(
             match_number=index, slot_id=hit.slot_id, exact_text=hit.exact_text, source_role="user",
             start_offset=hit.start_offset, end_offset=hit.end_offset,

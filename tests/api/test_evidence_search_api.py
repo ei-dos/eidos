@@ -28,6 +28,7 @@ from eidos.pdm import observation_from_evidence
 from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, OBSERVATION_RULE_VERSION, project_fixture_crosswalk
 from eidos.pipeline import project_stored_request
 from eidos.storage.repository import PostgresRepository
+from eidos.api.search_metrics import SearchMetrics
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -555,7 +556,9 @@ def _post_json_with_session(api_server, path: str, session_cookie: str, body: di
     return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
 
 
-def test_authenticated_visible_lexical_search_fuses_and_fails_closed(repo, api_server):
+def test_authenticated_visible_lexical_search_fuses_and_fails_closed(
+    repo, api_server, database_url, monkeypatch,
+):
     request_id = f"api-visible-fusion-{uuid4()}"
     source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
     evidence = repo.get_request_evidence(_TENANT_A, request_id, 0)[0]
@@ -578,6 +581,9 @@ def test_authenticated_visible_lexical_search_fuses_and_fails_closed(repo, api_s
         api_server, "/v1/evidence/search", session_cookie.value, body,
     )
     assert response_status == 200 and headers["cache-control"] == "no-store"
+    assert headers["x-eidos-search-status"] == "direct"
+    assert float(headers["x-eidos-search-duration-ms"]) >= 0
+    assert headers["x-eidos-search-call-count"] == "1"
     assert body_out["decision"] == "direct" and len(body_out["matches"]) == 1
     assert body_out["matches"][0]["slot_id"] == "pdm:slot:fixture:preferences:music"
     assert body_out["matches"][0]["match_number"] == 1
@@ -586,14 +592,17 @@ def test_authenticated_visible_lexical_search_fuses_and_fails_closed(repo, api_s
                 & set(body_out["matches"][0]))
     assert body_out["matches"][0]["brightness"] == 67
 
-    candidate_status, _, candidate = _post_json_with_session(
+    candidate_status, candidate_headers, candidate = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,
         {**body, "query_text": "music"},
     )
     assert candidate_status == 200 and candidate["decision"] == "candidate"
     assert len(candidate["matches"]) == 1 and candidate["matches"][0]["direct_match"] is False
+    assert candidate_headers["x-eidos-search-status"] == "candidate"
+    assert float(candidate_headers["x-eidos-search-duration-ms"]) >= 0
+    assert candidate_headers["x-eidos-search-call-count"] == "1"
 
-    vector_status, _, vector_only = _post_json_with_session(
+    vector_status, vector_headers, vector_only = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,
         {**body, "query_text": "zterm11"},
     )
@@ -604,12 +613,64 @@ def test_authenticated_visible_lexical_search_fuses_and_fails_closed(repo, api_s
     assert vector_only["matches"][0]["direct_match"] is False
     assert vector_only["matches"][0]["similarity"] >= 0.35
     assert vector_only["matches"][0]["brightness"] > 0
+    assert vector_headers["x-eidos-search-status"] == "candidate"
+    assert float(vector_headers["x-eidos-search-duration-ms"]) >= 0
+    assert vector_headers["x-eidos-search-call-count"] == "1"
 
-    abstain_status, _, abstain = _post_json_with_session(
+    abstain_status, abstain_headers, abstain = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,
         {**body, "query_text": "quasar"},
     )
     assert abstain_status == 200 and abstain["decision"] == "abstain" and abstain["matches"] == []
+    assert abstain_headers["x-eidos-search-status"] == "abstain"
+    assert float(abstain_headers["x-eidos-search-duration-ms"]) >= 0
+    assert abstain_headers["x-eidos-search-call-count"] == "1"
+
+    sample_token = secrets.token_urlsafe(32)
+    for key, value in {
+        "EIDOS_DATABASE_URL": database_url,
+        "EIDOS_API_PRINCIPALS_JSON": json.dumps({sample_token: _TENANT_A}),
+        "EIDOS_API_DEMO_SESSION_TOKEN": sample_token,
+        "EIDOS_API_DEMO_TENANT": _TENANT_A,
+        "EIDOS_SYNTHETIC_RIGHTS_MANIFEST": str(_NATIVE_RIGHTS_PATH),
+    }.items():
+        monkeypatch.setenv(key, value)
+    from eidos.api.app import create_app
+
+    def run_fusion_sample(enabled: bool) -> tuple[list[dict], list[float], dict]:
+        monkeypatch.setenv("EIDOS_SEARCH_METRICS_ENABLED", "true" if enabled else "false")
+        app = create_app()
+        bodies: list[dict] = []
+        elapsed_ms: list[float] = []
+        with TestClient(
+            app, base_url="http://127.0.0.1", client=("127.0.0.1", 51322),
+        ) as client:
+            opened = client.post("/v1/session", headers={"Origin": "http://127.0.0.1"})
+            assert opened.status_code == 204
+            for _ in range(9):
+                started_at = time.perf_counter()
+                response = client.post("/v1/evidence/search", json=body)
+                elapsed_ms.append((time.perf_counter() - started_at) * 1000.0)
+                assert response.status_code == response_status
+                bodies.append(response.json())
+                has_metric_headers = any(
+                    key.startswith("x-eidos-search-") for key in response.headers
+                )
+                assert has_metric_headers is enabled
+        return bodies, elapsed_ms, app.state.search_metrics.snapshot()
+
+    measured, measured_ms, enabled_totals = run_fusion_sample(True)
+    unmeasured, unmeasured_ms, disabled_totals = run_fusion_sample(False)
+    assert measured == unmeasured == [body_out] * 9
+    assert enabled_totals["direct"]["call_count"] == 9
+    assert disabled_totals["direct"]["call_count"] == 0
+    print(
+        "bounded fusion API sample n=9: "
+        f"collection_on_median_ms={sorted(measured_ms)[4]:.3f}, "
+        f"collection_off_median_ms={sorted(unmeasured_ms)[4]:.3f}, "
+        f"calls_on={enabled_totals['direct']['call_count']}, "
+        f"calls_off={disabled_totals['direct']['call_count']}, cost=0"
+    )
 
     no_auth = Request(api_server["base_url"] + "/v1/evidence/search",
                       data=json.dumps(body).encode(), method="POST")
@@ -620,11 +681,12 @@ def test_authenticated_visible_lexical_search_fuses_and_fails_closed(repo, api_s
         no_auth_response = error
     assert no_auth_response.status == 401
 
-    stale_status, _, _ = _post_json_with_session(
+    stale_status, stale_headers, _ = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,
         {**body, "selection_generation": selection.generation + 1},
     )
     assert stale_status == 404
+    assert stale_headers["x-eidos-search-status"] == "error"
 
     foreign_request = Request(api_server["base_url"] + "/v1/evidence/search",
                               data=json.dumps(body).encode(), method="POST")
@@ -816,7 +878,7 @@ def test_authenticated_search_metrics_are_allowlisted_and_collection_is_optional
     assert measured == unmeasured == [direct] * 9
     assert enabled_totals["direct"]["call_count"] == 9
     assert disabled_totals["direct"]["call_count"] == 0
-    assert set(enabled_totals) == {"direct", "abstain", "error"}
+    assert set(enabled_totals) == {"direct", "candidate", "abstain", "error"}
     assert all(set(value) == {"duration_ms_total", "call_count"} for value in enabled_totals.values())
     assert all(set(value) == {"duration_ms_total", "call_count"} for value in disabled_totals.values())
     print(
@@ -826,6 +888,21 @@ def test_authenticated_search_metrics_are_allowlisted_and_collection_is_optional
         f"calls_on={enabled_totals['direct']['call_count']}, "
         f"calls_off={disabled_totals['direct']['call_count']}, cost=0"
     )
+
+
+def test_search_metric_operator_log_is_aggregate_only(caplog):
+    caplog.set_level("INFO", logger="eidos.api.search_metrics")
+    metrics = SearchMetrics()
+    headers = metrics.record("candidate", metrics.start())
+    aggregate = metrics.snapshot()
+    assert headers["x-eidos-search-status"] == "candidate"
+    assert aggregate["candidate"]["call_count"] == 1
+    assert set(aggregate["candidate"]) == {"duration_ms_total", "call_count"}
+    record = next(item for item in caplog.records if item.name == "eidos.api.search_metrics")
+    assert record.getMessage().startswith("search_metrics status=candidate ")
+    assert "duration_ms_total=" in record.getMessage()
+    assert "call_count=1" in record.getMessage()
+    assert all(secret not in record.getMessage() for secret in (_TENANT_A, _TENANT_B, "music"))
 
 
 def test_visible_scope_search_denies_withdrawn_and_deleted_sources(repo, api_server):
