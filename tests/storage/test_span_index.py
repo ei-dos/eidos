@@ -209,6 +209,32 @@ def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_simila
     assert vector_only.matches[0].direct_match is False
     assert vector_only.matches[0].slot_id is None
     assert vector_only.matches[0].similarity >= 0.35
+    vector_only_in_range = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="zterm11", embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+        start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc),
+    )
+    assert vector_only_in_range.decision == "candidate"
+    assert len(vector_only_in_range.matches) == 1 and not vector_only_in_range.matches[0].direct_match
+    vector_only_at_exclusive_end = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="zterm11", embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+        start_utc=datetime(2025, 12, 31, tzinfo=timezone.utc),
+        end_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    assert vector_only_at_exclusive_end.decision == "abstain"
+    assert vector_only_at_exclusive_end.matches == ()
+    vector_only_out_of_range = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="zterm11", embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+        start_utc=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        end_utc=datetime(2030, 1, 2, tzinfo=timezone.utc),
+    )
+    assert vector_only_out_of_range.decision == "abstain" and vector_only_out_of_range.matches == ()
 
     conflicting = repo.search_keyword_vector_fusion(
         tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
@@ -217,6 +243,13 @@ def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_simila
     )
     assert conflicting.decision in {"candidate", "abstain"}
     assert all(not candidate.direct_match for candidate in conflicting.matches)
+    negated_positive = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="I do not enjoy listening to music",
+        embedding_version=version, rights_manifest_bytes=rights_bytes,
+    )
+    assert negated_positive.decision == "candidate"
+    assert all(not candidate.direct_match for candidate in negated_positive.matches)
 
     # Bounds retain the M2 half-open UTC filter and cannot be bypassed by vector hits.
     bounded_out = repo.search_keyword_vector_fusion(
@@ -235,6 +268,27 @@ def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_simila
         end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc),
     )
     assert bounded_in.decision == "direct" and len(bounded_in.matches) == 1
+
+    # A bounded M2 abstention caused by unknown source time cannot become direct
+    # just because the same text is lexically and vector relevant.
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        connection.execute(text(
+            "UPDATE eidos_messages SET source_time_state='unknown',source_time_original=NULL,"
+            "source_time_zone=NULL,source_time_utc=NULL WHERE tenant_id=:tenant AND import_id=:import_id"
+        ), {"tenant": tenant, "import_id": stored["import"]["import_id"]})
+        connection.execute(text(
+            "UPDATE eidos_pdm_observations SET source_time_state='unknown',source_time_original=NULL,"
+            "source_time_zone=NULL,source_time_utc=NULL WHERE tenant_id=:tenant AND source_message_id=:message"
+        ), {"tenant": tenant, "message": evidence["source_message_id"]})
+    bounded_unknown = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+        start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc),
+    )
+    assert bounded_unknown.decision == "abstain" and bounded_unknown.matches == ()
 
     unrelated = repo.search_keyword_vector_fusion(
         tenant, request_id, 0, source_id=source_id, source_revision=source_revision,

@@ -581,7 +581,7 @@ class PostgresRepository:
             source_revision=source_revision, source_sha256=source_sha256,
             start_utc=start_utc, end_utc=end_utc,
         )
-        keyword_rows = (() if keyword is None else (*keyword.evidence, *keyword.unknown_time_evidence))
+        keyword_rows = (() if keyword is None else keyword.evidence)
         vector_hits = self.search_indexed_spans(
             tenant_id, query_vector, embedding_version=embedding_version,
             rights_manifest_bytes=rights_manifest_bytes, limit=100,
@@ -597,10 +597,17 @@ class PostgresRepository:
         evidence_by_id = {
             row["evidence_id"]: {**row, "import_id": str(import_id)} for row in request_evidence
         }
+        message_times = {
+            row["source_message_id"]: (row["source_time_state"], row["source_time_utc"])
+            for row in stored_import["messages"]
+        }
         normalized_query = unicodedata.normalize("NFKC", query_text).casefold()
         query_terms = set(re.findall(r"[^\W_]+", normalized_query, flags=re.UNICODE))
         positive_context = bool(query_terms & {"enjoy", "like", "love", "prefer", "즐기", "좋아"})
-        conflicting_context = bool(query_terms & {"hate", "dislike", "detest", "싫어"})
+        conflicting_context = bool(
+            query_terms & {"hate", "dislike", "detest", "싫어", "not", "never", "no", "않", "안"}
+            or re.search(r"\bdon['’]?t\b", normalized_query)
+        )
         deduplicated: dict[tuple[str, int, UUID, str, str], FusedSpanMatch] = {}
         hits_by_id = {
             hit.evidence_id: hit for hit in vector_hits
@@ -611,11 +618,14 @@ class PostgresRepository:
             vector_hit = hits_by_id.get(evidence_id)
             keyword_span = keyword_by_id.get(evidence_id)
             span = keyword_span or evidence_by_id.get(evidence_id)
-            if (start_utc is not None and evidence_id not in keyword_by_id):
-                # The M2 time filter is authoritative; do not let an unbounded vector
-                # candidate reintroduce a span rejected by the bounded keyword path.
-                continue
             if span is None:
+                continue
+            message_time_state, message_time_utc = message_times.get(span["source_message_id"], (None, None))
+            if start_utc is not None:
+                if (message_time_state != "known" or message_time_utc is None
+                        or not start_utc <= message_time_utc < end_utc):
+                    continue
+            if vector_hit is None and evidence_id not in keyword_by_id:
                 continue
             if (span.get("source_id", source_id) != source_id
                     or span.get("source_revision", source_revision) != source_revision):
@@ -639,7 +649,10 @@ class PostgresRepository:
             query_matches_span = bool(query_terms & set(re.findall(
                 r"[^\W_]+", unicodedata.normalize("NFKC", span["exact_text"]).casefold(), flags=re.UNICODE,
             )))
-            direct = bool(keyword_span is not None and query_matches_span and positive_context and not conflicting_context)
+            direct = bool(
+                keyword is not None and keyword.decision == "supported"
+                and keyword_span is not None and query_matches_span and positive_context and not conflicting_context
+            )
             if (vector_hit is None and not direct) or (vector_hit is not None and not valid_similarity and not direct):
                 continue
             import_id = vector_hit.import_id if vector_hit is not None else UUID(str(span["import_id"]))
