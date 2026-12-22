@@ -228,14 +228,12 @@ def create_app() -> FastAPI:
                     source_sha256=alias_sha256,
                     slot_id=cell.slot_id,
                     embedding_version=demo_embedding_version,
-                    start_utc=start_utc,
-                    end_utc=end_utc,
+                    start_utc=snapshot.start_utc,
+                    end_utc=snapshot.end_utc,
                 )
                 if cell_evidence is None or indexed is None:
                     raise HTTPException(404, "current visible evidence is unavailable")
-                indexed_ids = {
-                    span["evidence_id"] for span in (*indexed.evidence, *indexed.unknown_time_evidence)
-                }
+                indexed_ids = {span["evidence_id"] for span in indexed.evidence}
                 cell_ids = {span["evidence_id"] for span in cell_evidence}
                 if indexed_ids != cell_ids:
                     raise HTTPException(404, "current visible evidence is unavailable")

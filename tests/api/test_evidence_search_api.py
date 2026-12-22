@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import replace
+from datetime import date, datetime
 from http.cookies import SimpleCookie
 import importlib
 import hashlib
@@ -384,6 +385,69 @@ def test_demo_current_snapshot_fails_closed_on_ambiguity_and_selection_change(re
         api_server, state_prefix + exact_bounds, session_cookie.value,
     )
     assert stale == 404 and stale_headers["cache-control"] == "no-store"
+
+
+def test_bounded_native_cell_ignores_out_of_window_and_unknown_indexed_spans(
+    monkeypatch, database_url, repo, api_server,
+):
+    request_id = f"api-visible-moonphase-time-parity-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    token = secrets.token_urlsafe(32)
+    monkeypatch.setenv("EIDOS_DATABASE_URL", database_url)
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: _TENANT_A}))
+    monkeypatch.setenv("EIDOS_API_DEMO_SESSION_TOKEN", token)
+    monkeypatch.setenv("EIDOS_API_DEMO_TENANT", _TENANT_A)
+
+    original_search = PostgresRepository.search_music_preference_evidence
+    search_bounds = []
+
+    def include_other_synthetic_times(repository, *args, **kwargs):
+        result = original_search(repository, *args, **kwargs)
+        search_bounds.append((kwargs.get("start_utc"), kwargs.get("end_utc")))
+        if result is None or kwargs.get("start_utc") is not None or not result.evidence:
+            return result
+        outside_time = dict(result.evidence[0])
+        outside_time["evidence_id"] = "synthetic-known-time-outside-snapshot"
+        unknown_time = dict(result.evidence[0])
+        unknown_time["evidence_id"] = "synthetic-unknown-time-span"
+        return replace(
+            result,
+            evidence=(*result.evidence, outside_time),
+            unknown_time_evidence=(unknown_time,),
+        )
+
+    monkeypatch.setattr(PostgresRepository, "search_music_preference_evidence", include_other_synthetic_times)
+    module = importlib.reload(importlib.import_module("eidos.api.app"))
+    with TestClient(
+        module.app, base_url=api_server["base_url"], client=("127.0.0.1", 43211),
+    ) as client:
+        assert client.post(
+            "/v1/session", headers={"Origin": api_server["base_url"]},
+        ).status_code == 204
+        selectors = urlencode({
+            "conversation_choice": 1, "selection_generation": source["selection_generation"],
+        })
+        state_response = client.get("/v1/moonphase/current?" + selectors)
+        assert state_response.status_code == 200, state_response.text
+        state = state_response.json()
+        cell_response = client.get(
+            "/v1/moonphase/current/cells/pdm:slot:fixture:preferences:music?" + selectors,
+        )
+        assert cell_response.status_code == 200, cell_response.text
+        cell = cell_response.json()
+        assert cell["status"] == "observed"
+        assert [span["exact_text"] for span in cell["evidence"]] == ["I enjoy listening to music."]
+        start = datetime.fromisoformat(state["start_utc"].replace("Z", "+00:00"))
+        end = datetime.fromisoformat(state["end_utc"].replace("Z", "+00:00"))
+        assert (start, end) in search_bounds
+
+        assert repo.withdraw_native_span_rights(
+            _TENANT_A, source["source_sha256"], rights_manifest_bytes=_NATIVE_RIGHTS_PATH.read_bytes(),
+        )
+        denied = client.get(
+            "/v1/moonphase/current/cells/pdm:slot:fixture:preferences:music?" + selectors,
+        )
+        assert denied.status_code == 404
 
 
 def test_loopback_native_music_api_delete_revokes_live_source(repo, api_server):
