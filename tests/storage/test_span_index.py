@@ -680,8 +680,14 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
         tenant, request_id, 0, english["evidence_id"], embedding_version="e82-unicode-v3",
         vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
     )
+    current_v3_keyword = repo.search_music_preference_evidence(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, embedding_version="e82-unicode-v3",
+    )
+    assert current_v3_keyword is not None and current_v3_keyword.decision == "supported"
+    assert [row["evidence_id"] for row in current_v3_keyword.evidence] == [english["evidence_id"]]
     # Recreate the old Unicode-key bug in this disposable synthetic tenant so
-    # withdrawal proves it reconciles both the legacy and exact manifest keys.
+    # the current-generation row itself is now keyed to the wrong manifest.
     with engine.begin() as connection:
         connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
         connection.execute(text(
@@ -699,6 +705,10 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
     # Unicode-authorized provenance. They remain unavailable until a
     # controlled reconciliation rebuilds them under the exact Unicode hash.
     assert legacy_hit == []
+    assert repo.search_music_preference_evidence(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, embedding_version="e82-unicode-v3",
+    ) is None
     legacy_keyword = repo.search_music_preference_evidence(
         tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
         source_sha256=source_sha256, embedding_version=fusion_version,
@@ -717,6 +727,10 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
     assert repo.search_indexed_spans(
         tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v3", rights_manifest_bytes=rights_bytes,
     ) == []
+    assert repo.search_music_preference_evidence(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, embedding_version="e82-unicode-v3",
+    ) is None
     with engine.begin() as connection:
         connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
         rights_states = connection.execute(text(
