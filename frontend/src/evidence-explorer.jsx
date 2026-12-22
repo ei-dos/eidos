@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { clearVisibleMoonphase, publishVisibleMoonphase } from "./current-evidence.js";
+import { presentFusionMatch } from "./evidence-search-result.js";
 
 async function readJson(response) {
   if (!response.ok) {
     const error = new Error(response.status === 404
       ? "The current selection or evidence is no longer available. Choose the conversation and time again."
-      : "The evidence service is unavailable.");
+      : response.status === 401 || response.status === 403
+        ? "Access to the current evidence is no longer available. Choose the conversation and time again."
+        : "The evidence service is unavailable.");
     error.status = response.status;
     throw error;
   }
@@ -32,6 +35,37 @@ function scopeParams(scope) {
     params.set("end_utc", scope.endUtc);
   }
   return params;
+}
+
+function SearchMatches({ matches }) {
+  return <div className="e84-matches">{matches.map((match, index) => {
+    const presentation = presentFusionMatch(match);
+    return <article className="e84-match" key={`${match.match_number || index}`}>
+      <h4>{presentation.label}</h4>
+      <p>{presentation.cellLabel}</p>
+      <p>{presentation.brightness == null ? "Unlit · valid similarity unavailable" : `Search brightness ${presentation.brightness} / 100`}</p>
+    </article>;
+  })}</div>;
+}
+
+function SearchEvidenceDisclosure({ search }) {
+  const matches = search?.matches || [];
+  return <details className="e83-disclosure">
+    <summary>Reveal reason and exact approved source spans</summary>
+    <p><strong>Source:</strong> Approved synthetic evidence</p>
+    {search?.reason && <p><strong>Search reason:</strong> {search.reason.replaceAll("_", " ")}</p>}
+    {matches.map((match, index) => <section className="e84-source-result" key={`${match.match_number || index}`}>
+      <h4>{match.direct_match ? "Direct match" : "Candidate"} · approved span</h4>
+      <p><strong>Reason:</strong> {String(match.reason || "No reason supplied.").replaceAll("_", " ")}</p>
+      <EvidenceSpans spans={[{
+        source_role: match.source_role,
+        start_offset: match.start_offset,
+        end_offset: match.end_offset,
+        exact_text: match.exact_text,
+      }]} />
+    </section>)}
+    {search?.decision === "abstain" && matches.length === 0 && <p>No matching source span was returned.</p>}
+  </details>;
 }
 
 export default function EvidenceExplorer() {
@@ -233,17 +267,29 @@ export default function EvidenceExplorer() {
     setSearching(true);
     setError("");
     setResult(null);
-    const params = scopeParams(currentScope);
-    params.set("query_text", query.trim());
+    const body = {
+      conversation_choice: currentScope.choice,
+      selection_generation: currentScope.selectionGeneration,
+      query_text: query.trim(),
+    };
+    if (currentScope.startUtc && currentScope.endUtc) {
+      body.start_utc = currentScope.startUtc;
+      body.end_utc = currentScope.endUtc;
+    }
     try {
-      const search = await readJson(await fetch(`/v1/evidence/music-preference?${params}`, {
-        credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
+      const search = await readJson(await fetch("/v1/evidence/search", {
+        method: "POST", credentials: "same-origin",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(body), cache: "no-store", signal: controller.signal,
       }));
       if (localGeneration === requestGeneration.current) setResult({ kind: "search", search });
     } catch (searchError) {
       if (searchError.name !== "AbortError" && localGeneration === requestGeneration.current) {
         setError(searchError.message || "The evidence service is unavailable.");
-        if (searchError.status === 404) clearSelection(searchError.message);
+        if ([401, 403, 404].includes(searchError.status)) {
+          clearSelection(searchError.message);
+          setError(searchError.message);
+        }
       }
     } finally {
       if (localGeneration === requestGeneration.current) {
@@ -267,9 +313,7 @@ export default function EvidenceExplorer() {
 
   const cellResult = result?.kind === "cell" ? result.evidence : null;
   const searchResult = result?.kind === "search" ? result.search : null;
-  const spans = cellResult?.evidence || searchResult?.evidence || [];
-  const unknownSpans = searchResult?.unknown_time_evidence || [];
-  const unsupported = searchResult?.decision === "abstain" && searchResult.reason === "unsupported";
+  const spans = cellResult?.evidence || [];
   return <section className="panel e83-explorer" aria-labelledby="e83-heading">
     <div className="e83-heading">
       <div><p className="eyebrow">Authenticated evidence</p><h2 id="e83-heading">Explore source evidence</h2></div>
@@ -302,18 +346,22 @@ export default function EvidenceExplorer() {
     {searching && <p className="e83-state" role="status">Checking current authorized evidence…</p>}
     {error && phase === "ready" && <p className="e83-state e83-error" role="alert">{error}</p>}
     {result && <section className="e83-result" aria-live="polite">
-      <h3>{result.kind === "semantic-unavailable" ? "Semantic results unavailable" : result.kind === "message" ? "Current selection required" : cellResult ? cellResult.status === "observed" ? "Direct cell evidence" : "Unobserved in selected period" : unsupported ? "Unsupported question" : searchResult?.decision === "abstain" ? "Abstained · no supported direct evidence" : "Direct evidence result"}</h3>
+      <h3>{result.kind === "semantic-unavailable" ? "Semantic results unavailable" : result.kind === "message" ? "Current selection required" : cellResult ? cellResult.status === "observed" ? "Direct cell evidence" : "Unobserved in selected period" : searchResult?.decision === "direct" ? "Direct evidence match" : searchResult?.decision === "candidate" ? "Evidence candidate" : searchResult?.decision === "abstain" ? "Search abstained" : "Direct evidence result"}</h3>
       {result.kind === "semantic-unavailable" && <p>Semantic search is unavailable in this M5 release. No semantic result was generated.</p>}
       {result.kind === "message" && <p>{result.text}</p>}
       {cellResult?.status === "unobserved" && <p>No active direct evidence was found for this cell in the selected period.</p>}
-      {searchResult?.claim && <p>{searchResult.claim}</p>}
-      {unsupported && <p>This question is unsupported. No semantic result or evidence was produced.</p>}
-      <details className="e83-disclosure">
-        <summary>Reveal reason and exact source spans</summary>
-        {(cellResult || searchResult) && <p><strong>Reason:</strong> {(cellResult?.reason || searchResult?.reason || "No abstention reason supplied.").replaceAll("_", " ")}</p>}
-        <EvidenceSpans spans={spans} />
-        {unknownSpans.length > 0 && <EvidenceSpans spans={unknownSpans} />}
-      </details>
+      {searchResult?.decision === "abstain" && <p>No direct match or candidate was returned.</p>}
+      {searchResult && searchResult.matches.length > 0 && <>
+        <SearchMatches matches={searchResult.matches} />
+        <p className="e84-no-mutation">Search results do not create or update Moonphase cells or PDM observations.</p>
+      </>}
+      {searchResult
+        ? <SearchEvidenceDisclosure search={searchResult} />
+        : <details className="e83-disclosure">
+          <summary>Reveal reason and exact approved source spans</summary>
+          {cellResult && <p><strong>Reason:</strong> {(cellResult.reason || "No abstention reason supplied.").replaceAll("_", " ")}</p>}
+          <EvidenceSpans spans={spans} />
+        </details>}
     </section>}
   </section>;
 }

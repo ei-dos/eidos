@@ -12,14 +12,14 @@ test("E83 exposes visible evidence choices without developer identifiers", () =>
   assert.ok(html.includes('id="evidence-explorer"'), "the explorer is reachable in the rendered UI");
   assert.match(app, /\/v1\/session/);
   assert.match(app, /\/v1\/evidence\/options/);
-  assert.match(app, /\/v1\/evidence\/music-preference/);
+  assert.match(app, /\/v1\/evidence\/search/);
   assert.match(app, /conversation_choice/);
   assert.match(app, /selection_generation/);
   assert.match(app, /start_utc/);
   assert.match(app, /Loading available conversations/);
   assert.match(app, /No eligible conversations are available/);
-  assert.match(app, /Unsupported question/);
-  assert.match(app, /Reveal reason and exact source spans/);
+  assert.match(app, /Search abstained/);
+  assert.match(app, /Reveal reason and exact approved source spans/);
   assert.match(app, /Semantic · unavailable/);
   assert.match(app, /\/v1\/moonphase\/current\?/);
   assert.match(app, /\/v1\/moonphase\/current\/cells/);

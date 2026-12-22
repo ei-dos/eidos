@@ -285,6 +285,12 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .e83-source-item { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
 .e83-source-item p { margin-bottom: 5px; font-size: .84rem; }
 .e83-source-item blockquote { margin: 9px 0 0; padding-left: 12px; border-left: 2px solid var(--accent); }
+.e84-matches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; margin-top: 12px; }
+.e84-match { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); overflow-wrap: anywhere; }
+.e84-match h4, .e84-source-result h4 { margin-bottom: 6px; font-size: .93rem; }
+.e84-match p { margin: 4px 0 0; color: var(--muted); font-size: .84rem; }
+.e84-no-mutation { margin: 10px 0 0; color: var(--muted); font-size: .83rem; }
+.e84-source-result + .e84-source-result { margin-top: 12px; }
 @media (max-width: 680px) {
   .e83-explorer { padding: 16px; }
   .e83-heading { flex-direction: column; }
