@@ -833,11 +833,11 @@ def create_app() -> FastAPI:
                 matches=(),
             )
         matches = tuple(VisibleFusionMatchResponse(
-            slot_id=hit.slot_id, exact_text=hit.exact_text, source_role="user",
+            match_number=index, slot_id=hit.slot_id, exact_text=hit.exact_text, source_role="user",
             start_offset=hit.start_offset, end_offset=hit.end_offset,
             direct_match=hit.direct_match, similarity=hit.similarity,
             brightness=hit.brightness, reason="approved_synthetic_evidence",
-        ) for hit in result.matches)
+        ) for index, hit in enumerate(result.matches, start=1))
         return VisibleFusionSearchResponse(
             decision=result.decision, source="approved_synthetic", reason=None, matches=matches,
         )

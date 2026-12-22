@@ -579,6 +579,7 @@ def test_authenticated_visible_lexical_search_fuses_and_fails_closed(repo, api_s
     assert response_status == 200 and headers["cache-control"] == "no-store"
     assert body_out["decision"] == "direct" and len(body_out["matches"]) == 1
     assert body_out["matches"][0]["slot_id"] == "pdm:slot:fixture:preferences:music"
+    assert body_out["matches"][0]["match_number"] == 1
     assert body_out["matches"][0]["similarity"] == pytest.approx(0.6708, abs=0.0001)
     assert not ({"evidence_id", "request_id", "import_id", "source_message_id", "source_path"}
                 & set(body_out["matches"][0]))
@@ -590,6 +591,18 @@ def test_authenticated_visible_lexical_search_fuses_and_fails_closed(repo, api_s
     )
     assert candidate_status == 200 and candidate["decision"] == "candidate"
     assert len(candidate["matches"]) == 1 and candidate["matches"][0]["direct_match"] is False
+
+    vector_status, _, vector_only = _post_json_with_session(
+        api_server, "/v1/evidence/search", session_cookie.value,
+        {**body, "query_text": "zterm11"},
+    )
+    assert vector_status == 200 and vector_only["decision"] == "candidate"
+    assert len(vector_only["matches"]) == 1
+    assert vector_only["matches"][0]["slot_id"] is None
+    assert vector_only["matches"][0]["match_number"] == 1
+    assert vector_only["matches"][0]["direct_match"] is False
+    assert vector_only["matches"][0]["similarity"] >= 0.35
+    assert vector_only["matches"][0]["brightness"] > 0
 
     abstain_status, _, abstain = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,

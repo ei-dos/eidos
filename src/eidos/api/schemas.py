@@ -210,7 +210,8 @@ class VisibleFusionMatchResponse(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    slot_id: str
+    match_number: int = Field(ge=1)
+    slot_id: str | None
     exact_text: str
     source_role: Literal["user"]
     start_offset: int
