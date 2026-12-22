@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime, time as datetime_time, timedelta, timezone
+import ipaddress
 import os
 import json
 import secrets
+import time
 from pathlib import Path as FilePath
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
@@ -26,10 +28,13 @@ from eidos.api.schemas import (
     CellSummary,
     EvidenceSearchResponse,
     EvidenceSearchSpanResponse,
+    EvidenceOptionsResponse,
+    EvidenceTimeOption,
     EvidenceSpanResponse,
     RequestItemStatusResponse,
     SnapshotCellLineageResponse,
     SnapshotSummary,
+    VisibleEvidenceConversation,
 )
 from eidos.moonphase import Snapshot
 from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
@@ -108,6 +113,15 @@ def create_app() -> FastAPI:
     app = FastAPI(title="EIDOS Read API", version="0.1.0", lifespan=lifespan)
     app.state.principals = principals
     app.state.repository = repository
+    demo_session_token = os.environ.get("EIDOS_API_DEMO_SESSION_TOKEN")
+    configured_demo_principal = principals.get(demo_session_token) if demo_session_token else None
+    demo_principal = (
+        Principal(tenant_id=configured_demo_principal.tenant_id, synthetic_demo=True)
+        if configured_demo_principal is not None else None
+    )
+    app.state.demo_principal = demo_principal
+    app.state.demo_sessions = {}
+    demo_embedding_version = os.environ.get("EIDOS_API_SYNTHETIC_EMBEDDING_VERSION", "synthetic-sha-v1")
     analytics_raw = os.environ.get("EIDOS_ANALYTICS_TOKENS_JSON")
     try:
         analytics_tokens = json.loads(analytics_raw) if analytics_raw else None
@@ -125,6 +139,33 @@ def create_app() -> FastAPI:
     batch_output_root = os.environ.get("EIDOS_BATCH_OUTPUT_ROOT")
     batch_manifest = os.environ.get("EIDOS_BATCH_MANIFEST")
     batch_payload = os.environ.get("EIDOS_BATCH_PAYLOAD")
+
+    @app.post("/v1/session", status_code=204)
+    def create_demo_session(request: Request) -> Response:
+        host = request.url.hostname or ""
+        try:
+            loopback = host.lower() == "localhost" or ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = False
+        expected_origin = f"{request.url.scheme}://{request.url.netloc}"
+        if not loopback or request.headers.get("origin") != expected_origin:
+            raise HTTPException(403, "same-origin local session required")
+        if demo_principal is None:
+            raise HTTPException(503, "synthetic demo session is not configured")
+        now = time.monotonic()
+        for expired_id, (_, expires_at) in tuple(app.state.demo_sessions.items()):
+            if expires_at <= now:
+                app.state.demo_sessions.pop(expired_id, None)
+        if len(app.state.demo_sessions) >= 128:
+            raise HTTPException(503, "synthetic demo session capacity is full")
+        session_id = secrets.token_urlsafe(32)
+        app.state.demo_sessions[session_id] = (demo_principal, now + 3600)
+        response = Response(status_code=204)
+        response.set_cookie(
+            "eidos_demo_session", session_id, max_age=3600, path="/v1",
+            httponly=True, secure=request.url.scheme == "https", samesite="strict",
+        )
+        return response
 
     @app.get("/v1/analytics/current", response_model=AnalyticsAggregateResponse)
     def read_analytics_current(
@@ -358,25 +399,155 @@ def create_app() -> FastAPI:
             raise HTTPException(404, "snapshot cell lineage not found")
         return SnapshotCellLineageResponse(**lineage)
 
+    @app.get("/v1/evidence/options", response_model=EvidenceOptionsResponse)
+    def read_evidence_options(
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> EvidenceOptionsResponse:
+        if not principal.synthetic_demo:
+            raise HTTPException(403, "synthetic demo session required")
+        selection = repository.get_active_import_selection(principal.tenant_id)
+        if selection is None:
+            return EvidenceOptionsResponse(selection_generation=0, conversations=())
+
+        conversations: list[VisibleEvidenceConversation] = []
+        for choice, (request_id, item_order, selected_import_id) in enumerate(selection.aliases, start=1):
+            stored = repository.get_request_import(principal.tenant_id, request_id, item_order)
+            if stored is None:
+                continue
+            imported = stored["import"]
+            if str(imported["import_id"]) != str(selected_import_id):
+                continue
+            source_id = imported.get("source_id")
+            source_revision = imported.get("source_revision")
+            source_sha256 = stored.get("request_provenance", {}).get("source_sha256")
+            if not all(isinstance(value, str) and value for value in (source_id, source_revision, source_sha256)):
+                continue
+            permitted = repository.search_music_preference_evidence(
+                principal.tenant_id, request_id, item_order,
+                source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
+                embedding_version=demo_embedding_version if source_id.startswith("chatgpt-native:") else None,
+            )
+            if permitted is None:
+                continue
+
+            known_days: set[date] = set()
+            unknown_time = False
+            messages = stored.get("messages")
+            for message_time in messages if isinstance(messages, list) else []:
+                value = message_time.get("source_time_utc") if isinstance(message_time, dict) else None
+                if value is None:
+                    unknown_time = True
+                    continue
+                if isinstance(value, datetime):
+                    parsed = value
+                elif isinstance(value, str):
+                    try:
+                        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    except ValueError:
+                        continue
+                else:
+                    continue
+                if parsed.tzinfo is not None and parsed.utcoffset() is not None:
+                    known_days.add(parsed.astimezone(timezone.utc).date())
+            time_options = [
+                EvidenceTimeOption(
+                    label=f"{day.isoformat()} UTC",
+                    start_utc=datetime.combine(day, datetime_time.min, timezone.utc),
+                    end_utc=datetime.combine(day + timedelta(days=1), datetime_time.min, timezone.utc),
+                )
+                for day in sorted(known_days)
+            ]
+            if unknown_time or not time_options:
+                time_options.append(EvidenceTimeOption(label="Unknown time", start_utc=None, end_utc=None))
+            conversations.append(VisibleEvidenceConversation(
+                choice=choice, label=f"Conversation {choice}", time_options=tuple(time_options),
+            ))
+        return EvidenceOptionsResponse(
+            selection_generation=selection.generation, conversations=tuple(conversations),
+        )
+
     @app.get(
         "/v1/evidence/music-preference",
         response_model=EvidenceSearchResponse,
     )
     def search_music_preference(
-        request_id: str = Query(min_length=1, max_length=256),
-        item_order: int = Query(ge=0),
-        source_id: str = Query(min_length=1, max_length=256),
-        source_revision: str = Query(min_length=1, max_length=128),
-        source_sha256: str = Query(pattern=r"^[0-9a-f]{64}$"),
+        request_id: str | None = Query(default=None, min_length=1, max_length=256),
+        item_order: int | None = Query(default=None, ge=0),
+        source_id: str | None = Query(default=None, min_length=1, max_length=256),
+        source_revision: str | None = Query(default=None, min_length=1, max_length=128),
+        source_sha256: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
         embedding_version: str | None = Query(default=None, min_length=1, max_length=128),
         result_id: str | None = Query(default=None, pattern=r"^esr_[0-9a-f]{64}$"),
+        conversation_choice: int | None = Query(default=None, ge=1),
+        selection_generation: int | None = Query(default=None, ge=1),
+        query_text: str | None = Query(default=None, min_length=1, max_length=512),
         start_utc: datetime | None = Query(default=None),
         end_utc: datetime | None = Query(default=None),
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> EvidenceSearchResponse:
+        visible_selection = conversation_choice is not None or selection_generation is not None
+        if visible_selection:
+            if not principal.synthetic_demo:
+                raise HTTPException(403, "synthetic demo session required")
+            if (
+                conversation_choice is None or selection_generation is None or query_text is None
+                or any(value is not None for value in (
+                    request_id, item_order, source_id, source_revision, source_sha256,
+                    embedding_version, result_id,
+                ))
+            ):
+                raise HTTPException(422, "visible selection is incomplete or contains storage identifiers")
+            if (start_utc is None) != (end_utc is None):
+                raise HTTPException(422, "invalid UTC bounds")
+            if start_utc is not None and (
+                start_utc.utcoffset() is None or end_utc is None or end_utc.utcoffset() is None
+                or end_utc <= start_utc
+            ):
+                raise HTTPException(422, "invalid UTC bounds")
+            selection = repository.get_active_import_selection(principal.tenant_id)
+            if selection is None or selection.generation != selection_generation:
+                raise HTTPException(404, "visible selection is stale or unavailable")
+            if conversation_choice > len(selection.aliases):
+                raise HTTPException(404, "visible conversation is unavailable")
+            request_id, item_order, selected_import_id = selection.aliases[conversation_choice - 1]
+            stored = repository.get_request_import(principal.tenant_id, request_id, item_order)
+            if stored is None or str(stored["import"]["import_id"]) != str(selected_import_id):
+                raise HTTPException(404, "visible conversation is unavailable")
+            imported = stored["import"]
+            source_id = imported.get("source_id")
+            source_revision = imported.get("source_revision")
+            source_sha256 = stored.get("request_provenance", {}).get("source_sha256")
+            if not all(isinstance(value, str) and value for value in (source_id, source_revision, source_sha256)):
+                raise HTTPException(404, "visible conversation is unavailable")
+            result = repository.search_music_preference_evidence(
+                principal.tenant_id, request_id, item_order,
+                source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
+                embedding_version=demo_embedding_version if source_id.startswith("chatgpt-native:") else None,
+                start_utc=start_utc, end_utc=end_utc,
+            )
+            if result is None:
+                raise HTTPException(404, "visible evidence is stale or unavailable")
+            if query_text.strip().casefold() != "do i enjoy music?":
+                return EvidenceSearchResponse(
+                    result_id=result.result_id, decision="abstain", claim=None,
+                    evidence=(), unknown_time_evidence=(), reason="unsupported",
+                )
+            return EvidenceSearchResponse(
+                result_id=result.result_id, decision=result.decision, claim=result.claim,
+                evidence=tuple(EvidenceSearchSpanResponse(**span) for span in result.evidence),
+                unknown_time_evidence=tuple(
+                    EvidenceSearchSpanResponse(**span) for span in result.unknown_time_evidence
+                ), reason=result.reason,
+            )
+
+        if not all(value is not None for value in (request_id, item_order, source_id, source_revision, source_sha256)):
+            raise HTTPException(422, "request identity is incomplete")
         if (start_utc is None) != (end_utc is None):
             raise HTTPException(422, "invalid UTC bounds")
+        assert request_id is not None and item_order is not None and source_id is not None
+        assert source_revision is not None and source_sha256 is not None
         if source_id.startswith("chatgpt-native:") and (
             embedding_version is None or not embedding_version.strip()
         ):

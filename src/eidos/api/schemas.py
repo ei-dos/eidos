@@ -165,6 +165,29 @@ class EvidenceSearchResponse(BaseModel):
     reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None
 
 
+class EvidenceTimeOption(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    label: str
+    start_utc: datetime | None
+    end_utc: datetime | None
+
+
+class VisibleEvidenceConversation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    choice: int
+    label: str
+    time_options: tuple[EvidenceTimeOption, ...]
+
+
+class EvidenceOptionsResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    selection_generation: int
+    conversations: tuple[VisibleEvidenceConversation, ...]
+
+
 class SnapshotLineageRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 

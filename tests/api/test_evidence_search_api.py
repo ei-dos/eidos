@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from http.cookies import SimpleCookie
 import hashlib
 import json
 import os
@@ -68,6 +69,7 @@ def api_server(database_url: str):
         "EIDOS_API_PRINCIPALS_JSON": json.dumps(
             {token_a: _TENANT_A, token_b: _TENANT_B}, separators=(",", ":")
         ),
+        "EIDOS_API_DEMO_SESSION_TOKEN": token_a,
         "PYTHONPATH": str(ROOT / "src"),
     }
     with socket.socket() as probe:
@@ -93,7 +95,10 @@ def api_server(database_url: str):
         stdout, stderr = process.communicate(timeout=5)
         raise RuntimeError(f"Uvicorn did not bind loopback: {stdout}\n{stderr}")
     try:
-        yield {"base_url": f"http://127.0.0.1:{port}", "token_a": token_a, "token_b": token_b}
+        yield {
+            "base_url": f"http://127.0.0.1:{port}", "token_a": token_a,
+            "token_b": token_b, "demo_session_token": token_a,
+        }
     finally:
         process.terminate()
         try:
@@ -316,6 +321,170 @@ def _request(api_server, path: str, token: str | None = None):
     except HTTPError as error:
         response = error
     return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
+
+
+def _open_demo_session(api_server, origin: str | None = None):
+    request = Request(api_server["base_url"] + "/v1/session", method="POST")
+    if origin is not None:
+        request.add_header("Origin", origin)
+    try:
+        response = urlopen(request, timeout=5)
+    except HTTPError as error:
+        response = error
+    headers = {key.lower(): value for key, value in response.headers.items()}
+    cookie = SimpleCookie()
+    if "set-cookie" in headers:
+        cookie.load(headers["set-cookie"])
+    return response.status, headers, cookie.get("eidos_demo_session")
+
+
+def _request_with_session(api_server, path: str, session_cookie: str):
+    request = Request(api_server["base_url"] + path)
+    request.add_header("Cookie", f"eidos_demo_session={session_cookie}")
+    try:
+        response = urlopen(request, timeout=5)
+    except HTTPError as error:
+        response = error
+    return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
+
+
+def test_authenticated_visible_scope_search_uses_no_storage_identifiers(repo, api_server):
+    request_id = f"api-visible-scope-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+
+    session_status, session_headers, session_cookie = _open_demo_session(api_server, api_server["base_url"])
+    assert session_status == 204 and session_cookie is not None
+    assert session_cookie != api_server["demo_session_token"]
+    assert "httponly" in session_headers["set-cookie"].lower()
+    assert "samesite=strict" in session_headers["set-cookie"].lower()
+    assert api_server["demo_session_token"] not in session_headers["set-cookie"]
+
+    wrong_origin, _, _ = _open_demo_session(api_server, "https://attacker.example")
+    assert wrong_origin == 403
+
+    status, headers, scope = _request_with_session(api_server, "/v1/evidence/options", session_cookie.value)
+    assert status == 200 and headers["cache-control"] == "no-store"
+    assert len(scope["conversations"]) == 1
+    visible = scope["conversations"][0]
+    assert visible["choice"] == 1
+    assert visible["time_options"]
+    assert not ({"request_id", "item_order", "import_id", "source_id", "source_revision", "source_sha256"}
+                & set(visible))
+
+    no_session, _, _ = _request(api_server, "/v1/evidence/options")
+    token_required, _, _ = _request(api_server, "/v1/evidence/options", api_server["token_a"])
+    foreign_principal, _, _ = _request(api_server, "/v1/evidence/options", api_server["token_b"])
+    assert no_session == 401
+    assert token_required == foreign_principal == 403
+
+    time_choice = visible["time_options"][0]
+    query_values = {
+        "conversation_choice": visible["choice"],
+        "selection_generation": scope["selection_generation"],
+        "start_utc": time_choice["start_utc"],
+        "end_utc": time_choice["end_utc"],
+        "query_text": "Do I enjoy music?",
+    }
+    assert set(query_values) == {
+        "conversation_choice", "selection_generation", "start_utc", "end_utc", "query_text",
+    }
+    query = urlencode(query_values)
+    status, headers, body = _request_with_session(
+        api_server, "/v1/evidence/music-preference?" + query, session_cookie.value,
+    )
+    assert status == 200 and headers["cache-control"] == "no-store", body
+    assert body["decision"] == "supported"
+    assert [item["evidence_id"] for item in body["evidence"]] == [_NATIVE_EVIDENCE_ID]
+    assert all(item["source_role"] == "user" for item in body["evidence"])
+
+    unsupported_query = urlencode({
+        "conversation_choice": visible["choice"],
+        "selection_generation": scope["selection_generation"],
+        "start_utc": time_choice["start_utc"],
+        "end_utc": time_choice["end_utc"],
+        "query_text": "Tell me an unrelated fact about the user",
+    })
+    unsupported, _, abstention = _request_with_session(
+        api_server, "/v1/evidence/music-preference?" + unsupported_query, session_cookie.value,
+    )
+    assert unsupported == 200 and abstention["decision"] == "abstain"
+    assert abstention["reason"] == "unsupported" and abstention["evidence"] == []
+
+    assert repo.set_active_import_selection(_TENANT_A, []).generation > scope["selection_generation"]
+    stale_status, stale_headers, _ = _request_with_session(
+        api_server, "/v1/evidence/music-preference?" + query, session_cookie.value,
+    )
+    assert stale_status == 404 and stale_headers["cache-control"] == "no-store"
+
+
+def test_visible_scope_search_denies_withdrawn_and_deleted_sources(repo, api_server):
+    request_id = f"api-visible-revocation-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    session_status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
+    assert session_status == 204 and session_cookie is not None
+    _, _, scope = _request_with_session(api_server, "/v1/evidence/options", session_cookie.value)
+    choice = scope["conversations"][0]
+    time_choice = choice["time_options"][0]
+    query = urlencode({
+        "conversation_choice": choice["choice"],
+        "selection_generation": scope["selection_generation"],
+        "start_utc": time_choice["start_utc"],
+        "end_utc": time_choice["end_utc"],
+        "query_text": "Do I enjoy music?",
+    })
+    path = "/v1/evidence/music-preference?" + query
+    before, _, _ = _request_with_session(api_server, path, session_cookie.value)
+    assert before == 200
+
+    assert repo.withdraw_native_span_rights(
+        _TENANT_A, source["source_sha256"], rights_manifest_bytes=_NATIVE_RIGHTS_PATH.read_bytes(),
+    )
+    withdrawn, withdrawn_headers, _ = _request_with_session(api_server, path, session_cookie.value)
+    assert withdrawn == 404 and withdrawn_headers["cache-control"] == "no-store"
+    assert repo.delete_source(_TENANT_A, source["source_id"], source["source_revision"])
+    deleted, deleted_headers, _ = _request_with_session(api_server, path, session_cookie.value)
+    assert deleted == 404 and deleted_headers["cache-control"] == "no-store"
+
+
+def test_visible_scope_search_denies_deleted_source_while_rights_active(repo, api_server):
+    request_id = f"api-visible-delete-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    session_status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
+    assert session_status == 204 and session_cookie is not None
+    _, _, scope = _request_with_session(api_server, "/v1/evidence/options", session_cookie.value)
+    choice = scope["conversations"][0]
+    time_choice = choice["time_options"][0]
+    query = urlencode({
+        "conversation_choice": choice["choice"],
+        "selection_generation": scope["selection_generation"],
+        "start_utc": time_choice["start_utc"],
+        "end_utc": time_choice["end_utc"],
+        "query_text": "Do I enjoy music?",
+    })
+    path = "/v1/evidence/music-preference?" + query
+    before, _, _ = _request_with_session(api_server, path, session_cookie.value)
+    assert before == 200
+
+    delete = Request(
+        f"{api_server['base_url']}/v1/requests/{request_id}/items/0", method="DELETE"
+    )
+    delete.add_header("Cookie", f"eidos_demo_session={session_cookie.value}")
+    try:
+        deleted_response = urlopen(delete, timeout=5)
+    except HTTPError as error:
+        deleted_response = error
+    assert deleted_response.status == 204
+
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
+        rights_state = connection.execute(text(
+            "SELECT state FROM eidos_native_span_rights WHERE tenant_id=:tenant "
+            "AND source_sha256=:source AND rights_manifest_sha256=:rights"
+        ), {"tenant": _TENANT_A, "source": source["source_sha256"],
+            "rights": _NATIVE_RIGHTS_SHA256}).scalar_one()
+    assert rights_state == "active"
+    after, headers, _ = _request_with_session(api_server, path, session_cookie.value)
+    assert after == 404 and headers["cache-control"] == "no-store"
 
 
 def test_loopback_search_preserves_e26_parity_replay_and_unknown_time(repo, api_server):

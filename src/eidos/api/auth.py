@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import secrets
+import time
 from typing import Mapping
 
 from fastapi import Depends, HTTPException, Request
@@ -16,6 +17,7 @@ class Principal:
     """Trusted tenant identity resolved exclusively from server configuration."""
 
     tenant_id: str
+    synthetic_demo: bool = False
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -60,7 +62,17 @@ def current_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> Principal:
     """Authenticate without accepting tenant identity from request data."""
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    if credentials is None:
+        session_id = request.cookies.get("eidos_demo_session")
+        sessions = getattr(request.app.state, "demo_sessions", {})
+        session = sessions.get(session_id) if session_id else None
+        if session is not None:
+            principal, expires_at = session
+            if expires_at > time.monotonic():
+                return principal
+            sessions.pop(session_id, None)
+        raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    if credentials.scheme.lower() != "bearer":
         raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
     if not credentials.credentials.isascii():
         raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
