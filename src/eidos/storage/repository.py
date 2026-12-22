@@ -171,11 +171,15 @@ class SpanIndexMatch:
 
 
 SPAN_RIGHTS_MANIFEST_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca"
+SPAN_UNICODE_RIGHTS_MANIFEST_SHA256 = "cd3933e08cc040fa220aee7bc022f42d5d0f2110b8730749553639b3816efb72"
 _SPAN_RIGHTS_OPERATIONS = frozenset({"embed", "index", "query", "rebuild", "delete"})
 _SPAN_RIGHTS_ALLOWED_PATHS = frozenset({
     "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json",
     "tests/ingestion/fixtures/native_chatgpt/export-b/conversations.json",
     "tests/storage/fixtures/native_m1_music.json",
+})
+_SPAN_UNICODE_RIGHTS_ALLOWED_PATHS = frozenset({
+    "tests/storage/fixtures/native_unicode_music.json",
 })
 
 
@@ -1768,7 +1772,7 @@ class PostgresRepository:
             return self._search_indexed_native_music_preference_evidence(
                 tenant_id, request_id, item_order, source_id=source_id, source_revision=source_revision,
                 source_sha256=source_sha256, embedding_version=embedding_version,
-                rights_sha=SPAN_RIGHTS_MANIFEST_SHA256,
+                rights_shas=(SPAN_RIGHTS_MANIFEST_SHA256, SPAN_UNICODE_RIGHTS_MANIFEST_SHA256),
                 slot_id=slot_id, expected_result_id=expected_result_id,
                 start_utc=start_utc, end_utc=end_utc,
             )
@@ -1953,7 +1957,7 @@ class PostgresRepository:
         source_revision: str,
         source_sha256: str,
         embedding_version: str,
-        rights_sha: str,
+        rights_shas: Sequence[str],
         slot_id: str,
         expected_result_id: str | None,
         start_utc: datetime | None,
@@ -1970,7 +1974,7 @@ class PostgresRepository:
                 return None
             _lock_identities(connection, [(tenant_id, source_id, source_revision)])
             current_index = connection.execute(text(
-                "SELECT i.import_id,sel.generation FROM eidos_import_requests q "
+                "SELECT i.import_id,sel.generation,x.rights_manifest_sha256 FROM eidos_import_requests q "
                 "JOIN eidos_import_request_items ri ON ri.tenant_id=q.tenant_id AND ri.request_id=q.request_id "
                 "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
                 "JOIN eidos_active_import_selections sel ON sel.tenant_id=q.tenant_id "
@@ -1986,14 +1990,16 @@ class PostgresRepository:
                 "AND ri.source_id=:source AND i.source_id=:source AND ri.source_revision=:revision "
                 "AND i.source_revision=:revision AND ri.source_sha256=:source_sha AND i.source_sha256=:source_sha "
                 "AND ri.identity_sha256=i.identity_sha256 AND sel.generation=x.selection_generation "
-                "AND x.embedding_version=:embedding_version AND x.rights_manifest_sha256=:rights_sha "
+                "AND x.embedding_version=:embedding_version AND x.rights_manifest_sha256=ANY(:rights_shas) "
                 "AND x.source_sha256=:source_sha AND x.source_locator=ri.source_locator "
+                "ORDER BY x.rights_manifest_sha256,x.index_id LIMIT 1 "
                 "FOR SHARE OF q,ri,i,sel,rights"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order, "source": source_id,
                 "revision": source_revision, "source_sha": source_sha256,
-                "embedding_version": embedding_version, "rights_sha": rights_sha}).mappings().one_or_none()
+                "embedding_version": embedding_version, "rights_shas": list(rights_shas)}).mappings().one_or_none()
             if current_index is None:
                 return None
+            rights_sha = current_index["rights_manifest_sha256"]
             if slot_id != MUSIC_PREFERENCE_SLOT:
                 return _identified_evidence_search_result(
                     tenant_id=tenant_id,
@@ -3638,7 +3644,16 @@ def _prepare_native_request_items(
 
 
 def _validate_native_span_rights(raw: bytes, operation: str) -> tuple[str, tuple[str, ...]]:
-    if not isinstance(raw, bytes) or sha256(raw).hexdigest() != SPAN_RIGHTS_MANIFEST_SHA256:
+    if not isinstance(raw, bytes):
+        raise ValueError("native span rights manifest is not the frozen approved version")
+    manifest_sha256 = sha256(raw).hexdigest()
+    if manifest_sha256 == SPAN_RIGHTS_MANIFEST_SHA256:
+        expected_version = "eidos-native-span-rights-v2"
+        allowed_paths = _SPAN_RIGHTS_ALLOWED_PATHS
+    elif manifest_sha256 == SPAN_UNICODE_RIGHTS_MANIFEST_SHA256:
+        expected_version = "eidos-native-span-rights-unicode-v1"
+        allowed_paths = _SPAN_UNICODE_RIGHTS_ALLOWED_PATHS
+    else:
         raise ValueError("native span rights manifest is not the frozen approved version")
     try:
         manifest = json.loads(raw.decode("utf-8"))
@@ -3648,7 +3663,7 @@ def _validate_native_span_rights(raw: bytes, operation: str) -> tuple[str, tuple
         raise ValueError("native span rights manifest is invalid")
     operations = manifest.get("operations")
     sources = manifest.get("sources")
-    if (manifest.get("manifest_version") != "eidos-native-span-rights-v2"
+    if (manifest.get("manifest_version") != expected_version
             or manifest.get("source_owner") != "EIDOS"
             or manifest.get("dataset_kind") != "authored_synthetic_nonpersonal"
             or manifest.get("scope") != "local_tests_only"
@@ -3663,7 +3678,7 @@ def _validate_native_span_rights(raw: bytes, operation: str) -> tuple[str, tuple
             raise ValueError("native span rights manifest source binding is invalid")
         digest = source.get("sha256")
         path = source.get("path")
-        if (not isinstance(path, str) or path not in _SPAN_RIGHTS_ALLOWED_PATHS
+        if (not isinstance(path, str) or path not in allowed_paths
                 or not isinstance(digest, str) or len(digest) != 64
                 or any(character not in "0123456789abcdef" for character in digest)):
             raise ValueError("native span rights manifest source binding is invalid")

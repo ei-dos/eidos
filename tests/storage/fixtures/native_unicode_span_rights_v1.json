@@ -1,0 +1,21 @@
+{
+  "manifest_version": "eidos-native-span-rights-unicode-v1",
+  "source_owner": "EIDOS",
+  "dataset_kind": "authored_synthetic_nonpersonal",
+  "scope": "local_tests_only",
+  "operations": [
+    "local_read",
+    "transform",
+    "embed",
+    "index",
+    "query",
+    "rebuild",
+    "delete"
+  ],
+  "sources": [
+    {
+      "path": "tests/storage/fixtures/native_unicode_music.json",
+      "sha256": "5030d8f777a9537dab8d5242362ae3d0812f1b2255b0d3ab99255900cc8b1dd3"
+    }
+  ]
+}

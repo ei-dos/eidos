@@ -17,6 +17,9 @@ from eidos.storage.repository import PostgresRepository
 ROOT = Path(__file__).resolve().parents[2]
 RIGHTS_PATH = ROOT / "tests/storage/fixtures/native_span_rights_v2.json"
 RIGHTS_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca"
+UNICODE_SOURCE_PATH = ROOT / "tests/storage/fixtures/native_unicode_music.json"
+UNICODE_RIGHTS_PATH = ROOT / "tests/storage/fixtures/native_unicode_span_rights_v1.json"
+UNICODE_RIGHTS_SHA256 = "cd3933e08cc040fa220aee7bc022f42d5d0f2110b8730749553639b3816efb72"
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
 
@@ -244,6 +247,112 @@ def test_rights_withdrawal_tombstone_blocks_old_manifest_and_never_regrants(repo
         assert state == "withdrawn"
 
 
+def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo) -> None:
+    from datetime import date
+
+    from eidos.pipeline import project_stored_request
+
+    rights_bytes = UNICODE_RIGHTS_PATH.read_bytes()
+    assert hashlib.sha256(rights_bytes).hexdigest() == UNICODE_RIGHTS_SHA256
+    source_bytes = UNICODE_SOURCE_PATH.read_bytes()
+    manifest = json.loads(rights_bytes)
+    assert hashlib.sha256(source_bytes).hexdigest() == manifest["sources"][0]["sha256"]
+    batch = parse_native_exports(
+        [(manifest["sources"][0]["path"], source_bytes)],
+        export_namespace="eidos-e82-unicode-v1", import_intent="eidos-e82-unicode-span-test-v1",
+    )
+    assert len(batch.conversations) == 1
+    tenant, request_id = f"span-unicode-{uuid4()}", f"span-unicode-request-{uuid4()}"
+    _TENANTS.add(tenant)
+    repo.prepare_native_request(tenant, request_id, batch.conversations)
+    repo.process_native_request(tenant, request_id, batch.conversations)
+    selection = repo.set_active_import_selection(tenant, [(request_id, 0)])
+    stored = repo.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    evidence = repo.get_request_evidence(tenant, request_id, 0)
+    by_text = {row["exact_text"]: row for row in evidence}
+    english = by_text["I enjoy listening to music."]
+    korean = by_text["음악을 좋아해."]
+    assert (korean["start_offset"], korean["end_offset"]) == (0, len("음악을 좋아해."))
+    assert korean["text_sha256"] == hashlib.sha256("음악을 좋아해.".encode("utf-8")).hexdigest()
+
+    projection = project_stored_request(
+        repo, tenant_id=tenant, request_id=request_id, item_order=0,
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
+    )
+    assert projection.observation_count >= 1
+    stored_import = stored["import"]
+    source_id, source_revision = stored_import["source_id"], stored_import["source_revision"]
+    source_sha256 = stored["request_provenance"]["source_sha256"]
+    english_index = repo.index_evidence_span(
+        tenant, request_id, 0, english["evidence_id"], embedding_version="e82-unicode-v1",
+        vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
+    )
+    korean_index = repo.index_evidence_span(
+        tenant, request_id, 0, korean["evidence_id"], embedding_version="e82-unicode-v1",
+        vector=[0.0, 1.0, 0.0], rights_manifest_bytes=rights_bytes,
+    )
+
+    keyword = repo.search_music_preference_evidence(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, embedding_version="e82-unicode-v1",
+    )
+    vector_hits = repo.search_indexed_spans(
+        tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v1",
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert keyword is not None and keyword.decision == "supported"
+    assert [row["evidence_id"] for row in keyword.evidence] == [english["evidence_id"]]
+    exact = next(row for row in vector_hits if row.evidence_id == english["evidence_id"])
+    assert (exact.tenant_id, exact.request_id, exact.item_order, exact.import_id,
+            exact.source_message_id, exact.content_part_id, exact.start_offset, exact.end_offset,
+            exact.text_sha256, exact.source_sha256, exact.source_locator) == (
+        tenant, request_id, 0, stored_import["import_id"], english["source_message_id"],
+        english["content_part_id"], english["start_offset"], english["end_offset"],
+        english["text_sha256"], source_sha256, stored["request_provenance"]["source_locator"],
+    )
+    unicode_hit = next(row for row in repo.search_indexed_spans(
+        tenant, [0.0, 1.0, 0.0], embedding_version="e82-unicode-v1", rights_manifest_bytes=rights_bytes,
+    ) if row.evidence_id == korean["evidence_id"])
+    assert unicode_hit.index_id == korean_index.index_id
+    assert (unicode_hit.start_offset, unicode_hit.end_offset, unicode_hit.text_sha256) == (
+        korean["start_offset"], korean["end_offset"],
+        hashlib.sha256("음악을 좋아해.".encode("utf-8")).hexdigest(),
+    )
+
+    rebuilt = repo.index_evidence_span(
+        tenant, request_id, 0, english["evidence_id"], embedding_version="e82-unicode-v2",
+        vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
+    )
+    rebuilt_hit = next(row for row in repo.search_indexed_spans(
+        tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v2", rights_manifest_bytes=rights_bytes,
+    ) if row.evidence_id == english["evidence_id"])
+    assert rebuilt.index_id != english_index.index_id
+    assert (rebuilt_hit.import_id, rebuilt_hit.source_message_id, rebuilt_hit.content_part_id,
+            rebuilt_hit.text_sha256, rebuilt_hit.selection_generation) == (
+        exact.import_id, exact.source_message_id, exact.content_part_id, exact.text_sha256,
+        selection.generation,
+    )
+
+    assert repo.set_active_import_selection(tenant, []).generation > selection.generation
+    assert repo.search_indexed_spans(
+        tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v2", rights_manifest_bytes=rights_bytes,
+    ) == []
+    assert repo.set_active_import_selection(tenant, [(request_id, 0)]).generation > selection.generation + 1
+    # Rebuild on the new selection generation; then withdrawal and deletion must fence the same lineage.
+    repo.index_evidence_span(
+        tenant, request_id, 0, english["evidence_id"], embedding_version="e82-unicode-v3",
+        vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
+    )
+    assert repo.withdraw_native_span_rights(
+        tenant, source_sha256, rights_manifest_bytes=rights_bytes,
+    ).withdrawn
+    assert repo.search_indexed_spans(
+        tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v3", rights_manifest_bytes=rights_bytes,
+    ) == []
+    assert repo.delete_request(tenant, request_id)
+
+
 def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_projection(repo) -> None:
     from datetime import date
 
@@ -264,7 +373,7 @@ def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_proj
         timezone_name="UTC",
     )
     assert projection.observation_count == 1
-    repo.index_evidence_span(
+    indexed = repo.index_evidence_span(
         tenant, request_id, 0, evidence["evidence_id"], embedding_version="synthetic-sha-v1",
         vector=[0.125, -0.25, 0.5, 0.75], rights_manifest_bytes=RIGHTS_PATH.read_bytes(),
     )
@@ -282,6 +391,20 @@ def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_proj
     assert result.evidence[0]["source_id"] == source_id
     assert result.evidence[0]["source_revision"] == source_revision
     assert result.evidence[0]["exact_text"] == "I enjoy listening to music."
+    vector_hit = next(row for row in repo.search_indexed_spans(
+        tenant, [0.125, -0.25, 0.5, 0.75], embedding_version="synthetic-sha-v1",
+        rights_manifest_bytes=RIGHTS_PATH.read_bytes(),
+    ) if row.evidence_id == result.evidence[0]["evidence_id"])
+    assert (vector_hit.index_id, vector_hit.tenant_id, vector_hit.request_id, vector_hit.item_order,
+            vector_hit.import_id, vector_hit.source_message_id, vector_hit.content_part_id,
+            vector_hit.start_offset, vector_hit.end_offset, vector_hit.text_sha256,
+            vector_hit.source_sha256, vector_hit.source_locator) == (
+        indexed.index_id, tenant, request_id, 0, stored["import"]["import_id"],
+        result.evidence[0]["source_message_id"], result.evidence[0]["content_part_id"],
+        result.evidence[0]["start_offset"], result.evidence[0]["end_offset"],
+        result.evidence[0]["text_sha256"], source_sha256,
+        stored["request_provenance"]["source_locator"],
+    )
 
 
 def test_native_music_lookup_fences_identity_selection_reindex_withdrawal_and_delete(repo) -> None:
