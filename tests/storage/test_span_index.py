@@ -250,6 +250,13 @@ def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_simila
     )
     assert negated_positive.decision == "candidate"
     assert all(not candidate.direct_match for candidate in negated_positive.matches)
+    unrelated_positive = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="I enjoy weather",
+        embedding_version=version, rights_manifest_bytes=rights_bytes,
+    )
+    assert unrelated_positive.decision in {"candidate", "abstain"}
+    assert all(not candidate.direct_match for candidate in unrelated_positive.matches)
 
     # Bounds retain the M2 half-open UTC filter and cannot be bypassed by vector hits.
     bounded_out = repo.search_keyword_vector_fusion(
@@ -289,6 +296,14 @@ def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_simila
         end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc),
     )
     assert bounded_unknown.decision == "abstain" and bounded_unknown.matches == ()
+    unbounded_unknown = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert unbounded_unknown.decision == "direct"
+    assert len(unbounded_unknown.matches) == 1
+    assert unbounded_unknown.matches[0].evidence_id == evidence["evidence_id"]
 
     unrelated = repo.search_keyword_vector_fusion(
         tenant, request_id, 0, source_id=source_id, source_revision=source_revision,

@@ -581,7 +581,10 @@ class PostgresRepository:
             source_revision=source_revision, source_sha256=source_sha256,
             start_utc=start_utc, end_utc=end_utc,
         )
-        keyword_rows = (() if keyword is None else keyword.evidence)
+        keyword_rows = (
+            () if keyword is None or keyword.decision != "supported" else
+            (*keyword.evidence, *keyword.unknown_time_evidence) if start_utc is None else keyword.evidence
+        )
         vector_hits = self.search_indexed_spans(
             tenant_id, query_vector, embedding_version=embedding_version,
             rights_manifest_bytes=rights_manifest_bytes, limit=100,
@@ -603,6 +606,7 @@ class PostgresRepository:
         }
         normalized_query = unicodedata.normalize("NFKC", query_text).casefold()
         query_terms = set(re.findall(r"[^\W_]+", normalized_query, flags=re.UNICODE))
+        has_music_term = bool(query_terms & {"music", "musical", "음악"})
         positive_context = bool(query_terms & {"enjoy", "like", "love", "prefer", "즐기", "좋아"})
         conflicting_context = bool(
             query_terms & {"hate", "dislike", "detest", "싫어", "not", "never", "no", "않", "안"}
@@ -651,7 +655,8 @@ class PostgresRepository:
             )))
             direct = bool(
                 keyword is not None and keyword.decision == "supported"
-                and keyword_span is not None and query_matches_span and positive_context and not conflicting_context
+                and keyword_span is not None and has_music_term and query_matches_span
+                and positive_context and not conflicting_context
             )
             if (vector_hit is None and not direct) or (vector_hit is not None and not valid_similarity and not direct):
                 continue
