@@ -37,13 +37,16 @@ function scopeParams(scope) {
   return params;
 }
 
-function SearchMatches({ matches }) {
+function SearchMatches({ matches, onOpenCell }) {
   return <div className="e84-matches">{matches.map((match, index) => {
     const presentation = presentFusionMatch(match);
     return <article className="e84-match" key={`${match.match_number || index}`}>
       <h4>{presentation.label}</h4>
       <p>{presentation.cellLabel}</p>
-      <p>{presentation.brightness == null ? "Unlit · valid similarity unavailable" : `Search brightness ${presentation.brightness} / 100`}</p>
+      <p>{presentation.brightnessLabel}</p>
+      {match.slot_id != null && <button className="button button-secondary" type="button" onClick={() => onOpenCell(match.slot_id)}>
+        Open matching Moonphase cell
+      </button>}
     </article>;
   })}</div>;
 }
@@ -352,7 +355,7 @@ export default function EvidenceExplorer() {
       {cellResult?.status === "unobserved" && <p>No active direct evidence was found for this cell in the selected period.</p>}
       {searchResult?.decision === "abstain" && <p>No direct match or candidate was returned.</p>}
       {searchResult && searchResult.matches.length > 0 && <>
-        <SearchMatches matches={searchResult.matches} />
+        <SearchMatches matches={searchResult.matches} onOpenCell={openCell} />
         <p className="e84-no-mutation">Search results do not create or update Moonphase cells or PDM observations.</p>
       </>}
       {searchResult
