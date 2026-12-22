@@ -264,6 +264,37 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .results-panel > .section-heading .eyebrow { margin-bottom: 0; }
 .results-panel > .section-heading h2 { font-size: 1rem; }
 .access-panel { margin-top: 18px; }
+.e83-explorer { margin-top: 16px; padding: 20px; }
+.e83-heading { display: flex; align-items: start; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
+.e83-heading h2 { font-size: 1.2rem; }
+.e83-help, .e83-semantic-note { max-width: 78ch; color: var(--muted); font-size: .88rem; }
+.e83-semantic-note { padding: 9px 12px; border-left: 2px solid var(--warning); background: var(--surface-soft); }
+.e83-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end; }
+.e83-field { min-width: 0; }
+.e83-field input, .e83-field select { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--surface-soft); }
+.e83-query { grid-column: 1 / -1; }
+.e83-form > button { justify-self: start; min-height: 44px; }
+.e83-state { margin: 12px 0 0; color: var(--muted); }
+.e83-error { color: var(--danger); font-weight: 700; }
+.e83-error-wrap { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.e83-result { margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.e83-result > h3 { margin-bottom: 8px; }
+.e83-disclosure { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.e83-disclosure > summary { min-height: 40px; color: var(--accent-strong); font-weight: 700; cursor: pointer; }
+.e83-source-group { margin: 12px 0; }
+.e83-source-item { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
+.e83-source-item p { margin-bottom: 5px; font-size: .84rem; }
+.e83-source-item blockquote { margin: 9px 0 0; padding-left: 12px; border-left: 2px solid var(--accent); }
+@media (max-width: 680px) {
+  .e83-explorer { padding: 16px; }
+  .e83-heading { flex-direction: column; }
+  .e83-form { grid-template-columns: minmax(0, 1fr); }
+  .e83-query { grid-column: auto; }
+  .e83-form > button { width: 100%; }
+}
+@media (max-width: 780px) {
+  .mobile-nav a { padding-inline: 5px; font-size: .73rem; }
+}
 @media (min-width: 941px) {
   .site-header { padding: 8px 0 4px; }
   .axis-button { min-height: 77px; padding: 4px 3px; }

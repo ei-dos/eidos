@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
+const app = await readFile(new URL("../src/evidence-explorer.jsx", import.meta.url), "utf8").catch(() => "");
+
+test("E83 exposes visible evidence choices without developer identifiers", () => {
+  assert.ok(html.includes('id="evidence-explorer"'), "the explorer is reachable in the rendered UI");
+  assert.match(app, /\/v1\/session/);
+  assert.match(app, /\/v1\/evidence\/options/);
+  assert.match(app, /\/v1\/evidence\/music-preference/);
+  assert.match(app, /conversation_choice/);
+  assert.match(app, /selection_generation/);
+  assert.match(app, /start_utc/);
+  assert.match(app, /Loading available conversations/);
+  assert.match(app, /No eligible conversations are available/);
+  assert.match(app, /Unsupported question/);
+  assert.match(app, /Reveal reason and source details/);
+  assert.match(app, /Semantic search is unavailable in this M5 release/);
+  assert.doesNotMatch(app, /name=["'](?:request_id|item_order|source_id|source_revision|source_sha256|result_id)["']/);
+  assert.doesNotMatch(app, /name=["'](?:api-token|dev-token|bearer-token)["']/);
+});
