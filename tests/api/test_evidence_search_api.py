@@ -179,6 +179,7 @@ def _seed_indexed_native_music(repo: PostgresRepository, tenant: str, request_id
     )
     return {
         "request_id": request_id,
+        "import_id": str(imported["import"]["import_id"]),
         "source_id": conversation.provenance.source_id,
         "source_revision": conversation.provenance.source_revision,
         "source_sha256": imported["request_provenance"]["source_sha256"],
@@ -197,6 +198,10 @@ def test_loopback_native_indexed_music_lookup_returns_exact_e77_evidence(repo, a
     assert status == 200 and headers["cache-control"] == "no-store"
     assert [item["evidence_id"] for item in body["evidence"]] == [_NATIVE_EVIDENCE_ID]
     assert body["evidence"][0]["span_transform_version"] == "whole-validated-span-v1"
+    assert body["evidence"][0]["import_id"] == source["import_id"]
+    assert body["evidence"][0]["request_id"] == request_id
+    assert body["evidence"][0]["item_order"] == 0
+    assert "source_locator" not in body["evidence"][0]
     assert body["unknown_time_evidence"] == []
     result_id = body["result_id"]
     assert not ({"rights_manifest", "rights_manifest_bytes", "embedding"} & set(body))

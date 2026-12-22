@@ -147,6 +147,9 @@ class EvidenceSearchSpanResponse(BaseModel):
     text_sha256: str
     exact_text: str
     span_transform_version: str | None = None
+    import_id: str | None = None
+    request_id: str | None = None
+    item_order: int | None = None
     source_time_state: Literal["known", "unknown"]
     source_time_utc: datetime | None
 

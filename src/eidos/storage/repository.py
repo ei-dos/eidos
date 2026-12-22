@@ -2044,7 +2044,8 @@ class PostgresRepository:
                 "o.hlm_reason_code,o.attributed_speaker,o.user_adopted,"
                 "o.evidence_start,o.evidence_end,o.evidence_sha256_utf8,o.source_time_state,o.source_time_utc,"
                 "m.slot_id,m.map_version,m.crosswalk_version,m.reason AS membership_reason,m.weight,"
-                "x.import_id AS indexed_import_id,x.evidence_id AS indexed_evidence_id,"
+                "x.import_id AS indexed_import_id,x.request_id AS indexed_request_id,"
+                "x.item_order AS indexed_item_order,x.evidence_id AS indexed_evidence_id,"
                 "x.source_message_id AS indexed_message_id,x.source_sha256 AS indexed_source_sha256,"
                 "x.source_locator AS indexed_source_locator,ri.source_locator AS request_source_locator,"
                 "x.rights_manifest_sha256,x.embedding_version,x.span_transform_version,x.selection_generation,"
@@ -2109,7 +2110,9 @@ class PostgresRepository:
             unknown: list[dict[str, Any]] = []
             for row in rows:
                 if (
-                    row["indexed_import_id"] is None or row["indexed_evidence_id"] != row["evidence_id"]
+                    row["indexed_import_id"] is None or row["indexed_request_id"] != request_id
+                    or row["indexed_item_order"] != item_order
+                    or row["indexed_evidence_id"] != row["evidence_id"]
                     or row["indexed_message_id"] != row["source_message_id"]
                     or row["indexed_source_sha256"] != source_sha256
                     or row["indexed_source_locator"] != row["request_source_locator"]
@@ -2134,6 +2137,8 @@ class PostgresRepository:
                     raise ValueError("stored indexed music evidence lineage is inconsistent")
                 evidence = {
                     "evidence_id": row["evidence_id"], "observation_id": row["observation_id"],
+                    "import_id": str(row["indexed_import_id"]), "request_id": row["indexed_request_id"],
+                    "item_order": row["indexed_item_order"],
                     "source_id": row["source_id"], "source_revision": row["source_revision"],
                     "source_message_id": row["source_message_id"], "source_role": "user",
                     "content_part_id": row["content_part_id"], "start_offset": row["start_offset"],

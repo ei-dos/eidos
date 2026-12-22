@@ -304,6 +304,8 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo) ->
     )
     assert keyword is not None and keyword.decision == "supported"
     assert [row["evidence_id"] for row in keyword.evidence] == [english["evidence_id"]]
+    assert (keyword.evidence[0]["import_id"], keyword.evidence[0]["request_id"],
+            keyword.evidence[0]["item_order"]) == (str(stored_import["import_id"]), request_id, 0)
     assert keyword.evidence[0]["span_transform_version"] == "whole-validated-span-v1"
     exact = next(row for row in vector_hits if row.evidence_id == english["evidence_id"])
     assert exact.span_transform_version == "whole-validated-span-v1"
@@ -396,6 +398,8 @@ def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_proj
     assert result.unknown_time_evidence == ()
     assert result.evidence[0]["source_id"] == source_id
     assert result.evidence[0]["source_revision"] == source_revision
+    assert (result.evidence[0]["import_id"], result.evidence[0]["request_id"],
+            result.evidence[0]["item_order"]) == (str(stored["import"]["import_id"]), request_id, 0)
     assert result.evidence[0]["exact_text"] == "I enjoy listening to music."
     assert result.evidence[0]["span_transform_version"] == "whole-validated-span-v1"
     vector_hit = next(row for row in repo.search_indexed_spans(
