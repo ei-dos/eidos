@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from http.cookies import SimpleCookie
+import importlib
 import hashlib
 import json
 import os
@@ -18,6 +19,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
+from fastapi.testclient import TestClient
 
 from eidos.api.schemas import EvidenceSearchResponse
 from eidos.ingestion import parse_document, parse_native_exports
@@ -70,6 +72,7 @@ def api_server(database_url: str):
             {token_a: _TENANT_A, token_b: _TENANT_B}, separators=(",", ":")
         ),
         "EIDOS_API_DEMO_SESSION_TOKEN": token_a,
+        "EIDOS_API_DEMO_TENANT": _TENANT_A,
         "PYTHONPATH": str(ROOT / "src"),
     }
     with socket.socket() as probe:
@@ -408,7 +411,8 @@ def test_authenticated_visible_scope_search_uses_no_storage_identifiers(repo, ap
         api_server, "/v1/evidence/music-preference?" + unsupported_query, session_cookie.value,
     )
     assert unsupported == 200 and abstention["decision"] == "abstain"
-    assert abstention["reason"] == "unsupported" and abstention["evidence"] == []
+    assert abstention["reason"] == "unsupported"
+    assert abstention["result_id"] is None and abstention["evidence"] == []
 
     assert repo.set_active_import_selection(_TENANT_A, []).generation > scope["selection_generation"]
     stale_status, stale_headers, _ = _request_with_session(
@@ -473,7 +477,11 @@ def test_visible_scope_search_denies_deleted_source_while_rights_active(repo, ap
         deleted_response = urlopen(delete, timeout=5)
     except HTTPError as error:
         deleted_response = error
-    assert deleted_response.status == 204
+    assert deleted_response.status == 403
+    still_current, _, _ = _request_with_session(api_server, path, session_cookie.value)
+    assert still_current == 200
+
+    assert repo.delete_source(_TENANT_A, source["source_id"], source["source_revision"])
 
     with repo._engine.begin() as connection:
         connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
@@ -485,6 +493,53 @@ def test_visible_scope_search_denies_deleted_source_while_rights_active(repo, ap
     assert rights_state == "active"
     after, headers, _ = _request_with_session(api_server, path, session_cookie.value)
     assert after == 404 and headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("configured_tenant", "client_host", "expected_status"),
+    [(_TENANT_A, "203.0.113.8", 403), (None, "127.0.0.1", 503), (_TENANT_B, "127.0.0.1", 503)],
+)
+def test_demo_session_requires_loopback_peer_and_matching_synthetic_tenant(
+    monkeypatch, database_url, configured_tenant, client_host, expected_status,
+):
+    token = secrets.token_urlsafe(32)
+    monkeypatch.setenv("EIDOS_DATABASE_URL", database_url)
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: _TENANT_A}))
+    monkeypatch.setenv("EIDOS_API_DEMO_SESSION_TOKEN", token)
+    if configured_tenant is None:
+        monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
+    else:
+        monkeypatch.setenv("EIDOS_API_DEMO_TENANT", configured_tenant)
+
+    module = importlib.reload(importlib.import_module("eidos.api.app"))
+    with TestClient(
+        module.app, base_url="http://127.0.0.1", client=(client_host, 43121),
+    ) as client:
+        response = client.post("/v1/session", headers={"Origin": "http://127.0.0.1"})
+    assert response.status_code == expected_status
+
+
+def test_any_time_option_means_unbounded_known_and_unknown_evidence(repo, api_server):
+    request_id = f"api-any-time-{uuid4()}"
+    _seed(repo, _TENANT_A, request_id)
+    session_status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
+    assert session_status == 204 and session_cookie is not None
+    _, _, scope = _request_with_session(api_server, "/v1/evidence/options", session_cookie.value)
+    visible = scope["conversations"][0]
+    any_time = next(option for option in visible["time_options"] if option["label"] == "Any time")
+    assert any_time["start_utc"] is None and any_time["end_utc"] is None
+    assert all(option["label"] != "Unknown time" for option in visible["time_options"])
+    query = urlencode({
+        "conversation_choice": visible["choice"],
+        "selection_generation": scope["selection_generation"],
+        "query_text": "Do I enjoy music?",
+    })
+    status, _, body = _request_with_session(
+        api_server, "/v1/evidence/music-preference?" + query, session_cookie.value,
+    )
+    assert status == 200 and body["decision"] == "supported"
+    assert [item["evidence_id"] for item in body["evidence"]] == ["E1", "E3"]
+    assert [item["evidence_id"] for item in body["unknown_time_evidence"]] == ["E5"]
 
 
 def test_loopback_search_preserves_e26_parity_replay_and_unknown_time(repo, api_server):

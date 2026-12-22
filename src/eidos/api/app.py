@@ -115,9 +115,11 @@ def create_app() -> FastAPI:
     app.state.repository = repository
     demo_session_token = os.environ.get("EIDOS_API_DEMO_SESSION_TOKEN")
     configured_demo_principal = principals.get(demo_session_token) if demo_session_token else None
+    configured_demo_tenant = os.environ.get("EIDOS_API_DEMO_TENANT")
     demo_principal = (
         Principal(tenant_id=configured_demo_principal.tenant_id, synthetic_demo=True)
-        if configured_demo_principal is not None else None
+        if configured_demo_principal is not None
+        and configured_demo_tenant == configured_demo_principal.tenant_id else None
     )
     app.state.demo_principal = demo_principal
     app.state.demo_sessions = {}
@@ -143,12 +145,17 @@ def create_app() -> FastAPI:
     @app.post("/v1/session", status_code=204)
     def create_demo_session(request: Request) -> Response:
         host = request.url.hostname or ""
+        peer = request.client.host if request.client is not None else ""
         try:
             loopback = host.lower() == "localhost" or ipaddress.ip_address(host).is_loopback
         except ValueError:
             loopback = False
+        try:
+            peer_loopback = peer.lower() == "localhost" or ipaddress.ip_address(peer).is_loopback
+        except ValueError:
+            peer_loopback = False
         expected_origin = f"{request.url.scheme}://{request.url.netloc}"
-        if not loopback or request.headers.get("origin") != expected_origin:
+        if not loopback or not peer_loopback or request.headers.get("origin") != expected_origin:
             raise HTTPException(403, "same-origin local session required")
         if demo_principal is None:
             raise HTTPException(503, "synthetic demo session is not configured")
@@ -432,12 +439,10 @@ def create_app() -> FastAPI:
                 continue
 
             known_days: set[date] = set()
-            unknown_time = False
             messages = stored.get("messages")
             for message_time in messages if isinstance(messages, list) else []:
                 value = message_time.get("source_time_utc") if isinstance(message_time, dict) else None
                 if value is None:
-                    unknown_time = True
                     continue
                 if isinstance(value, datetime):
                     parsed = value
@@ -458,8 +463,7 @@ def create_app() -> FastAPI:
                 )
                 for day in sorted(known_days)
             ]
-            if unknown_time or not time_options:
-                time_options.append(EvidenceTimeOption(label="Unknown time", start_utc=None, end_utc=None))
+            time_options.append(EvidenceTimeOption(label="Any time", start_utc=None, end_utc=None))
             conversations.append(VisibleEvidenceConversation(
                 choice=choice, label=f"Conversation {choice}", time_options=tuple(time_options),
             ))
@@ -531,7 +535,7 @@ def create_app() -> FastAPI:
                 raise HTTPException(404, "visible evidence is stale or unavailable")
             if query_text.strip().casefold() != "do i enjoy music?":
                 return EvidenceSearchResponse(
-                    result_id=result.result_id, decision="abstain", claim=None,
+                    result_id=None, decision="abstain", claim=None,
                     evidence=(), unknown_time_evidence=(), reason="unsupported",
                 )
             return EvidenceSearchResponse(

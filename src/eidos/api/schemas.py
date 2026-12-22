@@ -157,7 +157,7 @@ class EvidenceSearchSpanResponse(BaseModel):
 class EvidenceSearchResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    result_id: str
+    result_id: str | None
     decision: Literal["supported", "abstain"]
     claim: str | None
     evidence: tuple[EvidenceSearchSpanResponse, ...]

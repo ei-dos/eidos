@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import re
 import secrets
 import time
 from typing import Mapping
@@ -69,6 +70,20 @@ def current_principal(
         if session is not None:
             principal, expires_at = session
             if expires_at > time.monotonic():
+                safe_reads = (
+                    request.method == "GET"
+                    and (
+                        request.url.path in {
+                            "/v1/evidence/options",
+                            "/v1/evidence/music-preference",
+                        }
+                        or re.fullmatch(r"/v1/requests/[^/]+/items/\d+", request.url.path)
+                        or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
+                        or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)
+                    )
+                )
+                if not safe_reads:
+                    raise HTTPException(403, "demo session cannot access this operation")
                 return principal
             sessions.pop(session_id, None)
         raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
