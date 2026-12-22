@@ -259,6 +259,133 @@ def test_loopback_native_indexed_music_lookup_returns_exact_e77_evidence(repo, a
     assert deleted == 404 and deleted_headers["cache-control"] == "no-store"
 
 
+def test_demo_session_loads_current_2d_cell_and_withdrawal_or_deletion_revokes_both(repo, api_server):
+    request_id = f"api-visible-moonphase-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    session_status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
+    assert session_status == 204 and session_cookie is not None
+    state_path = "/v1/moonphase/current?" + urlencode({
+        "conversation_choice": 1, "selection_generation": source["selection_generation"],
+    })
+    cell_path = "/v1/moonphase/current/cells/pdm:slot:fixture:preferences:music?" + urlencode({
+        "conversation_choice": 1, "selection_generation": source["selection_generation"],
+    })
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
+        snapshots_before = connection.execute(text(
+            "SELECT count(*) FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant"
+        ), {"tenant": _TENANT_A}).scalar_one()
+    state_status, state_headers, state = _request_with_session(
+        api_server, state_path, session_cookie.value,
+    )
+    assert state_status == 200 and state_headers["cache-control"] == "no-store"
+    assert state["active_cell_count"] == 1
+    assert not ({"request_id", "item_order", "stored_snapshot_id", "active_aliases"} & set(state))
+    cell_status, cell_headers, cell = _request_with_session(
+        api_server, cell_path, session_cookie.value,
+    )
+    assert cell_status == 200 and cell_headers["cache-control"] == "no-store"
+    assert cell["reason"] == "fixture_direct_support"
+    assert cell["evidence"][0]["exact_text"] == "I enjoy listening to music."
+    assert not ({"evidence_id", "observation_id", "source_message_id", "content_part_id", "locator"}
+                & set(cell["evidence"][0]))
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
+        snapshots_after = connection.execute(text(
+            "SELECT count(*) FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant"
+        ), {"tenant": _TENANT_A}).scalar_one()
+    assert snapshots_after == snapshots_before
+
+    assert repo.withdraw_native_span_rights(
+        _TENANT_A, source["source_sha256"], rights_manifest_bytes=_NATIVE_RIGHTS_PATH.read_bytes(),
+    )
+    for path in (state_path, cell_path):
+        status, headers, _ = _request_with_session(api_server, path, session_cookie.value)
+        assert status == 404 and headers["cache-control"] == "no-store"
+
+    deleted_request = f"api-visible-moonphase-deleted-{uuid4()}"
+    _seed(repo, _TENANT_A, deleted_request)
+    deleted_import = repo.get_request_import(_TENANT_A, deleted_request, 0)
+    assert deleted_import is not None
+    deleted_source_id = deleted_import["import"]["source_id"]
+    deleted_source_revision = deleted_import["import"]["source_revision"]
+    projection = project_stored_request(
+        repo, tenant_id=_TENANT_A, request_id=deleted_request, item_order=0,
+        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
+    )
+    assert projection.observation_count > 0
+    generation = repo.get_active_import_selection(_TENANT_A).generation
+    deleted_state_path = "/v1/moonphase/current?" + urlencode({
+        "conversation_choice": 1, "selection_generation": generation,
+    })
+    deleted_cell_path = "/v1/moonphase/current/cells/pdm:slot:fixture:preferences:music?" + urlencode({
+        "conversation_choice": 1, "selection_generation": generation,
+    })
+    for path in (deleted_state_path, deleted_cell_path):
+        status, headers, _ = _request_with_session(api_server, path, session_cookie.value)
+        assert status == 200 and headers["cache-control"] == "no-store"
+    assert repo.delete_source(
+        _TENANT_A, deleted_source_id, deleted_source_revision,
+    )
+    for path in (deleted_state_path, deleted_cell_path):
+        status, headers, _ = _request_with_session(api_server, path, session_cookie.value)
+        assert status == 404 and headers["cache-control"] == "no-store"
+
+
+def test_demo_current_snapshot_fails_closed_on_ambiguity_and_selection_change(repo, api_server):
+    request_id = f"api-visible-moonphase-ambiguous-{uuid4()}"
+    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    session_status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
+    assert session_status == 204 and session_cookie is not None
+    project_stored_request(
+        repo, tenant_id=_TENANT_A, request_id=request_id, item_order=0,
+        start_date=date(2026, 1, 2), end_date=date(2026, 1, 3), timezone_name="UTC",
+    )
+    state_prefix = "/v1/moonphase/current?"
+    authenticated = urlencode({
+        "conversation_choice": 1, "selection_generation": source["selection_generation"],
+    })
+    no_cookie, no_cookie_headers, _ = _request(api_server, state_prefix + authenticated)
+    bearer_status, bearer_headers, _ = _request(
+        api_server, state_prefix + authenticated, api_server["token_a"],
+    )
+    assert no_cookie == 401 and no_cookie_headers["cache-control"] == "no-store"
+    assert bearer_status == 403 and bearer_headers["cache-control"] == "no-store"
+    one_bound, one_bound_headers, _ = _request_with_session(
+        api_server,
+        state_prefix + urlencode({
+            "conversation_choice": 1, "selection_generation": source["selection_generation"],
+            "start_utc": "2026-01-01T00:00:00Z",
+        }),
+        session_cookie.value,
+    )
+    assert one_bound == 422 and one_bound_headers["cache-control"] == "no-store"
+    ambiguous = urlencode({
+        "conversation_choice": 1, "selection_generation": source["selection_generation"],
+    })
+    status, headers, _ = _request_with_session(
+        api_server, state_prefix + ambiguous, session_cookie.value,
+    )
+    assert status == 404 and headers["cache-control"] == "no-store"
+
+    exact_bounds = urlencode({
+        "conversation_choice": 1,
+        "selection_generation": source["selection_generation"],
+        "start_utc": "2026-01-01T00:00:00Z",
+        "end_utc": "2026-01-03T00:00:00Z",
+    })
+    current, current_headers, current_body = _request_with_session(
+        api_server, state_prefix + exact_bounds, session_cookie.value,
+    )
+    assert current == 200 and current_headers["cache-control"] == "no-store", current_body
+
+    assert repo.set_active_import_selection(_TENANT_A, []).generation > int(source["selection_generation"])
+    stale, stale_headers, _ = _request_with_session(
+        api_server, state_prefix + exact_bounds, session_cookie.value,
+    )
+    assert stale == 404 and stale_headers["cache-control"] == "no-store"
+
+
 def test_loopback_native_music_api_delete_revokes_live_source(repo, api_server):
     request_id = f"api-native-delete-live-{uuid4()}"
     source = _seed_indexed_native_music(repo, _TENANT_A, request_id)

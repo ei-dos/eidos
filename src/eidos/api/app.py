@@ -35,6 +35,9 @@ from eidos.api.schemas import (
     SnapshotCellLineageResponse,
     SnapshotSummary,
     VisibleEvidenceConversation,
+    VisibleMoonphaseCellEvidenceResponse,
+    VisibleMoonphaseEvidenceSpan,
+    VisibleMoonphaseSnapshotResponse,
 )
 from eidos.moonphase import Snapshot
 from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
@@ -141,6 +144,183 @@ def create_app() -> FastAPI:
     batch_output_root = os.environ.get("EIDOS_BATCH_OUTPUT_ROOT")
     batch_manifest = os.environ.get("EIDOS_BATCH_MANIFEST")
     batch_payload = os.environ.get("EIDOS_BATCH_PAYLOAD")
+
+    def resolve_visible_moonphase_snapshot(
+        principal: Principal,
+        repository: PostgresRepository,
+        conversation_choice: int,
+        selection_generation: int,
+        start_utc: datetime | None,
+        end_utc: datetime | None,
+    ) -> tuple[str, int, str, Snapshot]:
+        if not principal.synthetic_demo:
+            raise HTTPException(403, "synthetic demo session required")
+        if (start_utc is None) != (end_utc is None):
+            raise HTTPException(422, "invalid UTC bounds")
+        if start_utc is not None and (
+            start_utc.utcoffset() is None or end_utc is None or end_utc.utcoffset() is None
+            or end_utc <= start_utc
+        ):
+            raise HTTPException(422, "invalid UTC bounds")
+        selection = repository.get_active_import_selection(principal.tenant_id)
+        if (selection is None or selection.generation != selection_generation
+                or conversation_choice > len(selection.aliases)):
+            raise HTTPException(404, "current visible selection is unavailable")
+        request_id, item_order, selected_import_id = selection.aliases[conversation_choice - 1]
+        stored = repository.get_request_import(principal.tenant_id, request_id, item_order)
+        if (stored is None or str(stored["import"]["import_id"]) != str(selected_import_id)):
+            raise HTTPException(404, "current visible selection is unavailable")
+        stored_snapshot_id = repository.find_current_moonphase_snapshot_id(
+            principal.tenant_id,
+            request_id,
+            item_order,
+            str(selected_import_id),
+            start_utc=start_utc,
+            end_utc=end_utc,
+        )
+        if stored_snapshot_id is None:
+            raise HTTPException(404, "current Moonphase snapshot is unavailable")
+        snapshot = repository.get_moonphase_snapshot(
+            principal.tenant_id, stored_snapshot_id, request_id, item_order,
+        )
+        if snapshot is None:
+            raise HTTPException(404, "current Moonphase snapshot is unavailable")
+        # A snapshot may cover every alias in the active selection, not only
+        # the visible conversation. Recheck each native alias and every cell's
+        # included spans against the current rights-bound index before exposing
+        # any aggregate state.
+        for alias_request_id, alias_item_order, alias_import_id in selection.aliases:
+            alias_stored = repository.get_request_import(
+                principal.tenant_id, alias_request_id, alias_item_order,
+            )
+            if (alias_stored is None
+                    or str(alias_stored["import"]["import_id"]) != str(alias_import_id)):
+                raise HTTPException(404, "current visible selection is unavailable")
+            alias_import = alias_stored["import"]
+            alias_source_id = alias_import.get("source_id")
+            if not isinstance(alias_source_id, str) or not alias_source_id.startswith("chatgpt-native:"):
+                continue
+            alias_revision = alias_import.get("source_revision")
+            alias_sha256 = alias_stored.get("request_provenance", {}).get("source_sha256")
+            if not isinstance(alias_revision, str) or not isinstance(alias_sha256, str):
+                raise HTTPException(404, "current visible evidence is unavailable")
+            if repository.search_music_preference_evidence(
+                principal.tenant_id,
+                alias_request_id,
+                alias_item_order,
+                source_id=alias_source_id,
+                source_revision=alias_revision,
+                source_sha256=alias_sha256,
+                embedding_version=demo_embedding_version,
+            ) is None:
+                raise HTTPException(404, "current visible evidence is unavailable")
+            for cell in snapshot.cell_states:
+                cell_evidence = repository.get_snapshot_cell_evidence(
+                    principal.tenant_id, stored_snapshot_id, alias_request_id,
+                    alias_item_order, cell.slot_id,
+                )
+                indexed = repository.search_music_preference_evidence(
+                    principal.tenant_id,
+                    alias_request_id,
+                    alias_item_order,
+                    source_id=alias_source_id,
+                    source_revision=alias_revision,
+                    source_sha256=alias_sha256,
+                    slot_id=cell.slot_id,
+                    embedding_version=demo_embedding_version,
+                    start_utc=start_utc,
+                    end_utc=end_utc,
+                )
+                if cell_evidence is None or indexed is None:
+                    raise HTTPException(404, "current visible evidence is unavailable")
+                indexed_ids = {
+                    span["evidence_id"] for span in (*indexed.evidence, *indexed.unknown_time_evidence)
+                }
+                cell_ids = {span["evidence_id"] for span in cell_evidence}
+                if indexed_ids != cell_ids:
+                    raise HTTPException(404, "current visible evidence is unavailable")
+        return stored_snapshot_id, request_id, item_order, snapshot
+
+    @app.get("/v1/moonphase/current", response_model=VisibleMoonphaseSnapshotResponse)
+    def read_visible_moonphase_current(
+        conversation_choice: int = Query(ge=1),
+        selection_generation: int = Query(ge=1),
+        start_utc: datetime | None = Query(default=None),
+        end_utc: datetime | None = Query(default=None),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> VisibleMoonphaseSnapshotResponse:
+        _, _, _, snapshot = resolve_visible_moonphase_snapshot(
+            principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
+        )
+        return VisibleMoonphaseSnapshotResponse(
+            selection_generation=selection_generation,
+            status=snapshot.status,
+            selection_version=snapshot.selection_version,
+            map_version=snapshot.map_version,
+            crosswalk_version=snapshot.crosswalk_version,
+            formula_version=snapshot.formula_version,
+            geometry_version=snapshot.geometry_version,
+            observation_rule_versions=snapshot.observation_rule_versions,
+            start_utc=snapshot.start_utc,
+            end_utc=snapshot.end_utc,
+            timezone_name=snapshot.timezone_name,
+            active_cell_count=snapshot.active_cell_count,
+            unknown_time_observation_count=snapshot.unknown_time_observation_count,
+            unassigned_count=len(snapshot.unassigned),
+            cell_states=tuple(CellSummary(
+                slot_id=cell.slot_id,
+                coordinates=cell.coordinates,
+                frequency=cell.frequency,
+                brightness=cell.brightness,
+                observation_count=cell.observation_count,
+            ) for cell in snapshot.cell_states),
+        )
+
+    @app.get(
+        "/v1/moonphase/current/cells/{slot_id}",
+        response_model=VisibleMoonphaseCellEvidenceResponse,
+    )
+    def read_visible_moonphase_cell(
+        slot_id: str = Path(min_length=1, max_length=200),
+        conversation_choice: int = Query(ge=1),
+        selection_generation: int = Query(ge=1),
+        start_utc: datetime | None = Query(default=None),
+        end_utc: datetime | None = Query(default=None),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> VisibleMoonphaseCellEvidenceResponse:
+        stored_snapshot_id, request_id, item_order, _ = resolve_visible_moonphase_snapshot(
+            principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
+        )
+        evidence = repository.get_snapshot_cell_evidence(
+            principal.tenant_id, stored_snapshot_id, request_id, item_order, slot_id,
+        )
+        if evidence is None:
+            raise HTTPException(404, "current Moonphase cell is unavailable")
+        if not evidence:
+            return VisibleMoonphaseCellEvidenceResponse(
+                status="unobserved", reason=None, evidence=(),
+            )
+        lineages = [repository.get_snapshot_cell_lineage(
+            principal.tenant_id, stored_snapshot_id, request_id, item_order,
+            slot_id, item["evidence_id"],
+        ) for item in evidence]
+        if any(lineage is None for lineage in lineages):
+            raise HTTPException(404, "current Moonphase cell is unavailable")
+        reasons = {lineage["pdm"]["membership_reason"] for lineage in lineages if lineage is not None}
+        if len(reasons) != 1:
+            raise HTTPException(404, "current Moonphase cell is unavailable")
+        spans = tuple(VisibleMoonphaseEvidenceSpan(
+            source_role=item["source_role"],
+            start_offset=item["start_offset"],
+            end_offset=item["end_offset"],
+            text_sha256=item["text_sha256"],
+            exact_text=item["exact_text"],
+        ) for item in evidence)
+        return VisibleMoonphaseCellEvidenceResponse(
+            status="observed", reason=next(iter(reasons)), evidence=spans,
+        )
 
     @app.post("/v1/session", status_code=204)
     def create_demo_session(request: Request) -> Response:

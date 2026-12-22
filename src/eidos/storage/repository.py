@@ -2636,6 +2636,73 @@ class PostgresRepository:
                 unassigned=items, unknown_time_observation_count=row["unknown_time_observation_count"],
             )
 
+    def find_current_moonphase_snapshot_id(
+        self,
+        tenant_id: str,
+        request_id: str,
+        item_order: int,
+        import_id: str,
+        *,
+        start_utc: datetime | None = None,
+        end_utc: datetime | None = None,
+    ) -> str | None:
+        """Resolve one current snapshot for an exact selected alias and optional bounds.
+
+        Ambiguous snapshots are unavailable; this method never guesses which
+        stored projection is current. The caller must re-read the snapshot
+        through ``get_moonphase_snapshot`` for the full active-selection fence.
+        """
+        tenant_id = _required_tenant(tenant_id)
+        request_id = _required_request_id(request_id)
+        if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
+            raise ValueError("item_order must be a non-negative integer")
+        if not isinstance(import_id, str) or not import_id.strip():
+            raise ValueError("import_id must be a non-empty selected alias")
+        if (start_utc is None) != (end_utc is None):
+            raise ValueError("snapshot bounds must be provided together")
+        if start_utc is not None:
+            if (start_utc.tzinfo is None or start_utc.utcoffset() is None
+                    or end_utc is None or end_utc.tzinfo is None or end_utc.utcoffset() is None
+                    or end_utc <= start_utc):
+                raise ValueError("snapshot bounds must be increasing and timezone-aware")
+            start_utc = start_utc.astimezone(timezone.utc)
+            end_utc = end_utc.astimezone(timezone.utc)
+
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            active = connection.execute(text(
+                "SELECT generation FROM eidos_active_import_selections "
+                "WHERE tenant_id=:tenant FOR SHARE"
+            ), {"tenant": tenant_id}).mappings().one_or_none()
+            if active is None:
+                return None
+            selected = connection.execute(text(
+                "SELECT import_id FROM eidos_active_import_selection_refs "
+                "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:item_order FOR SHARE"
+            ), {"tenant": tenant_id, "request": request_id, "item_order": item_order}).scalar_one_or_none()
+            if selected is None or str(selected) != import_id:
+                return None
+            bounds_sql = ""
+            params: dict[str, Any] = {
+                "tenant": tenant_id,
+                "generation": active["generation"],
+                "request": request_id,
+                "item_order": item_order,
+                "import_id": import_id,
+            }
+            if start_utc is not None and end_utc is not None:
+                bounds_sql = "AND snapshot.start_utc=:start AND snapshot.end_utc=:end"
+                params.update({"start": start_utc, "end": end_utc})
+            matches = connection.execute(text(
+                "SELECT snapshot.stored_snapshot_id FROM eidos_moonphase_snapshots snapshot "
+                "JOIN eidos_moonphase_selection_refs ref ON ref.tenant_id=snapshot.tenant_id "
+                "AND ref.stored_snapshot_id=snapshot.stored_snapshot_id "
+                "WHERE snapshot.tenant_id=:tenant AND snapshot.active_selection_generation=:generation "
+                "AND ref.request_id=:request AND ref.item_order=:item_order AND ref.import_id=:import_id "
+                f"{bounds_sql} ORDER BY snapshot.stored_snapshot_id LIMIT 2"
+            ), params).scalars().all()
+            return str(matches[0]) if len(matches) == 1 else None
+
     def get_snapshot_cell_evidence(
         self,
         tenant_id: str,

@@ -76,8 +76,10 @@ def current_principal(
                         request.url.path in {
                             "/v1/evidence/options",
                             "/v1/evidence/music-preference",
+                            "/v1/moonphase/current",
                         }
                         or re.fullmatch(r"/v1/requests/[^/]+/items/\d+", request.url.path)
+                        or re.fullmatch(r"/v1/moonphase/current/cells/[^/]+", request.url.path)
                         or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
                         or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)
                     )
