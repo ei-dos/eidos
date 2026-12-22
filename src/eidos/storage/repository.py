@@ -166,12 +166,14 @@ class SpanIndexMatch:
     source_locator: str
     rights_manifest_sha256: str
     embedding_version: str
+    span_transform_version: str
     selection_generation: int
     distance: float
 
 
 SPAN_RIGHTS_MANIFEST_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca"
 SPAN_UNICODE_RIGHTS_MANIFEST_SHA256 = "cd3933e08cc040fa220aee7bc022f42d5d0f2110b8730749553639b3816efb72"
+SPAN_TO_INDEX_TRANSFORM_VERSION = "whole-validated-span-v1"
 _SPAN_RIGHTS_OPERATIONS = frozenset({"embed", "index", "query", "rebuild", "delete"})
 _SPAN_RIGHTS_ALLOWED_PATHS = frozenset({
     "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json",
@@ -214,6 +216,7 @@ def _identified_evidence_search_result(
     unknown_time_evidence: tuple[dict[str, Any], ...],
     reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None,
     expected_result_id: str | None,
+    span_transform_version: str | None = None,
 ) -> EvidenceSearchResult | None:
     normalized = {
         "contract": "eidos-evidence-search-v1",
@@ -246,6 +249,8 @@ def _identified_evidence_search_result(
         "decision": decision,
         "reason": reason,
     }
+    if span_transform_version is not None:
+        normalized["index"]["span_transform_version"] = span_transform_version
     digest = sha256(json.dumps(normalized, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     result_id = f"esr_{digest}"
     if expected_result_id is not None and expected_result_id != result_id:
@@ -332,6 +337,7 @@ class PostgresRepository:
     def index_evidence_span(
         self, tenant_id: str, request_id: str, item_order: int, evidence_id: str, *,
         embedding_version: str, vector: Sequence[float], rights_manifest_bytes: bytes,
+        span_transform_version: str = SPAN_TO_INDEX_TRANSFORM_VERSION,
     ) -> SpanIndexWrite:
         """Idempotently index one currently selected, rights-bound user span."""
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
@@ -341,6 +347,10 @@ class PostgresRepository:
             raise ValueError("evidence_id is required")
         if not isinstance(embedding_version, str) or not embedding_version.strip():
             raise ValueError("embedding_version is required")
+        if not isinstance(span_transform_version, str) or not span_transform_version.strip():
+            raise ValueError("span_transform_version is required")
+        if span_transform_version != SPAN_TO_INDEX_TRANSFORM_VERSION:
+            raise ValueError("unsupported span_transform_version")
         rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "index")
         vector_value, vector_literal = _validated_span_vector(vector)
         with self._engine.begin() as connection:
@@ -410,32 +420,36 @@ class PostgresRepository:
                 raise ValueError("embedding version has a different stored vector dimension")
             deterministic_index_id = uuid5(NAMESPACE_URL, ":".join((
                 "eidos-native-span-index-v1", tenant_id, request_id, str(item_order),
-                str(item["import_id"]), evidence_id, embedding_version, rights_sha,
+                str(item["import_id"]), evidence_id, embedding_version, span_transform_version, rights_sha,
                 str(selection["generation"]),
             )))
             existing = connection.execute(text(
                 "INSERT INTO eidos_native_span_index (tenant_id,index_id,request_id,item_order,import_id,evidence_id,"
-                "source_message_id,source_sha256,source_locator,rights_manifest_sha256,embedding_version,"
+                "source_message_id,source_sha256,source_locator,rights_manifest_sha256,embedding_version,span_transform_version,"
                 "selection_generation,embedding) VALUES (:tenant,:index_id,:request,:order,:import_id,:evidence,"
-                ":message,:source_sha,:locator,:rights,:version,:generation,CAST(:embedding AS vector)) "
+                ":message,:source_sha,:locator,:rights,:version,:transform_version,:generation,CAST(:embedding AS vector)) "
                 "ON CONFLICT (tenant_id,request_id,item_order,evidence_id,embedding_version,"
-                "rights_manifest_sha256,selection_generation) DO NOTHING RETURNING index_id"
+                "span_transform_version,rights_manifest_sha256,selection_generation) DO NOTHING RETURNING index_id"
             ), {"tenant": tenant_id, "index_id": deterministic_index_id, "request": request_id, "order": item_order,
                 "import_id": item["import_id"], "evidence": evidence_id,
                 "message": evidence["source_message_id"], "source_sha": item["source_sha256"],
                 "locator": item["source_locator"], "rights": rights_sha, "version": embedding_version,
+                "transform_version": span_transform_version,
                 "generation": selection["generation"], "embedding": vector_literal}).scalar_one_or_none()
             if existing is not None:
                 return SpanIndexWrite(existing, False)
             previous = connection.execute(text(
-                "SELECT index_id,embedding = CAST(:embedding AS vector) AS same_embedding,"
+                "SELECT index_id,embedding = CAST(:embedding AS vector) AS same_embedding,span_transform_version,"
                 "source_message_id,source_sha256,source_locator FROM eidos_native_span_index "
                 "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order AND evidence_id=:evidence "
-                "AND embedding_version=:version AND rights_manifest_sha256=:rights AND selection_generation=:generation"
+                "AND embedding_version=:version AND span_transform_version=:transform_version "
+                "AND rights_manifest_sha256=:rights AND selection_generation=:generation"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order, "evidence": evidence_id,
                 "version": embedding_version, "rights": rights_sha, "generation": selection["generation"],
+                "transform_version": span_transform_version,
                 "embedding": vector_literal}).mappings().one()
             if (not previous["same_embedding"] or previous["source_message_id"] != evidence["source_message_id"]
+                    or previous["span_transform_version"] != span_transform_version
                     or previous["source_sha256"] != item["source_sha256"]
                     or previous["source_locator"] != item["source_locator"]):
                 raise ValueError("span index replay conflicts with previously indexed immutable identity")
@@ -443,12 +457,17 @@ class PostgresRepository:
 
     def search_indexed_spans(
         self, tenant_id: str, query_vector: Sequence[float], *, embedding_version: str,
-        rights_manifest_bytes: bytes, limit: int = 10,
+        rights_manifest_bytes: bytes, span_transform_version: str = SPAN_TO_INDEX_TRANSFORM_VERSION,
+        limit: int = 10,
     ) -> list[SpanIndexMatch]:
         """Return nearest currently valid selected spans with exact reverse provenance."""
         tenant_id = _required_tenant(tenant_id)
         if not isinstance(embedding_version, str) or not embedding_version.strip():
             raise ValueError("embedding_version is required")
+        if not isinstance(span_transform_version, str) or not span_transform_version.strip():
+            raise ValueError("span_transform_version is required")
+        if span_transform_version != SPAN_TO_INDEX_TRANSFORM_VERSION:
+            raise ValueError("unsupported span_transform_version")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise ValueError("limit must be between 1 and 100")
         rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "query")
@@ -469,7 +488,8 @@ class PostgresRepository:
             rows = connection.execute(text(
                 "SELECT x.tenant_id,x.index_id,x.request_id,x.item_order,x.import_id,x.evidence_id,"
                 "x.source_message_id,x.source_sha256,x.source_locator,x.rights_manifest_sha256,"
-                "x.embedding_version,x.selection_generation,x.embedding <=> CAST(:vector AS vector) AS distance,"
+                "x.embedding_version,x.span_transform_version,x.selection_generation,"
+                "x.embedding <=> CAST(:vector AS vector) AS distance,"
                 "e.content_part_id,e.start_offset,e.end_offset,e.exact_text,e.text_sha256,p.text_content "
                 "FROM eidos_native_span_index x "
                 "JOIN eidos_active_import_selection_refs r ON r.tenant_id=x.tenant_id "
@@ -486,13 +506,15 @@ class PostgresRepository:
                 "JOIN eidos_content_parts p ON p.tenant_id=e.tenant_id AND p.import_id=e.import_id "
                 "AND p.source_message_id=e.source_message_id AND p.content_part_id=e.content_part_id "
                 "AND p.part_type='text' "
-                "WHERE x.tenant_id=:tenant AND x.embedding_version=:version AND x.rights_manifest_sha256=:rights "
+                "WHERE x.tenant_id=:tenant AND x.embedding_version=:version "
+                "AND x.span_transform_version=:transform_version AND x.rights_manifest_sha256=:rights "
                 "AND x.selection_generation=:generation AND x.source_sha256=ANY(:sources) "
                 "AND e.source_role='user' AND q.status IN ('completed','completed_with_errors') AND i.status='accepted' "
                 "AND e.start_offset>=0 AND e.end_offset>e.start_offset AND e.end_offset<=char_length(p.text_content) "
                 "AND substring(p.text_content FROM e.start_offset+1 FOR e.end_offset-e.start_offset)=e.exact_text "
                 "ORDER BY distance,x.request_id,x.item_order,x.evidence_id LIMIT :limit"
-            ), {"tenant": tenant_id, "version": embedding_version, "rights": rights_sha,
+            ), {"tenant": tenant_id, "version": embedding_version,
+                "transform_version": span_transform_version, "rights": rights_sha,
                 "generation": selection["generation"], "sources": list(allowed_source_hashes),
                 "vector": vector_literal, "limit": limit}).mappings().all()
             valid_rows = [row for row in rows if row["text_sha256"] == sha256(
@@ -505,7 +527,8 @@ class PostgresRepository:
                 start_offset=row["start_offset"], end_offset=row["end_offset"], text_sha256=row["text_sha256"],
                 source_sha256=row["source_sha256"],
                 source_locator=row["source_locator"], rights_manifest_sha256=row["rights_manifest_sha256"],
-                embedding_version=row["embedding_version"], selection_generation=row["selection_generation"],
+                embedding_version=row["embedding_version"], span_transform_version=row["span_transform_version"],
+                selection_generation=row["selection_generation"],
                 distance=float(row["distance"]),
             ) for row in valid_rows]
 
@@ -1974,7 +1997,8 @@ class PostgresRepository:
                 return None
             _lock_identities(connection, [(tenant_id, source_id, source_revision)])
             current_index = connection.execute(text(
-                "SELECT i.import_id,sel.generation,x.rights_manifest_sha256 FROM eidos_import_requests q "
+                "SELECT i.import_id,sel.generation,x.rights_manifest_sha256,x.span_transform_version "
+                "FROM eidos_import_requests q "
                 "JOIN eidos_import_request_items ri ON ri.tenant_id=q.tenant_id AND ri.request_id=q.request_id "
                 "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
                 "JOIN eidos_active_import_selections sel ON sel.tenant_id=q.tenant_id "
@@ -1991,12 +2015,14 @@ class PostgresRepository:
                 "AND i.source_revision=:revision AND ri.source_sha256=:source_sha AND i.source_sha256=:source_sha "
                 "AND ri.identity_sha256=i.identity_sha256 AND sel.generation=x.selection_generation "
                 "AND x.embedding_version=:embedding_version AND x.rights_manifest_sha256=ANY(:rights_shas) "
+                "AND x.span_transform_version=:span_transform_version "
                 "AND x.source_sha256=:source_sha AND x.source_locator=ri.source_locator "
                 "ORDER BY x.rights_manifest_sha256,x.index_id LIMIT 1 "
                 "FOR SHARE OF q,ri,i,sel,rights"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order, "source": source_id,
                 "revision": source_revision, "source_sha": source_sha256,
-                "embedding_version": embedding_version, "rights_shas": list(rights_shas)}).mappings().one_or_none()
+                "embedding_version": embedding_version, "rights_shas": list(rights_shas),
+                "span_transform_version": SPAN_TO_INDEX_TRANSFORM_VERSION}).mappings().one_or_none()
             if current_index is None:
                 return None
             rights_sha = current_index["rights_manifest_sha256"]
@@ -2009,6 +2035,7 @@ class PostgresRepository:
                     start_utc=start_utc, end_utc=end_utc, decision="abstain", claim=None,
                     evidence=(), unknown_time_evidence=(), reason="unsupported",
                     expected_result_id=expected_result_id,
+                    span_transform_version=current_index["span_transform_version"],
                 )
             rows = connection.execute(text(
                 "SELECT ref.observation_id,ref.evidence_id,ref.source_message_locator,"
@@ -2020,7 +2047,7 @@ class PostgresRepository:
                 "x.import_id AS indexed_import_id,x.evidence_id AS indexed_evidence_id,"
                 "x.source_message_id AS indexed_message_id,x.source_sha256 AS indexed_source_sha256,"
                 "x.source_locator AS indexed_source_locator,ri.source_locator AS request_source_locator,"
-                "x.rights_manifest_sha256,x.embedding_version,x.selection_generation,"
+                "x.rights_manifest_sha256,x.embedding_version,x.span_transform_version,x.selection_generation,"
                 "e.source_message_id AS evidence_message_id,e.source_role AS evidence_role,"
                 "e.content_part_id AS evidence_part_id,e.start_offset,e.end_offset,e.exact_text,e.text_sha256,"
                 "msg.role AS message_role,msg.locator AS message_locator,"
@@ -2054,6 +2081,7 @@ class PostgresRepository:
                 "AND ri.source_sha256=:source_sha AND i.source_sha256=:source_sha "
                 "AND ri.identity_sha256=i.identity_sha256 "
                 "AND sel.generation=x.selection_generation AND x.embedding_version=:embedding_version "
+                "AND x.span_transform_version=:span_transform_version "
                 "AND x.rights_manifest_sha256=:rights_sha AND x.source_sha256=:source_sha "
                 "AND x.source_locator=ri.source_locator AND e.source_role='user' AND msg.role='user' "
                 "AND part.part_type='text' AND m.slot_id=:slot AND m.map_version=:map_version "
@@ -2072,6 +2100,7 @@ class PostgresRepository:
                 "FOR SHARE OF q,ri,i,sel,rights"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order, "source": source_id,
                 "revision": source_revision, "source_sha": source_sha256, "embedding_version": embedding_version,
+                "span_transform_version": current_index["span_transform_version"],
                 "rights_sha": rights_sha, "slot": slot_id, "map_version": MAP_VERSION,
                 "crosswalk_version": CROSSWALK_VERSION, "observation_version": OBSERVATION_RULE_VERSION,
                 "catalog_version": CATALOG_VERSION, "resolver_version": RESOLVER_VERSION}).mappings().all()
@@ -2111,6 +2140,7 @@ class PostgresRepository:
                     "end_offset": row["end_offset"], "text_sha256": row["text_sha256"],
                     "exact_text": row["exact_text"], "source_time_state": row["source_time_state"],
                     "source_time_utc": row["source_time_utc"],
+                    "span_transform_version": row["span_transform_version"],
                 }
                 if row["source_time_state"] == "unknown":
                     unknown.append(evidence)
@@ -2128,6 +2158,7 @@ class PostgresRepository:
                     claim="사용자는 음악을 좋아한다고 말했습니다.", evidence=tuple(supported),
                     unknown_time_evidence=tuple(unknown), reason=None,
                     expected_result_id=expected_result_id,
+                    span_transform_version=current_index["span_transform_version"],
                 )
             reason = "unknown_time_only" if unknown else "insufficient"
             return _identified_evidence_search_result(
@@ -2138,6 +2169,7 @@ class PostgresRepository:
                 start_utc=start_utc, end_utc=end_utc, decision="abstain", claim=None,
                 evidence=(), unknown_time_evidence=tuple(unknown), reason=reason,
                 expected_result_id=expected_result_id,
+                span_transform_version=current_index["span_transform_version"],
             )
 
     def persist_pdm_projection(

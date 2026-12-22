@@ -196,6 +196,7 @@ def test_loopback_native_indexed_music_lookup_returns_exact_e77_evidence(repo, a
     status, headers, body = _request(api_server, path, api_server["token_a"])
     assert status == 200 and headers["cache-control"] == "no-store"
     assert [item["evidence_id"] for item in body["evidence"]] == [_NATIVE_EVIDENCE_ID]
+    assert body["evidence"][0]["span_transform_version"] == "whole-validated-span-v1"
     assert body["unknown_time_evidence"] == []
     result_id = body["result_id"]
     assert not ({"rights_manifest", "rights_manifest_bytes", "embedding"} & set(body))

@@ -287,6 +287,7 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo) ->
     english_index = repo.index_evidence_span(
         tenant, request_id, 0, english["evidence_id"], embedding_version="e82-unicode-v1",
         vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
+        span_transform_version="whole-validated-span-v1",
     )
     korean_index = repo.index_evidence_span(
         tenant, request_id, 0, korean["evidence_id"], embedding_version="e82-unicode-v1",
@@ -299,11 +300,14 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo) ->
     )
     vector_hits = repo.search_indexed_spans(
         tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v1",
-        rights_manifest_bytes=rights_bytes,
+        rights_manifest_bytes=rights_bytes, span_transform_version="whole-validated-span-v1",
     )
     assert keyword is not None and keyword.decision == "supported"
     assert [row["evidence_id"] for row in keyword.evidence] == [english["evidence_id"]]
+    assert keyword.evidence[0]["span_transform_version"] == "whole-validated-span-v1"
     exact = next(row for row in vector_hits if row.evidence_id == english["evidence_id"])
+    assert exact.span_transform_version == "whole-validated-span-v1"
+    assert exact.span_transform_version != exact.embedding_version
     assert (exact.tenant_id, exact.request_id, exact.item_order, exact.import_id,
             exact.source_message_id, exact.content_part_id, exact.start_offset, exact.end_offset,
             exact.text_sha256, exact.source_sha256, exact.source_locator) == (
@@ -323,15 +327,17 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo) ->
     rebuilt = repo.index_evidence_span(
         tenant, request_id, 0, english["evidence_id"], embedding_version="e82-unicode-v2",
         vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
+        span_transform_version="whole-validated-span-v1",
     )
     rebuilt_hit = next(row for row in repo.search_indexed_spans(
         tenant, [1.0, 0.0, 0.0], embedding_version="e82-unicode-v2", rights_manifest_bytes=rights_bytes,
     ) if row.evidence_id == english["evidence_id"])
     assert rebuilt.index_id != english_index.index_id
     assert (rebuilt_hit.import_id, rebuilt_hit.source_message_id, rebuilt_hit.content_part_id,
-            rebuilt_hit.text_sha256, rebuilt_hit.selection_generation) == (
+            rebuilt_hit.text_sha256, rebuilt_hit.selection_generation, rebuilt_hit.span_transform_version,
+            rebuilt_hit.embedding_version) == (
         exact.import_id, exact.source_message_id, exact.content_part_id, exact.text_sha256,
-        selection.generation,
+        selection.generation, exact.span_transform_version, "e82-unicode-v2",
     )
 
     assert repo.set_active_import_selection(tenant, []).generation > selection.generation
@@ -391,6 +397,7 @@ def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_proj
     assert result.evidence[0]["source_id"] == source_id
     assert result.evidence[0]["source_revision"] == source_revision
     assert result.evidence[0]["exact_text"] == "I enjoy listening to music."
+    assert result.evidence[0]["span_transform_version"] == "whole-validated-span-v1"
     vector_hit = next(row for row in repo.search_indexed_spans(
         tenant, [0.125, -0.25, 0.5, 0.75], embedding_version="synthetic-sha-v1",
         rights_manifest_bytes=RIGHTS_PATH.read_bytes(),
@@ -398,12 +405,13 @@ def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_proj
     assert (vector_hit.index_id, vector_hit.tenant_id, vector_hit.request_id, vector_hit.item_order,
             vector_hit.import_id, vector_hit.source_message_id, vector_hit.content_part_id,
             vector_hit.start_offset, vector_hit.end_offset, vector_hit.text_sha256,
-            vector_hit.source_sha256, vector_hit.source_locator) == (
+            vector_hit.source_sha256, vector_hit.source_locator, vector_hit.span_transform_version,
+            vector_hit.embedding_version) == (
         indexed.index_id, tenant, request_id, 0, stored["import"]["import_id"],
         result.evidence[0]["source_message_id"], result.evidence[0]["content_part_id"],
         result.evidence[0]["start_offset"], result.evidence[0]["end_offset"],
         result.evidence[0]["text_sha256"], source_sha256,
-        stored["request_provenance"]["source_locator"],
+        stored["request_provenance"]["source_locator"], "whole-validated-span-v1", "synthetic-sha-v1",
     )
 
 
