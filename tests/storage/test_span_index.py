@@ -111,7 +111,7 @@ def _local_lexical_hash_vector(value: str, version: str = "local-lexical-hash-v1
 
 
 def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_similarity(repo, engine) -> None:
-    from datetime import date
+    from datetime import date, datetime, timezone
 
     from eidos.pipeline import project_stored_request
 
@@ -127,6 +127,25 @@ def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_simila
     version = "local-lexical-hash-v1"
     query_text = "I enjoy hearing music"
     rights_bytes = RIGHTS_PATH.read_bytes()
+    # Establish the approved active rights tombstone, then remove the vector row
+    # to exercise keyword support when no embedding is indexed.
+    repo.index_evidence_span(
+        tenant, request_id, 0, evidence["evidence_id"], embedding_version=version,
+        vector=_local_lexical_hash_vector(evidence["exact_text"], version), rights_manifest_bytes=rights_bytes,
+    )
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        connection.execute(text(
+            "DELETE FROM eidos_native_span_index WHERE tenant_id=:tenant AND request_id=:request"
+        ), {"tenant": tenant, "request": request_id})
+    keyword_only = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert keyword_only.decision == "direct" and len(keyword_only.matches) == 1
+    assert keyword_only.matches[0].direct_match and keyword_only.matches[0].brightness == 0
+    assert keyword_only.matches[0].similarity == 0.0
     repo.index_evidence_span(
         tenant, request_id, 0, evidence["evidence_id"], embedding_version=version,
         vector=_local_lexical_hash_vector(evidence["exact_text"], version), rights_manifest_bytes=rights_bytes,
@@ -168,12 +187,62 @@ def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_simila
     assert hit.embedding_version == version
     assert projection_counts() == before_search
 
+    low_similarity_keyword = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256,
+        query_text="I enjoy music; dragons gently wander beyond silver forest",
+        embedding_version=version, rights_manifest_bytes=rights_bytes,
+    )
+    assert low_similarity_keyword.decision == "direct" and len(low_similarity_keyword.matches) == 1
+    assert low_similarity_keyword.matches[0].direct_match
+    assert low_similarity_keyword.matches[0].similarity == pytest.approx(0.169, abs=0.0001)
+    assert low_similarity_keyword.matches[0].brightness == 0
+
+    # A vector candidate can survive as a non-direct relevance result, while
+    # contradictory wording cannot inherit the stored positive PDM label.
+    vector_only = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="zterm11", embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert vector_only.decision == "candidate" and len(vector_only.matches) == 1
+    assert vector_only.matches[0].direct_match is False
+    assert vector_only.matches[0].slot_id is None
+    assert vector_only.matches[0].similarity >= 0.35
+
+    conflicting = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="hate music", embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+    )
+    assert conflicting.decision in {"candidate", "abstain"}
+    assert all(not candidate.direct_match for candidate in conflicting.matches)
+
+    # Bounds retain the M2 half-open UTC filter and cannot be bypassed by vector hits.
+    bounded_out = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+        start_utc=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        end_utc=datetime(2030, 1, 2, tzinfo=timezone.utc),
+    )
+    assert bounded_out.decision == "abstain" and bounded_out.matches == ()
+    bounded_in = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text=query_text, embedding_version=version,
+        rights_manifest_bytes=rights_bytes,
+        start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc),
+    )
+    assert bounded_in.decision == "direct" and len(bounded_in.matches) == 1
+
     unrelated = repo.search_keyword_vector_fusion(
         tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
         source_sha256=source_sha256, query_text="weather forecast", embedding_version=version,
         rights_manifest_bytes=rights_bytes,
     )
-    assert unrelated.decision == "abstain" and unrelated.matches == ()
+    assert unrelated.decision in {"candidate", "abstain"}
+    assert all(not candidate.direct_match for candidate in unrelated.matches)
     foreign = repo.search_keyword_vector_fusion(
         f"foreign-{tenant}", request_id, 0, source_id=source_id, source_revision=source_revision,
         source_sha256=source_sha256, query_text=query_text, embedding_version=version,

@@ -179,7 +179,7 @@ class FusedSpanMatch:
     request_id: str
     item_order: int
     import_id: UUID
-    slot_id: str
+    slot_id: str | None
     evidence_id: str
     source_message_id: str
     content_part_id: str
@@ -195,7 +195,7 @@ class FusedSpanMatch:
 
 @dataclass(frozen=True)
 class KeywordVectorFusionResult:
-    decision: Literal["direct", "abstain"]
+    decision: Literal["direct", "candidate", "abstain"]
     matches: tuple[FusedSpanMatch, ...]
 
 
@@ -567,8 +567,9 @@ class PostgresRepository:
         self, tenant_id: str, request_id: str, item_order: int, *,
         source_id: str, source_revision: str, source_sha256: str, query_text: str,
         embedding_version: str, rights_manifest_bytes: bytes,
+        start_utc: datetime | None = None, end_utc: datetime | None = None,
     ) -> KeywordVectorFusionResult:
-        """Fuse the fixed keyword claim with matching, currently valid vector spans."""
+        """Union current supported keyword evidence with valid vector candidates."""
         if embedding_version != LOCAL_LEXICAL_HASH_VERSION:
             raise ValueError("keyword/vector fusion requires local-lexical-hash-v1")
         query_vector = _local_lexical_hash_vector(query_text, embedding_version)
@@ -578,49 +579,87 @@ class PostgresRepository:
         keyword = self.search_music_preference_evidence(
             tenant_id, request_id, item_order, source_id=source_id,
             source_revision=source_revision, source_sha256=source_sha256,
-            embedding_version=embedding_version,
+            start_utc=start_utc, end_utc=end_utc,
         )
-        if keyword is None or keyword.decision != "supported":
-            return KeywordVectorFusionResult("abstain", ())
-        keyword_by_id = {
-            row["evidence_id"]: row for row in (*keyword.evidence, *keyword.unknown_time_evidence)
-        }
+        keyword_rows = (() if keyword is None else (*keyword.evidence, *keyword.unknown_time_evidence))
         vector_hits = self.search_indexed_spans(
             tenant_id, query_vector, embedding_version=embedding_version,
             rights_manifest_bytes=rights_manifest_bytes, limit=100,
         )
+        request_evidence = self.get_request_evidence(tenant_id, request_id, item_order) or []
+        stored_import = self.get_request_import(tenant_id, request_id, item_order)
+        if stored_import is None:
+            return KeywordVectorFusionResult("abstain", ())
+        import_id = UUID(str(stored_import["import"]["import_id"]))
+        keyword_by_id = {
+            row["evidence_id"]: {**row, "import_id": str(import_id)} for row in keyword_rows
+        }
+        evidence_by_id = {
+            row["evidence_id"]: {**row, "import_id": str(import_id)} for row in request_evidence
+        }
+        normalized_query = unicodedata.normalize("NFKC", query_text).casefold()
+        query_terms = set(re.findall(r"[^\W_]+", normalized_query, flags=re.UNICODE))
+        positive_context = bool(query_terms & {"enjoy", "like", "love", "prefer", "즐기", "좋아"})
+        conflicting_context = bool(query_terms & {"hate", "dislike", "detest", "싫어"})
         deduplicated: dict[tuple[str, int, UUID, str, str], FusedSpanMatch] = {}
-        for vector_hit in vector_hits:
-            keyword_span = keyword_by_id.get(vector_hit.evidence_id)
-            if (keyword_span is None or vector_hit.tenant_id != tenant_id
-                    or vector_hit.request_id != request_id or vector_hit.item_order != item_order
-                    or str(vector_hit.import_id) != keyword_span.get("import_id")
-                    or vector_hit.source_message_id != keyword_span.get("source_message_id")
-                    or vector_hit.content_part_id != keyword_span.get("content_part_id")
-                    or vector_hit.start_offset != keyword_span.get("start_offset")
-                    or vector_hit.end_offset != keyword_span.get("end_offset")
-                    or vector_hit.text_sha256 != keyword_span.get("text_sha256")
-                    or vector_hit.source_sha256 != source_sha256):
+        hits_by_id = {
+            hit.evidence_id: hit for hit in vector_hits
+            if hit.tenant_id == tenant_id and hit.request_id == request_id
+            and hit.item_order == item_order and hit.source_sha256 == source_sha256
+        }
+        for evidence_id in dict.fromkeys((*keyword_by_id, *hits_by_id)):
+            vector_hit = hits_by_id.get(evidence_id)
+            keyword_span = keyword_by_id.get(evidence_id)
+            span = keyword_span or evidence_by_id.get(evidence_id)
+            if (start_utc is not None and evidence_id not in keyword_by_id):
+                # The M2 time filter is authoritative; do not let an unbounded vector
+                # candidate reintroduce a span rejected by the bounded keyword path.
                 continue
-            similarity = 1.0 - vector_hit.distance
-            if (not math.isfinite(similarity) or similarity < -1.0 or similarity > 1.0
-                    or similarity < KEYWORD_VECTOR_MIN_SIMILARITY):
+            if span is None:
                 continue
-            brightness = min(100, max(0, round(100.0 * similarity)))
-            if brightness <= 0:
+            if (span.get("source_id", source_id) != source_id
+                    or span.get("source_revision", source_revision) != source_revision):
                 continue
-            key = (request_id, item_order, vector_hit.import_id, MUSIC_PREFERENCE_SLOT, vector_hit.evidence_id)
+            if vector_hit is not None and (
+                vector_hit.tenant_id != tenant_id or vector_hit.request_id != request_id
+                or vector_hit.item_order != item_order or vector_hit.source_sha256 != source_sha256
+                or str(vector_hit.import_id) != span.get("import_id", str(vector_hit.import_id))
+                or vector_hit.source_message_id != span.get("source_message_id")
+                or vector_hit.content_part_id != span.get("content_part_id")
+                or vector_hit.start_offset != span.get("start_offset")
+                or vector_hit.end_offset != span.get("end_offset")
+                or vector_hit.text_sha256 != span.get("text_sha256")
+            ):
+                continue
+            similarity = 0.0 if vector_hit is None else 1.0 - vector_hit.distance
+            finite_similarity = (vector_hit is not None and math.isfinite(similarity)
+                and -1.0 <= similarity <= 1.0)
+            valid_similarity = finite_similarity and similarity >= KEYWORD_VECTOR_MIN_SIMILARITY
+            brightness = min(100, max(0, round(100.0 * similarity))) if valid_similarity else 0
+            query_matches_span = bool(query_terms & set(re.findall(
+                r"[^\W_]+", unicodedata.normalize("NFKC", span["exact_text"]).casefold(), flags=re.UNICODE,
+            )))
+            direct = bool(keyword_span is not None and query_matches_span and positive_context and not conflicting_context)
+            if (vector_hit is None and not direct) or (vector_hit is not None and not valid_similarity and not direct):
+                continue
+            import_id = vector_hit.import_id if vector_hit is not None else UUID(str(span["import_id"]))
+            key = (request_id, item_order, import_id, MUSIC_PREFERENCE_SLOT, evidence_id)
             deduplicated.setdefault(key, FusedSpanMatch(
                 tenant_id=tenant_id, request_id=request_id, item_order=item_order,
-                import_id=vector_hit.import_id, slot_id=MUSIC_PREFERENCE_SLOT,
-                evidence_id=vector_hit.evidence_id, source_message_id=vector_hit.source_message_id,
-                content_part_id=vector_hit.content_part_id, start_offset=vector_hit.start_offset,
-                end_offset=vector_hit.end_offset, text_sha256=vector_hit.text_sha256,
-                exact_text=keyword_span["exact_text"], direct_match=True,
-                similarity=similarity, brightness=brightness, embedding_version=vector_hit.embedding_version,
+                import_id=import_id,
+                slot_id=MUSIC_PREFERENCE_SLOT if keyword_span is not None and query_matches_span else None,
+                evidence_id=evidence_id, source_message_id=span["source_message_id"],
+                content_part_id=span["content_part_id"], start_offset=span["start_offset"],
+                end_offset=span["end_offset"], text_sha256=span["text_sha256"],
+                exact_text=span["exact_text"], direct_match=direct,
+                similarity=similarity if finite_similarity else 0.0, brightness=brightness,
+                embedding_version=embedding_version,
             ))
         matches = tuple(deduplicated.values())
-        return KeywordVectorFusionResult("direct" if matches else "abstain", matches)
+        return KeywordVectorFusionResult(
+            "direct" if any(hit.direct_match for hit in matches) else "candidate" if matches else "abstain",
+            matches,
+        )
 
     def withdraw_native_span_rights(
         self, tenant_id: str, source_sha256: str, *, rights_manifest_bytes: bytes,
@@ -1880,15 +1919,16 @@ class PostgresRepository:
             if end_utc <= start_utc:
                 raise ValueError("end_utc must be later than start_utc")
         if source_id.startswith("chatgpt-native:"):
-            if not isinstance(embedding_version, str) or not embedding_version.strip():
-                raise ValueError("native music lookup requires an indexed embedding version")
-            return self._search_indexed_native_music_preference_evidence(
-                tenant_id, request_id, item_order, source_id=source_id, source_revision=source_revision,
-                source_sha256=source_sha256, embedding_version=embedding_version,
-                rights_shas=(SPAN_RIGHTS_MANIFEST_SHA256, SPAN_UNICODE_RIGHTS_MANIFEST_SHA256),
-                slot_id=slot_id, expected_result_id=expected_result_id,
-                start_utc=start_utc, end_utc=end_utc,
-            )
+            if embedding_version is not None:
+                if not isinstance(embedding_version, str) or not embedding_version.strip():
+                    raise ValueError("embedding_version must be non-empty when provided")
+                return self._search_indexed_native_music_preference_evidence(
+                    tenant_id, request_id, item_order, source_id=source_id, source_revision=source_revision,
+                    source_sha256=source_sha256, embedding_version=embedding_version,
+                    rights_shas=(SPAN_RIGHTS_MANIFEST_SHA256, SPAN_UNICODE_RIGHTS_MANIFEST_SHA256),
+                    slot_id=slot_id, expected_result_id=expected_result_id,
+                    start_utc=start_utc, end_utc=end_utc,
+                )
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             identities = connection.execute(text(
@@ -1909,12 +1949,17 @@ class PostgresRepository:
                 "WHERE r.tenant_id=:tenant AND r.request_id=:request AND ri.item_order=:order "
                 "AND ri.source_id=:source AND ri.source_revision=:revision AND ri.source_sha256=:digest "
                 "AND ri.identity_sha256=i.identity_sha256 "
-                "AND r.status IN ('completed','completed_with_errors') AND i.status='accepted' AND i.source_kind='synthetic_fixture' "
-                "AND i.source_id='synthetic:canonical-conversation' AND i.source_revision='1' "
-                "AND i.source_sha256='cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2' "
+                "AND r.status IN ('completed','completed_with_errors') AND i.status='accepted' "
+                "AND ((i.source_kind='synthetic_fixture' AND i.source_id='synthetic:canonical-conversation' "
+                "AND i.source_revision='1' AND i.source_sha256='cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2') "
+                "OR (i.source_kind='person_provided' AND i.source_id LIKE 'chatgpt-native:%' "
+                "AND EXISTS (SELECT 1 FROM eidos_native_span_rights rights "
+                "WHERE rights.tenant_id=i.tenant_id AND rights.source_sha256=i.source_sha256 "
+                "AND rights.state='active' AND rights.rights_manifest_sha256=ANY(:rights_shas)))) "
                 "FOR SHARE OF r,ri,i,selection"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order,
-                "source": source_id, "revision": source_revision, "digest": source_sha256}).mappings().one_or_none()
+                "source": source_id, "revision": source_revision, "digest": source_sha256,
+                "rights_shas": [SPAN_RIGHTS_MANIFEST_SHA256, SPAN_UNICODE_RIGHTS_MANIFEST_SHA256]}).mappings().one_or_none()
             if active is None:
                 return None
             if slot_id != MUSIC_PREFERENCE_SLOT:
