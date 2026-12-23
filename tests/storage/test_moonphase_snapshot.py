@@ -14,9 +14,20 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
+from eidos.hlm.embedding import MODEL_REVISION
+from eidos.hlm.resolver import EvidenceContext, resolve_control_preference
 from eidos.ingestion import parse_document
+from eidos.moonphase.aggregate import aggregate_approved
 from eidos.moonphase import aggregate_fixture
 from eidos.pdm import observation_from_evidence
+from eidos.pdm.approved_bridge import (
+    APPROVED_MEANING_ID,
+    BRIDGE_CROSSWALK_VERSION,
+    BRIDGE_OBSERVATION_VERSION,
+    ApprovedMeaningHit,
+    VerifiedEvidenceEligibility,
+    project_approved_control_preference,
+)
 from eidos.pdm.crosswalk import (
     ALTERNATE_CROSSWALK_VERSION,
     ALTERNATE_MAP_VERSION,
@@ -25,6 +36,7 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
     project_fixture_crosswalk,
 )
+from eidos.pdm.meaning_catalog import load_approved_catalog
 from eidos.storage.repository import PostgresRepository
 
 
@@ -101,6 +113,75 @@ def _snapshot_and_import(repo: PostgresRepository, tenant: str, request_ids: tup
     return snapshot, import_ids[0]
 
 
+def _approved_snapshot_and_import(repo: PostgresRepository, tenant: str, request_id: str):
+    text_value = "저는 음량을 조절할 수 있어서 이 환경이 좋아요."
+    source_id = f"synthetic:e92-approved-snapshot:{uuid4()}"
+    source_message_id = "approved-message-1"
+    content_part_id = "approved-part-1"
+    evidence_id = "approved-evidence-1"
+    payload_data = json.loads(_payload())
+    payload_data["conversation_id"] = "approved-conversation-1"
+    payload_data["source"].update({"source_id": source_id, "revision": "r1",
+                                   "locator": "tests/storage/synthetic-approved-snapshot.json"})
+    payload_data["messages"] = [{
+        "source_message_id": source_message_id, "order": 0, "role": "user",
+        "locator": "approved-conversation-1/approved-message-1",
+        "source_time": "2026-01-01T12:00:00Z", "source_time_zone": "UTC",
+        "content_parts": [{"content_part_id": content_part_id, "type": "text", "text": text_value}],
+    }]
+    payload_data["evidence_spans"] = [{
+        "evidence_id": evidence_id, "source_message_id": source_message_id,
+        "content_part_id": content_part_id, "start": 0, "end": len(text_value),
+        "text": text_value, "sha256_utf8": hashlib.sha256(text_value.encode()).hexdigest(),
+    }]
+    payload = json.dumps(payload_data, ensure_ascii=False).encode()
+    conversation = parse_document(payload)
+    repo.prepare_request(tenant, request_id, [payload])
+    assert repo.process_request(tenant, request_id, [payload]).status == "completed"
+    imported = repo.get_request_import(tenant, request_id, 0)
+    assert imported is not None
+    import_id = imported["import"]["import_id"]
+    message = conversation.messages[0]
+    span = conversation.evidence_spans[0]
+    resolution = resolve_control_preference(
+        evidence_id, text_value, EvidenceContext(speaker="user", observation_type="direct_user"),
+    )
+    observation = observation_from_evidence(
+        message, span, observation_id="approved-observation-1", observation_type="direct_user",
+        observation_version=BRIDGE_OBSERVATION_VERSION, source_id=source_id, source_revision="r1",
+        resolver=None, precomputed_resolution=resolution,
+    )
+    approved = load_approved_catalog(ROOT / "docs/ontology/base-meanings")
+    meaning = next(item for item in approved.meanings if item.production_id == APPROVED_MEANING_ID)
+    hit = ApprovedMeaningHit(
+        observation.observation_id, observation.evidence_id, meaning.production_id,
+        meaning.definition_sha256, approved.map_version, MODEL_REVISION, 0.87, "candidate",
+    )
+    eligibility = VerifiedEvidenceEligibility(
+        observation.observation_id, observation.evidence_id, observation.source_id,
+        observation.source_revision, observation.source_message_id, observation.content_part_id,
+        observation.evidence_start, observation.evidence_end, observation.evidence_sha256_utf8,
+        rights_current=True, selection_current=True,
+    )
+    projection = project_approved_control_preference(
+        (observation,), approved, candidates={observation.observation_id: hit},
+        eligibility={observation.observation_id: eligibility},
+    )
+    assert len(projection.memberships) == 1
+    repo.persist_pdm_projection(
+        tenant, import_id, projection, map_version=approved.map_version,
+        crosswalk_version=BRIDGE_CROSSWALK_VERSION,
+    )
+    selection = repo.set_active_import_selection(tenant, [(request_id, 0)])
+    snapshot = aggregate_approved(
+        projection.observations, projection.memberships, projection.unassigned,
+        selection_version=f"synthetic-approved-selection:{selection.generation}",
+        start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc), timezone_name="UTC",
+    )
+    return snapshot, evidence_id
+
+
 def test_roundtrip_replay_selected_aliases_and_tenant_isolation(repo, tenant) -> None:
     a, b = f"snapshot-a-{uuid4()}", f"snapshot-b-{uuid4()}"
     snapshot, _ = _snapshot_and_import(repo, tenant, (a, b))
@@ -128,6 +209,41 @@ def test_roundtrip_replay_selected_aliases_and_tenant_isolation(repo, tenant) ->
     assert repo.get_moonphase_snapshot(tenant, first.stored_snapshot_id, a, 0) is None
     assert repo.get_moonphase_snapshot(tenant, overlap.stored_snapshot_id, b, 0) is None
     assert repo.get_moonphase_snapshot(tenant, second.stored_snapshot_id, b, 0) == snapshot
+
+
+def test_approved_geometry_snapshot_roundtrip_evidence_lineage_and_fences(repo, tenant):
+    request_id = f"approved-snapshot-{uuid4()}"
+    snapshot, evidence_id = _approved_snapshot_and_import(repo, tenant, request_id)
+    assert snapshot.map_version != MAP_VERSION
+    cell, = snapshot.cell_states
+    assert cell.evidence_ids == (evidence_id,)
+
+    first = repo.persist_moonphase_snapshot(tenant, snapshot, [(request_id, 0)])
+    replay = repo.persist_moonphase_snapshot(tenant, snapshot, [(request_id, 0)])
+    assert first.replayed is False and replay.replayed is True
+    assert first.stored_snapshot_id == replay.stored_snapshot_id
+    restored = repo.get_moonphase_snapshot(tenant, first.stored_snapshot_id, request_id, 0)
+    assert restored == snapshot
+    evidence = repo.get_snapshot_cell_evidence(
+        tenant, first.stored_snapshot_id, request_id, 0, cell.slot_id,
+    )
+    assert evidence is not None and [item["evidence_id"] for item in evidence] == [evidence_id]
+    lineage = repo.get_snapshot_cell_lineage(
+        tenant, first.stored_snapshot_id, request_id, 0, cell.slot_id, evidence_id,
+    )
+    assert lineage is not None and lineage["snapshot"]["map_version"] == snapshot.map_version
+    assert lineage["evidence"] == {
+        "evidence_id": evidence_id,
+        "content_part_id": "approved-part-1",
+        "start_offset": 0,
+        "end_offset": len("저는 음량을 조절할 수 있어서 이 환경이 좋아요."),
+        "text_sha256": hashlib.sha256("저는 음량을 조절할 수 있어서 이 환경이 좋아요.".encode()).hexdigest(),
+    }
+    assert repo.get_moonphase_snapshot(
+        f"other-tenant-{uuid4()}", first.stored_snapshot_id, request_id, 0,
+    ) is None
+    assert repo.delete_request(tenant, request_id)
+    assert repo.get_moonphase_snapshot(tenant, first.stored_snapshot_id, request_id, 0) is None
 
 
 def test_v02_snapshot_is_versioned_and_does_not_replace_v01_snapshot(repo, tenant) -> None:

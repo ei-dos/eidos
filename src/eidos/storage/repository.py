@@ -10,6 +10,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, Literal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
@@ -22,6 +23,7 @@ from eidos.moonphase.domain import (
     COORDINATES_BY_GEOMETRY,
     GEOMETRY_VERSION,
 )
+from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION, load_approved_geometry
 from eidos.ingestion.parser import CONTRACT_VERSION, PARSER_VERSION, IngestedConversation, QuarantineRecord, parse_documents
 from eidos.pdm import Membership, Observation, Unassigned, validate_memberships
 from eidos.pdm.crosswalk import (
@@ -33,6 +35,8 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
     CrosswalkProjection,
 )
+from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
+from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 
 
 @dataclass(frozen=True)
@@ -301,6 +305,7 @@ def _identified_evidence_search_result(
 _SNAPSHOT_PROJECTION_GEOMETRY = {
     (MAP_VERSION, CROSSWALK_VERSION): GEOMETRY_VERSION,
     (ALTERNATE_MAP_VERSION, ALTERNATE_CROSSWALK_VERSION): ALTERNATE_GEOMETRY_VERSION,
+    (APPROVED_MAP_VERSION, BRIDGE_CROSSWALK_VERSION): APPROVED_GEOMETRY_VERSION,
 }
 
 
@@ -365,6 +370,11 @@ def _snapshot_slots(snapshot: Any) -> Mapping[str, tuple[float, float, float]] |
     geometry = _SNAPSHOT_PROJECTION_GEOMETRY.get(pair)
     if geometry is None or snapshot["geometry_version"] != geometry:
         return None
+    if geometry == APPROVED_GEOMETRY_VERSION:
+        catalog = load_approved_catalog(Path(__file__).resolve().parents[3]
+                                        / "docs/ontology/base-meanings")
+        approved_geometry = load_approved_geometry(catalog)
+        return {slot.production_id: slot.coordinates for slot in approved_geometry.slots}
     return COORDINATES_BY_GEOMETRY[geometry]
 
 
@@ -2848,6 +2858,18 @@ class PostgresRepository:
             observations_by_slot: dict[str, list[str]] = {}
             for observation in observation_rows:
                 observations_by_slot.setdefault(observation["slot_id"], []).append(observation["observation_id"])
+            evidence_by_slot: dict[str, list[str]] = {}
+            if row["geometry_version"] == APPROVED_GEOMETRY_VERSION:
+                evidence_rows = connection.execute(text(
+                    "SELECT cell_ref.slot_id,alias.evidence_id "
+                    "FROM eidos_moonphase_cell_observations cell_ref "
+                    "JOIN eidos_pdm_import_observation_refs alias ON alias.tenant_id=cell_ref.tenant_id "
+                    "AND alias.import_id=cell_ref.import_id AND alias.observation_id=cell_ref.observation_id "
+                    "WHERE cell_ref.tenant_id=:tenant AND cell_ref.stored_snapshot_id=:id "
+                    "ORDER BY cell_ref.slot_id,alias.evidence_id"
+                ), {"tenant": tenant_id, "id": stored_snapshot_id}).mappings().all()
+                for evidence in evidence_rows:
+                    evidence_by_slot.setdefault(evidence["slot_id"], []).append(evidence["evidence_id"])
             cells = []
             for cell in cell_rows:
                 ids = tuple(observations_by_slot.get(cell["slot_id"], ()))
@@ -2857,6 +2879,7 @@ class PostgresRepository:
                     observation_ids=ids, selection_version=row["selection_version"], snapshot_id=row["content_snapshot_id"],
                     map_version=row["map_version"], crosswalk_version=row["crosswalk_version"],
                     formula_version=row["formula_version"], geometry_version=row["geometry_version"],
+                    evidence_ids=tuple(evidence_by_slot.get(cell["slot_id"], ())),
                 ))
             items = tuple(Unassigned(observation_id=r["observation_id"], reason=r["reason"])
                           for r in connection.execute(text(
