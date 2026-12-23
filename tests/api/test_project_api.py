@@ -604,6 +604,10 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         "timezone_name": "UTC",
     }
     demo_cookie = _demo_cookie(api_server)
+    options_status, _, options = _demo_json(api_server, "/v1/evidence/options", demo_cookie)
+    assert options_status == 200
+    assert options["selection_generation"] == selection.generation
+    assert [item["choice"] for item in options["conversations"]] == [1]
     cross_origin, _, _ = _demo_json(
         api_server, "/v1/snapshots/project", demo_cookie,
         body=visible_project, origin="http://unrelated.invalid",

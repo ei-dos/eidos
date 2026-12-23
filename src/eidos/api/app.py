@@ -748,13 +748,24 @@ def create_app() -> FastAPI:
             source_sha256 = stored.get("request_provenance", {}).get("source_sha256")
             if not all(isinstance(value, str) and value for value in (source_id, source_revision, source_sha256)):
                 continue
-            permitted = repository.search_music_preference_evidence(
-                principal.tenant_id, request_id, item_order,
-                source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
-                embedding_version=demo_embedding_version if source_id.startswith("chatgpt-native:") else None,
+            provenance = stored.get("request_provenance")
+            rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
+            approved_control = (
+                source_sha256 == application.E92_SOURCE_SHA256
+                and isinstance(rights_bytes, bytes)
+                and hashlib.sha256(rights_bytes).hexdigest() == application.E92_RIGHTS_MANIFEST_SHA256
+                and isinstance(provenance, dict)
+                and isinstance(provenance.get("source_locator"), str)
+                and provenance["source_locator"].startswith(application.E92_SOURCE_FILENAME + "#/")
             )
-            if permitted is None:
-                continue
+            if not approved_control:
+                permitted = repository.search_music_preference_evidence(
+                    principal.tenant_id, request_id, item_order,
+                    source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
+                    embedding_version=demo_embedding_version if source_id.startswith("chatgpt-native:") else None,
+                )
+                if permitted is None:
+                    continue
 
             known_days: set[date] = set()
             messages = stored.get("messages")
