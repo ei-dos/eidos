@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import base64
 import json
 import os
 from pathlib import Path
@@ -225,6 +226,148 @@ def test_native_duplicate_alias_status_is_serialized(api_server, repo: PostgresR
     status, headers, body = _get(api_server, request_id, 1, api_server["token_a"])
     assert status == 200 and headers["cache-control"] == "no-store"
     assert body["item_outcome"] == "duplicate"
+
+
+def _mixed_native_export() -> bytes:
+    fixture = ROOT / "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json"
+    document = json.loads(fixture.read_bytes())
+    document[0]["mapping"]["msg-a-user"]["message"]["content"]["parts"] = [
+        "supported synthetic text", {"content_type": "image", "asset_pointer": "discarded synthetic fixture"},
+    ]
+    return json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def test_api_native_import_delete_uses_shared_application_lifecycle_and_keeps_lineage(
+    api_server, repo: PostgresRepository, monkeypatch,
+) -> None:
+    from hashlib import sha256
+    from urllib.request import Request, urlopen
+    from eidos import application
+
+    payload = _mixed_native_export()
+    request_id = f"e89-api-native-{uuid4()}"
+    namespace = f"e89-api-namespace-{uuid4()}"
+    intent = "eidos-89-api-test"
+    calls: list[tuple[str, str, str]] = []
+    real_import = application.import_native_exports
+    real_delete = application.delete_import_request_item
+
+    def traced_import(*args, **kwargs):
+        calls.append(("import", kwargs["tenant_id"], kwargs["request_id"]))
+        return real_import(*args, **kwargs)
+
+    def traced_delete(repository, *, tenant_id, request_id, item_order):
+        calls.append(("delete", tenant_id, request_id))
+        return real_delete(repository, tenant_id=tenant_id, request_id=request_id, item_order=item_order)
+
+    monkeypatch.setattr(application, "import_native_exports", traced_import)
+    monkeypatch.setattr(application, "delete_import_request_item", traced_delete)
+    import_payload = json.dumps({
+        "request_id": request_id,
+        "export_namespace": namespace,
+        "import_intent": intent,
+        "files": [{"filename": "synthetic-mixed.json", "content_base64": base64.b64encode(payload).decode()}],
+    }).encode()
+    import_request = Request(
+        f"{api_server['base_url']}/v1/native/import",
+        data=import_payload,
+        method="POST",
+        headers={"Authorization": f"Bearer {api_server['token_a']}", "Content-Type": "application/json"},
+    )
+    try:
+        imported = urlopen(import_request, timeout=5)
+    except HTTPError as error:
+        imported = error
+    assert imported.status == 200
+    body = json.loads(imported.read())
+    assert body["request_status"] == "completed" and body["replayed"] is False
+    assert len(body["outcomes"]) == 1
+    outcome = body["outcomes"][0]
+    assert outcome["item_order"] == 0 and outcome["item_outcome"] == "accepted"
+    assert outcome["reason_code"] == "native_content_part_unsupported"
+    assert outcome["source_sha256"] == sha256(payload).hexdigest()
+    assert outcome["source_locator"] == "synthetic-mixed.json#/0"
+    stored = repo.get_request_import(TENANT_A, request_id, 0)
+    assert stored is not None
+    assert stored["import"]["source_id"] == outcome["source_id"]
+    unsupported = next(message for message in stored["messages"] if message["part_type"] == "unsupported")
+    assert unsupported["part_data"]["native_unsupported_reason_code"] == outcome["reason_code"]
+
+    replay_request = Request(
+        f"{api_server['base_url']}/v1/native/import", data=import_payload, method="POST",
+        headers={"Authorization": f"Bearer {api_server['token_a']}", "Content-Type": "application/json"},
+    )
+    replay_response = urlopen(replay_request, timeout=5)
+    replay = json.loads(replay_response.read())
+    assert replay["replayed"] is True and replay["fingerprint"] == body["fingerprint"]
+
+    deleted = _delete_item(api_server, request_id, 0, api_server["token_a"])
+    assert deleted[0] == 204
+    assert repo.get_request_import(TENANT_A, request_id, 0) is None
+    assert calls == [("import", TENANT_A, request_id), ("import", TENANT_A, request_id),
+                     ("delete", TENANT_A, request_id)]
+
+
+def test_cli_native_import_and_item_delete_use_shared_application_lifecycle(
+    api_server, repo: PostgresRepository, tmp_path: Path, capsys, monkeypatch,
+) -> None:
+    from hashlib import sha256
+    from eidos import application
+    from eidos.__main__ import main
+
+    payload = _mixed_native_export()
+    input_path = tmp_path / "synthetic-cli-mixed.json"
+    input_path.write_bytes(payload)
+    request_id = f"e89-cli-native-{uuid4()}"
+    namespace = f"e89-cli-namespace-{uuid4()}"
+    intent = "eidos-89-cli-test"
+    calls: list[tuple[str, str, str]] = []
+    real_import = application.import_native_exports
+    real_delete = application.delete_import_request_item
+
+    def traced_import(*args, **kwargs):
+        calls.append(("import", kwargs["tenant_id"], kwargs["request_id"]))
+        return real_import(*args, **kwargs)
+
+    def traced_delete(repository, *, tenant_id, request_id, item_order):
+        calls.append(("delete", tenant_id, request_id))
+        return real_delete(repository, tenant_id=tenant_id, request_id=request_id, item_order=item_order)
+
+    monkeypatch.setattr(application, "import_native_exports", traced_import)
+    monkeypatch.setattr(application, "delete_import_request_item", traced_delete)
+    common = ["--tenant-id", TENANT_A, "--request-id", request_id]
+    code = main([
+        "--action", "native-import", *common, "--input", str(input_path),
+        "--export-namespace", namespace, "--import-intent", intent,
+    ])
+    assert code == 0
+    body = json.loads(capsys.readouterr().out)
+    assert body["request_status"] == "completed"
+    assert body["outcomes"][0]["reason_code"] == "native_content_part_unsupported"
+    assert body["outcomes"][0]["source_sha256"] == sha256(payload).hexdigest()
+    assert body["outcomes"][0]["source_locator"] == "synthetic-cli-mixed.json#/0"
+    replay_code = main([
+        "--action", "native-import", *common, "--input", str(input_path),
+        "--export-namespace", namespace, "--import-intent", intent,
+    ])
+    assert replay_code == 0 and json.loads(capsys.readouterr().out)["replayed"] is True
+    stored = repo.get_request_import(TENANT_A, request_id, 0)
+    assert stored is not None and stored["import"]["source_id"] == body["outcomes"][0]["source_id"]
+
+    code = main(["--action", "item-delete", *common, "--item-order", "0"])
+    assert code == 0 and json.loads(capsys.readouterr().out)["succeeded"] is True
+    assert repo.get_request_import(TENANT_A, request_id, 0) is None
+    from eidos.pipeline import run_native_pipeline
+
+    compatibility = run_native_pipeline(
+        [(input_path.name, payload)], export_namespace=f"e89-pipeline-{uuid4()}",
+        tenant_id=TENANT_A, request_id=f"e89-pipeline-compat-{uuid4()}",
+        repository=repo, import_intent=intent,
+    )
+    assert compatibility.request.status == "completed"
+    assert compatibility.outcomes[0].reason_code == "native_content_part_unsupported"
+    assert calls == [("import", TENANT_A, request_id), ("import", TENANT_A, request_id),
+                     ("delete", TENANT_A, request_id)]
 
 
 def test_legacy_source_with_native_prefix_keeps_item_delete_semantics(

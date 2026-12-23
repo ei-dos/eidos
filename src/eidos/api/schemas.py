@@ -98,6 +98,46 @@ class RequestItemStatusResponse(BaseModel):
     parser_version: str | None
 
 
+class NativeImportFileRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    filename: str = Field(min_length=1, max_length=512)
+    content_base64: str = Field(min_length=4, max_length=32_000_000)
+
+
+class NativeImportRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: str = Field(min_length=1, max_length=256)
+    export_namespace: str = Field(min_length=1, max_length=256)
+    import_intent: str = Field(min_length=1, max_length=128)
+    files: tuple[NativeImportFileRequest, ...] = Field(min_length=1, max_length=32)
+
+
+class NativeImportOutcomeResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    item_order: int
+    conversation_id: str | None
+    source_id: str | None
+    source_revision: str | None
+    source_sha256: str
+    source_locator: str
+    disposition: Literal["accepted", "duplicate", "abstained"]
+    item_outcome: Literal["pending", "accepted", "duplicate", "quarantined", "cancelled"]
+    reason_code: str | None
+
+
+class NativeImportResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    request_id: str
+    request_status: str
+    replayed: bool
+    fingerprint: str
+    outcomes: tuple[NativeImportOutcomeResponse, ...]
+
+
 class BatchOperationsStatusResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 

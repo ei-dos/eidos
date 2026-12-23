@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time as datetime_time, timedelta, timezone
+import base64
+import binascii
 import hashlib
 import ipaddress
 import os
@@ -21,6 +23,7 @@ from starlette.staticfiles import StaticFiles
 
 from eidos.api.auth import Principal, current_principal, load_principals
 from eidos.api.search_metrics import SearchMetrics
+from eidos import application
 from eidos.batch.api_status import read_operations
 from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
 from eidos.api.schemas import (
@@ -43,6 +46,9 @@ from eidos.api.schemas import (
     VisibleFusionSearchRequest,
     VisibleFusionSearchResponse,
     VisibleFusionMatchResponse,
+    NativeImportRequest,
+    NativeImportResponse,
+    NativeImportOutcomeResponse,
 )
 from eidos.moonphase import Snapshot
 from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
@@ -485,6 +491,48 @@ def create_app() -> FastAPI:
             parser_version=status.parser_version,
         )
 
+    @app.post("/v1/native/import", response_model=NativeImportResponse)
+    def import_native_request(
+        body: NativeImportRequest,
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> NativeImportResponse:
+        try:
+            exports = tuple(
+                (item.filename, base64.b64decode(item.content_base64, validate=True))
+                for item in body.files
+            )
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(422, "native import file encoding is invalid") from exc
+        try:
+            result = application.import_native_exports(
+                exports,
+                export_namespace=body.export_namespace,
+                tenant_id=principal.tenant_id,
+                request_id=body.request_id,
+                repository=repository,
+                import_intent=body.import_intent,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, "native import request is invalid") from exc
+        return NativeImportResponse(
+            request_id=result.request.request_id,
+            request_status=result.request.status,
+            replayed=result.request.replayed,
+            fingerprint=result.request.fingerprint,
+            outcomes=tuple(NativeImportOutcomeResponse(
+                item_order=outcome.item_order,
+                conversation_id=outcome.conversation_id,
+                source_id=outcome.source_id,
+                source_revision=outcome.source_revision,
+                source_sha256=outcome.source_sha256,
+                source_locator=outcome.source_locator,
+                disposition=outcome.disposition,
+                item_outcome=outcome.item_outcome,
+                reason_code=outcome.reason_code,
+            ) for outcome in result.outcomes),
+        )
+
     @app.delete(
         "/v1/requests/{request_id}/items/{item_order}",
         status_code=204,
@@ -495,32 +543,13 @@ def create_app() -> FastAPI:
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> Response:
-        tenant_id = principal.tenant_id
-        request = repository.get_request(tenant_id, request_id)
-        item = next((row for row in request["items"] if row["item_order"] == item_order), None) if request else None
-        if item is None:
-            raise HTTPException(404, "request item not found")
-        source_id = item.get("source_id")
-        source_revision = item.get("source_revision")
-        is_accepted_native = (
-            isinstance(source_id, str)
-            and source_id.startswith("chatgpt-native:")
-            and item.get("item_status") == "accepted"
-            and item.get("native_disposition") in {"accepted", "duplicate"}
-            and item.get("import_id") is not None
-        )
-        if is_accepted_native:
-            stored = repository.get_request_import(tenant_id, request_id, item_order)
-            imported = stored.get("import") if stored is not None else None
-            if (not isinstance(imported, dict)
-                    or imported.get("source_id") != source_id
-                    or imported.get("source_revision") != source_revision
-                    or imported.get("identity_sha256") != item.get("identity_sha256")
-                    or not imported.get("conversation_id")):
-                raise HTTPException(404, "request item not found")
-            deleted = repository.delete_source(tenant_id, source_id, source_revision)
-        else:
-            deleted = repository.delete_request_item(tenant_id, request_id, item_order)
+        try:
+            deleted = application.delete_import_request_item(
+                repository, tenant_id=principal.tenant_id,
+                request_id=request_id, item_order=item_order,
+            )
+        except LookupError as exc:
+            raise HTTPException(404, "request item not found") from exc
         if not deleted:
             raise HTTPException(404, "request item not found")
         return Response(status_code=204)

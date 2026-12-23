@@ -11,6 +11,7 @@ import sys
 
 from sqlalchemy import create_engine
 
+from eidos import application
 from eidos.pipeline import (
     project_stored_request,
     run_pipeline,
@@ -25,13 +26,14 @@ from eidos.storage import PostgresRepository
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--action", choices=("run", "prepare", "process", "cancel", "delete", "source-delete", "read", "project", "snapshot-read"),
+    parser.add_argument("--action", choices=("run", "prepare", "process", "native-import", "cancel", "delete", "item-delete", "source-delete", "read", "project", "snapshot-read"),
                         default="run", help="synchronous import lifecycle action")
     parser.add_argument("--tenant-id", required=True, help="trusted tenant selected by the caller")
     parser.add_argument(
         "--input", action="append", default=[], help="input JSON file; repeat for a batch"
     )
     parser.add_argument("--request-id", help="stable tenant-scoped lifecycle request identifier")
+    parser.add_argument("--export-namespace", help="stable namespace for native source identities")
     parser.add_argument("--import-intent", action="append", help="approved intent, once per input (defaults to development)")
     parser.add_argument("--source-id", help="source identity for source-delete")
     parser.add_argument("--source-revision", help="source revision for source-delete")
@@ -55,7 +57,37 @@ def main(argv: list[str] | None = None) -> int:
         engine = create_engine(database_url, pool_pre_ping=True)
         repository = PostgresRepository(engine)
         intents = args.import_intent or ["development"] * len(payloads)
-        if args.action in {"prepare", "process"}:
+        if args.action == "native-import":
+            if not args.request_id or not args.export_namespace or not payloads:
+                parser.error("native-import requires --request-id, --export-namespace, and at least one --input")
+            if len(args.import_intent) > 1:
+                parser.error("native-import accepts exactly one --import-intent")
+            result = application.import_native_exports(
+                [(Path(path).name, payload) for path, payload in zip(args.input, payloads, strict=True)],
+                export_namespace=args.export_namespace,
+                tenant_id=args.tenant_id,
+                request_id=args.request_id,
+                repository=repository,
+                import_intent=args.import_intent[0] if args.import_intent else "native-export",
+            )
+            output = {
+                "request_id": result.request.request_id,
+                "request_status": result.request.status,
+                "replayed": result.request.replayed,
+                "fingerprint": result.request.fingerprint,
+                "outcomes": [{
+                    "item_order": outcome.item_order,
+                    "conversation_id": outcome.conversation_id,
+                    "source_id": outcome.source_id,
+                    "source_revision": outcome.source_revision,
+                    "source_sha256": outcome.source_sha256,
+                    "source_locator": outcome.source_locator,
+                    "disposition": outcome.disposition,
+                    "item_outcome": outcome.item_outcome,
+                    "reason_code": outcome.reason_code,
+                } for outcome in result.outcomes],
+            }
+        elif args.action in {"prepare", "process"}:
             if not args.request_id or not payloads:
                 parser.error("prepare/process require --request-id and at least one --input")
             result = (repository.prepare_request(args.tenant_id, args.request_id, payloads, import_intents=intents)
@@ -68,6 +100,18 @@ def main(argv: list[str] | None = None) -> int:
             success = (repository.cancel_request(args.tenant_id, args.request_id) if args.action == "cancel"
                        else repository.delete_request(args.tenant_id, args.request_id))
             output = {"request_id": args.request_id, "action": args.action, "succeeded": success}
+        elif args.action == "item-delete":
+            if not args.request_id or args.item_order is None:
+                parser.error("item-delete requires --request-id and --item-order")
+            try:
+                success = application.delete_import_request_item(
+                    repository, tenant_id=args.tenant_id,
+                    request_id=args.request_id, item_order=args.item_order,
+                )
+            except LookupError:
+                success = False
+            output = {"request_id": args.request_id, "item_order": args.item_order,
+                      "action": args.action, "succeeded": success}
         elif args.action == "source-delete":
             if not args.source_id or not args.source_revision:
                 parser.error("source-delete requires --source-id and --source-revision")
