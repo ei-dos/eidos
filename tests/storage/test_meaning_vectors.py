@@ -9,7 +9,7 @@ import sys
 import pytest
 from sqlalchemy import create_engine, text
 
-from eidos.hlm.embedding import DIMENSIONS, MODEL_REVISION, validated_embedding
+from eidos.hlm.embedding import DIMENSIONS, MODEL_REVISION
 from eidos.pdm.meaning_catalog import load_approved_catalog, review_draft_catalogs
 from eidos.storage.meaning_vectors import (
     _MeaningDefinition,
@@ -34,74 +34,37 @@ def engine():
     created.dispose()
 
 
-def test_approved_meaning_vector_is_bound_and_unchanged_replay_skips_embedding(engine):
+def test_public_sync_requires_verified_pinned_local_model():
     catalog = load_approved_catalog(ROOT / "docs/ontology/base-meanings")
-    meaning = catalog.meanings[0]
-    with engine.begin() as connection:
-        connection.execute(text(
-            "DELETE FROM eidos_meaning_vectors WHERE meaning_id=:meaning AND map_version=:map "
-            "AND model_revision=:model"
-        ), {"meaning": meaning.production_id, "map": catalog.map_version, "model": MODEL_REVISION})
-    calls: list[str] = []
-    vector = validated_embedding([1.0] + [0.0] * (DIMENSIONS - 1))
+    with pytest.raises(TypeError, match="verified pinned LocalQwenEmbedding"):
+        sync_approved_meaning_vectors(None, catalog, lambda _definition: [1.0] + [0.0] * (DIMENSIONS - 1))
 
-    def embed(definition: str):
-        assert engine.pool.checkedout() == 0
-        calls.append(definition)
-        return vector
 
-    first = sync_approved_meaning_vectors(
-        engine, catalog, embed, model_revision=MODEL_REVISION,
-        meaning_ids=(meaning.production_id,),
-    )
-    replay = sync_approved_meaning_vectors(
-        engine, catalog, embed, model_revision=MODEL_REVISION,
-        meaning_ids=(meaning.production_id,),
-    )
-
-    assert first.written_count == 1 and first.reused_count == 0
-    assert replay.written_count == 0 and replay.reused_count == 1
-    assert calls == [meaning.definition]
-    with engine.begin() as connection:
-        row = connection.execute(text(
-            "SELECT meaning_id,map_version,model_revision,definition_sha256,vector_dims(embedding) AS dimensions "
-            "FROM eidos_meaning_vectors WHERE meaning_id=:meaning AND map_version=:map AND model_revision=:model"
-        ), {"meaning": meaning.production_id, "map": catalog.map_version, "model": MODEL_REVISION}).mappings().one()
-    assert (row["meaning_id"], row["map_version"], row["model_revision"], row["definition_sha256"],
-            row["dimensions"]) == (
-        meaning.production_id, catalog.map_version, MODEL_REVISION, meaning.definition_sha256, DIMENSIONS,
-    )
 def test_unapproved_or_mismatched_catalog_is_rejected_before_embedding(engine):
     catalog = load_approved_catalog(ROOT / "docs/ontology/base-meanings")
     draft = review_draft_catalogs(ROOT / "docs/ontology/base-meanings")
     embed_calls: list[str] = []
-    embed = lambda definition: embed_calls.append(definition) or [1.0] + [0.0] * (DIMENSIONS - 1)
+    untrusted_model = lambda definition: embed_calls.append(definition) or [1.0] + [0.0] * (DIMENSIONS - 1)
 
-    with pytest.raises(ValueError, match="approved meaning catalog"):
+    with pytest.raises(ValueError, match="trusted PM-approved catalog"):
         sync_approved_meaning_vectors(
-            engine, draft, embed, meaning_ids=(catalog.meanings[0].production_id,),
+            engine, draft, untrusted_model,
         )
-    mismatch = replace(
+    definition = "forged definition under an approved production ID"
+    forged = replace(
         catalog,
-        meanings=(replace(catalog.meanings[0], map_version="pdm-map:wrong"), *catalog.meanings[1:]),
+        meanings=(replace(catalog.meanings[0], definition=definition,
+                          definition_sha256=sha256(definition.encode()).hexdigest()),
+                  *catalog.meanings[1:]),
     )
-    with pytest.raises(ValueError, match="identity or definition hash"):
+    with pytest.raises(ValueError, match="trusted PM-approved catalog"):
         sync_approved_meaning_vectors(
-            engine, mismatch, embed,
-            meaning_ids=(catalog.meanings[0].production_id,),
+            engine, forged, untrusted_model,
         )
     assert embed_calls == []
-    with engine.begin() as connection:
-        connection.execute(text(
-            "DELETE FROM eidos_meaning_vectors WHERE meaning_id=:meaning AND map_version=:map "
-            "AND model_revision=:model"
-        ), {"meaning": catalog.meanings[0].production_id,
-            "map": catalog.map_version, "model": MODEL_REVISION})
-    with pytest.raises(ValueError, match="L2 normalized"):
-        sync_approved_meaning_vectors(
-            engine, catalog, lambda _definition: [0.0] * DIMENSIONS,
-            meaning_ids=(catalog.meanings[0].production_id,),
-        )
+    with pytest.raises(TypeError, match="verified pinned LocalQwenEmbedding"):
+        sync_approved_meaning_vectors(engine, catalog, untrusted_model)
+    assert embed_calls == []
 
 
 def test_synthetic_approved_definition_change_recomputes_only_changed_meaning(engine):

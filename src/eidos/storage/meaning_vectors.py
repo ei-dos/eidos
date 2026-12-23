@@ -5,18 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+from pathlib import Path
 import re
 from collections.abc import Callable, Iterable, Sequence
 
 from sqlalchemy import Engine, text
 
-from eidos.hlm.embedding import DIMENSIONS, MODEL_REVISION, validated_embedding
+from eidos.hlm.embedding import DIMENSIONS, MODEL_REVISION, LocalQwenEmbedding, validated_embedding
 from eidos.pdm.meaning_catalog import (
     APPROVED_CANDIDATE_VERSION,
     APPROVED_MAP_VERSION,
     ASSIGNMENT_RULES,
     ApprovedCatalog,
     ApprovedMeaning,
+    load_approved_catalog,
 )
 
 
@@ -74,24 +76,27 @@ def _validated_approved_catalog(catalog: ApprovedCatalog) -> tuple[ApprovedMeani
 def sync_approved_meaning_vectors(
     engine: Engine,
     catalog: ApprovedCatalog,
-    embed: Callable[[str], Sequence[float]],
+    embedder: LocalQwenEmbedding,
     *,
-    model_revision: str = MODEL_REVISION,
     meaning_ids: Iterable[str] | None = None,
 ) -> MeaningVectorSyncResult:
     """Embed and persist selected approved definitions, recomputing only changes.
 
-    The caller supplies the exact PM-approved catalog returned by
-    ``load_approved_catalog`` and an already configured local model callback.
+    The caller supplies the catalog object and an already configured pinned
+    local model. Catalog data is reloaded from the repository's canonical
+    approved path and compared in full before any inference.
     Existing hashes are read in a short connection; changed definitions are
     embedded after that connection closes. Only then does a guarded bulk write
     begin, so model loading and inference never run under database locks.
     """
-    if model_revision != MODEL_REVISION:
-        raise ValueError("meaning vectors require the pinned Qwen model revision")
-    if not callable(embed):
-        raise TypeError("embed must be a local embedding callback")
+    trusted_catalog_root = Path(__file__).resolve().parents[3] / "docs/ontology/base-meanings"
+    trusted_catalog = load_approved_catalog(trusted_catalog_root)
+    if catalog != trusted_catalog:
+        raise ValueError("meaning catalog differs from the trusted PM-approved catalog")
     approved = _validated_approved_catalog(catalog)
+    if (not isinstance(embedder, LocalQwenEmbedding)
+            or embedder.snapshot_dir.name != MODEL_REVISION):
+        raise TypeError("meaning vectors require a verified pinned LocalQwenEmbedding")
     approved_by_id = {meaning.production_id: meaning for meaning in approved}
     requested = tuple(approved_by_id) if meaning_ids is None else tuple(meaning_ids)
     if (any(not isinstance(item, str) for item in requested)
@@ -108,7 +113,7 @@ def sync_approved_meaning_vectors(
         definition_sha256=item.definition_sha256,
     ) for item in (approved_by_id[meaning_id] for meaning_id in requested))
     return _sync_meaning_definitions(
-        engine, catalog.map_version, model_revision, definitions, embed,
+        engine, catalog.map_version, MODEL_REVISION, definitions, embedder.embed,
     )
 
 
