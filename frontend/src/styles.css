@@ -274,6 +274,9 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .e83-field input, .e83-field select { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--surface-soft); }
 .e83-query { grid-column: 1 / -1; }
 .e83-form > button { justify-self: start; min-height: 44px; }
+.e83-project-form { grid-column: 1 / -1; display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.e83-project-form .form-row { margin: 0; }
+.e83-project-form > button { justify-self: start; min-height: 44px; }
 .e83-state { margin: 12px 0 0; color: var(--muted); }
 .e83-error { color: var(--danger); font-weight: 700; }
 .e83-error-wrap { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
@@ -297,6 +300,7 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .e83-form { grid-template-columns: minmax(0, 1fr); }
   .e83-query { grid-column: auto; }
   .e83-form > button { width: 100%; }
+  .e83-project-form > button { width: 100%; }
 }
 @media (max-width: 780px) {
   .mobile-nav a { padding-inline: 5px; font-size: .73rem; }

@@ -78,6 +78,9 @@ export default function EvidenceExplorer() {
   const [conversationChoice, setConversationChoice] = useState("");
   const [timeIndex, setTimeIndex] = useState("");
   const [query, setQuery] = useState("");
+  const [projectStartDate, setProjectStartDate] = useState("");
+  const [projectEndDate, setProjectEndDate] = useState("");
+  const [projecting, setProjecting] = useState(false);
   const [mode, setMode] = useState("direct");
   const [currentScope, setCurrentScope] = useState(null);
   const [currentSnapshot, setCurrentSnapshot] = useState(null);
@@ -194,6 +197,62 @@ export default function EvidenceExplorer() {
     } finally {
       if (localGeneration === requestGeneration.current) {
         setLoadingSnapshot(false);
+        if (snapshotController.current === controller) snapshotController.current = null;
+      }
+    }
+  }
+
+  async function projectVisibleSelection(event) {
+    event.preventDefault();
+    if (!currentConversation || selectionGeneration == null || !projectStartDate || !projectEndDate) return;
+    if (projectEndDate < projectStartDate) {
+      setError("End date must be the same as or later than start date.");
+      return;
+    }
+    requestGeneration.current += 1;
+    const localGeneration = requestGeneration.current;
+    snapshotController.current?.abort();
+    evidenceController.current?.abort();
+    const controller = new AbortController();
+    snapshotController.current = controller;
+    setCurrentScope(null);
+    setCurrentSnapshot(null);
+    setResult(null);
+    setError("");
+    setProjecting(true);
+    setLoadingSnapshot(true);
+    setMoonphaseState("Projecting the selected conversation and period…");
+    clearVisibleMoonphase("Projecting the selected conversation and period…", true);
+    try {
+      await readJson(await fetch("/v1/snapshots/project", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conversation_choice: currentConversation.choice,
+          selection_generation: selectionGeneration,
+          start_date: projectStartDate,
+          end_date: projectEndDate,
+          timezone_name: "UTC",
+        }),
+        cache: "no-store",
+        signal: controller.signal,
+      }));
+      if (localGeneration !== requestGeneration.current) return;
+      setProjecting(false);
+      const endExclusive = new Date(`${projectEndDate}T00:00:00.000Z`);
+      endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+      await loadCurrentSnapshot(currentConversation.choice, {
+        start_utc: `${projectStartDate}T00:00:00Z`,
+        end_utc: endExclusive.toISOString().replace(".000Z", "Z"),
+      });
+    } catch (projectError) {
+      if (projectError.name === "AbortError" || localGeneration !== requestGeneration.current) return;
+      clearSelection(projectError.message || "The selected conversation or period is unavailable.");
+      setError(projectError.message || "The selected conversation or period is unavailable.");
+    } finally {
+      if (localGeneration === requestGeneration.current) {
+        setProjecting(false);
         if (snapshotController.current === controller) snapshotController.current = null;
       }
     }
@@ -340,6 +399,14 @@ export default function EvidenceExplorer() {
         <option value="">Choose a time range</option>
         {timeOptions.map((item, index) => <option key={`${item.label}-${index}`} value={index}>{item.label}</option>)}
       </select></div>
+      <form className="e83-project-form" onSubmit={projectVisibleSelection}>
+        <p className="support-note">Project this visible synthetic conversation into the approved 2D Moonphase map.</p>
+        <div className="form-row">
+          <div className="e83-field"><label htmlFor="e92-start-date">Start date · inclusive UTC</label><input id="e92-start-date" type="date" value={projectStartDate} onChange={(event) => { setProjectStartDate(event.target.value); clearSelection("Projection period changed. Project again to view the current Moonphase."); }} required /></div>
+          <div className="e83-field"><label htmlFor="e92-end-date">End date · inclusive UTC</label><input id="e92-end-date" type="date" value={projectEndDate} onChange={(event) => { setProjectEndDate(event.target.value); clearSelection("Projection period changed. Project again to view the current Moonphase."); }} required /></div>
+        </div>
+        <button className="button button-primary" type="submit" disabled={!currentConversation || selectionGeneration == null || projecting || loadingSnapshot}>{projecting ? "Projecting…" : "Project selected conversation"}</button>
+      </form>
       <p className={`e83-moonphase-state${error ? " e83-error" : ""}`} role={error ? "alert" : "status"}>{loadingSnapshot ? "Loading the current Moonphase…" : error || moonphaseState}</p>
       <form className="e83-query-form" onSubmit={submit}>
         <label htmlFor="e83-query">Evidence question</label><input id="e83-query" value={query} onChange={(event) => { clearEvidence(); setQuery(event.target.value); }} maxLength={512} autoComplete="off" />
