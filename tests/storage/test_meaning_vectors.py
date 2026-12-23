@@ -163,10 +163,10 @@ def test_search_uses_only_exact_approved_vectors_with_raw_cosine_and_stable_ties
     event.listen(engine, "before_cursor_execute", record_sql)
     try:
         hits = meaning_vector_storage.search_approved_meaning_vectors(
-            engine, [1.0] + [0.0] * (DIMENSIONS - 1), top_k=10, min_similarity=0.60,
+            engine, [1.0] + [0.0] * (DIMENSIONS - 1), top_k=10,
         )
         top_two = meaning_vector_storage.search_approved_meaning_vectors(
-            engine, [1.0] + [0.0] * (DIMENSIONS - 1), top_k=2, min_similarity=0.60,
+            engine, [1.0] + [0.0] * (DIMENSIONS - 1), top_k=2,
         )
     finally:
         event.remove(engine, "before_cursor_execute", record_sql)
