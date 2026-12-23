@@ -185,6 +185,49 @@ def test_noncanonical_ambiguous_reason_does_not_become_ambiguous():
     assert projection.unassigned[0].reason == "unreviewed"
 
 
+@pytest.mark.parametrize(
+    ("observation_type", "attributed_speaker"),
+    [
+        ("quoted_context", "synthetic quoted speaker"),
+        ("negated_user", None),
+    ],
+)
+def test_embedding_similar_quote_or_negation_cannot_assign_without_supported_hlm(
+    observation_type, attributed_speaker
+):
+    # The E1 fixture carries a mapped music concept, as a maximally similar
+    # embedding candidate might. Source context must still prevent PDM assignment.
+    original = next(item for item in _fixture_observations() if item.evidence_id == "E1")
+    contextual = replace(
+        original,
+        observation_type=observation_type,
+        attributed_speaker=attributed_speaker,
+        user_adopted=False,
+    )
+
+    projection = project_fixture_crosswalk((contextual,))
+
+    assert projection.memberships == ()
+    assert [(item.observation_id, item.reason) for item in projection.unassigned] == [
+        (contextual.observation_id, "unreviewed")
+    ]
+
+
+def test_explicitly_adopted_quote_with_supported_hlm_can_still_assign():
+    original = next(item for item in _fixture_observations() if item.evidence_id == "E1")
+    adopted = replace(
+        original,
+        attributed_speaker="synthetic quoted speaker",
+        user_adopted=True,
+        adoption_context="synthetic explicit adoption",
+    )
+
+    projection = project_fixture_crosswalk((adopted,))
+
+    assert [item.slot_id for item in projection.memberships] == [MUSIC_PREFERENCE_SLOT]
+    assert projection.unassigned == ()
+
+
 def test_non_observation_input_is_rejected():
     with pytest.raises(TypeError, match="Observation values"):
         project_fixture_crosswalk((object(),))

@@ -79,6 +79,8 @@ def project_fixture_crosswalk(
         resolution = observation.hlm_resolution
         if (
             resolution is not None
+            and observation.observation_type == "direct_user"
+            and (observation.attributed_speaker is None or observation.user_adopted)
             and observation.observation_version == OBSERVATION_RULE_VERSION
             and resolution.catalog_version == CATALOG_VERSION
             and resolution.resolver_version == RESOLVER_VERSION
