@@ -1,4 +1,4 @@
-"""Store tenant-scoped version-bound vectors for approved PDM meanings."""
+"""Store version-bound vectors for approved PDM meanings."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ depends_on = None
 def upgrade() -> None:
     op.create_table(
         "eidos_meaning_vectors",
-        sa.Column("tenant_id", sa.Text(), nullable=False),
         sa.Column("meaning_id", sa.Text(), nullable=False),
         sa.Column("map_version", sa.Text(), nullable=False),
         sa.Column("model_revision", sa.Text(), nullable=False),
@@ -27,10 +26,9 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")),
         sa.PrimaryKeyConstraint(
-            "tenant_id", "meaning_id", "map_version", "model_revision",
+            "meaning_id", "map_version", "model_revision",
             name="pk_eidos_meaning_vectors",
         ),
-        sa.CheckConstraint("tenant_id <> ''", name="ck_eidos_meaning_vectors_tenant"),
         sa.CheckConstraint("meaning_id <> ''", name="ck_eidos_meaning_vectors_meaning_id"),
         sa.CheckConstraint("map_version <> ''", name="ck_eidos_meaning_vectors_map_version"),
         sa.CheckConstraint("model_revision <> ''", name="ck_eidos_meaning_vectors_model_revision"),
@@ -53,14 +51,7 @@ def upgrade() -> None:
     op.create_index(
         "ix_eidos_meaning_vectors_map_model",
         "eidos_meaning_vectors",
-        ["tenant_id", "map_version", "model_revision"],
-    )
-    op.execute("ALTER TABLE eidos_meaning_vectors ENABLE ROW LEVEL SECURITY")
-    op.execute("ALTER TABLE eidos_meaning_vectors FORCE ROW LEVEL SECURITY")
-    op.execute(
-        "CREATE POLICY eidos_meaning_vectors_tenant_policy ON eidos_meaning_vectors "
-        "USING (tenant_id = current_setting('eidos.tenant_id', true)) "
-        "WITH CHECK (tenant_id = current_setting('eidos.tenant_id', true))"
+        ["map_version", "model_revision"],
     )
     manifest = json.loads((Path(__file__).resolve().parents[1] / "checksums.json").read_text(encoding="utf-8"))
     op.execute(sa.text(
