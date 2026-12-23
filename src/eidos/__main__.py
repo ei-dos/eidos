@@ -63,7 +63,8 @@ def main(argv: list[str] | None = None) -> int:
             if len(args.import_intent) > 1:
                 parser.error("native-import accepts exactly one --import-intent")
             result = application.import_native_exports(
-                [(Path(path).name, payload) for path, payload in zip(args.input, payloads, strict=True)],
+                [(f"cli-input-{index:04d}", payload)
+                 for index, payload in enumerate(payloads)],
                 export_namespace=args.export_namespace,
                 tenant_id=args.tenant_id,
                 request_id=args.request_id,

@@ -345,7 +345,7 @@ def test_cli_native_import_and_item_delete_use_shared_application_lifecycle(
     assert body["request_status"] == "completed"
     assert body["outcomes"][0]["reason_code"] == "native_content_part_unsupported"
     assert body["outcomes"][0]["source_sha256"] == sha256(payload).hexdigest()
-    assert body["outcomes"][0]["source_locator"] == "synthetic-cli-mixed.json#/0"
+    assert body["outcomes"][0]["source_locator"] == "cli-input-0000#/0"
     replay_code = main([
         "--action", "native-import", *common, "--input", str(input_path),
         "--export-namespace", namespace, "--import-intent", intent,
@@ -368,6 +368,72 @@ def test_cli_native_import_and_item_delete_use_shared_application_lifecycle(
     assert compatibility.outcomes[0].reason_code == "native_content_part_unsupported"
     assert calls == [("import", TENANT_A, request_id), ("import", TENANT_A, request_id),
                      ("delete", TENANT_A, request_id)]
+
+
+def test_cli_native_import_preserves_distinct_same_basename_file_lineage(
+    api_server, tmp_path: Path, capsys,
+) -> None:
+    from hashlib import sha256
+    from eidos.__main__ import main
+
+    fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
+    left = tmp_path / "left" / "conversations.json"
+    right = tmp_path / "right" / "conversations.json"
+    left.parent.mkdir()
+    right.parent.mkdir()
+    left.write_bytes((fixture_root / "export-a/conversations.json").read_bytes())
+    right.write_bytes((fixture_root / "export-b/conversations.json").read_bytes())
+    request_id = f"e89-cli-same-basename-{uuid4()}"
+    namespace = f"e89-cli-lineage-{uuid4()}"
+    code = main([
+        "--action", "native-import", "--tenant-id", TENANT_A,
+        "--request-id", request_id, "--export-namespace", namespace,
+        "--import-intent", "eidos-89-same-basename",
+        "--input", str(left), "--input", str(right),
+    ])
+    assert code == 0
+    body = json.loads(capsys.readouterr().out)
+    locators = [item["source_locator"] for item in body["outcomes"]]
+    assert len(locators) == 2 and len(set(locators)) == 2
+    assert locators == ["cli-input-0000#/0", "cli-input-0001#/0"]
+    assert all(str(tmp_path) not in locator for locator in locators)
+    assert [item["source_sha256"] for item in body["outcomes"]] == [
+        sha256(left.read_bytes()).hexdigest(), sha256(right.read_bytes()).hexdigest(),
+    ]
+
+    replay_code = main([
+        "--action", "native-import", "--tenant-id", TENANT_A,
+        "--request-id", request_id, "--export-namespace", namespace,
+        "--import-intent", "eidos-89-same-basename",
+        "--input", str(left), "--input", str(right),
+    ])
+    replay = json.loads(capsys.readouterr().out)
+    assert replay_code == 0 and replay["replayed"] is True
+    assert [item["source_locator"] for item in replay["outcomes"]] == locators
+
+
+def test_api_native_import_rejects_duplicate_file_names(api_server):
+    fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
+    files = [
+        (fixture_root / "export-a/conversations.json").read_bytes(),
+        (fixture_root / "export-b/conversations.json").read_bytes(),
+    ]
+    body = json.dumps({
+        "request_id": f"e89-api-duplicate-file-name-{uuid4()}",
+        "export_namespace": f"e89-api-duplicate-name-{uuid4()}",
+        "import_intent": "eidos-89-duplicate-name",
+        "files": [{"filename": "conversations.json", "content_base64": base64.b64encode(payload).decode()}
+                  for payload in files],
+    }).encode()
+    request = Request(
+        f"{api_server['base_url']}/v1/native/import", data=body, method="POST",
+        headers={"Authorization": f"Bearer {api_server['token_a']}", "Content-Type": "application/json"},
+    )
+    try:
+        response = urlopen(request, timeout=5)
+    except HTTPError as error:
+        response = error
+    assert response.status == 422
 
 
 def test_legacy_source_with_native_prefix_keeps_item_delete_semantics(

@@ -497,6 +497,11 @@ def create_app() -> FastAPI:
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> NativeImportResponse:
+        filenames = [item.filename for item in body.files]
+        normalized_filenames = [name.casefold() for name in filenames]
+        if (any(FilePath(name).name != name or "/" in name or "\\" in name for name in filenames)
+                or len(set(normalized_filenames)) != len(normalized_filenames)):
+            raise HTTPException(422, "native import file names must be unique plain names")
         try:
             exports = tuple(
                 (item.filename, base64.b64decode(item.content_base64, validate=True))
