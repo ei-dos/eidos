@@ -52,7 +52,10 @@ from eidos.api.schemas import (
     NativeImportOutcomeResponse,
 )
 from eidos.moonphase import Snapshot
+from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION
+from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
 from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
+from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION
 from eidos.pipeline import (
     InvalidSnapshotSelection,
     StoredProjectionUnavailable,
@@ -222,6 +225,26 @@ def create_app() -> FastAPI:
         )
         if snapshot is None:
             raise HTTPException(404, "current Moonphase snapshot is unavailable")
+        if (snapshot.map_version == APPROVED_MAP_VERSION
+                and snapshot.crosswalk_version == BRIDGE_CROSSWALK_VERSION
+                and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION):
+            rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
+            provenance = stored.get("request_provenance")
+            if (not isinstance(rights_bytes, bytes)
+                    or hashlib.sha256(rights_bytes).hexdigest() != application.E92_RIGHTS_MANIFEST_SHA256
+                    or not isinstance(provenance, dict)
+                    or provenance.get("source_sha256") != application.E92_SOURCE_SHA256
+                    or not isinstance(provenance.get("source_locator"), str)
+                    or not provenance["source_locator"].startswith(application.E92_SOURCE_FILENAME + "#/")):
+                raise HTTPException(404, "current visible evidence is unavailable")
+            for cell in snapshot.cell_states:
+                evidence = repository.get_snapshot_cell_evidence(
+                    principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
+                )
+                if (evidence is None or tuple(sorted(item["evidence_id"] for item in evidence))
+                        != cell.evidence_ids):
+                    raise HTTPException(404, "current visible evidence is unavailable")
+            return stored_snapshot_id, request_id, item_order, snapshot
         # A snapshot may cover every alias in the active selection, not only
         # the visible conversation. Recheck each native alias and every cell's
         # included spans against the current rights-bound index before exposing
@@ -313,7 +336,7 @@ def create_app() -> FastAPI:
         )
 
     @app.get(
-        "/v1/moonphase/current/cells/{slot_id}",
+        "/v1/moonphase/current/cells/{slot_id:path}",
         response_model=VisibleMoonphaseCellEvidenceResponse,
     )
     def read_visible_moonphase_cell(

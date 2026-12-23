@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ipaddress
 import json
 import re
 import secrets
@@ -70,6 +71,20 @@ def current_principal(
         if session is not None:
             principal, expires_at = session
             if expires_at > time.monotonic():
+                host = request.url.hostname or ""
+                peer = request.client.host if request.client is not None else ""
+                try:
+                    host_loopback = host.lower() == "localhost" or ipaddress.ip_address(host).is_loopback
+                    peer_loopback = peer.lower() == "localhost" or ipaddress.ip_address(peer).is_loopback
+                except ValueError:
+                    host_loopback = peer_loopback = False
+                same_origin_projection = (
+                    request.method == "POST"
+                    and request.url.path == "/v1/snapshots/project"
+                    and principal.synthetic_demo
+                    and host_loopback and peer_loopback
+                    and request.headers.get("origin") == f"{request.url.scheme}://{request.url.netloc}"
+                )
                 safe_reads = (
                     (request.method == "GET" and (
                         request.url.path in {
@@ -78,11 +93,12 @@ def current_principal(
                             "/v1/moonphase/current",
                         }
                         or re.fullmatch(r"/v1/requests/[^/]+/items/\d+", request.url.path)
-                        or re.fullmatch(r"/v1/moonphase/current/cells/[^/]+", request.url.path)
+                        or re.fullmatch(r"/v1/moonphase/current/cells/.+", request.url.path)
                         or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
                         or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)
                     ))
                     or (request.method == "POST" and request.url.path == "/v1/evidence/search")
+                    or same_origin_projection
                 )
                 if not safe_reads:
                     raise HTTPException(403, "demo session cannot access this operation")

@@ -14,7 +14,7 @@ import sys
 from threading import Event, Thread
 import time
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -72,12 +72,15 @@ def api_server(database_url: str):
     token_a, token_b = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     old_values = {
         name: os.environ.get(name)
-        for name in ("EIDOS_DATABASE_URL", "EIDOS_API_PRINCIPALS_JSON")
+        for name in ("EIDOS_DATABASE_URL", "EIDOS_API_PRINCIPALS_JSON",
+                     "EIDOS_API_DEMO_SESSION_TOKEN", "EIDOS_API_DEMO_TENANT")
     }
     os.environ["EIDOS_DATABASE_URL"] = database_url
     os.environ["EIDOS_API_PRINCIPALS_JSON"] = json.dumps(
         {token_a: _TENANT_A, token_b: _TENANT_B}, separators=(",", ":")
     )
+    os.environ["EIDOS_API_DEMO_SESSION_TOKEN"] = token_a
+    os.environ["EIDOS_API_DEMO_TENANT"] = _TENANT_A
     api_module = importlib.reload(importlib.import_module("eidos.api.app"))
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -496,6 +499,38 @@ def _post_json(
     return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
 
 
+def _demo_cookie(server: ProjectApiServer) -> str:
+    request = Request(
+        server.base_url + "/v1/session", data=b"", method="POST",
+        headers={"Origin": server.base_url},
+    )
+    response = urlopen(request, timeout=10)
+    assert response.status == 204
+    cookie = response.headers.get("Set-Cookie", "").split(";", 1)[0]
+    assert cookie.startswith("eidos_demo_session=")
+    return cookie
+
+
+def _demo_json(
+    server: ProjectApiServer, path: str, cookie: str,
+    *, body: dict[str, object] | None = None, origin: str | None = None,
+) -> tuple[int, dict[str, str], dict[str, object]]:
+    headers = {"Cookie": cookie, "Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        headers["Origin"] = server.base_url if origin is None else origin
+    request = Request(
+        server.base_url + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers=headers, method="POST" if body is not None else "GET",
+    )
+    try:
+        response = urlopen(request, timeout=10)
+    except HTTPError as error:
+        response = error
+    return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
+
+
 @pytest.mark.parametrize(
     "candidate_mode",
     ["structural-stub", "pinned-qwen-pgvector"],
@@ -568,6 +603,16 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         "end_date": "2026-01-06",
         "timezone_name": "UTC",
     }
+    demo_cookie = _demo_cookie(api_server)
+    cross_origin, _, _ = _demo_json(
+        api_server, "/v1/snapshots/project", demo_cookie,
+        body=visible_project, origin="http://unrelated.invalid",
+    )
+    assert cross_origin == 403
+    other_mutation, _, _ = _demo_json(
+        api_server, "/v1/native/import", demo_cookie, body={},
+    )
+    assert other_mutation == 403
     unauthenticated, unauth_headers, _ = _post_json(
         api_server, "/v1/snapshots/project", visible_project, None,
     )
@@ -576,8 +621,8 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     )
     assert unauthenticated == 401 and unauth_headers["cache-control"] == "no-store"
     assert foreign == 404 and foreign_headers["cache-control"] == "no-store"
-    status, headers, projected = _post_json(
-        api_server, "/v1/snapshots/project", visible_project, api_server.token_a,
+    status, headers, projected = _demo_json(
+        api_server, "/v1/snapshots/project", demo_cookie, body=visible_project,
     )
     assert status == 200 and headers["cache-control"] == "no-store", projected
     cells = {cell["slot_id"]: cell for cell in projected["summary"]["cell_states"]}
@@ -598,6 +643,29 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         _TENANT_A, projected["stored_snapshot_id"], request_id, 0,
     )
     assert stored_snapshot is not None and stored_snapshot.cell_states[0].slot_id == APPROVED_MEANING_ID
+    current_path = "/v1/moonphase/current?" + urlencode({
+        "conversation_choice": 1, "selection_generation": selection.generation,
+    })
+    current_status, current_headers, current_body = _demo_json(
+        api_server, current_path, demo_cookie,
+    )
+    assert current_status == 200 and current_headers["cache-control"] == "no-store", current_body
+    assert current_body["active_cell_count"] == 1
+    assert current_body["cell_states"][0]["slot_id"] == APPROVED_MEANING_ID
+    cell_status, cell_headers, cell_body = _demo_json(
+        api_server,
+        "/v1/moonphase/current/cells/" + quote(APPROVED_MEANING_ID, safe="")
+        + "?" + urlencode({"conversation_choice": 1, "selection_generation": selection.generation}),
+        demo_cookie,
+    )
+    assert cell_status == 200 and cell_headers["cache-control"] == "no-store", cell_body
+    assert cell_body["status"] == "observed"
+    assert len(cell_body["evidence"]) == 1
+    assert cell_body["evidence"][0]["exact_text"] == "저는 순서를 조절할 수 있어서 이 방식이 좋아요."
+    assert cell_body["evidence"][0]["text_sha256"] == hashlib.sha256(
+        "저는 순서를 조절할 수 있어서 이 방식이 좋아요.".encode(),
+    ).hexdigest()
+    assert "evidence_id" not in cell_body["evidence"][0]
     replay_status, replay_headers, replay = _post_json(
         api_server, "/v1/snapshots/project", visible_project, api_server.token_a,
     )
@@ -692,6 +760,8 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         _TENANT_A, projected["stored_snapshot_id"], request_id, 0,
         APPROVED_MEANING_ID, stored_snapshot.cell_states[0].evidence_ids[0],
     ) is None
+    stale_current, stale_headers, _ = _demo_json(api_server, current_path, demo_cookie)
+    assert stale_current == 404 and stale_headers["cache-control"] == "no-store"
 
 
 def test_e92_local_rights_manifest_is_accepted_only_at_its_exact_hash(
