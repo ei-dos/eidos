@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+import math
 from typing import Literal
 
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
+from eidos.hlm.embedding import EMBEDDING_VERSION
 from eidos.hlm.resolver import CONTEXTUAL_RESOLVER_VERSION
 from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
@@ -24,6 +26,52 @@ FixtureMode = Literal["v0.1.0", "v0.2.0"]
 MUSIC_PREFERENCE_SLOT = "pdm:slot:fixture:preferences:music"
 CAREER_DATA_ENGINEERING_SLOT = "pdm:slot:fixture:goals_aspirations:career:data-engineering"
 ALTERNATE_MUSIC_SLOT = "pdm:slot:fixture:alternate:music"
+PDM_CANDIDATE_MIN_SIMILARITY = 0.60
+PDM_CANDIDATE_MIN_MARGIN = 0.05
+
+
+@dataclass(frozen=True, slots=True)
+class MeaningCandidate:
+    """Precomputed local-vector candidate; source facts remain HLM's concern."""
+
+    observation_id: str
+    slot_id: str | None
+    similarity: float | None
+    decision: Literal["matched", "abstain"]
+    embedding_version: str
+    runner_up_similarity: float | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.observation_id, str) or not self.observation_id.strip():
+            raise ValueError("candidate observation_id is required")
+        if self.embedding_version != EMBEDDING_VERSION:
+            raise ValueError("candidate embedding version is unsupported")
+        if self.decision not in ("matched", "abstain"):
+            raise ValueError("candidate decision is unsupported")
+        if self.similarity is not None and (
+            isinstance(self.similarity, bool)
+            or not isinstance(self.similarity, (float, int))
+            or not math.isfinite(self.similarity)
+            or not -1.0 <= self.similarity <= 1.0
+        ):
+            raise ValueError("candidate similarity must be finite cosine in [-1, 1]")
+        if self.runner_up_similarity is not None and (
+            isinstance(self.runner_up_similarity, bool)
+            or not isinstance(self.runner_up_similarity, (float, int))
+            or not math.isfinite(self.runner_up_similarity)
+            or not -1.0 <= self.runner_up_similarity <= 1.0
+        ):
+            raise ValueError("candidate runner-up similarity must be finite cosine in [-1, 1]")
+        if self.decision == "matched" and (
+            self.slot_id not in (MUSIC_PREFERENCE_SLOT, CAREER_DATA_ENGINEERING_SLOT)
+            or self.similarity is None
+            or self.similarity < PDM_CANDIDATE_MIN_SIMILARITY
+            or self.runner_up_similarity is None
+            or self.similarity - self.runner_up_similarity < PDM_CANDIDATE_MIN_MARGIN
+        ):
+            raise ValueError("matched candidate requires an approved predecessor slot and similarity")
+        if self.decision == "abstain" and self.slot_id is not None:
+            raise ValueError("abstaining candidate cannot select a slot")
 
 @dataclass(frozen=True, slots=True)
 class CrosswalkProjection:
@@ -52,7 +100,8 @@ def _unassigned_reason(observation: Observation) -> str:
 
 
 def project_fixture_crosswalk(
-    observations: Iterable[Observation], *, fixture_mode: FixtureMode = "v0.1.0"
+    observations: Iterable[Observation], *, fixture_mode: FixtureMode = "v0.1.0",
+    meaning_candidates: Mapping[str, MeaningCandidate] | None = None,
 ) -> CrosswalkProjection:
     """Project validated observations through the versioned predecessor crosswalk.
 
@@ -69,17 +118,27 @@ def project_fixture_crosswalk(
     }
     if any(not isinstance(item, Observation) for item in retained):
         raise TypeError("crosswalk inputs must be Observation values")
+    if meaning_candidates is not None and not isinstance(meaning_candidates, Mapping):
+        raise TypeError("meaning_candidates must be a mapping")
+    candidates = meaning_candidates or {}
+    if any(not isinstance(candidate, MeaningCandidate) or key != candidate.observation_id
+           for key, candidate in candidates.items()):
+        raise ValueError("meaning candidates must match their observation IDs")
 
     seen_observation_ids: set[str] = set()
     for observation in retained:
         if observation.observation_id in seen_observation_ids:
             raise ValueError(f"duplicate observation_id in crosswalk input: {observation.observation_id}")
         seen_observation_ids.add(observation.observation_id)
+    if set(candidates) - seen_observation_ids:
+        raise ValueError("meaning candidate references an observation outside the projection")
 
     memberships: list[Membership] = []
     unassigned: list[Unassigned] = []
     for observation in retained:
         resolution = observation.hlm_resolution
+        candidate = candidates.get(observation.observation_id)
+        contextual = resolution is not None and resolution.resolver_version == CONTEXTUAL_RESOLVER_VERSION
         if (
             resolution is not None
             and observation.observation_type == "direct_user"
@@ -91,8 +150,17 @@ def project_fixture_crosswalk(
             and resolution.decision == "mapped"
             and resolution.reason_code == "direct_support"
             and resolution.concept_id in slots
+            and (not contextual or (
+                candidate is not None
+                and candidate.decision == "matched"
+                and candidate.slot_id == slots[resolution.concept_id]
+                and candidate.embedding_version == EMBEDDING_VERSION
+                and candidate.similarity is not None
+                and candidate.similarity >= PDM_CANDIDATE_MIN_SIMILARITY
+                and candidate.runner_up_similarity is not None
+                and candidate.similarity - candidate.runner_up_similarity >= PDM_CANDIDATE_MIN_MARGIN
+            ))
         ):
-            contextual = resolution.resolver_version == CONTEXTUAL_RESOLVER_VERSION
             memberships.append(
                 Membership(
                     observation_id=observation.observation_id,
@@ -110,7 +178,8 @@ def project_fixture_crosswalk(
         unassigned.append(
             Unassigned(
                 observation_id=observation.observation_id,
-                reason=_unassigned_reason(observation),
+                reason=("unsupported" if contextual and candidate is not None
+                        and candidate.decision == "abstain" else _unassigned_reason(observation)),
             )
         )
 

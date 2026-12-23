@@ -2,11 +2,46 @@
 
 from __future__ import annotations
 
-from eidos.hlm.embedding import EmbeddingModel
-from eidos.hlm.resolver import EvidenceContext, resolve_contextual_candidate
+from eidos.hlm.embedding import EMBEDDING_VERSION, EmbeddingModel, cosine_similarity
+from eidos.hlm.resolver import EvidenceContext, HLMResolution, resolve_contextual_candidate
 from eidos.ingestion.parser import EvidenceSpan, IngestedMessage
-from eidos.pdm.crosswalk import CrosswalkProjection, project_fixture_crosswalk
+from eidos.pdm.crosswalk import (
+    CAREER_DATA_ENGINEERING_SLOT, MUSIC_PREFERENCE_SLOT,
+    PDM_CANDIDATE_MIN_MARGIN, PDM_CANDIDATE_MIN_SIMILARITY,
+    CrosswalkProjection, MeaningCandidate, project_fixture_crosswalk,
+)
 from eidos.pdm.domain import observation_from_evidence, validated_user_evidence_text
+
+
+APPROVED_PREDECESSOR_PROTOTYPES = {
+    MUSIC_PREFERENCE_SLOT: "음악을 좋아해.",
+    CAREER_DATA_ENGINEERING_SLOT: "데이터 엔지니어가 되고 싶어.",
+}
+
+
+def _match_approved_meaning(
+    observation_id: str, text: str, embedding: EmbeddingModel,
+) -> MeaningCandidate:
+    """Compare only existing approved predecessor slots with the shared embedder."""
+    source_vector = embedding.embed(text)
+    ranked = sorted(
+        (
+            (cosine_similarity(source_vector, embedding.embed(prototype)), slot_id)
+            for slot_id, prototype in APPROVED_PREDECESSOR_PROTOTYPES.items()
+        ),
+        reverse=True,
+    )
+    best_similarity, best_slot = ranked[0]
+    runner_up_similarity = ranked[1][0]
+    matched = (
+        best_similarity >= PDM_CANDIDATE_MIN_SIMILARITY
+        and best_similarity - runner_up_similarity >= PDM_CANDIDATE_MIN_MARGIN
+    )
+    return MeaningCandidate(
+        observation_id, best_slot if matched else None,
+        best_similarity, "matched" if matched else "abstain", EMBEDDING_VERSION,
+        runner_up_similarity,
+    )
 
 
 def project_contextual_evidence(
@@ -26,7 +61,7 @@ def project_contextual_evidence(
     uncertain: bool = False,
     conflicting: bool = False,
 ) -> CrosswalkProjection:
-    """Pass one precomputed contextual HLM result into the existing PDM path.
+    """Pass precomputed HLM and meaning-candidate decisions into pure PDM.
 
     The fixed pipeline retains its signature. This explicit local use case
     handles only validated synthetic evidence and the approved predecessor
@@ -60,6 +95,11 @@ def project_contextual_evidence(
     hlm_result = None if unadopted_quote else resolve_contextual_candidate(
         span.evidence_id, text, context, embedding,
     )
+    meaning_candidate = (
+        _match_approved_meaning(observation_id, text, embedding)
+        if isinstance(hlm_result, HLMResolution) and hlm_result.decision == "mapped"
+        else None
+    )
     observation = observation_from_evidence(
         message, span, observation_id=observation_id,
         observation_type=observation_type, observation_version=observation_version,
@@ -68,4 +108,9 @@ def project_contextual_evidence(
         attributed_speaker=attributed_speaker, user_adopted=user_adopted,
         adoption_context=adoption_context,
     )
-    return project_fixture_crosswalk((observation,)) if observation is not None else empty
+    if observation is None:
+        return empty
+    return project_fixture_crosswalk(
+        (observation,),
+        meaning_candidates=({observation_id: meaning_candidate} if meaning_candidate is not None else None),
+    )

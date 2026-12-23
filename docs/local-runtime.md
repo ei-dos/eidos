@@ -38,8 +38,12 @@ characters, tokenizes at most 512 tokens, uses the final non-padding token,
 and returns a finite L2-normalized 1,024-dimensional vector. Indexed text and
 queries use that same policy and version; cosine similarity is a candidate
 signal only. `eidos.application.project_contextual_evidence` validates a
-message/span, passes its source context to HLM, then passes the precomputed HLM
-result to PDM. PDM domain calculation does not execute the model. The existing
+message/span, passes its source context to HLM, and uses the same local embedder
+to compare only the two approved predecessor PDM prototypes. A candidate needs
+cosine similarity at least 0.60 and a 0.05 margin over the runner-up. PDM needs
+both supported HLM evidence and a matching typed candidate; its domain
+calculation does not execute the model. This M2 path does not vectorize the
+10,800-map target or connect Moonphase brightness. The existing
 PostgreSQL span index checks source rights, withdrawal, lineage, tenant and
 active selection. The model loads before the index transaction; text inference
 for an index write runs only after those checks.

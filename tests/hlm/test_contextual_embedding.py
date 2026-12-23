@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 import math
 import os
@@ -28,6 +30,8 @@ class MaxSimilarityEmbedding:
     """A deliberately misleading retrieval signal for context boundary tests."""
 
     def embed(self, text):
+        if "데이터 엔지니어" in text:
+            return (0.0, 1.0) + (0.0,) * (DIMENSIONS - 2)
         return (1.0,) + (0.0,) * (DIMENSIONS - 1)
 
 
@@ -173,5 +177,29 @@ def test_pinned_model_korean_examples_locally(monkeypatch):
         embedding=model,
     )
     assert [m.slot_id for m in projection.memberships] == [MUSIC_PREFERENCE_SLOT]
+    # Transient authored synthetic source variants; no persisted source claim.
+    for index, (utterance, expected_slot) in enumerate((
+        ("저는 음악을 좋아해요.", MUSIC_PREFERENCE_SLOT),
+        ("저는 축구를 좋아해요.", None),
+        ("음악을 좋아하지 않아.", None),
+        ('"음악을 좋아해."라고 말했다.', None),
+    )):
+        content_parts = tuple(
+            {**part, "text": utterance} if part["content_part_id"] == span.content_part_id else part
+            for part in message.content_parts
+        )
+        variant_message = replace(message, content_parts=content_parts)
+        variant_span = replace(
+            span, end=len(utterance), text=utterance,
+            sha256_utf8=sha256(utterance.encode("utf-8")).hexdigest(),
+        )
+        variant = project_contextual_evidence(
+            variant_message, variant_span, observation_id=f"local-variant-{index}",
+            observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
+            source_id="synthetic:e88-local-variant", source_revision="1", embedding=model,
+        )
+        assert [m.slot_id for m in variant.memberships] == (
+            [expected_slot] if expected_slot is not None else []
+        )
     assert len(anchor) == DIMENSIONS
     assert math.isclose(math.sqrt(math.fsum(x * x for x in anchor)), 1.0, abs_tol=1e-4)

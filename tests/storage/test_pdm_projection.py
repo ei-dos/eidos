@@ -106,6 +106,8 @@ def _projection(payload: bytes):
 def test_contextual_korean_hlm_pdm_roundtrip_uses_existing_projection(repo):
     class MaxSimilarityEmbedding:
         def embed(self, text):
+            if "데이터 엔지니어" in text:
+                return (0.0, 1.0) + (0.0,) * 1022
             return (1.0,) + (0.0,) * 1023
 
     tenant = _tenant()
