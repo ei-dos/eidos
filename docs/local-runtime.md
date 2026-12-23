@@ -37,10 +37,12 @@ and config bytes before loading. It accepts nonempty text up to 4,096
 characters, tokenizes at most 512 tokens, uses the final non-padding token,
 and returns a finite L2-normalized 1,024-dimensional vector. Indexed text and
 queries use that same policy and version; cosine similarity is a candidate
-signal only. HLM requires separate source context and direct support before
-PDM can assign an approved predecessor slot. The existing PostgreSQL span
-index checks source rights, withdrawal, lineage, tenant and active selection;
-local embedding for an index write runs after those checks.
+signal only. `eidos.application.project_contextual_evidence` validates a
+message/span, passes its source context to HLM, then passes the precomputed HLM
+result to PDM. PDM domain calculation does not execute the model. The existing
+PostgreSQL span index checks source rights, withdrawal, lineage, tenant and
+active selection. The model loads before the index transaction; text inference
+for an index write runs only after those checks.
 
 Use a local Docker context. The database helper accepts only the loopback `eidos_m1_test` database, the non-superuser `eidos_m1_app` role, and the project-owned `eidos_m1_pgdata` volume. It checks ownership labels before using or removing the volume. Do not point it at a personal database.
 

@@ -8,6 +8,7 @@ import os
 
 import pytest
 
+from eidos.application import project_contextual_evidence
 from eidos.hlm.embedding import (
     DIMENSIONS, EMBEDDING_VERSION, MODEL_REVISION, LocalQwenEmbedding,
     cosine_similarity, validated_embedding,
@@ -19,9 +20,8 @@ from eidos.hlm.resolver import (
 from eidos.ingestion import parse_document
 from eidos.pdm.crosswalk import (
     CONTEXTUAL_CROSSWALK_VERSION, CONTEXTUAL_MAP_VERSION,
-    MUSIC_PREFERENCE_SLOT, OBSERVATION_RULE_VERSION, project_fixture_crosswalk,
+    MUSIC_PREFERENCE_SLOT, OBSERVATION_RULE_VERSION,
 )
-from eidos.pdm.domain import observation_from_evidence
 
 
 class MaxSimilarityEmbedding:
@@ -58,28 +58,27 @@ def test_supported_korean_context_flows_through_existing_pdm_crosswalk():
     span = next(item for item in conversation.evidence_spans if item.evidence_id == "E1")
     message = next(item for item in conversation.messages if item.source_message_id == span.source_message_id)
     context = EvidenceContext("user", "direct_user", source_time_utc=message.source_time_utc)
-    observation = observation_from_evidence(
+    projection = project_contextual_evidence(
         message, span, observation_id="synthetic-contextual-E1",
         observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
         source_id=conversation.provenance.source_id,
         source_revision=conversation.provenance.source_revision,
-        contextual_embedding=MaxSimilarityEmbedding(),
+        embedding=MaxSimilarityEmbedding(),
     )
+    observation = projection.observations[0]
     assert observation.source_time_utc == context.source_time_utc
-    projection = project_fixture_crosswalk((observation,))
     assert [(m.slot_id, m.map_version, m.crosswalk_version) for m in projection.memberships] == [
         (MUSIC_PREFERENCE_SLOT, CONTEXTUAL_MAP_VERSION, CONTEXTUAL_CROSSWALK_VERSION)
     ]
 
-    negated = observation_from_evidence(
+    negated_projection = project_contextual_evidence(
         message, span, observation_id="synthetic-negated-E1",
         observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
         source_id=conversation.provenance.source_id,
         source_revision=conversation.provenance.source_revision,
-        contextual_embedding=MaxSimilarityEmbedding(), negated=True,
+        embedding=MaxSimilarityEmbedding(), negated=True,
     )
-    assert negated.hlm_resolution.decision == "abstain"
-    negated_projection = project_fixture_crosswalk((negated,))
+    assert negated_projection.observations[0].hlm_resolution.decision == "abstain"
     assert negated_projection.memberships == ()
     assert negated_projection.unassigned[0].reason == "unsupported"
 
@@ -126,6 +125,7 @@ def test_pinned_snapshot_only_and_shared_pgvector_repository_contract(tmp_path):
 
     class Repo:
         def index_evidence_span(self, *args, **kwargs):
+            assert load_calls == ["loaded"]
             assert callable(kwargs["vector"])
             assert len(kwargs["vector"]()) == DIMENSIONS
             calls.append(("index", args, kwargs))
@@ -137,6 +137,8 @@ def test_pinned_snapshot_only_and_shared_pgvector_repository_contract(tmp_path):
 
     # Exercise the same public pgvector adapter while avoiding model load here.
     adapter = object.__new__(LocalQwenEmbedding)
+    load_calls = []
+    adapter.load = lambda: load_calls.append("loaded")
     adapter.embed = MaxSimilarityEmbedding().embed
     assert adapter.index_evidence(Repo(), "tenant", "request", 0, "E1", "music", rights_manifest_bytes=b"rights") == "indexed"
     assert adapter.search_evidence(Repo(), "tenant", "music", rights_manifest_bytes=b"rights", request_id="request", item_order=0) == ["hit"]
@@ -163,13 +165,13 @@ def test_pinned_model_korean_examples_locally(monkeypatch):
     conversation = parse_document((Path(__file__).parents[1] / "fixtures/m1_synthetic.json").read_bytes())
     span = next(item for item in conversation.evidence_spans if item.evidence_id == "E1")
     message = next(item for item in conversation.messages if item.source_message_id == span.source_message_id)
-    observation = observation_from_evidence(
+    projection = project_contextual_evidence(
         message, span, observation_id="real-local-model-E1",
         observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
         source_id=conversation.provenance.source_id,
         source_revision=conversation.provenance.source_revision,
-        contextual_embedding=model,
+        embedding=model,
     )
-    assert [m.slot_id for m in project_fixture_crosswalk((observation,)).memberships] == [MUSIC_PREFERENCE_SLOT]
+    assert [m.slot_id for m in projection.memberships] == [MUSIC_PREFERENCE_SLOT]
     assert len(anchor) == DIMENSIONS
     assert math.isclose(math.sqrt(math.fsum(x * x for x in anchor)), 1.0, abs_tol=1e-4)

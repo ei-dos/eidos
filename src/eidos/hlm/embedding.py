@@ -121,6 +121,10 @@ class LocalQwenEmbedding:
     def index_evidence(self, repo: SpanVectorRepository, tenant_id: str, request_id: str,
                        item_order: int, evidence_id: str, text: str, *, rights_manifest_bytes: bytes):
         """Use the existing rights/lineage-gated PostgreSQL pgvector write path."""
+        # Model loading handles no evidence text and must not hold a database
+        # transaction open. Only the inference callback runs after the exact
+        # rights, source, withdrawal and active-selection checks inside the repo.
+        self.load()
         return repo.index_evidence_span(
             tenant_id, request_id, item_order, evidence_id,
             embedding_version=EMBEDDING_VERSION, vector=lambda: self.embed(text),

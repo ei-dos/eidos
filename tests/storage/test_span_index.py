@@ -30,7 +30,7 @@ from db_guard import read_env_file, validate_config  # noqa: E402
 _TENANTS: set[str] = set()
 
 
-def test_shared_local_qwen_vector_uses_existing_rights_gated_pgvector_index(repo, engine):
+def test_shared_local_qwen_vector_uses_existing_rights_gated_pgvector_index(repo, engine, monkeypatch):
     snapshot = os.environ.get("EIDOS_QWEN_SNAPSHOT")
     if not snapshot:
         pytest.skip("local pinned model snapshot not configured")
@@ -42,12 +42,17 @@ def test_shared_local_qwen_vector_uses_existing_rights_gated_pgvector_index(repo
         repo, tenant, request_id, 0, evidence["evidence_id"], evidence["exact_text"],
         rights_manifest_bytes=rights,
     )
+    replayed = model.index_evidence(
+        repo, tenant, request_id, 0, evidence["evidence_id"], evidence["exact_text"],
+        rights_manifest_bytes=rights,
+    )
     matches = model.search_evidence(
         repo, tenant, evidence["exact_text"], rights_manifest_bytes=rights,
         request_id=request_id, item_order=0,
     )
 
     assert written.replayed is False
+    assert replayed.index_id == written.index_id and replayed.replayed is True
     assert [match.evidence_id for match in matches] == [evidence["evidence_id"]]
     assert matches[0].embedding_version == EMBEDDING_VERSION
     assert matches[0].distance < 1e-5
@@ -62,11 +67,10 @@ def test_shared_local_qwen_vector_uses_existing_rights_gated_pgvector_index(repo
         tenant, source_sha, rights_manifest_bytes=rights,
     ).withdrawn
     embed_calls = []
+    monkeypatch.setattr(model, "embed", lambda _text: embed_calls.append("called") or (1.0,))
     with pytest.raises(ValueError, match="withdrawn"):
-        repo.index_evidence_span(
-            tenant, request_id, 0, evidence["evidence_id"],
-            embedding_version=EMBEDDING_VERSION,
-            vector=lambda: embed_calls.append("called") or (1.0,),
+        model.index_evidence(
+            repo, tenant, request_id, 0, evidence["evidence_id"], evidence["exact_text"],
             rights_manifest_bytes=rights,
         )
     assert embed_calls == []

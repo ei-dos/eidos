@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
+from eidos.application import project_contextual_evidence
 from eidos.ingestion import parse_document
 from eidos.pdm import observation_from_evidence
 from eidos.pdm.crosswalk import (
@@ -112,14 +113,13 @@ def test_contextual_korean_hlm_pdm_roundtrip_uses_existing_projection(repo):
     imported = repo.import_conversation(tenant, conversation)
     span = next(item for item in conversation.evidence_spans if item.evidence_id == "E1")
     message = next(item for item in conversation.messages if item.source_message_id == span.source_message_id)
-    observation = observation_from_evidence(
+    projection = project_contextual_evidence(
         message, span, observation_id="contextual-E1",
         observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
         source_id=conversation.provenance.source_id,
         source_revision=conversation.provenance.source_revision,
-        contextual_embedding=MaxSimilarityEmbedding(),
+        embedding=MaxSimilarityEmbedding(),
     )
-    projection = project_fixture_crosswalk((observation,))
     saved = repo.persist_pdm_projection(
         tenant, imported.import_id, projection,
         map_version=CONTEXTUAL_MAP_VERSION,
