@@ -23,6 +23,7 @@ EXPECTED_AXES = (
 )
 REVIEW_SCHEMA = "eidos-meaning-review-candidate-v1"
 MAP_VERSION = "pdm-map:v0.7-m4-review-candidate:v1"
+APPROVED_MAP_VERSION = "pdm-map:v0.7-m4:approved-v1"
 MANIFEST_NAME = "review-manifest.json"
 SEMANTIC_REVIEW_NAME = "semantic-review.json"
 APPROVAL_MANIFEST_NAME = "approval-manifest.json"
@@ -99,6 +100,9 @@ class ApprovedMeaning:
 class ApprovedCatalog:
     candidate_version: str
     map_version: str
+    map_contract_sha256: str
+    review_map_version: str
+    review_map_contract_sha256: str
     approved_count: int
     screen_connected_count: int
     meanings: tuple[ApprovedMeaning, ...]
@@ -377,7 +381,7 @@ def _approved_payload(root: Path, review: CatalogReview) -> tuple[dict[str, Any]
                 meaning = ApprovedMeaning(
                     production_id=f"pdm:v0.7-m4/{axis}/r{region['region_number']:02d}/m{item['slot']:03d}",
                     draft_id=draft_id,
-                    map_version=review.map_version,
+                    map_version=APPROVED_MAP_VERSION,
                     label=item["label"],
                     definition=item["definition"],
                     requires=item["requires"],
@@ -396,8 +400,11 @@ def _approved_payload(root: Path, review: CatalogReview) -> tuple[dict[str, Any]
         "schema": "eidos-approved-meaning-map-v1",
         "status": "PM01_approved_exact_candidate",
         "approval": APPROVED_DECISION,
-        "map_version": review.map_version,
-        "map_contract_sha256": review.map_contract_sha256,
+        "map_version": APPROVED_MAP_VERSION,
+        "map_contract_sha256": _digest({"map_version": APPROVED_MAP_VERSION,
+                                         "assignment_rules": ASSIGNMENT_RULES}),
+        "review_map_version": review.map_version,
+        "review_map_contract_sha256": review.map_contract_sha256,
         "catalog_set_sha256": review.catalog_set_sha256,
         "definition_rule_set_sha256": review.definition_rule_set_sha256,
         "approved_count": 10800,
@@ -426,7 +433,10 @@ def load_approved_catalog(root: Path) -> ApprovedCatalog:
              "production meaning IDs are missing or duplicated")
     return ApprovedCatalog(
         candidate_version=review.candidate_version,
-        map_version=review.map_version,
+        map_version=APPROVED_MAP_VERSION,
+        map_contract_sha256=expected["map_contract_sha256"],
+        review_map_version=review.map_version,
+        review_map_contract_sha256=review.map_contract_sha256,
         approved_count=len(meanings),
         screen_connected_count=0,
         meanings=meanings,

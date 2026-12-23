@@ -23,7 +23,11 @@ def test_exact_pm_approved_version_exposes_stable_distinct_production_ids():
     approved = load_approved_catalog(ROOT)
     draft = review_draft_catalogs(ROOT)
     assert approved.candidate_version == draft.candidate_version
-    assert approved.map_version == draft.map_version
+    assert approved.review_map_version == draft.map_version
+    assert approved.map_version == "pdm-map:v0.7-m4:approved-v1"
+    assert approved.map_version != draft.map_version
+    assert approved.review_map_contract_sha256 == draft.map_contract_sha256
+    assert approved.map_contract_sha256 != draft.map_contract_sha256
     assert (approved.approved_count, approved.screen_connected_count) == (10800, 0)
     assert len(approved.meanings) == 10800
     assert len({item.production_id for item in approved.meanings}) == 10800
@@ -46,7 +50,8 @@ def test_approved_loader_requires_separate_manifest(tmp_path):
         load_approved_catalog(target)
 
 
-@pytest.mark.parametrize("mutation", ["duplicate", "missing", "wrong_hash", "wrong_decision"])
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "wrong_hash", "wrong_decision",
+                                       "wrong_version", "wrong_review_version", "wrong_contract"])
 def test_approved_loader_rejects_manifest_bypass(tmp_path, mutation):
     target = tmp_path / "catalog"
     shutil.copytree(ROOT, target)
@@ -58,8 +63,14 @@ def test_approved_loader_rejects_manifest_bypass(tmp_path, mutation):
         data["meanings"].pop()
     elif mutation == "wrong_hash":
         data["meanings"][0]["definition_sha256"] = "0" * 64
-    else:
+    elif mutation == "wrong_decision":
         data["approval"]["approved_review_manifest_sha256"] = "0" * 64
+    elif mutation == "wrong_version":
+        data["map_version"] = data["review_map_version"]
+    elif mutation == "wrong_contract":
+        data["map_contract_sha256"] = data["review_map_contract_sha256"]
+    else:
+        data["review_map_version"] = "pdm-map:unapproved"
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(CatalogValidationError):
         load_approved_catalog(target)

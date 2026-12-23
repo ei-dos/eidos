@@ -10,8 +10,10 @@
     "approved_review_manifest_sha256": "21c461fd1e9c0d8c45a3418f90cd69064f30adb28b255d8cea0488b25e1715d2",
     "approved_semantic_review_sha256": "8ceef4060f4748d510ed32924006d501c53e19e15be98b9284d083e3f4aab415"
   },
-  "map_version": "pdm-map:v0.7-m4-review-candidate:v1",
-  "map_contract_sha256": "b3747c695c2a9495f24854dd8020662c06be7c1b5df13f54b4e16bf430d51d1a",
+  "map_version": "pdm-map:v0.7-m4:approved-v1",
+  "map_contract_sha256": "91571562d890180364ae88435e0ea057ccee4bc3d4c2150fae223d65a8e345c6",
+  "review_map_version": "pdm-map:v0.7-m4-review-candidate:v1",
+  "review_map_contract_sha256": "b3747c695c2a9495f24854dd8020662c06be7c1b5df13f54b4e16bf430d51d1a",
   "catalog_set_sha256": "4f0aca91b79dd1777ff3ba6edf61da2211b7c53b9d6b1fdd909d7fd42fb38c0a",
   "definition_rule_set_sha256": "362ad698a7f45997efe802c1201a34882cce3ced8a1449bfd2a5d2dfac8f96fa",
   "approved_count": 10800,
