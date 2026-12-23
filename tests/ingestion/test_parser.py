@@ -83,6 +83,49 @@ def test_native_multijson_preserves_selected_branch_ids_times_and_file_hashes():
     )
 
 
+def test_native_mixed_text_and_unsupported_part_keeps_selected_branch_and_only_supported_evidence():
+    document = json.loads((NATIVE_FIXTURES / "export-a" / "conversations.json").read_bytes())
+    document[0]["mapping"]["msg-a-user"]["message"]["content"]["parts"] = [
+        "I enjoy listening to music.",
+        {"content_type": "image", "asset_pointer": "invented-image-asset"},
+    ]
+    document[0]["mapping"]["msg-a-unknown-time"]["message"]["content"]["parts"] = [""]
+    payload = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    batch = parse_native_exports(
+        [("synthetic/mixed-parts.json", payload)],
+        export_namespace="eidos-89-mixed-parts",
+        import_intent="eidos-89-native-lifecycle",
+    )
+
+    assert batch.accepted_count == 1
+    assert batch.abstained_count == 0
+    assert batch.outcomes[0].reason_code == "native_content_part_unsupported"
+    conversation = batch.conversations[0]
+    assert conversation.conversation_id == "conv-synthetic-a"
+    assert [message.source_message_id for message in conversation.messages] == [
+        "msg-a-user", "msg-a-selected", "msg-a-unknown-time"
+    ]
+    assert conversation.messages[1].content_parts[0]["native_parent_node_id"] == "msg-a-user"
+    assert conversation.messages[-1].content_parts[0]["native_current_node_id"] == "msg-a-unknown-time"
+    assert conversation.messages[-1].content_parts[0]["native_selected_branch_node_ids"] == [
+        "msg-a-user", "msg-a-selected", "msg-a-unknown-time"
+    ]
+    assert conversation.messages[0].content_parts[0]["text"] == "I enjoy listening to music."
+    unsupported_part = conversation.messages[0].content_parts[1]
+    assert unsupported_part["type"] == "unsupported"
+    assert unsupported_part["native_unsupported_reason_code"] == "native_content_part_unsupported"
+    assert "asset_pointer" not in unsupported_part
+    assert len(conversation.evidence_spans) == 1
+    span = conversation.evidence_spans[0]
+    assert (span.source_message_id, span.content_part_id, span.text) == (
+        "msg-a-user", "msg-a-user:part:0", "I enjoy listening to music."
+    )
+    assert span.start == 0 and span.end == len(span.text)
+    assert all(evidence.content_part_id != "msg-a-user:part:1"
+               for evidence in conversation.evidence_spans)
+
+
 def test_native_user_utterance_has_stable_evidence_id_and_exact_text_span():
     path = NATIVE_FIXTURES / "export-a" / "conversations.json"
     document = json.loads(path.read_bytes())

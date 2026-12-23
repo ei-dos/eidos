@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from eidos.application import delete_import_request_item, import_native_exports
 from eidos.pipeline import run_native_pipeline
 from eidos.storage import NativeRequestItem
 from eidos.storage.repository import RequestResult
@@ -203,3 +204,90 @@ def test_native_duplicate_file_keeps_second_durable_request_alias_and_replays():
     assert replay.request.replayed
     assert result.request.fingerprint == replay.request.fingerprint
     assert repository.outbox_events == ["native-duplicate-file"]
+
+
+def test_application_native_import_use_case_preserves_partial_content_reason_and_replay():
+    repository = NativeRequestRepository()
+    filename, original = _export("export-a")
+    document = json.loads(original)
+    document[0]["mapping"]["msg-a-user"]["message"]["content"]["parts"] = [
+        "supported synthetic text", {"content_type": "image", "asset_pointer": "discarded"}
+    ]
+    payload = json.dumps(document, separators=(",", ":")).encode("utf-8")
+
+    result = import_native_exports(
+        [(filename, payload)], export_namespace="synthetic-application",
+        tenant_id="tenant", request_id="application-native-mixed", repository=repository,
+        import_intent="eidos-89-native-lifecycle",
+    )
+    replay = import_native_exports(
+        [(filename, payload)], export_namespace="synthetic-application",
+        tenant_id="tenant", request_id="application-native-mixed", repository=repository,
+        import_intent="eidos-89-native-lifecycle",
+    )
+
+    assert result.request.status == "completed"
+    assert replay.request.replayed
+    assert result.request.fingerprint == replay.request.fingerprint
+    assert result.outcomes[0].item_outcome == "accepted"
+    assert result.outcomes[0].reason_code == "native_content_part_unsupported"
+    assert result.outcomes[0].source_sha256 == sha256(payload).hexdigest()
+    persisted_item = repository.prepared[-1][2][0]
+    stored_unsupported = persisted_item.conversation.messages[0].content_parts[1]
+    assert stored_unsupported["native_unsupported_reason_code"] == "native_content_part_unsupported"
+    assert "asset_pointer" not in stored_unsupported
+    assert repository.outbox_events == ["application-native-mixed"]
+
+
+def test_application_delete_use_case_validates_native_alias_and_routes_to_source_delete():
+    source_id = "chatgpt-native:synthetic-delete:conversation-a"
+    imported = {
+        "import_id": "import-a", "status": "accepted", "source_id": source_id,
+        "source_revision": "revision-a", "identity_sha256": "identity-a",
+        "conversation_id": "conversation-a",
+    }
+    item = {
+        "item_order": 0, "item_status": "accepted", "native_disposition": "duplicate",
+        "import_id": "import-a", "source_id": source_id, "source_revision": "revision-a",
+        "identity_sha256": "identity-a", "source_sha256": "file-a", "source_locator": "a.json#/0",
+    }
+
+    class DeleteRepository:
+        def __init__(self, selected_item, stored_import):
+            self.selected_item = selected_item
+            self.stored_import = stored_import
+            self.deleted_source = None
+            self.deleted_item = None
+
+        def get_request(self, _tenant_id, _request_id):
+            return {"items": [self.selected_item]}
+
+        def get_request_import(self, _tenant_id, _request_id, _item_order):
+            return self.stored_import
+
+        def delete_source(self, tenant_id, selected_source_id, revision):
+            self.deleted_source = (tenant_id, selected_source_id, revision)
+            return True
+
+        def delete_request_item(self, tenant_id, request_id, item_order):
+            self.deleted_item = (tenant_id, request_id, item_order)
+            return True
+
+    stored = {"import": imported, "request_provenance": {
+        "source_sha256": item["source_sha256"], "source_locator": item["source_locator"],
+    }}
+    repository = DeleteRepository(item, stored)
+    assert delete_import_request_item(
+        repository, tenant_id="tenant", request_id="request", item_order=0
+    ) is True
+    assert repository.deleted_source == ("tenant", source_id, "revision-a")
+    assert repository.deleted_item is None
+
+    conflict = DeleteRepository(item, {"import": {**imported, "identity_sha256": "different"},
+                                       "request_provenance": stored["request_provenance"]})
+    with pytest.raises(LookupError, match="request item not found"):
+        delete_import_request_item(
+            conflict, tenant_id="tenant", request_id="request", item_order=0
+        )
+    assert conflict.deleted_source is None
+    assert conflict.deleted_item is None

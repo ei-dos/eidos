@@ -12,6 +12,9 @@ from typing import Iterable, Literal
 from .parser import ContractError, EvidenceSpan, IngestedConversation, parse_document
 
 
+_NATIVE_UNSUPPORTED_TYPE_LABELS = frozenset({"image", "audio", "video", "file"})
+
+
 @dataclass(frozen=True)
 class NativeItemOutcome:
     """One accepted, replayed, or abstained native conversation item."""
@@ -147,7 +150,7 @@ def _convert_native_conversation(
     raw: object,
     import_intent: str,
 ) -> tuple[IngestedConversation, tuple[str, str, str], str,
-           tuple[str | None, str | None, str | None, str | None]]:
+           tuple[str | None, str | None, str | None, str | None], bool]:
     if not isinstance(raw, dict):
         raise ContractError("native conversation must be an object")
     conversation_id = raw.get("id")
@@ -161,6 +164,8 @@ def _convert_native_conversation(
     messages: list[dict[str, object]] = []
     evidence_spans: list[EvidenceSpan] = []
     original_times: list[str | None] = []
+    native_parts_by_message: dict[str, tuple[dict[str, object], ...]] = {}
+    has_unsupported_parts = False
     selected_path = _selected_native_messages(raw)
     selected_branch_node_ids = [node_id for node_id, _node, _message in selected_path]
     for order, (node_id, node, native_message) in enumerate(selected_path):
@@ -178,23 +183,47 @@ def _convert_native_conversation(
         if not isinstance(native_parts, list) or not native_parts:
             raise ContractError("native text parts are missing or ambiguous")
         parts: list[dict[str, object]] = []
+        parse_parts: list[dict[str, object]] = []
         for part_index, text in enumerate(native_parts):
-            if not isinstance(text, str):
-                raise ContractError("native content part is unsupported")
-            parts.append({
+            lineage = {
                 "content_part_id": f"{message_id}:part:{part_index}",
-                "type": "text",
-                "text": text,
                 "native_node_id": node_id,
                 "native_parent_node_id": node["parent"],
                 "native_child_node_ids": list(node["children"]),
                 "native_selected_branch_node_ids": selected_branch_node_ids,
                 "native_current_node_id": selected_branch_node_ids[-1],
                 "native_part_index": part_index,
-                "native_content_type": content["content_type"],
                 "source_offsets_available": False,
-            })
-            if role == "user" and text.strip():
+            }
+            if isinstance(text, str):
+                part = {**lineage, "type": "text", "text": text,
+                        "native_content_type": content["content_type"]}
+                parts.append(part)
+                parse_parts.append(part)
+            else:
+                # Keep only bounded structural metadata for unsupported parts;
+                # never persist an image/audio payload or pointer as evidence.
+                has_unsupported_parts = True
+                raw_type = text.get("content_type") if isinstance(text, dict) else None
+                unsupported = {
+                    **lineage,
+                    "type": "unsupported",
+                    "native_content_type": (
+                        raw_type if isinstance(raw_type, str)
+                        and raw_type in _NATIVE_UNSUPPORTED_TYPE_LABELS else "unknown"
+                    ),
+                    "native_unsupported_reason_code": "native_content_part_unsupported",
+                }
+                parts.append(unsupported)
+                # The internal M1 parser requires text parts. An empty structural
+                # placeholder is removed from the returned native message below.
+                parse_parts.append({
+                    **lineage,
+                    "type": "text",
+                    "text": "",
+                    "native_content_type": content["content_type"],
+                })
+            if isinstance(text, str) and role == "user" and text.strip():
                 # These are code-point offsets inside the decoded text part,
                 # not byte offsets in the containing native JSON file.
                 evidence_spans.append(EvidenceSpan(
@@ -215,8 +244,9 @@ def _convert_native_conversation(
             "locator": f"{file_id}#/{item_index}/mapping/{node_id}/message",
             "source_time": normalized_time,
             "source_time_zone": "UTC" if normalized_time is not None else None,
-            "content_parts": parts,
+            "content_parts": parse_parts,
         })
+        native_parts_by_message[message_id] = tuple(parts)
 
     canonical_item = json.dumps(raw, ensure_ascii=False, sort_keys=True,
                                 separators=(",", ":"), allow_nan=False)
@@ -245,14 +275,16 @@ def _convert_native_conversation(
                                           separators=(",", ":")).encode("utf-8"),
                                import_intent=import_intent)
     preserved_messages = tuple(
-        replace(message, source_time_original=original_times[index])
+        replace(message, source_time_original=original_times[index],
+                content_parts=native_parts_by_message[message.source_message_id])
         for index, message in enumerate(converted.messages)
     )
     provenance = replace(converted.provenance, source_sha256_utf8=file_hash,
                          source_locator=source_locator)
     timestamps = (created_original, created_utc, updated_original, updated_utc)
     return (replace(converted, provenance=provenance, messages=preserved_messages),
-            (export_namespace, conversation_id, revision), fingerprint, timestamps, source_id)
+            (export_namespace, conversation_id, revision), fingerprint, timestamps, source_id,
+            has_unsupported_parts)
 
 
 def parse_native_exports(
@@ -306,8 +338,16 @@ def parse_native_exports(
         for item_index, raw in enumerate(document):
             candidate_id = raw.get("id") if isinstance(raw, dict) and isinstance(raw.get("id"), str) else None
             try:
-                conversation, identity, fingerprint, timestamps, source_id = _convert_native_conversation(
-                    export_namespace, file_id, file_hash, item_index, raw, import_intent)
+                (
+                    conversation,
+                    identity,
+                    fingerprint,
+                    timestamps,
+                    source_id,
+                    has_unsupported_parts,
+                ) = _convert_native_conversation(
+                    export_namespace, file_id, file_hash, item_index, raw, import_intent
+                )
             except (ContractError, TypeError, ValueError, OverflowError):
                 candidate_revision = (str(raw.get("update_time"))
                                       if isinstance(raw, dict) and isinstance(raw.get("update_time"), (int, float))
@@ -321,9 +361,19 @@ def parse_native_exports(
                                                       source_locator=f"{file_id}#/{item_index}")
                 ordinal += 1
                 continue
-            outcome = NativeItemOutcome(file_id, conversation.conversation_id, "accepted", None,
-                                        file_hash, *timestamps, export_namespace, source_id, identity[2],
-                                        conversation.provenance.source_locator, conversation)
+            outcome = NativeItemOutcome(
+                file_id,
+                conversation.conversation_id,
+                "accepted",
+                "native_content_part_unsupported" if has_unsupported_parts else None,
+                file_hash,
+                *timestamps,
+                export_namespace,
+                source_id,
+                identity[2],
+                conversation.provenance.source_locator,
+                conversation,
+            )
             prepared.append(_PreparedNativeItem(ordinal, outcome, identity, fingerprint, conversation))
             ordinal += 1
 
