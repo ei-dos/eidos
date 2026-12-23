@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 import math
+from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, Mapping
 
 from eidos.pdm.domain import Unassigned
+from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION, load_approved_geometry
+from eidos.pdm.meaning_catalog import load_approved_catalog
 
 
 FORMULA_VERSION = "moonphase-formula:m2-fixture:v0.1.0"
@@ -31,6 +35,14 @@ COORDINATES_BY_GEOMETRY = MappingProxyType({
     GEOMETRY_VERSION: SLOT_COORDINATES,
     ALTERNATE_GEOMETRY_VERSION: ALTERNATE_SLOT_COORDINATES,
 })
+
+
+@lru_cache(maxsize=1)
+def _approved_coordinates() -> Mapping[str, tuple[float, float, float]]:
+    catalog = load_approved_catalog(Path(__file__).resolve().parents[3]
+                                    / "docs/ontology/base-meanings")
+    geometry = load_approved_geometry(catalog)
+    return MappingProxyType({slot.production_id: slot.coordinates for slot in geometry.slots})
 
 
 def _required_text(value: object, label: str) -> None:
@@ -59,6 +71,7 @@ class CellState:
     crosswalk_version: str
     formula_version: str
     geometry_version: str
+    evidence_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         for label in (
@@ -71,9 +84,10 @@ class CellState:
             "geometry_version",
         ):
             _required_text(getattr(self, label), label)
-        geometry = COORDINATES_BY_GEOMETRY.get(self.geometry_version, {})
+        geometry = (_approved_coordinates() if self.geometry_version == APPROVED_GEOMETRY_VERSION
+                    else COORDINATES_BY_GEOMETRY.get(self.geometry_version, {}))
         if self.slot_id not in geometry or self.coordinates != geometry[self.slot_id]:
-            raise ValueError("cell coordinates must match the fixed fixture geometry")
+            raise ValueError("cell coordinates must match the fixed geometry")
         if isinstance(self.frequency, bool) or not isinstance(self.frequency, (int, float)) or not math.isfinite(self.frequency) or self.frequency <= 0:
             raise ValueError("active cell frequency must be finite and positive")
         if isinstance(self.brightness, bool) or not isinstance(self.brightness, (int, float)) or not math.isfinite(self.brightness) or not 0 < self.brightness < 1:
@@ -86,6 +100,12 @@ class CellState:
             raise ValueError("observation_ids must be sorted, unique, and match observation_count")
         if any(not isinstance(value, str) or not value.strip() for value in self.observation_ids):
             raise ValueError("observation_ids must contain non-empty strings")
+        if not isinstance(self.evidence_ids, tuple) or tuple(sorted(self.evidence_ids)) != self.evidence_ids:
+            raise ValueError("evidence_ids must be a sorted immutable tuple")
+        if any(not isinstance(value, str) or not value.strip() for value in self.evidence_ids):
+            raise ValueError("evidence_ids must contain non-empty strings")
+        if self.geometry_version == APPROVED_GEOMETRY_VERSION and len(self.evidence_ids) != self.observation_count:
+            raise ValueError("approved cells require one evidence ID per observation")
 
 
 @dataclass(frozen=True, slots=True)

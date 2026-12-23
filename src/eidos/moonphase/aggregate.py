@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
 import math
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from eidos.pdm.crosswalk import (
@@ -14,6 +15,15 @@ from eidos.pdm.crosswalk import (
     FixtureMode,
 )
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
+from eidos.pdm.approved_bridge import (
+    APPROVED_MEANING_ID, BRIDGE_CROSSWALK_VERSION, BRIDGE_OBSERVATION_VERSION,
+)
+from eidos.hlm.resolver import (
+    CONTROL_PREFERENCE_CATALOG_VERSION, CONTROL_PREFERENCE_CONCEPT,
+    CONTROL_PREFERENCE_RESOLVER_VERSION,
+)
+from eidos.pdm.meaning_catalog import load_approved_catalog
+from eidos.moonphase.geometry import load_approved_geometry
 
 from eidos.moonphase.domain import (
     FORMULA_VERSION,
@@ -160,7 +170,7 @@ def _snapshot_id(
     return f"moonphase-snapshot:sha256:{sha256(encoded).hexdigest()}"
 
 
-def aggregate_fixture(
+def _aggregate(
     observations: Iterable[Observation],
     memberships: Iterable[Membership],
     unassigned: Iterable[Unassigned],
@@ -169,9 +179,13 @@ def aggregate_fixture(
     start_utc: datetime,
     end_utc: datetime,
     timezone_name: str = "UTC",
-    fixture_mode: FixtureMode = "v0.1.0",
+    map_version: str,
+    crosswalk_version: str,
+    geometry_version: str,
+    coordinates: Mapping[str, tuple[float, float, float]],
+    approved: bool = False,
 ) -> Snapshot:
-    """Aggregate selected fixture observations into immutable active CellStates.
+    """Aggregate selected observations into immutable active CellStates.
 
     Source times are compared as UTC instants against a half-open interval.
     Unknown-time assigned observations are counted separately and never placed
@@ -179,13 +193,6 @@ def aggregate_fixture(
     """
     if not isinstance(selection_version, str) or not selection_version.strip():
         raise ValueError("selection_version must be a non-empty string")
-    if fixture_mode not in ("v0.1.0", "v0.2.0"):
-        raise ValueError("unsupported fixture_mode")
-    alternate = fixture_mode == "v0.2.0"
-    map_version = ALTERNATE_MAP_VERSION if alternate else MAP_VERSION
-    crosswalk_version = ALTERNATE_CROSSWALK_VERSION if alternate else CROSSWALK_VERSION
-    geometry_version = ALTERNATE_GEOMETRY_VERSION if alternate else GEOMETRY_VERSION
-    coordinates = ALTERNATE_SLOT_COORDINATES if alternate else SLOT_COORDINATES
     if not isinstance(timezone_name, str) or not timezone_name.strip():
         raise ValueError("timezone_name must be a non-empty IANA zone name")
     try:
@@ -222,11 +229,36 @@ def aggregate_fixture(
         raise ValueError("membership and unassigned values must reference supplied observations")
     validate_memberships(links, unassigned=unassigned_items)
     if any(item.map_version != map_version for item in links):
-        raise ValueError("membership map_version does not match the approved fixture map")
+        raise ValueError("membership map_version does not match the selected map")
     if any(item.crosswalk_version != crosswalk_version for item in links):
-        raise ValueError("membership crosswalk_version does not match the approved fixture crosswalk")
+        raise ValueError("membership crosswalk_version does not match the selected crosswalk")
     if any(item.slot_id not in coordinates for item in links):
-        raise ValueError("membership slot is outside the approved fixture geometry")
+        raise ValueError("membership slot is outside the selected geometry")
+    if approved:
+        for item in links:
+            observation = observations_by_id[item.observation_id]
+            resolution = observation.hlm_resolution
+            if (
+                item.slot_id != APPROVED_MEANING_ID
+                or item.reason != "supported_hlm_with_similarity_candidate"
+                or item.weight != 1.0
+                or observation.observation_version != BRIDGE_OBSERVATION_VERSION
+                or observation.observation_type != "direct_user"
+                or observation.attributed_speaker is not None
+                or observation.user_adopted
+                or resolution is None
+                or resolution.evidence_id != observation.evidence_id
+                or resolution.resolution_id != (
+                    f"hlm-resolution:{CONTROL_PREFERENCE_RESOLVER_VERSION}:{observation.evidence_id}"
+                )
+                or resolution.catalog_version != CONTROL_PREFERENCE_CATALOG_VERSION
+                or resolution.resolver_version != CONTROL_PREFERENCE_RESOLVER_VERSION
+                or resolution.decision != "mapped"
+                or resolution.reason_code != "direct_support"
+                or resolution.concept_id != CONTROL_PREFERENCE_CONCEPT
+                or resolution.candidate_ids != (CONTROL_PREFERENCE_CONCEPT,)
+            ):
+                raise ValueError("approved aggregation accepts only supported bridge memberships")
 
     unknown_observation_ids = {
         item.observation_id
@@ -283,6 +315,8 @@ def aggregate_fixture(
                 crosswalk_version=crosswalk_version,
                 formula_version=FORMULA_VERSION,
                 geometry_version=geometry_version,
+                evidence_ids=(tuple(sorted(observations_by_id[observation_id].evidence_id
+                                           for observation_id in observation_ids)) if approved else ()),
             )
         )
     return Snapshot(
@@ -299,4 +333,62 @@ def aggregate_fixture(
         cell_states=tuple(cells),
         unassigned=normalized_unassigned,
         unknown_time_observation_count=len(unknown_observation_ids),
+    )
+
+
+def aggregate_fixture(
+    observations: Iterable[Observation],
+    memberships: Iterable[Membership],
+    unassigned: Iterable[Unassigned],
+    *,
+    selection_version: str,
+    start_utc: datetime,
+    end_utc: datetime,
+    timezone_name: str = "UTC",
+    fixture_mode: FixtureMode = "v0.1.0",
+) -> Snapshot:
+    """Preserve the M2 fixture aggregation contract and snapshots."""
+    if fixture_mode not in ("v0.1.0", "v0.2.0"):
+        raise ValueError("unsupported fixture_mode")
+    alternate = fixture_mode == "v0.2.0"
+    return _aggregate(
+        observations, memberships, unassigned,
+        selection_version=selection_version, start_utc=start_utc, end_utc=end_utc,
+        timezone_name=timezone_name,
+        map_version=ALTERNATE_MAP_VERSION if alternate else MAP_VERSION,
+        crosswalk_version=ALTERNATE_CROSSWALK_VERSION if alternate else CROSSWALK_VERSION,
+        geometry_version=ALTERNATE_GEOMETRY_VERSION if alternate else GEOMETRY_VERSION,
+        coordinates=ALTERNATE_SLOT_COORDINATES if alternate else SLOT_COORDINATES,
+    )
+
+
+def aggregate_approved(
+    observations: Iterable[Observation],
+    memberships: Iterable[Membership],
+    unassigned: Iterable[Unassigned],
+    *,
+    selection_version: str,
+    start_utc: datetime,
+    end_utc: datetime,
+    timezone_name: str = "UTC",
+) -> Snapshot:
+    """Aggregate a bridge-approved meaning on the pinned M4/M5 catalog geometry.
+
+    Current rights and selection must have been checked by the upstream bridge.
+    Candidate similarity never contributes to period frequency or brightness.
+    """
+    catalog = load_approved_catalog(Path(__file__).resolve().parents[3]
+                                    / "docs/ontology/base-meanings")
+    geometry = load_approved_geometry(catalog)
+    target = next((slot for slot in geometry.slots
+                   if slot.production_id == APPROVED_MEANING_ID), None)
+    if target is None:
+        raise ValueError("approved bridge target is missing from frozen geometry")
+    return _aggregate(
+        observations, memberships, unassigned,
+        selection_version=selection_version, start_utc=start_utc, end_utc=end_utc,
+        timezone_name=timezone_name, map_version=catalog.map_version,
+        crosswalk_version=BRIDGE_CROSSWALK_VERSION,
+        geometry_version=geometry.geometry_version,
+        coordinates={APPROVED_MEANING_ID: target.coordinates}, approved=True,
     )
