@@ -1,0 +1,185 @@
+"""Versioned tenant-scoped PostgreSQL storage for approved PDM meaning vectors."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import re
+from collections.abc import Callable, Iterable, Sequence
+
+from sqlalchemy import Engine, text
+
+from eidos.hlm.embedding import DIMENSIONS, MODEL_REVISION, validated_embedding
+from eidos.pdm.meaning_catalog import (
+    APPROVED_CANDIDATE_VERSION,
+    APPROVED_MAP_VERSION,
+    ASSIGNMENT_RULES,
+    ApprovedCatalog,
+    ApprovedMeaning,
+)
+
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+@dataclass(frozen=True, slots=True)
+class MeaningVectorSyncResult:
+    written_count: int
+    reused_count: int
+    meaning_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _MeaningDefinition:
+    meaning_id: str
+    map_version: str
+    definition: str
+    definition_sha256: str
+
+
+def _contract_digest() -> str:
+    payload = {"map_version": APPROVED_MAP_VERSION, "assignment_rules": ASSIGNMENT_RULES}
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return sha256(raw).hexdigest()
+
+
+def _validated_approved_catalog(catalog: ApprovedCatalog) -> tuple[ApprovedMeaning, ...]:
+    if not isinstance(catalog, ApprovedCatalog):
+        raise ValueError("only an approved meaning catalog may be indexed")
+    if (catalog.candidate_version != APPROVED_CANDIDATE_VERSION
+            or catalog.map_version != APPROVED_MAP_VERSION
+            or catalog.map_contract_sha256 != _contract_digest()
+            or catalog.approved_count != 10_800
+            or len(catalog.meanings) != catalog.approved_count
+            or catalog.screen_connected_count != 0):
+        raise ValueError("approved meaning catalog identity is mismatched")
+    seen: set[str] = set()
+    for meaning in catalog.meanings:
+        if (not isinstance(meaning, ApprovedMeaning)
+                or meaning.map_version != catalog.map_version
+                or not meaning.production_id.startswith("pdm:v0.7-m4/")
+                or meaning.production_id in seen
+                or not isinstance(meaning.definition, str) or not meaning.definition.strip()
+                or not isinstance(meaning.definition_sha256, str)
+                or not _SHA256.fullmatch(meaning.definition_sha256)
+                or sha256(meaning.definition.encode("utf-8")).hexdigest() != meaning.definition_sha256
+                or not isinstance(meaning.rule_sha256, str)
+                or not _SHA256.fullmatch(meaning.rule_sha256)):
+            raise ValueError("approved meaning identity or definition hash is mismatched")
+        seen.add(meaning.production_id)
+    return catalog.meanings
+
+
+def sync_approved_meaning_vectors(
+    engine: Engine,
+    tenant_id: str,
+    catalog: ApprovedCatalog,
+    embed: Callable[[str], Sequence[float]],
+    *,
+    model_revision: str = MODEL_REVISION,
+    meaning_ids: Iterable[str] | None = None,
+) -> MeaningVectorSyncResult:
+    """Embed and persist selected approved definitions, recomputing only changes.
+
+    The caller supplies the exact PM-approved catalog returned by
+    ``load_approved_catalog`` and an already configured local model callback.
+    Existing hashes are read in a short connection; changed definitions are
+    embedded after that connection closes. Only then does a guarded bulk write
+    begin, so model loading and inference never run under database locks.
+    """
+    if not isinstance(tenant_id, str) or not tenant_id.strip():
+        raise ValueError("tenant_id is required")
+    if model_revision != MODEL_REVISION:
+        raise ValueError("meaning vectors require the pinned Qwen model revision")
+    if not callable(embed):
+        raise TypeError("embed must be a local embedding callback")
+    approved = _validated_approved_catalog(catalog)
+    approved_by_id = {meaning.production_id: meaning for meaning in approved}
+    requested = tuple(approved_by_id) if meaning_ids is None else tuple(meaning_ids)
+    if (any(not isinstance(item, str) for item in requested)
+            or len(requested) != len(set(requested))
+            or any(item not in approved_by_id for item in requested)):
+        raise ValueError("meaning_ids must be unique IDs from the approved catalog")
+    if not requested:
+        return MeaningVectorSyncResult(0, 0, ())
+
+    definitions = tuple(_MeaningDefinition(
+        meaning_id=item.production_id,
+        map_version=item.map_version,
+        definition=item.definition,
+        definition_sha256=item.definition_sha256,
+    ) for item in (approved_by_id[meaning_id] for meaning_id in requested))
+    return _sync_meaning_definitions(
+        engine, tenant_id, catalog.map_version, model_revision, definitions, embed,
+    )
+
+
+def _sync_meaning_definitions(
+    engine: Engine,
+    tenant_id: str,
+    map_version: str,
+    model_revision: str,
+    meanings: Sequence[_MeaningDefinition],
+    embed: Callable[[str], Sequence[float]],
+) -> MeaningVectorSyncResult:
+    """Shared persistence primitive; caller validates its production/test catalog."""
+    if not meanings:
+        return MeaningVectorSyncResult(0, 0, ())
+    if (not isinstance(tenant_id, str) or not tenant_id.strip()
+            or model_revision != MODEL_REVISION or not map_version):
+        raise ValueError("meaning vector tenant or version identity is invalid")
+    requested = tuple(item.meaning_id for item in meanings)
+    if (len(requested) != len(set(requested))
+            or any(item.map_version != map_version
+                   or not isinstance(item.definition, str) or not item.definition.strip()
+                   or not isinstance(item.definition_sha256, str)
+                   or not _SHA256.fullmatch(item.definition_sha256)
+                   or sha256(item.definition.encode("utf-8")).hexdigest() != item.definition_sha256
+                   for item in meanings)):
+        raise ValueError("meaning vector definition or map identity is mismatched")
+    current = {}
+    with engine.connect() as connection:
+        with connection.begin():
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant_id})
+            existing = connection.execute(text(
+                "SELECT meaning_id,definition_sha256 FROM eidos_meaning_vectors "
+                "WHERE tenant_id=:tenant AND map_version=:map_version AND model_revision=:model_revision "
+                "AND meaning_id=ANY(:meaning_ids)"
+            ), {"tenant": tenant_id, "map_version": map_version,
+                "model_revision": model_revision, "meaning_ids": list(requested)}).mappings().all()
+            current = {row["meaning_id"]: row["definition_sha256"] for row in existing}
+    changed = [item for item in meanings if current.get(item.meaning_id) != item.definition_sha256]
+    updates, inserts = [], []
+    for item in changed:
+        vector = validated_embedding(embed(item.definition))
+        params = {
+            "tenant": tenant_id,
+            "meaning_id": item.meaning_id,
+            "map_version": map_version,
+            "model_revision": model_revision,
+            "definition_sha256": item.definition_sha256,
+            "expected_definition_sha256": current.get(item.meaning_id),
+            "embedding": "[" + ",".join(format(value, ".17g") for value in vector) + "]",
+        }
+        (updates if item.meaning_id in current else inserts).append(params)
+    if updates or inserts:
+        with engine.begin() as connection:
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant_id})
+            updated = connection.execute(text(
+                "UPDATE eidos_meaning_vectors SET definition_sha256=:definition_sha256,"
+                "embedding=CAST(:embedding AS vector(1024)),updated_at=now() "
+                "WHERE tenant_id=:tenant AND meaning_id=:meaning_id AND map_version=:map_version "
+                "AND model_revision=:model_revision AND definition_sha256=:expected_definition_sha256"
+            ), updates) if updates else None
+            inserted = connection.execute(text(
+                "INSERT INTO eidos_meaning_vectors "
+                "(tenant_id,meaning_id,map_version,model_revision,definition_sha256,embedding) "
+                "VALUES (:tenant,:meaning_id,:map_version,:model_revision,:definition_sha256,"
+                "CAST(:embedding AS vector(1024))) ON CONFLICT (tenant_id,meaning_id,map_version,model_revision) "
+                "DO NOTHING"
+            ), inserts) if inserts else None
+            if ((updated is not None and updated.rowcount != len(updates))
+                    or (inserted is not None and inserted.rowcount != len(inserts))):
+                raise RuntimeError("meaning vector changed concurrently; retry against the current approved catalog")
+    return MeaningVectorSyncResult(len(changed), len(requested) - len(changed), requested)
