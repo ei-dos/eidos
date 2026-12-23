@@ -83,6 +83,58 @@ def test_native_multijson_preserves_selected_branch_ids_times_and_file_hashes():
     )
 
 
+def test_native_export_a_derives_missing_children_and_preserves_selected_text_evidence():
+    document = json.loads((NATIVE_FIXTURES / "export-a" / "conversations.json").read_bytes())
+    for node in document[0]["mapping"].values():
+        node.pop("children", None)
+    payload = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    batch = parse_native_exports(
+        [("export-a/conversations.json", payload)],
+        export_namespace="eidos-91-selected-branch",
+        import_intent="eidos-91-native-children",
+    )
+
+    assert batch.accepted_count == 1
+    assert batch.abstained_count == 0
+    conversation = batch.conversations[0]
+    assert conversation.conversation_id == "conv-synthetic-a"
+    assert [message.source_message_id for message in conversation.messages] == [
+        "msg-a-user", "msg-a-selected", "msg-a-unknown-time"
+    ]
+    assert conversation.messages[0].content_parts[0]["native_child_node_ids"] == [
+        "msg-a-old", "msg-a-selected"
+    ]
+    span = next(item for item in conversation.evidence_spans if item.source_message_id == "msg-a-user")
+    assert span.evidence_id == "native-evidence:conv-synthetic-a:msg-a-user:part:0"
+    assert span.text == "same invented text"
+    assert span.start == 0 and span.end == len("same invented text")
+
+
+def test_native_missing_children_fails_closed_for_unknown_parent_and_cycle():
+    original = json.loads((NATIVE_FIXTURES / "export-a" / "conversations.json").read_bytes())
+    for mutation in ("unknown-parent", "cycle"):
+        document = json.loads(json.dumps(original))
+        for node in document[0]["mapping"].values():
+            node.pop("children", None)
+        if mutation == "unknown-parent":
+            document[0]["mapping"]["msg-a-selected"]["parent"] = "missing-parent"
+        else:
+            document[0]["mapping"]["root-a"]["parent"] = "msg-a-user"
+        payload = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+        batch = parse_native_exports(
+            [(f"synthetic/{mutation}.json", payload)],
+            export_namespace=f"eidos-91-{mutation}",
+            import_intent="eidos-91-native-children",
+        )
+
+        assert batch.accepted_count == 0
+        assert batch.conversations == ()
+        assert batch.abstained_count == 1
+        assert batch.outcomes[0].reason_code == "native_conversation_unsupported"
+
+
 def test_native_mixed_text_and_unsupported_part_keeps_selected_branch_and_only_supported_evidence():
     document = json.loads((NATIVE_FIXTURES / "export-a" / "conversations.json").read_bytes())
     document[0]["mapping"]["msg-a-user"]["message"]["content"]["parts"] = [

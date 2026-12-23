@@ -105,10 +105,58 @@ def _native_timestamp(value: object) -> tuple[str | None, str | None]:
 def _selected_native_messages(
     conversation: dict[str, object],
 ) -> list[tuple[str, dict[str, object], dict[str, object]]]:
-    mapping = conversation.get("mapping")
+    raw_mapping = conversation.get("mapping")
     current_node = conversation.get("current_node")
-    if not isinstance(mapping, dict) or not isinstance(current_node, str) or not current_node:
+    if not isinstance(raw_mapping, dict) or not isinstance(current_node, str) or not current_node:
         raise ContractError("native conversation mapping or current node is missing")
+
+    parent_by_node: dict[str, str | None] = {}
+    derived_children: dict[str, list[str]] = {node_id: [] for node_id in raw_mapping}
+    for node_id, raw_node in raw_mapping.items():
+        if not isinstance(node_id, str) or not node_id or not isinstance(raw_node, dict):
+            raise ContractError("native mapping node identity is invalid")
+        if raw_node.get("id") != node_id or "parent" not in raw_node:
+            raise ContractError("native mapping node identity or parent is missing")
+        parent_id = raw_node["parent"]
+        if parent_id is not None and not isinstance(parent_id, str):
+            raise ContractError("native mapping parent ID is invalid")
+        if parent_id is not None:
+            if parent_id not in raw_mapping:
+                raise ContractError("native mapping parent references an unknown node")
+            derived_children[parent_id].append(node_id)
+        parent_by_node[node_id] = parent_id
+
+    # Parent pointers define the graph and are checked globally so a malformed
+    # off-branch node cannot be hidden by a valid current path.
+    complete: set[str] = set()
+    for start_node in raw_mapping:
+        active: set[str] = set()
+        node_id: str | None = start_node
+        while node_id is not None and node_id not in complete:
+            if node_id in active:
+                raise ContractError("native mapping contains a parent cycle")
+            active.add(node_id)
+            node_id = parent_by_node[node_id]
+        complete.update(active)
+
+    mapping: dict[str, dict[str, object]] = {}
+    for node_id, raw_node in raw_mapping.items():
+        children = derived_children[node_id]
+        if "children" not in raw_node:
+            mapping[node_id] = {**raw_node, "children": list(children)}
+            continue
+        explicit = raw_node["children"]
+        if (
+            not isinstance(explicit, list)
+            or any(not isinstance(child_id, str) or child_id not in raw_mapping for child_id in explicit)
+            or len(explicit) != len(set(explicit))
+            or set(explicit) != set(children)
+        ):
+            raise ContractError("native explicit children conflict with parent links")
+        # Use the original node and list so valid explicit order and lineage
+        # remain exactly as supplied.
+        mapping[node_id] = raw_node
+
     node_id = current_node
     reverse_path: list[tuple[str, dict[str, object], dict[str, object]]] = []
     seen: set[str] = set()
