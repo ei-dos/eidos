@@ -216,6 +216,15 @@ def _aggregate(
     observations_by_id = {item.observation_id: item for item in retained}
     if len(observations_by_id) != len(retained):
         raise ValueError("observation IDs must be unique in one snapshot")
+    if approved:
+        source_spans = {
+            (item.source_id, item.source_revision, item.source_message_id,
+             item.content_part_id, item.evidence_start, item.evidence_end,
+             item.evidence_sha256_utf8)
+            for item in retained
+        }
+        if len(source_spans) != len(retained):
+            raise ValueError("approved aggregation requires independent source spans")
     if len({item.observation_id for item in unassigned_items}) != len(unassigned_items):
         raise ValueError("unassigned observation IDs must be unique")
     if set(observations_by_id) != (

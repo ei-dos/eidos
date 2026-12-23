@@ -139,6 +139,18 @@ def test_two_independent_observations_accumulate_without_similarity_scaling():
     assert cell.evidence_ids == (first.evidence_id, second.evidence_id)
 
 
+def test_same_source_span_with_new_observation_id_cannot_inflate_brightness():
+    first, _, projection = _input()
+    duplicate = replace(first, observation_id="synthetic-observation-replay")
+    membership, = projection.memberships
+    with pytest.raises(ValueError, match="independent source spans"):
+        aggregate_approved(
+            (first, duplicate),
+            (membership, replace(membership, observation_id=duplicate.observation_id)),
+            (), **BOUNDS,
+        )
+
+
 def test_constructed_membership_cannot_light_unsupported_hlm_or_other_slot():
     observation, approved, projection = _input(text="저는 음량을 조절할 수 있어요.")
     assert projection.memberships == ()

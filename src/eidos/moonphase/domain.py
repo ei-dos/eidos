@@ -100,8 +100,9 @@ class CellState:
             raise ValueError("observation_ids must be sorted, unique, and match observation_count")
         if any(not isinstance(value, str) or not value.strip() for value in self.observation_ids):
             raise ValueError("observation_ids must contain non-empty strings")
-        if not isinstance(self.evidence_ids, tuple) or tuple(sorted(self.evidence_ids)) != self.evidence_ids:
-            raise ValueError("evidence_ids must be a sorted immutable tuple")
+        if (not isinstance(self.evidence_ids, tuple)
+                or tuple(sorted(set(self.evidence_ids))) != self.evidence_ids):
+            raise ValueError("evidence_ids must be sorted and unique")
         if any(not isinstance(value, str) or not value.strip() for value in self.evidence_ids):
             raise ValueError("evidence_ids must contain non-empty strings")
         if self.geometry_version == APPROVED_GEOMETRY_VERSION and len(self.evidence_ids) != self.observation_count:
