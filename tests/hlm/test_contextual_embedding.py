@@ -160,6 +160,10 @@ def test_pinned_model_korean_examples_locally(monkeypatch):
     assert Path(path).name == MODEL_REVISION
     model = LocalQwenEmbedding(path)
     anchor = model.embed("음악을 좋아해.")
+    batched = model.embed_many(("음악을 좋아해.", "저는 음악을 좋아해요."))
+    assert len(batched) == 2
+    assert cosine_similarity(anchor, batched[0]) > 0.9999
+    assert cosine_similarity(model.embed("저는 음악을 좋아해요."), batched[1]) > 0.9999
     for text in ("저는 음악을 좋아해요.", "음악이 좋아요.", "음악을 즐긴다."):
         result = resolve_contextual_candidate("synthetic", text, EvidenceContext("user", "direct_user"), model)
         assert result.decision == "mapped"

@@ -102,21 +102,35 @@ class LocalQwenEmbedding:
         self._tokenizer, self._model = tokenizer, model
 
     def embed(self, text: str) -> tuple[float, ...]:
-        if not isinstance(text, str) or not text.strip() or len(text) > MAX_CHARS:
+        return self.embed_many((text,))[0]
+
+    def embed_many(self, texts: Sequence[str]) -> tuple[tuple[float, ...], ...]:
+        """Encode bounded local batches with the same pooling contract as embed."""
+        if isinstance(texts, (str, bytes)) or any(
+            not isinstance(text, str) or not text.strip() or len(text) > MAX_CHARS
+            for text in texts
+        ):
             raise ValueError("embedding input must be nonempty local text within 4096 characters")
+        if not texts:
+            return ()
         self.load()
         import torch
 
-        inputs = self._tokenizer(
-            [text], padding=True, truncation=True, max_length=MAX_TOKENS,
-            return_tensors="pt",
-        )
-        with torch.inference_mode():
-            output = self._model(**inputs)
-            last_index = inputs["attention_mask"].sum(dim=1) - 1
-            pooled = output.last_hidden_state[torch.arange(last_index.shape[0]), last_index]
-            normalized = torch.nn.functional.normalize(pooled.float(), p=2, dim=1)
-        return validated_embedding(normalized[0].tolist())
+        vectors: list[tuple[float, ...]] = []
+        for start in range(0, len(texts), 16):
+            inputs = self._tokenizer(
+                list(texts[start:start + 16]), padding=True, truncation=True,
+                max_length=MAX_TOKENS, return_tensors="pt",
+            )
+            with torch.inference_mode():
+                output = self._model(**inputs)
+                last_index = inputs["attention_mask"].sum(dim=1) - 1
+                pooled = output.last_hidden_state[
+                    torch.arange(last_index.shape[0]), last_index
+                ]
+                normalized = torch.nn.functional.normalize(pooled.float(), p=2, dim=1)
+            vectors.extend(validated_embedding(row.tolist()) for row in normalized)
+        return tuple(vectors)
 
     def index_evidence(self, repo: SpanVectorRepository, tenant_id: str, request_id: str,
                        item_order: int, evidence_id: str, text: str, *, rights_manifest_bytes: bytes):

@@ -110,3 +110,31 @@ def test_synthetic_approved_definition_change_recomputes_only_changed_meaning(en
     assert rows[1]["definition_sha256"] == second.definition_sha256
     first_components = [float(row["embedding_text"].strip("[]").split(",")[0]) for row in rows]
     assert first_components == [1.0, 0.0]
+
+
+def test_batch_embedding_receives_only_changed_definitions(engine):
+    map_version = "pdm-map:e90-test-approved:batch-v1"
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM eidos_meaning_vectors WHERE map_version=:map"),
+                           {"map": map_version})
+    first = _MeaningDefinition("e90-test/batch-1", map_version, "first synthetic meaning",
+                               sha256(b"first synthetic meaning").hexdigest())
+    second = _MeaningDefinition("e90-test/batch-2", map_version, "second synthetic meaning",
+                                sha256(b"second synthetic meaning").hexdigest())
+    batches = []
+
+    def embed_many(texts):
+        batches.append(tuple(texts))
+        return tuple((1.0,) + (0.0,) * (DIMENSIONS - 1) for _ in texts)
+
+    def no_single_embed(_text):
+        raise AssertionError("batch path called single-text embedding")
+
+    first_result = _sync_meaning_definitions(
+        engine, map_version, MODEL_REVISION, (first, second), no_single_embed, embed_many=embed_many,
+    )
+    replay = _sync_meaning_definitions(
+        engine, map_version, MODEL_REVISION, (first, second), no_single_embed, embed_many=embed_many,
+    )
+    assert (first_result.written_count, replay.reused_count) == (2, 2)
+    assert batches == [(first.definition, second.definition)]

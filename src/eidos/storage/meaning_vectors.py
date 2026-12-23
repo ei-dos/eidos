@@ -114,6 +114,7 @@ def sync_approved_meaning_vectors(
     ) for item in (approved_by_id[meaning_id] for meaning_id in requested))
     return _sync_meaning_definitions(
         engine, catalog.map_version, MODEL_REVISION, definitions, embedder.embed,
+        embed_many=embedder.embed_many,
     )
 
 
@@ -123,6 +124,8 @@ def _sync_meaning_definitions(
     model_revision: str,
     meanings: Sequence[_MeaningDefinition],
     embed: Callable[[str], Sequence[float]],
+    *,
+    embed_many: Callable[[Sequence[str]], Sequence[Sequence[float]]] | None = None,
 ) -> MeaningVectorSyncResult:
     """Shared persistence primitive; caller validates its production/test catalog."""
     if not meanings:
@@ -150,8 +153,17 @@ def _sync_meaning_definitions(
             current = {row["meaning_id"]: row["definition_sha256"] for row in existing}
     changed = [item for item in meanings if current.get(item.meaning_id) != item.definition_sha256]
     updates, inserts = [], []
-    for item in changed:
-        vector = validated_embedding(embed(item.definition))
+    if embed_many is None:
+        vectors = tuple(validated_embedding(embed(item.definition)) for item in changed)
+    elif changed:
+        vectors = tuple(validated_embedding(vector) for vector in embed_many(
+            tuple(item.definition for item in changed)
+        ))
+        if len(vectors) != len(changed):
+            raise ValueError("embedding batch count differs from changed meanings")
+    else:
+        vectors = ()
+    for item, vector in zip(changed, vectors, strict=True):
         params = {
             "meaning_id": item.meaning_id,
             "map_version": map_version,
