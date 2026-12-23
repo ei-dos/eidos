@@ -1,7 +1,9 @@
 {
-  "schema": "eidos-moonphase-geometry-proposal-v1",
-  "status": "candidate_pending_CTO_verification_and_PM01_freeze",
-  "geometry_version": "moonphase-geometry:v0.7-m5-proposal:v2",
+  "schema": "eidos-moonphase-approved-geometry-v1",
+  "status": "PM01_frozen_approved_geometry",
+  "approval_card_url": "https://app.notion.com/p/43f3269b1acd81caa7c7d3b83ad2d452",
+  "approved_source_commit": "3e2e3c482bddc8430248ff951858ff07780771fd",
+  "geometry_version": "moonphase-geometry:v0.7-m5:approved-v1",
   "source_map_version": "pdm-map:v0.7-m4:approved-v1",
   "source_candidate_version": "eidos-base-meaning-candidate-v0.7-m4:95834247b8457abf77ec7155af0da29bd530dfe59ab73dd87c6b00e857767916",
   "coordinate_method": "nearest-vertex spherical Voronoi cell; nine equal-area azimuth regions from fixed Simpson integration; ten equal-area radial bands and ten angular area quantiles per region; coordinates rounded to 15 decimal places",
@@ -9,7 +11,7 @@
   "voronoi_cell_area_steradians": 1.0471975511965976,
   "target_region_area_steradians": 0.11635528346628864,
   "area_integration_steps": 16384,
-  "limits": "Geometric proposal only. Region order and semantic adjacency await CTO verification and PM01 freeze. No mapping or UI activation uses these coordinates yet.",
+  "limits": "The frozen geometry fixes positions only. It does not authorize a meaning assignment, source access, or lighting from a similarity candidate.",
   "axis_centers": [
     {
       "axis_id": "aesthetics_expression",

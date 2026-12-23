@@ -5,10 +5,13 @@ from dataclasses import replace
 import json
 import math
 from pathlib import Path
+import shutil
 
 import pytest
 
-from eidos.moonphase.geometry import _axis_basis, build_proposed_geometry, proposed_table_payload
+from eidos.moonphase.geometry import (
+    _axis_basis, approved_table_payload, build_approved_geometry, load_approved_geometry,
+)
 from eidos.pdm.meaning_catalog import load_approved_catalog
 
 
@@ -17,12 +20,12 @@ CATALOG_ROOT = Path(__file__).parents[2] / "docs/ontology/base-meanings"
 
 def test_approved_ids_have_deterministic_unique_unit_coordinates_and_version_hash():
     approved = load_approved_catalog(CATALOG_ROOT)
-    first = build_proposed_geometry(approved)
-    second = build_proposed_geometry(approved)
+    first = build_approved_geometry(approved)
+    second = build_approved_geometry(approved)
 
     assert first == second
     assert first.source_map_version == approved.map_version
-    assert first.geometry_version == "moonphase-geometry:v0.7-m5-proposal:v2"
+    assert first.geometry_version == "moonphase-geometry:v0.7-m5:approved-v1"
     assert len(first.table_sha256) == 64
     assert len(first.slots) == 10800
     assert [slot.production_id for slot in first.slots] == [
@@ -39,14 +42,14 @@ def test_approved_ids_have_deterministic_unique_unit_coordinates_and_version_has
 
 def test_saved_proposal_has_pinned_table_hash_and_icosahedral_adjacency():
     approved = load_approved_catalog(CATALOG_ROOT)
-    geometry = build_proposed_geometry(approved)
-    saved = json.loads((Path(__file__).parents[2] / "src/eidos/moonphase/geometry-proposal.json")
+    geometry = load_approved_geometry(approved)
+    saved = json.loads((Path(__file__).parents[2] / "src/eidos/moonphase/geometry-approved.json")
                        .read_text(encoding="utf-8"))
 
-    assert saved == proposed_table_payload(geometry)
+    assert saved == approved_table_payload(geometry)
     assert saved["table_sha256"] == "171b7e0c676ec4cd7d212f0538ef75360b0812e69336e55ba00bb272138b6961"
     assert saved["source_map_version"] == approved.map_version
-    assert saved["status"] == "candidate_pending_CTO_verification_and_PM01_freeze"
+    assert saved["status"] == "PM01_frozen_approved_geometry"
     centers = {item["axis_id"]: item["coordinates"] for item in saved["axis_centers"]}
     assert centers["interest_topics"] == [0.0, 0.0, 1.0]
     assert centers["relationship_style"] == [0.0, 0.0, -1.0]
@@ -56,7 +59,7 @@ def test_saved_proposal_has_pinned_table_hash_and_icosahedral_adjacency():
 
 
 def test_nine_regions_cover_each_true_voronoi_cell_with_balanced_area():
-    saved = json.loads((Path(__file__).parents[2] / "src/eidos/moonphase/geometry-proposal.json")
+    saved = json.loads((Path(__file__).parents[2] / "src/eidos/moonphase/geometry-approved.json")
                        .read_text(encoding="utf-8"))
     centers = {item["axis_id"]: item["coordinates"] for item in saved["axis_centers"]}
     assert len(saved["voronoi_cells"]) == 12
@@ -99,7 +102,26 @@ def test_nine_regions_cover_each_true_voronoi_cell_with_balanced_area():
 def test_proposal_rejects_wrong_map_or_approved_id_order():
     approved = load_approved_catalog(CATALOG_ROOT)
     with pytest.raises(ValueError, match="exact approved M4 map"):
-        build_proposed_geometry(replace(approved, map_version="pdm-map:review-candidate"))
+        build_approved_geometry(replace(approved, map_version="pdm-map:review-candidate"))
     swapped = (approved.meanings[1], approved.meanings[0], *approved.meanings[2:])
     with pytest.raises(ValueError, match="order or ID"):
-        build_proposed_geometry(replace(approved, meanings=swapped))
+        build_approved_geometry(replace(approved, meanings=swapped))
+
+
+@pytest.mark.parametrize("mutation", ["version", "status", "hash", "coordinate"])
+def test_approved_geometry_loader_fails_closed_on_mismatch(tmp_path, mutation):
+    approved = load_approved_catalog(CATALOG_ROOT)
+    path = tmp_path / "geometry-approved.json"
+    shutil.copyfile(Path(__file__).parents[2] / "src/eidos/moonphase/geometry-approved.json", path)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    if mutation == "version":
+        saved["geometry_version"] = "moonphase-geometry:v0.7-m5-proposal:v2"
+    elif mutation == "status":
+        saved["status"] = "candidate_pending_CTO_verification_and_PM01_freeze"
+    elif mutation == "hash":
+        saved["table_sha256"] = "0" * 64
+    else:
+        saved["rows"][0]["coordinates"][0] = 0.0
+    path.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="approved geometry"):
+        load_approved_geometry(approved, path)

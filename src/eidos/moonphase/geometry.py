@@ -1,4 +1,4 @@
-"""Inspectable E92 geometry proposal. It is not a frozen production geometry."""
+"""Byte-pinned E92 geometry for the PM01-frozen approved meaning map."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from functools import lru_cache
 from hashlib import sha256
 import json
 import math
+from pathlib import Path
 
 from eidos.pdm.meaning_catalog import (
     APPROVED_CANDIDATE_VERSION,
@@ -17,7 +18,9 @@ from eidos.pdm.meaning_catalog import (
 )
 
 
-PROPOSED_GEOMETRY_VERSION = "moonphase-geometry:v0.7-m5-proposal:v2"
+APPROVED_GEOMETRY_VERSION = "moonphase-geometry:v0.7-m5:approved-v1"
+APPROVED_TABLE_SHA256 = "171b7e0c676ec4cd7d212f0538ef75360b0812e69336e55ba00bb272138b6961"
+APPROVED_GEOMETRY_CARD = "https://app.notion.com/p/43f3269b1acd81caa7c7d3b83ad2d452"
 _NORTH_RING = (
     ("preferences", 0),
     ("aesthetics_expression", 72),
@@ -61,7 +64,7 @@ class RegionBoundary:
 
 
 @dataclass(frozen=True, slots=True)
-class ProposedGeometry:
+class ApprovedGeometry:
     geometry_version: str
     source_map_version: str
     source_candidate_version: str
@@ -289,8 +292,8 @@ def _adjacency_edges(centers: list[dict[str, object]]) -> list[list[str]]:
     return edges
 
 
-def build_proposed_geometry(approved: ApprovedCatalog) -> ProposedGeometry:
-    """Derive one fixed unit coordinate per approved ID, without activating any cell."""
+def build_approved_geometry(approved: ApprovedCatalog) -> ApprovedGeometry:
+    """Derive PM01-frozen coordinates without activating any cell."""
     if approved.map_version != APPROVED_MAP_VERSION or approved.candidate_version != APPROVED_CANDIDATE_VERSION:
         raise ValueError("geometry requires the exact approved M4 map")
     if len(approved.meanings) != 10800 or set(_AXIS_PLACEMENT) != set(EXPECTED_AXES):
@@ -320,22 +323,27 @@ def build_proposed_geometry(approved: ApprovedCatalog) -> ProposedGeometry:
                 index += 1
     result = tuple(slots)
     region_result = tuple(regions)
-    return ProposedGeometry(
-        geometry_version=PROPOSED_GEOMETRY_VERSION,
+    table_sha256 = _table_hash(_rows(result), _region_rows(region_result))
+    if table_sha256 != APPROVED_TABLE_SHA256:
+        raise ValueError("approved geometry table hash differs from PM01 freeze")
+    return ApprovedGeometry(
+        geometry_version=APPROVED_GEOMETRY_VERSION,
         source_map_version=approved.map_version,
         source_candidate_version=approved.candidate_version,
-        table_sha256=_table_hash(_rows(result), _region_rows(region_result)),
+        table_sha256=table_sha256,
         regions=region_result,
         slots=result,
     )
 
 
-def proposed_table_payload(geometry: ProposedGeometry) -> dict[str, object]:
-    """Review artifact with exact row order, IDs and coordinates; not a runtime loader."""
+def approved_table_payload(geometry: ApprovedGeometry) -> dict[str, object]:
+    """Saved PM01-frozen version, boundaries, and approved ID coordinates."""
     centers = _axis_centers()
     return {
-        "schema": "eidos-moonphase-geometry-proposal-v1",
-        "status": "candidate_pending_CTO_verification_and_PM01_freeze",
+        "schema": "eidos-moonphase-approved-geometry-v1",
+        "status": "PM01_frozen_approved_geometry",
+        "approval_card_url": APPROVED_GEOMETRY_CARD,
+        "approved_source_commit": "3e2e3c482bddc8430248ff951858ff07780771fd",
         "geometry_version": geometry.geometry_version,
         "source_map_version": geometry.source_map_version,
         "source_candidate_version": geometry.source_candidate_version,
@@ -344,7 +352,7 @@ def proposed_table_payload(geometry: ProposedGeometry) -> dict[str, object]:
         "voronoi_cell_area_steradians": 4 * math.pi / 12,
         "target_region_area_steradians": 4 * math.pi / 108,
         "area_integration_steps": _AREA_STEPS,
-        "limits": "Geometric proposal only. Region order and semantic adjacency await CTO verification and PM01 freeze. No mapping or UI activation uses these coordinates yet.",
+        "limits": "The frozen geometry fixes positions only. It does not authorize a meaning assignment, source access, or lighting from a similarity candidate.",
         "axis_centers": centers,
         "voronoi_cells": [_voronoi_cell(axis_id) for axis_id in EXPECTED_AXES],
         "adjacency_edges": _adjacency_edges(centers),
@@ -354,3 +362,25 @@ def proposed_table_payload(geometry: ProposedGeometry) -> dict[str, object]:
         "regions": _region_rows(geometry.regions),
         "rows": _rows(geometry.slots),
     }
+
+
+def _approved_table_bytes(geometry: ApprovedGeometry) -> bytes:
+    payload = approved_table_payload(geometry)
+    header = json.dumps({key: value for key, value in payload.items() if key != "rows"},
+                        ensure_ascii=False, indent=2)
+    if not header.endswith("\n}"):
+        raise ValueError("approved geometry serialization failed")
+    rows = ",\n".join("    " + json.dumps(row, ensure_ascii=False, separators=(",", ":"))
+                       for row in payload["rows"])
+    return (header[:-2] + ',\n  "rows": [\n' + rows + "\n  ]\n}\n").encode("utf-8")
+
+
+def load_approved_geometry(approved: ApprovedCatalog, path: Path | None = None) -> ApprovedGeometry:
+    """Fail closed unless the saved table is exactly the frozen approved geometry."""
+    geometry = build_approved_geometry(approved)
+    source = Path(path) if path is not None else Path(__file__).with_name("geometry-approved.json")
+    if source.is_symlink() or not source.is_file() or source.stat().st_size > 4_000_000:
+        raise ValueError("approved geometry artifact is missing or invalid")
+    if source.read_bytes() != _approved_table_bytes(geometry):
+        raise ValueError("approved geometry artifact differs from PM01 freeze")
+    return geometry
