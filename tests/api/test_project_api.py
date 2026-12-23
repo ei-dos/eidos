@@ -669,6 +669,30 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     )
     assert after_delete == 404 and after_delete_headers["cache-control"] == "no-store"
 
+    # Deleting the selected positive conversation must also fence its earlier
+    # approved cell, evidence and lineage, while the other native items survive.
+    repo.set_active_import_selection(_TENANT_A, [(request_id, 0)])
+    positive_delete = Request(
+        f"{api_server.base_url}/v1/requests/{request_id}/items/0",
+        headers={"Authorization": f"Bearer {api_server.token_a}"},
+        method="DELETE",
+    )
+    try:
+        deleted_positive = urlopen(positive_delete, timeout=10)
+    except HTTPError as error:
+        deleted_positive = error
+    assert deleted_positive.status == 204
+    assert repo.get_moonphase_snapshot(
+        _TENANT_A, projected["stored_snapshot_id"], request_id, 0,
+    ) is None
+    assert repo.get_snapshot_cell_evidence(
+        _TENANT_A, projected["stored_snapshot_id"], request_id, 0, APPROVED_MEANING_ID,
+    ) is None
+    assert repo.get_snapshot_cell_lineage(
+        _TENANT_A, projected["stored_snapshot_id"], request_id, 0,
+        APPROVED_MEANING_ID, stored_snapshot.cell_states[0].evidence_ids[0],
+    ) is None
+
 
 def test_e92_local_rights_manifest_is_accepted_only_at_its_exact_hash(
     database_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
