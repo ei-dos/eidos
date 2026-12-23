@@ -1,0 +1,3869 @@
+{
+  "schema": "eidos-semantic-candidate-screen-v1",
+  "authoring_role": "Slave07",
+  "status": "EIDOS-authored_screen_pending_PM01_review",
+  "method": "Read each of the 108 region definitions, two authored anchors, seven target phrases and fourteen qualifier phrases as a 7×14 grid. Check whether target and qualifier can coexist in a single directly evidenced episode, with particular attention to channel, event chronology and agency. This is an EIDOS-authored synthetic candidate screen; it does not assign reference labels or constitute human product review.",
+  "coverage": {
+    "regions": 108,
+    "authored_anchors": 216,
+    "composed_pairs": 10584
+  },
+  "axis_checks": {
+    "aesthetics_expression": "Expression feature × observable stylistic effect; require both in the same artifact.",
+    "behavior_patterns": "Performed or deliberately paused action × execution context; do not infer an action from intention alone.",
+    "core_values": "Named principle × stated boundary or tradeoff; require explicit normative commitment.",
+    "decision_criteria": "Decision factor × its stated use in comparing alternatives; require an actual criterion.",
+    "emotional_responses": "Named feeling and trigger × when or how feeling was experienced; preserve event chronology.",
+    "goals_aspirations": "Desired outcome × scope or progress stage; keep the outcome prospective.",
+    "inquiry_depth": "Question target × requested depth of inquiry; require the question, not a topic mention.",
+    "interest_topics": "Subject × dimension of expressed interest; avoid inferring interest from incidental mention.",
+    "motivation_drivers": "Stated want × its causal role in a choice; require an explicit reason.",
+    "preferences": "Preference object × context of choice; require stated selection or aversion.",
+    "relationship_style": "Interpersonal action × channel, timing, or agreement; require both to occur in one episode.",
+    "thinking_style": "Reasoning object × explicitly described method; require visible reasoning, not outcome only."
+  },
+  "issues": [
+    {
+      "issue_id": "E90-S01",
+      "draft_region": "relationship_style/r02",
+      "condition_before": "글이나 메시지로",
+      "condition_after": "음성 통화에서",
+      "affected_composed_count": 7,
+      "reason": "Listening without interrupting requires a spoken turn; a text-only message has no interruptible spoken turn."
+    },
+    {
+      "issue_id": "E90-S02",
+      "draft_region": "emotional_responses/r05",
+      "condition_before": "예상 중",
+      "condition_after": "뜻밖의 사실을 처음 접한 순간",
+      "affected_composed_count": 7,
+      "reason": "Surprise cannot be asserted before the unexpected fact is encountered."
+    },
+    {
+      "issue_id": "E90-S03",
+      "draft_region": "behavior_patterns/r08",
+      "condition_before": "공동으로 함",
+      "condition_after": "쉰 뒤 타인에게 상태 알림",
+      "affected_composed_count": 7,
+      "reason": "Sleeping for recovery is not a jointly divided action; after-rest communication can be directly observed."
+    },
+    {
+      "issue_id": "E90-S04",
+      "draft_region": "behavior_patterns/r08",
+      "condition_before": "중간 상태 보고",
+      "condition_after": "쉰 뒤 회복 상태 확인",
+      "affected_composed_count": 7,
+      "reason": "Mid-sleep progress reporting conflicts with sleeping; post-rest state checking is observable."
+    },
+    {
+      "issue_id": "E90-S05",
+      "draft_region": "relationship_style/r07",
+      "condition_before": "사전에",
+      "condition_after": "갈등을 확인한 뒤",
+      "affected_composed_count": 7,
+      "reason": "A reconciliation action must follow recognition of the conflict or hurt it repairs."
+    },
+    {
+      "issue_id": "E90-S06",
+      "draft_region": "emotional_responses/r08",
+      "condition_before": "사건 직후",
+      "condition_after": "일정이 확정된 뒤",
+      "affected_composed_count": 7,
+      "reason": "Anticipation of a future event should not be described as an emotion arising immediately after that same event."
+    }
+  ],
+  "regions": [
+    {
+      "draft_region": "aesthetics_expression/r01",
+      "name": "언어 표현",
+      "authored_anchor_ids": [
+        "aesthetics_expression/r01/r3-m001",
+        "aesthetics_expression/r01/r3-m002"
+      ],
+      "targets": [
+        "문장의 길이",
+        "단어의 결",
+        "높임말과 거리감",
+        "말의 리듬",
+        "직설과 여백",
+        "비유의 종류",
+        "목소리의 서술 태도"
+      ],
+      "conditions": [
+        "절제",
+        "강조",
+        "대비",
+        "연속성",
+        "단절",
+        "균형",
+        "긴장",
+        "여백",
+        "반복",
+        "변주",
+        "명료함",
+        "중의성",
+        "일관성",
+        "낯설게 하기"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "aesthetics_expression/r02",
+      "name": "서사",
+      "authored_anchor_ids": [
+        "aesthetics_expression/r02/r3-m001",
+        "aesthetics_expression/r02/r3-m002"
+      ],
+      "targets": [
+        "서술 시점",
+        "사건의 시간 순서",
+        "인물 소개",
+        "갈등의 전개",
+        "대화와 묘사의 비율",
+        "전환의 속도",
+        "결말의 여운"
+      ],
+      "conditions": [
+        "절제",
+        "강조",
+        "대비",
+        "연속성",
+        "단절",
+        "균형",
+        "긴장",
+        "여백",
+        "반복",
+        "변주",
+        "명료함",
+        "중의성",
+        "일관성",
+        "낯설게 하기"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "aesthetics_expression/r03",
+      "name": "이미지",
+      "authored_anchor_ids": [
+        "aesthetics_expression/r03/r3-m001",
+        "aesthetics_expression/r03/r3-m002"
+      ],
+      "targets": [
+        "시선의 중심",
+        "전경과 배경",
+        "표면 질감",
+        "빛의 방향",
+        "장면의 깊이",
+        "시각 요소의 반복",
+        "화면 밀도"
+      ],
+      "conditions": [
+        "절제",
+        "강조",
+        "대비",
+        "연속성",
+        "단절",
+        "균형",
+        "긴장",
+        "여백",
+        "반복",
+        "변주",
+        "명료함",
+        "중의성",
+        "일관성",
+        "낯설게 하기"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "aesthetics_expression/r04",
+      "name": "색채",
+      "authored_anchor_ids": [
+        "aesthetics_expression/r04/r3-m001",
+        "aesthetics_expression/r04/r3-m002"
+      ],
+      "targets": [
+        "색상 대비",
+        "명도 대비",
+        "채도",
+        "따뜻함과 차가움",
+        "배경과 포인트색",
+        "색의 비율",
+        "색 전환"
+      ],
+      "conditions": [
+        "절제",
+        "강조",
+        "대비",
+        "연속성",
+        "단절",
+        "균형",
+        "긴장",
+        "여백",
+        "반복",
+        "변주",
+        "명료함",
+        "중의성",
+        "일관성",
+        "낯설게 하기"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "aesthetics_expression/r05",
+      "name": "형태",
+      "authored_anchor_ids": [
+        "aesthetics_expression/r05/r3-m001",
+        "aesthetics_expression/r05/r3-m002"
+      ],
+      "targets": [
+        "외곽선",
+        "비례",
+        "대칭과 비대칭",
+        "여백",
+        "형상의 층위",
+        "곡선과 직선",
+        "패턴과 모듈"
+      ],
+      "conditions": [
+        "절제",
+        "강조",
+        "대비",
+        "연속성",
+        "단절",
+        "균형",
+        "긴장",
+        "여백",
+        "반복",
+        "변주",
+        "명료함",
+        "중의성",
+        "일관성",
+        "낯설게 하기"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "aesthetics_expression/r06",
+      "name": "소리",
+      "authored_anchor_ids": [
+        "aesthetics_expression/r06/r3-m001",
+        "aesthetics_expression/r06/r3-m002"
+      ],
+      "targets": [
+        "음색",
+        "템포",
+        "리듬 반복",
+        "음향 공간감",
+        "강약",
+        "소리의 밀도",
+        "침묵과 간격"
+      ],
+      "conditions": [
+        "절제",
+        "강조",
+        "대비",
+        "연속성",
+        "단절",
+        "균형",
+        "긴장",
+        "여백",
+        "반복",
+        "변주",
+        "명료함",
+        "중의성",
+        "일관성",
+        "낯설게 하기"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "aesthetics_expression/r07",
+      "name": "분위기",
+      "authored_anchor_ids": [
+        "aesthetics_expression/r07/r3-m001",
+        "aesthetics_expression/r07/r3-m002"
+      ],
+      "targets": [
+        "고요함",
+        "긴장감",
+        "따스함",
+        "거리감",
+        "몽환성",
+        "장중함",
+        "활기"
+      ],
+      "conditions": [
+        "절제",
+        "강조",
+        "대비",
+        "연속성",
+        "단절",
+        "균형",
+        "긴장",
+        "여백",
+        "반복",
+        "변주",
+        "명료함",
+        "중의성",
+        "일관성",
+        "낯설게 하기"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "aesthetics_expression/r08",
+      "name": "창작 방식",
+      "authored_anchor_ids": [
+        "aesthetics_expression/r08/r3-m001",
+        "aesthetics_expression/r08/r3-m002"
+      ],
+      "targets": [
+        "초안의 변주",
+        "덜어내기",
+        "쌓아 올리기",
+        "대조로 만들기",
+        "재료 먼저 선택하기",
+        "제약을 표현으로 쓰기",
+        "관찰에서 출발하기"
+      ],
+      "conditions": [
+        "절제",
+        "강조",
+        "대비",
+        "연속성",
+        "단절",
+        "균형",
+        "긴장",
+        "여백",
+        "반복",
+        "변주",
+        "명료함",
+        "중의성",
+        "일관성",
+        "낯설게 하기"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "aesthetics_expression/r09",
+      "name": "미적 판단",
+      "authored_anchor_ids": [
+        "aesthetics_expression/r09/r3-m001",
+        "aesthetics_expression/r09/r3-m002"
+      ],
+      "targets": [
+        "표현과 의도의 일치",
+        "요소 사이의 일관성",
+        "절제와 과잉의 균형",
+        "독창성과 익숙함",
+        "전개의 설득력",
+        "전체의 비례",
+        "여운과 기억성"
+      ],
+      "conditions": [
+        "절제",
+        "강조",
+        "대비",
+        "연속성",
+        "단절",
+        "균형",
+        "긴장",
+        "여백",
+        "반복",
+        "변주",
+        "명료함",
+        "중의성",
+        "일관성",
+        "낯설게 하기"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "behavior_patterns/r01",
+      "name": "시작",
+      "authored_anchor_ids": [
+        "behavior_patterns/r01/r3-m001",
+        "behavior_patterns/r01/r3-m002"
+      ],
+      "targets": [
+        "처음 배우는 일",
+        "첫 자료 작성",
+        "첫 연락",
+        "새 일상 활동",
+        "실행에 착수",
+        "준비에서 실천으로 이동",
+        "첫 공동 작업"
+      ],
+      "conditions": [
+        "시각이 확인된 실행",
+        "횟수가 확인된 실행",
+        "기간이 확인된 실행",
+        "혼자 직접 함",
+        "공동으로 함",
+        "정해진 절차에 따라 함",
+        "상황에 맞게 바꿔 함",
+        "중간 상태 보고",
+        "이전 상태 대조",
+        "계획과 다르게 함",
+        "명시한 제약 속 실행",
+        "실행 결과를 남김",
+        "실패를 함께 밝힘",
+        "재검토해 조정함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "behavior_patterns/r02",
+      "name": "반복",
+      "authored_anchor_ids": [
+        "behavior_patterns/r02/r3-m001",
+        "behavior_patterns/r02/r3-m002"
+      ],
+      "targets": [
+        "연습의 반복",
+        "일상 행동의 재수행",
+        "이전 과업의 재실행",
+        "주기적 확인",
+        "같은 방법의 반복 사용",
+        "유지 관리를 반복",
+        "공동 활동에 반복 참여"
+      ],
+      "conditions": [
+        "시각이 확인된 실행",
+        "횟수가 확인된 실행",
+        "기간이 확인된 실행",
+        "혼자 직접 함",
+        "공동으로 함",
+        "정해진 절차에 따라 함",
+        "상황에 맞게 바꿔 함",
+        "중간 상태 보고",
+        "이전 상태 대조",
+        "계획과 다르게 함",
+        "명시한 제약 속 실행",
+        "실행 결과를 남김",
+        "실패를 함께 밝힘",
+        "재검토해 조정함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "behavior_patterns/r03",
+      "name": "지속",
+      "authored_anchor_ids": [
+        "behavior_patterns/r03/r3-m001",
+        "behavior_patterns/r03/r3-m002"
+      ],
+      "targets": [
+        "기간을 둔 연습",
+        "진행 중인 프로젝트 유지",
+        "규칙적 생활",
+        "관계 유지 활동",
+        "어려움에도 계속함",
+        "한 방식의 장기간 사용",
+        "정해진 목표의 꾸준한 추진"
+      ],
+      "conditions": [
+        "시각이 확인된 실행",
+        "횟수가 확인된 실행",
+        "기간이 확인된 실행",
+        "혼자 직접 함",
+        "공동으로 함",
+        "정해진 절차에 따라 함",
+        "상황에 맞게 바꿔 함",
+        "중간 상태 보고",
+        "이전 상태 대조",
+        "계획과 다르게 함",
+        "명시한 제약 속 실행",
+        "실행 결과를 남김",
+        "실패를 함께 밝힘",
+        "재검토해 조정함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "behavior_patterns/r04",
+      "name": "전환",
+      "authored_anchor_ids": [
+        "behavior_patterns/r04/r3-m001",
+        "behavior_patterns/r04/r3-m002"
+      ],
+      "targets": [
+        "도구 교체",
+        "작업 방법 전환",
+        "새 목표로 옮김",
+        "생활 일정 변경",
+        "역할 전환",
+        "우선 작업 교체",
+        "관계 참여 방식 변경"
+      ],
+      "conditions": [
+        "시각이 확인된 실행",
+        "횟수가 확인된 실행",
+        "기간이 확인된 실행",
+        "혼자 직접 함",
+        "공동으로 함",
+        "정해진 절차에 따라 함",
+        "상황에 맞게 바꿔 함",
+        "중간 상태 보고",
+        "이전 상태 대조",
+        "계획과 다르게 함",
+        "명시한 제약 속 실행",
+        "실행 결과를 남김",
+        "실패를 함께 밝힘",
+        "재검토해 조정함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "behavior_patterns/r05",
+      "name": "중단",
+      "authored_anchor_ids": [
+        "behavior_patterns/r05/r3-m001",
+        "behavior_patterns/r05/r3-m002"
+      ],
+      "targets": [
+        "시간을 정한 잠정 중단",
+        "기한 미정의 중단",
+        "활동 종료",
+        "부분 범위 중단",
+        "문제 해결 전 정지",
+        "참여의 철수",
+        "반복 활동의 단절"
+      ],
+      "conditions": [
+        "시각이 확인된 실행",
+        "횟수가 확인된 실행",
+        "기간이 확인된 실행",
+        "혼자 직접 함",
+        "공동으로 함",
+        "정해진 절차에 따라 함",
+        "상황에 맞게 바꿔 함",
+        "중간 상태 보고",
+        "이전 상태 대조",
+        "계획과 다르게 함",
+        "명시한 제약 속 실행",
+        "실행 결과를 남김",
+        "실패를 함께 밝힘",
+        "재검토해 조정함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "behavior_patterns/r06",
+      "name": "미루기",
+      "authored_anchor_ids": [
+        "behavior_patterns/r06/r3-m001",
+        "behavior_patterns/r06/r3-m002"
+      ],
+      "targets": [
+        "시작 시점을 미룸",
+        "결정을 연기",
+        "약속을 뒤로 조정",
+        "제출을 연기",
+        "다른 작업 뒤로 미룸",
+        "준비가 될 때까지 보류",
+        "일정을 미정으로 남김"
+      ],
+      "conditions": [
+        "시각이 확인된 실행",
+        "횟수가 확인된 실행",
+        "기간이 확인된 실행",
+        "혼자 직접 함",
+        "공동으로 함",
+        "정해진 절차에 따라 함",
+        "상황에 맞게 바꿔 함",
+        "중간 상태 보고",
+        "이전 상태 대조",
+        "계획과 다르게 함",
+        "명시한 제약 속 실행",
+        "실행 결과를 남김",
+        "실패를 함께 밝힘",
+        "재검토해 조정함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "behavior_patterns/r07",
+      "name": "완료",
+      "authored_anchor_ids": [
+        "behavior_patterns/r07/r3-m001",
+        "behavior_patterns/r07/r3-m002"
+      ],
+      "targets": [
+        "할 일의 끝냄",
+        "문서나 산출물의 제출",
+        "이전 작업의 수정 마감",
+        "연습 단위 완수",
+        "공동 작업의 마무리",
+        "준비 절차 완료",
+        "등록이나 인계 마침"
+      ],
+      "conditions": [
+        "시각이 확인된 실행",
+        "횟수가 확인된 실행",
+        "기간이 확인된 실행",
+        "혼자 직접 함",
+        "공동으로 함",
+        "정해진 절차에 따라 함",
+        "상황에 맞게 바꿔 함",
+        "중간 상태 보고",
+        "이전 상태 대조",
+        "계획과 다르게 함",
+        "명시한 제약 속 실행",
+        "실행 결과를 남김",
+        "실패를 함께 밝힘",
+        "재검토해 조정함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "behavior_patterns/r08",
+      "name": "휴식",
+      "authored_anchor_ids": [
+        "behavior_patterns/r08/r3-m001",
+        "behavior_patterns/r08/r3-m002"
+      ],
+      "targets": [
+        "수면으로 회복",
+        "일정 사이의 휴지",
+        "자극에서 벗어남",
+        "장시간 작업 후 휴식",
+        "교류 후 혼자 쉬기",
+        "취미로 쉬기",
+        "계획에 넣은 회복 시간"
+      ],
+      "conditions": [
+        "시각이 확인된 실행",
+        "횟수가 확인된 실행",
+        "기간이 확인된 실행",
+        "혼자 직접 함",
+        "쉰 뒤 타인에게 상태 알림",
+        "정해진 절차에 따라 함",
+        "상황에 맞게 바꿔 함",
+        "쉰 뒤 회복 상태 확인",
+        "이전 상태 대조",
+        "계획과 다르게 함",
+        "명시한 제약 속 실행",
+        "실행 결과를 남김",
+        "실패를 함께 밝힘",
+        "재검토해 조정함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": [
+        "E90-S03",
+        "E90-S04"
+      ]
+    },
+    {
+      "draft_region": "behavior_patterns/r09",
+      "name": "재개",
+      "authored_anchor_ids": [
+        "behavior_patterns/r09/r3-m001",
+        "behavior_patterns/r09/r3-m002"
+      ],
+      "targets": [
+        "휴식 후 일상 복귀",
+        "보류했던 결정 다시 다룸",
+        "중단 과업 재개",
+        "익숙한 습관 다시 시작",
+        "이전 협업에 돌아감",
+        "연습 다시 시작",
+        "복구 후 작업 재개"
+      ],
+      "conditions": [
+        "시각이 확인된 실행",
+        "횟수가 확인된 실행",
+        "기간이 확인된 실행",
+        "혼자 직접 함",
+        "공동으로 함",
+        "정해진 절차에 따라 함",
+        "상황에 맞게 바꿔 함",
+        "중간 상태 보고",
+        "이전 상태 대조",
+        "계획과 다르게 함",
+        "명시한 제약 속 실행",
+        "실행 결과를 남김",
+        "실패를 함께 밝힘",
+        "재검토해 조정함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "core_values/r01",
+      "name": "진실성",
+      "authored_anchor_ids": [
+        "core_values/r01/r3-m001",
+        "core_values/r01/r3-m002"
+      ],
+      "targets": [
+        "사실과 표현의 일치",
+        "불확실성 인정",
+        "잘못 정정",
+        "약속의 솔직함",
+        "자기 신념과 말의 일치",
+        "이해관계의 공개",
+        "과장 피하기"
+      ],
+      "conditions": [
+        "해가 있어도 유지",
+        "편의를 양보",
+        "보상과 교환 금지",
+        "압력 속 유지",
+        "보이지 않아도 유지",
+        "상대가 달라도 적용",
+        "자기에게 같은 기준",
+        "권력이 작을 때 보호",
+        "결과가 좋아도 지킬 경계",
+        "원칙 충돌의 우선순위",
+        "최소 한계 제시",
+        "정당한 예외 제시",
+        "위반 후 책임",
+        "시간이 지나도 유지"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "core_values/r02",
+      "name": "자율성",
+      "authored_anchor_ids": [
+        "core_values/r02/r3-m001",
+        "core_values/r02/r3-m002"
+      ],
+      "targets": [
+        "자기의 결정권",
+        "당사자의 결정권",
+        "정보에 기반한 동의",
+        "압력 없는 거절",
+        "선택지의 보존",
+        "책임 있는 위임",
+        "결정을 되돌릴 자유"
+      ],
+      "conditions": [
+        "해가 있어도 유지",
+        "편의를 양보",
+        "보상과 교환 금지",
+        "압력 속 유지",
+        "보이지 않아도 유지",
+        "상대가 달라도 적용",
+        "자기에게 같은 기준",
+        "권력이 작을 때 보호",
+        "결과가 좋아도 지킬 경계",
+        "원칙 충돌의 우선순위",
+        "최소 한계 제시",
+        "정당한 예외 제시",
+        "위반 후 책임",
+        "시간이 지나도 유지"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "core_values/r03",
+      "name": "배려",
+      "authored_anchor_ids": [
+        "core_values/r03/r3-m001",
+        "core_values/r03/r3-m002"
+      ],
+      "targets": [
+        "상대의 부담",
+        "상대의 취약한 상황",
+        "말이 줄 수 있는 상처",
+        "돌봄의 지속성",
+        "상대의 요청 존중",
+        "개입하지 않을 존중",
+        "서로 돌보는 관계"
+      ],
+      "conditions": [
+        "해가 있어도 유지",
+        "편의를 양보",
+        "보상과 교환 금지",
+        "압력 속 유지",
+        "보이지 않아도 유지",
+        "상대가 달라도 적용",
+        "자기에게 같은 기준",
+        "권력이 작을 때 보호",
+        "결과가 좋아도 지킬 경계",
+        "원칙 충돌의 우선순위",
+        "최소 한계 제시",
+        "정당한 예외 제시",
+        "위반 후 책임",
+        "시간이 지나도 유지"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "core_values/r04",
+      "name": "공정성",
+      "authored_anchor_ids": [
+        "core_values/r04/r3-m001",
+        "core_values/r04/r3-m002"
+      ],
+      "targets": [
+        "동일 조건의 일관성",
+        "출발 조건의 차이",
+        "판단 과정의 공개",
+        "기회의 균형",
+        "혜택과 부담의 분담",
+        "편파 배제",
+        "이견 제기의 권리"
+      ],
+      "conditions": [
+        "해가 있어도 유지",
+        "편의를 양보",
+        "보상과 교환 금지",
+        "압력 속 유지",
+        "보이지 않아도 유지",
+        "상대가 달라도 적용",
+        "자기에게 같은 기준",
+        "권력이 작을 때 보호",
+        "결과가 좋아도 지킬 경계",
+        "원칙 충돌의 우선순위",
+        "최소 한계 제시",
+        "정당한 예외 제시",
+        "위반 후 책임",
+        "시간이 지나도 유지"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "core_values/r05",
+      "name": "안전",
+      "authored_anchor_ids": [
+        "core_values/r05/r3-m001",
+        "core_values/r05/r3-m002"
+      ],
+      "targets": [
+        "신체적 위해 예방",
+        "정서적 안전",
+        "사생활 보호",
+        "되돌릴 수 없는 손실 방지",
+        "취약한 대상 보호",
+        "신뢰할 수 있는 환경",
+        "안전한 실패 조건"
+      ],
+      "conditions": [
+        "해가 있어도 유지",
+        "편의를 양보",
+        "보상과 교환 금지",
+        "압력 속 유지",
+        "보이지 않아도 유지",
+        "상대가 달라도 적용",
+        "자기에게 같은 기준",
+        "권력이 작을 때 보호",
+        "결과가 좋아도 지킬 경계",
+        "원칙 충돌의 우선순위",
+        "최소 한계 제시",
+        "정당한 예외 제시",
+        "위반 후 책임",
+        "시간이 지나도 유지"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "core_values/r06",
+      "name": "성취",
+      "authored_anchor_ids": [
+        "core_values/r06/r3-m001",
+        "core_values/r06/r3-m002"
+      ],
+      "targets": [
+        "숙련 기준 높이기",
+        "난제 완수",
+        "꾸준한 향상",
+        "자체 기준 달성",
+        "측정 가능한 결과",
+        "약점 극복",
+        "배운 능력의 활용"
+      ],
+      "conditions": [
+        "해가 있어도 유지",
+        "편의를 양보",
+        "보상과 교환 금지",
+        "압력 속 유지",
+        "보이지 않아도 유지",
+        "상대가 달라도 적용",
+        "자기에게 같은 기준",
+        "권력이 작을 때 보호",
+        "결과가 좋아도 지킬 경계",
+        "원칙 충돌의 우선순위",
+        "최소 한계 제시",
+        "정당한 예외 제시",
+        "위반 후 책임",
+        "시간이 지나도 유지"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "core_values/r07",
+      "name": "책임",
+      "authored_anchor_ids": [
+        "core_values/r07/r3-m001",
+        "core_values/r07/r3-m002"
+      ],
+      "targets": [
+        "맡은 역할",
+        "약속 준수",
+        "자기 선택의 결과",
+        "잘못의 복구",
+        "타인에게 미치는 영향",
+        "공유 자원의 관리",
+        "후속 조치의 완수"
+      ],
+      "conditions": [
+        "해가 있어도 유지",
+        "편의를 양보",
+        "보상과 교환 금지",
+        "압력 속 유지",
+        "보이지 않아도 유지",
+        "상대가 달라도 적용",
+        "자기에게 같은 기준",
+        "권력이 작을 때 보호",
+        "결과가 좋아도 지킬 경계",
+        "원칙 충돌의 우선순위",
+        "최소 한계 제시",
+        "정당한 예외 제시",
+        "위반 후 책임",
+        "시간이 지나도 유지"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "core_values/r08",
+      "name": "소속",
+      "authored_anchor_ids": [
+        "core_values/r08/r3-m001",
+        "core_values/r08/r3-m002"
+      ],
+      "targets": [
+        "함께 속할 자리",
+        "이질적 구성원 수용",
+        "공동체의 연속성",
+        "상호 존중",
+        "소속 안의 자율",
+        "공동체의 책임 분담",
+        "관계의 지속성"
+      ],
+      "conditions": [
+        "해가 있어도 유지",
+        "편의를 양보",
+        "보상과 교환 금지",
+        "압력 속 유지",
+        "보이지 않아도 유지",
+        "상대가 달라도 적용",
+        "자기에게 같은 기준",
+        "권력이 작을 때 보호",
+        "결과가 좋아도 지킬 경계",
+        "원칙 충돌의 우선순위",
+        "최소 한계 제시",
+        "정당한 예외 제시",
+        "위반 후 책임",
+        "시간이 지나도 유지"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "core_values/r09",
+      "name": "삶의 의미",
+      "authored_anchor_ids": [
+        "core_values/r09/r3-m001",
+        "core_values/r09/r3-m002"
+      ],
+      "targets": [
+        "삶의 방향과 선택",
+        "유한함의 수용",
+        "일상에서의 의미",
+        "다른 존재에 대한 기여",
+        "고통 속 의미",
+        "삶과 성취의 구분",
+        "유산과 기억"
+      ],
+      "conditions": [
+        "해가 있어도 유지",
+        "편의를 양보",
+        "보상과 교환 금지",
+        "압력 속 유지",
+        "보이지 않아도 유지",
+        "상대가 달라도 적용",
+        "자기에게 같은 기준",
+        "권력이 작을 때 보호",
+        "결과가 좋아도 지킬 경계",
+        "원칙 충돌의 우선순위",
+        "최소 한계 제시",
+        "정당한 예외 제시",
+        "위반 후 책임",
+        "시간이 지나도 유지"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "decision_criteria/r01",
+      "name": "목적 적합성",
+      "authored_anchor_ids": [
+        "decision_criteria/r01/r3-m001",
+        "decision_criteria/r01/r3-m002"
+      ],
+      "targets": [
+        "사용자 목적",
+        "실제 작업 흐름",
+        "필수 기능",
+        "사용 환경",
+        "해결할 문제의 범위",
+        "불필요한 기능 배제",
+        "요구 수준과 규모"
+      ],
+      "conditions": [
+        "최소 기준",
+        "최대 허용치",
+        "동률 결정",
+        "최우선",
+        "보조 기준",
+        "절충 인정",
+        "절충 거부",
+        "비교 자료 요구",
+        "실제 결과로 재평가",
+        "불확실하면 보류",
+        "예외 허용",
+        "대체안 선택",
+        "범위를 줄임",
+        "가역적으로 시작"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "decision_criteria/r02",
+      "name": "품질",
+      "authored_anchor_ids": [
+        "decision_criteria/r02/r3-m001",
+        "decision_criteria/r02/r3-m002"
+      ],
+      "targets": [
+        "정확성",
+        "일관성",
+        "내구성",
+        "유지보수성",
+        "완성도",
+        "재현성",
+        "읽기 쉬움"
+      ],
+      "conditions": [
+        "최소 기준",
+        "최대 허용치",
+        "동률 결정",
+        "최우선",
+        "보조 기준",
+        "절충 인정",
+        "절충 거부",
+        "비교 자료 요구",
+        "실제 결과로 재평가",
+        "불확실하면 보류",
+        "예외 허용",
+        "대체안 선택",
+        "범위를 줄임",
+        "가역적으로 시작"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "decision_criteria/r03",
+      "name": "비용",
+      "authored_anchor_ids": [
+        "decision_criteria/r03/r3-m001",
+        "decision_criteria/r03/r3-m002"
+      ],
+      "targets": [
+        "초기 지출",
+        "반복 지출",
+        "유지 인력",
+        "전환 비용",
+        "잠재 낭비",
+        "추가 옵션 부담",
+        "중단 비용"
+      ],
+      "conditions": [
+        "최소 기준",
+        "최대 허용치",
+        "동률 결정",
+        "최우선",
+        "보조 기준",
+        "절충 인정",
+        "절충 거부",
+        "비교 자료 요구",
+        "실제 결과로 재평가",
+        "불확실하면 보류",
+        "예외 허용",
+        "대체안 선택",
+        "범위를 줄임",
+        "가역적으로 시작"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "decision_criteria/r04",
+      "name": "시간",
+      "authored_anchor_ids": [
+        "decision_criteria/r04/r3-m001",
+        "decision_criteria/r04/r3-m002"
+      ],
+      "targets": [
+        "마감 충족",
+        "이동 소요",
+        "작업 소요",
+        "대기 시간",
+        "시작 시점",
+        "순서에 따른 지연",
+        "여유 시간 확보"
+      ],
+      "conditions": [
+        "최소 기준",
+        "최대 허용치",
+        "동률 결정",
+        "최우선",
+        "보조 기준",
+        "절충 인정",
+        "절충 거부",
+        "비교 자료 요구",
+        "실제 결과로 재평가",
+        "불확실하면 보류",
+        "예외 허용",
+        "대체안 선택",
+        "범위를 줄임",
+        "가역적으로 시작"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "decision_criteria/r05",
+      "name": "위험",
+      "authored_anchor_ids": [
+        "decision_criteria/r05/r3-m001",
+        "decision_criteria/r05/r3-m002"
+      ],
+      "targets": [
+        "손실의 크기",
+        "실패 가능성",
+        "되돌림 가능성",
+        "타인 노출",
+        "불확실성",
+        "복구 비용",
+        "의존성 집중"
+      ],
+      "conditions": [
+        "최소 기준",
+        "최대 허용치",
+        "동률 결정",
+        "최우선",
+        "보조 기준",
+        "절충 인정",
+        "절충 거부",
+        "비교 자료 요구",
+        "실제 결과로 재평가",
+        "불확실하면 보류",
+        "예외 허용",
+        "대체안 선택",
+        "범위를 줄임",
+        "가역적으로 시작"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "decision_criteria/r06",
+      "name": "근거",
+      "authored_anchor_ids": [
+        "decision_criteria/r06/r3-m001",
+        "decision_criteria/r06/r3-m002"
+      ],
+      "targets": [
+        "직접 관찰",
+        "원문 확인",
+        "독립 검토",
+        "측정 결과",
+        "대표성",
+        "반대 증거",
+        "최신성"
+      ],
+      "conditions": [
+        "최소 기준",
+        "최대 허용치",
+        "동률 결정",
+        "최우선",
+        "보조 기준",
+        "절충 인정",
+        "절충 거부",
+        "비교 자료 요구",
+        "실제 결과로 재평가",
+        "불확실하면 보류",
+        "예외 허용",
+        "대체안 선택",
+        "범위를 줄임",
+        "가역적으로 시작"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "decision_criteria/r07",
+      "name": "제약",
+      "authored_anchor_ids": [
+        "decision_criteria/r07/r3-m001",
+        "decision_criteria/r07/r3-m002"
+      ],
+      "targets": [
+        "권한 요구",
+        "예산 상한",
+        "고정 일정",
+        "접근성 조건",
+        "호환성 조건",
+        "데이터 허용 범위",
+        "사용 가능한 기기"
+      ],
+      "conditions": [
+        "최소 기준",
+        "최대 허용치",
+        "동률 결정",
+        "최우선",
+        "보조 기준",
+        "절충 인정",
+        "절충 거부",
+        "비교 자료 요구",
+        "실제 결과로 재평가",
+        "불확실하면 보류",
+        "예외 허용",
+        "대체안 선택",
+        "범위를 줄임",
+        "가역적으로 시작"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "decision_criteria/r08",
+      "name": "대안 비교",
+      "authored_anchor_ids": [
+        "decision_criteria/r08/r3-m001",
+        "decision_criteria/r08/r3-m002"
+      ],
+      "targets": [
+        "대안의 효과",
+        "대안의 비용",
+        "차선책",
+        "한계와 장점의 교환",
+        "무행동과의 비교",
+        "가역적 대안",
+        "동일 조건의 상대 성과"
+      ],
+      "conditions": [
+        "최소 기준",
+        "최대 허용치",
+        "동률 결정",
+        "최우선",
+        "보조 기준",
+        "절충 인정",
+        "절충 거부",
+        "비교 자료 요구",
+        "실제 결과로 재평가",
+        "불확실하면 보류",
+        "예외 허용",
+        "대체안 선택",
+        "범위를 줄임",
+        "가역적으로 시작"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "decision_criteria/r09",
+      "name": "장기 영향",
+      "authored_anchor_ids": [
+        "decision_criteria/r09/r3-m001",
+        "decision_criteria/r09/r3-m002"
+      ],
+      "targets": [
+        "유지 부담",
+        "미래 선택지",
+        "다른 사람에 대한 파급",
+        "환경 영향",
+        "미래 비용",
+        "기술 부채",
+        "장기 신뢰"
+      ],
+      "conditions": [
+        "최소 기준",
+        "최대 허용치",
+        "동률 결정",
+        "최우선",
+        "보조 기준",
+        "절충 인정",
+        "절충 거부",
+        "비교 자료 요구",
+        "실제 결과로 재평가",
+        "불확실하면 보류",
+        "예외 허용",
+        "대체안 선택",
+        "범위를 줄임",
+        "가역적으로 시작"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "emotional_responses/r01",
+      "name": "기쁨",
+      "authored_anchor_ids": [
+        "emotional_responses/r01/r3-m001",
+        "emotional_responses/r01/r3-m002"
+      ],
+      "targets": [
+        "반가운 만남",
+        "성공적인 마무리",
+        "예상보다 좋은 소식",
+        "쌓인 노력의 결과",
+        "작은 일상의 즐거움",
+        "함께한 활동",
+        "뜻밖의 발견"
+      ],
+      "conditions": [
+        "예상 중",
+        "사건 직후",
+        "뒤늦게 인식",
+        "회상 중",
+        "짧게 스침",
+        "오래 남음",
+        "반복해서 느낌",
+        "더 강해짐",
+        "시간 지나 약해짐",
+        "다른 감정과 공존",
+        "전혀 다른 감정으로 변화",
+        "상대에게 표현",
+        "혼자 느꼈음",
+        "원인을 스스로 연결"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "emotional_responses/r02",
+      "name": "슬픔",
+      "authored_anchor_ids": [
+        "emotional_responses/r02/r3-m001",
+        "emotional_responses/r02/r3-m002"
+      ],
+      "targets": [
+        "관계의 상실",
+        "기회의 상실",
+        "원하던 결과의 좌절",
+        "이별이나 거리",
+        "타인의 고통을 본 경험",
+        "지난 일의 회상",
+        "돌이킬 수 없는 변화"
+      ],
+      "conditions": [
+        "예상 중",
+        "사건 직후",
+        "뒤늦게 인식",
+        "회상 중",
+        "짧게 스침",
+        "오래 남음",
+        "반복해서 느낌",
+        "더 강해짐",
+        "시간 지나 약해짐",
+        "다른 감정과 공존",
+        "전혀 다른 감정으로 변화",
+        "상대에게 표현",
+        "혼자 느꼈음",
+        "원인을 스스로 연결"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "emotional_responses/r03",
+      "name": "두려움",
+      "authored_anchor_ids": [
+        "emotional_responses/r03/r3-m001",
+        "emotional_responses/r03/r3-m002"
+      ],
+      "targets": [
+        "가까운 위협",
+        "결과의 불확실성",
+        "통제하기 어려운 변화",
+        "부담스러운 상황",
+        "관계가 나빠질 가능성",
+        "실패 가능성",
+        "타인의 반응"
+      ],
+      "conditions": [
+        "예상 중",
+        "사건 직후",
+        "뒤늦게 인식",
+        "회상 중",
+        "짧게 스침",
+        "오래 남음",
+        "반복해서 느낌",
+        "더 강해짐",
+        "시간 지나 약해짐",
+        "다른 감정과 공존",
+        "전혀 다른 감정으로 변화",
+        "상대에게 표현",
+        "혼자 느꼈음",
+        "원인을 스스로 연결"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "emotional_responses/r04",
+      "name": "분노",
+      "authored_anchor_ids": [
+        "emotional_responses/r04/r3-m001",
+        "emotional_responses/r04/r3-m002"
+      ],
+      "targets": [
+        "경계의 침범",
+        "약속 위반",
+        "부당한 대우",
+        "오해의 지속",
+        "말이 무시됨",
+        "행동을 강요받음",
+        "반복되는 불성실"
+      ],
+      "conditions": [
+        "예상 중",
+        "사건 직후",
+        "뒤늦게 인식",
+        "회상 중",
+        "짧게 스침",
+        "오래 남음",
+        "반복해서 느낌",
+        "더 강해짐",
+        "시간 지나 약해짐",
+        "다른 감정과 공존",
+        "전혀 다른 감정으로 변화",
+        "상대에게 표현",
+        "혼자 느꼈음",
+        "원인을 스스로 연결"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "emotional_responses/r05",
+      "name": "놀람",
+      "authored_anchor_ids": [
+        "emotional_responses/r05/r3-m001",
+        "emotional_responses/r05/r3-m002"
+      ],
+      "targets": [
+        "예상 밖의 결과",
+        "갑작스러운 사건",
+        "새롭게 알게 된 사실",
+        "예상 밖의 호의",
+        "급격한 변화",
+        "반대로 나온 관찰",
+        "숨은 공통점 발견"
+      ],
+      "conditions": [
+        "뜻밖의 사실을 처음 접한 순간",
+        "사건 직후",
+        "뒤늦게 인식",
+        "회상 중",
+        "짧게 스침",
+        "오래 남음",
+        "반복해서 느낌",
+        "더 강해짐",
+        "시간 지나 약해짐",
+        "다른 감정과 공존",
+        "전혀 다른 감정으로 변화",
+        "상대에게 표현",
+        "혼자 느꼈음",
+        "원인을 스스로 연결"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": [
+        "E90-S02"
+      ]
+    },
+    {
+      "draft_region": "emotional_responses/r06",
+      "name": "혐오",
+      "authored_anchor_ids": [
+        "emotional_responses/r06/r3-m001",
+        "emotional_responses/r06/r3-m002"
+      ],
+      "targets": [
+        "불쾌한 감각",
+        "강한 위생 혐오",
+        "행위에 대한 혐오",
+        "잔인함에 대한 거부",
+        "상호작용 방식에 대한 혐오",
+        "특정 모습의 강한 거부",
+        "가까이하기 어려운 자극"
+      ],
+      "conditions": [
+        "예상 중",
+        "사건 직후",
+        "뒤늦게 인식",
+        "회상 중",
+        "짧게 스침",
+        "오래 남음",
+        "반복해서 느낌",
+        "더 강해짐",
+        "시간 지나 약해짐",
+        "다른 감정과 공존",
+        "전혀 다른 감정으로 변화",
+        "상대에게 표현",
+        "혼자 느꼈음",
+        "원인을 스스로 연결"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "emotional_responses/r07",
+      "name": "애정",
+      "authored_anchor_ids": [
+        "emotional_responses/r07/r3-m001",
+        "emotional_responses/r07/r3-m002"
+      ],
+      "targets": [
+        "상대의 안부",
+        "다정한 행동",
+        "함께한 시간",
+        "아끼는 대상의 기억",
+        "돌보고 싶은 마음",
+        "상대의 기쁨을 반기는 마음",
+        "상대가 편히 지내길 바람"
+      ],
+      "conditions": [
+        "예상 중",
+        "사건 직후",
+        "뒤늦게 인식",
+        "회상 중",
+        "짧게 스침",
+        "오래 남음",
+        "반복해서 느낌",
+        "더 강해짐",
+        "시간 지나 약해짐",
+        "다른 감정과 공존",
+        "전혀 다른 감정으로 변화",
+        "상대에게 표현",
+        "혼자 느꼈음",
+        "원인을 스스로 연결"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "emotional_responses/r08",
+      "name": "기대",
+      "authored_anchor_ids": [
+        "emotional_responses/r08/r3-m001",
+        "emotional_responses/r08/r3-m002"
+      ],
+      "targets": [
+        "앞둔 만남",
+        "준비한 결과",
+        "새로운 환경",
+        "새 창작",
+        "생활의 변화",
+        "다가올 여행",
+        "궁금했던 답을 알아갈 때"
+      ],
+      "conditions": [
+        "예상 중",
+        "일정이 확정된 뒤",
+        "뒤늦게 인식",
+        "회상 중",
+        "짧게 스침",
+        "오래 남음",
+        "반복해서 느낌",
+        "더 강해짐",
+        "시간 지나 약해짐",
+        "다른 감정과 공존",
+        "전혀 다른 감정으로 변화",
+        "상대에게 표현",
+        "혼자 느꼈음",
+        "원인을 스스로 연결"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": [
+        "E90-S06"
+      ]
+    },
+    {
+      "draft_region": "emotional_responses/r09",
+      "name": "평온",
+      "authored_anchor_ids": [
+        "emotional_responses/r09/r3-m001",
+        "emotional_responses/r09/r3-m002"
+      ],
+      "targets": [
+        "긴장 해소",
+        "안전한 공간",
+        "회복의 시간",
+        "차분한 대화",
+        "일상의 안정감",
+        "불확실성 감소",
+        "관계 갈등이 가라앉음"
+      ],
+      "conditions": [
+        "예상 중",
+        "사건 직후",
+        "뒤늦게 인식",
+        "회상 중",
+        "짧게 스침",
+        "오래 남음",
+        "반복해서 느낌",
+        "더 강해짐",
+        "시간 지나 약해짐",
+        "다른 감정과 공존",
+        "전혀 다른 감정으로 변화",
+        "상대에게 표현",
+        "혼자 느꼈음",
+        "원인을 스스로 연결"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "goals_aspirations/r01",
+      "name": "학습",
+      "authored_anchor_ids": [
+        "goals_aspirations/r01/r3-m001",
+        "goals_aspirations/r01/r3-m002"
+      ],
+      "targets": [
+        "개념 이해",
+        "자기 말로 설명",
+        "독립 문제 풀이",
+        "다른 상황에 적용",
+        "기초 습득",
+        "숙련도 향상",
+        "복습 가능한 구조"
+      ],
+      "conditions": [
+        "시작 수준",
+        "기초 안정화",
+        "응용 수준",
+        "독립 수행",
+        "협동 수행",
+        "재현 유지",
+        "구체 산출",
+        "단계별 도달",
+        "기한 명시",
+        "계기 마련",
+        "회복 목표",
+        "방향 수정",
+        "장기 유지",
+        "지원 범위 설정"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "goals_aspirations/r02",
+      "name": "직업",
+      "authored_anchor_ids": [
+        "goals_aspirations/r02/r3-m001",
+        "goals_aspirations/r02/r3-m002"
+      ],
+      "targets": [
+        "직무 전환",
+        "새 책임 맡기",
+        "업무 방식 선택",
+        "협업 환경 마련",
+        "지속 가능한 근무",
+        "역량을 쓰는 역할",
+        "프로젝트 경험 축적"
+      ],
+      "conditions": [
+        "시작 수준",
+        "기초 안정화",
+        "응용 수준",
+        "독립 수행",
+        "협동 수행",
+        "재현 유지",
+        "구체 산출",
+        "단계별 도달",
+        "기한 명시",
+        "계기 마련",
+        "회복 목표",
+        "방향 수정",
+        "장기 유지",
+        "지원 범위 설정"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "goals_aspirations/r03",
+      "name": "창작",
+      "authored_anchor_ids": [
+        "goals_aspirations/r03/r3-m001",
+        "goals_aspirations/r03/r3-m002"
+      ],
+      "targets": [
+        "작품 완성",
+        "표현 형식 탐색의 결과",
+        "장면 또는 모티프 구현",
+        "연작 구성",
+        "원고 다듬기",
+        "공유 가능한 산출물 제작",
+        "창작 과정 정착"
+      ],
+      "conditions": [
+        "시작 수준",
+        "기초 안정화",
+        "응용 수준",
+        "독립 수행",
+        "협동 수행",
+        "재현 유지",
+        "구체 산출",
+        "단계별 도달",
+        "기한 명시",
+        "계기 마련",
+        "회복 목표",
+        "방향 수정",
+        "장기 유지",
+        "지원 범위 설정"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "goals_aspirations/r04",
+      "name": "관계",
+      "authored_anchor_ids": [
+        "goals_aspirations/r04/r3-m001",
+        "goals_aspirations/r04/r3-m002"
+      ],
+      "targets": [
+        "신뢰 회복",
+        "교류 확대",
+        "연락 빈도 조정",
+        "상호 이해 개선",
+        "갈등 해소",
+        "관계 경계 합의",
+        "새 관계 형성"
+      ],
+      "conditions": [
+        "시작 수준",
+        "기초 안정화",
+        "응용 수준",
+        "독립 수행",
+        "협동 수행",
+        "재현 유지",
+        "구체 산출",
+        "단계별 도달",
+        "기한 명시",
+        "계기 마련",
+        "회복 목표",
+        "방향 수정",
+        "장기 유지",
+        "지원 범위 설정"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "goals_aspirations/r05",
+      "name": "건강",
+      "authored_anchor_ids": [
+        "goals_aspirations/r05/r3-m001",
+        "goals_aspirations/r05/r3-m002"
+      ],
+      "targets": [
+        "일정한 수면",
+        "꾸준한 움직임",
+        "회복 시간 확보",
+        "균형 잡힌 식사",
+        "검진 정보 확보",
+        "생활 스트레스 완화",
+        "안전한 운동 지속"
+      ],
+      "conditions": [
+        "시작 수준",
+        "기초 안정화",
+        "응용 수준",
+        "독립 수행",
+        "협동 수행",
+        "재현 유지",
+        "구체 산출",
+        "단계별 도달",
+        "기한 명시",
+        "계기 마련",
+        "회복 목표",
+        "방향 수정",
+        "장기 유지",
+        "지원 범위 설정"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "goals_aspirations/r06",
+      "name": "생활",
+      "authored_anchor_ids": [
+        "goals_aspirations/r06/r3-m001",
+        "goals_aspirations/r06/r3-m002"
+      ],
+      "targets": [
+        "생활 공간 정돈",
+        "생활 순서 개선",
+        "휴식 환경 만들기",
+        "이동 편의 개선",
+        "생활 일정 안정",
+        "일상 자동화",
+        "집중과 휴식의 분리"
+      ],
+      "conditions": [
+        "시작 수준",
+        "기초 안정화",
+        "응용 수준",
+        "독립 수행",
+        "협동 수행",
+        "재현 유지",
+        "구체 산출",
+        "단계별 도달",
+        "기한 명시",
+        "계기 마련",
+        "회복 목표",
+        "방향 수정",
+        "장기 유지",
+        "지원 범위 설정"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "goals_aspirations/r07",
+      "name": "재정",
+      "authored_anchor_ids": [
+        "goals_aspirations/r07/r3-m001",
+        "goals_aspirations/r07/r3-m002"
+      ],
+      "targets": [
+        "비상 자금",
+        "지출 구조 안정",
+        "장기 저축",
+        "비용 예측",
+        "금전 기록 개선",
+        "재정 전환 준비",
+        "공동 자금 관리"
+      ],
+      "conditions": [
+        "시작 수준",
+        "기초 안정화",
+        "응용 수준",
+        "독립 수행",
+        "협동 수행",
+        "재현 유지",
+        "구체 산출",
+        "단계별 도달",
+        "기한 명시",
+        "계기 마련",
+        "회복 목표",
+        "방향 수정",
+        "장기 유지",
+        "지원 범위 설정"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "goals_aspirations/r08",
+      "name": "기여",
+      "authored_anchor_ids": [
+        "goals_aspirations/r08/r3-m001",
+        "goals_aspirations/r08/r3-m002"
+      ],
+      "targets": [
+        "재사용할 자료 제작",
+        "공동체 문제 해결",
+        "지식 나눔",
+        "도움 접근성 개선",
+        "다른 사람의 선택 지원",
+        "공공 자원 보전",
+        "공동 활동 유지"
+      ],
+      "conditions": [
+        "시작 수준",
+        "기초 안정화",
+        "응용 수준",
+        "독립 수행",
+        "협동 수행",
+        "재현 유지",
+        "구체 산출",
+        "단계별 도달",
+        "기한 명시",
+        "계기 마련",
+        "회복 목표",
+        "방향 수정",
+        "장기 유지",
+        "지원 범위 설정"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "goals_aspirations/r09",
+      "name": "자기 성장",
+      "authored_anchor_ids": [
+        "goals_aspirations/r09/r3-m001",
+        "goals_aspirations/r09/r3-m002"
+      ],
+      "targets": [
+        "독립적 판단",
+        "비판 수용",
+        "계획을 지속하는 능력",
+        "관점 넓히기",
+        "감정을 설명하기",
+        "의사 표현 개선",
+        "스스로의 기준 정립"
+      ],
+      "conditions": [
+        "시작 수준",
+        "기초 안정화",
+        "응용 수준",
+        "독립 수행",
+        "협동 수행",
+        "재현 유지",
+        "구체 산출",
+        "단계별 도달",
+        "기한 명시",
+        "계기 마련",
+        "회복 목표",
+        "방향 수정",
+        "장기 유지",
+        "지원 범위 설정"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "inquiry_depth/r01",
+      "name": "발견",
+      "authored_anchor_ids": [
+        "inquiry_depth/r01/r3-m001",
+        "inquiry_depth/r01/r3-m002"
+      ],
+      "targets": [
+        "새로운 현상",
+        "예상과 다른 결과",
+        "반복되는 패턴",
+        "빠진 항목",
+        "기존 설명의 모순",
+        "숨은 공통점",
+        "모르는 개념"
+      ],
+      "conditions": [
+        "정의 확인",
+        "관측 확인",
+        "전제 점검",
+        "조건 분리",
+        "예외 확인",
+        "경로 확인",
+        "비교 기준",
+        "출처 확인",
+        "신뢰도 확인",
+        "범위 제한",
+        "시간 비교",
+        "대안 설명",
+        "재현 확인",
+        "남은 공백"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "inquiry_depth/r02",
+      "name": "질문",
+      "authored_anchor_ids": [
+        "inquiry_depth/r02/r3-m001",
+        "inquiry_depth/r02/r3-m002"
+      ],
+      "targets": [
+        "용어의 뜻",
+        "대상의 범위",
+        "절차의 순서",
+        "현재 상태",
+        "적용 가능성",
+        "예외 조건",
+        "필요한 정보"
+      ],
+      "conditions": [
+        "정의 확인",
+        "관측 확인",
+        "전제 점검",
+        "조건 분리",
+        "예외 확인",
+        "경로 확인",
+        "비교 기준",
+        "출처 확인",
+        "신뢰도 확인",
+        "범위 제한",
+        "시간 비교",
+        "대안 설명",
+        "재현 확인",
+        "남은 공백"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "inquiry_depth/r03",
+      "name": "후속 질문",
+      "authored_anchor_ids": [
+        "inquiry_depth/r03/r3-m001",
+        "inquiry_depth/r03/r3-m002"
+      ],
+      "targets": [
+        "답변에서 빠진 항목",
+        "불명확한 지시 대상",
+        "정리가 필요한 범위",
+        "숫자나 단위",
+        "적용 조건",
+        "예시의 상세",
+        "답변 사이의 불일치"
+      ],
+      "conditions": [
+        "정의 확인",
+        "관측 확인",
+        "전제 점검",
+        "조건 분리",
+        "예외 확인",
+        "경로 확인",
+        "비교 기준",
+        "출처 확인",
+        "신뢰도 확인",
+        "범위 제한",
+        "시간 비교",
+        "대안 설명",
+        "재현 확인",
+        "남은 공백"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "inquiry_depth/r04",
+      "name": "비교",
+      "authored_anchor_ids": [
+        "inquiry_depth/r04/r3-m001",
+        "inquiry_depth/r04/r3-m002"
+      ],
+      "targets": [
+        "같은 조건의 두 결과",
+        "다른 시기의 상태",
+        "서로 다른 설명",
+        "가능한 접근법",
+        "작업의 전후",
+        "같은 종류의 사례",
+        "선택지의 교환 관계"
+      ],
+      "conditions": [
+        "정의 확인",
+        "관측 확인",
+        "전제 점검",
+        "조건 분리",
+        "예외 확인",
+        "경로 확인",
+        "비교 기준",
+        "출처 확인",
+        "신뢰도 확인",
+        "범위 제한",
+        "시간 비교",
+        "대안 설명",
+        "재현 확인",
+        "남은 공백"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "inquiry_depth/r05",
+      "name": "원인 탐구",
+      "authored_anchor_ids": [
+        "inquiry_depth/r05/r3-m001",
+        "inquiry_depth/r05/r3-m002"
+      ],
+      "targets": [
+        "사건의 발생",
+        "상태의 악화",
+        "반복 실패",
+        "성과가 생긴 경위",
+        "한 조건의 영향",
+        "여러 조건의 상호작용",
+        "대안 원인"
+      ],
+      "conditions": [
+        "정의 확인",
+        "관측 확인",
+        "전제 점검",
+        "조건 분리",
+        "예외 확인",
+        "경로 확인",
+        "비교 기준",
+        "출처 확인",
+        "신뢰도 확인",
+        "범위 제한",
+        "시간 비교",
+        "대안 설명",
+        "재현 확인",
+        "남은 공백"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "inquiry_depth/r06",
+      "name": "근거 확인",
+      "authored_anchor_ids": [
+        "inquiry_depth/r06/r3-m001",
+        "inquiry_depth/r06/r3-m002"
+      ],
+      "targets": [
+        "출처와 작성자",
+        "관측 시점",
+        "원문 구간",
+        "표본의 구성",
+        "측정 방법",
+        "별도 출처와의 일치",
+        "직접 볼 수 있는 실행 증거"
+      ],
+      "conditions": [
+        "정의 확인",
+        "관측 확인",
+        "전제 점검",
+        "조건 분리",
+        "예외 확인",
+        "경로 확인",
+        "비교 기준",
+        "출처 확인",
+        "신뢰도 확인",
+        "범위 제한",
+        "시간 비교",
+        "대안 설명",
+        "재현 확인",
+        "남은 공백"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "inquiry_depth/r07",
+      "name": "반례 탐색",
+      "authored_anchor_ids": [
+        "inquiry_depth/r07/r3-m001",
+        "inquiry_depth/r07/r3-m002"
+      ],
+      "targets": [
+        "주장의 예외",
+        "경계 사례",
+        "조건을 뒤집은 사례",
+        "놓친 관측",
+        "다른 가능한 결과",
+        "예상과 반대되는 경우",
+        "선택한 비교 기준의 약점"
+      ],
+      "conditions": [
+        "정의 확인",
+        "관측 확인",
+        "전제 점검",
+        "조건 분리",
+        "예외 확인",
+        "경로 확인",
+        "비교 기준",
+        "출처 확인",
+        "신뢰도 확인",
+        "범위 제한",
+        "시간 비교",
+        "대안 설명",
+        "재현 확인",
+        "남은 공백"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "inquiry_depth/r08",
+      "name": "종합",
+      "authored_anchor_ids": [
+        "inquiry_depth/r08/r3-m001",
+        "inquiry_depth/r08/r3-m002"
+      ],
+      "targets": [
+        "여러 답의 핵심",
+        "서로 다른 사례의 공통점",
+        "여러 관점의 이견",
+        "단계별로 쌓인 근거",
+        "선택지별 정보",
+        "서로 다른 개념의 관계",
+        "남은 질문"
+      ],
+      "conditions": [
+        "정의 확인",
+        "관측 확인",
+        "전제 점검",
+        "조건 분리",
+        "예외 확인",
+        "경로 확인",
+        "비교 기준",
+        "출처 확인",
+        "신뢰도 확인",
+        "범위 제한",
+        "시간 비교",
+        "대안 설명",
+        "재현 확인",
+        "남은 공백"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "inquiry_depth/r09",
+      "name": "재검토",
+      "authored_anchor_ids": [
+        "inquiry_depth/r09/r3-m001",
+        "inquiry_depth/r09/r3-m002"
+      ],
+      "targets": [
+        "새로 확인한 사실",
+        "원래 가정",
+        "처음의 분류",
+        "수치의 해석",
+        "사례의 비교 조건",
+        "기존 권고",
+        "답변의 확신 수준"
+      ],
+      "conditions": [
+        "정의 확인",
+        "관측 확인",
+        "전제 점검",
+        "조건 분리",
+        "예외 확인",
+        "경로 확인",
+        "비교 기준",
+        "출처 확인",
+        "신뢰도 확인",
+        "범위 제한",
+        "시간 비교",
+        "대안 설명",
+        "재현 확인",
+        "남은 공백"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "interest_topics/r01",
+      "name": "자연·환경",
+      "authored_anchor_ids": [
+        "interest_topics/r01/r3-m001",
+        "interest_topics/r01/r3-m002"
+      ],
+      "targets": [
+        "생태계의 종 다양성",
+        "서식지의 변화",
+        "계절에 따른 생태 변화",
+        "기후 변화의 영향",
+        "수질과 토양",
+        "재생 에너지와 환경",
+        "보전과 복원 활동"
+      ],
+      "conditions": [
+        "구성",
+        "작동",
+        "역사",
+        "현재 상태",
+        "변화",
+        "전망",
+        "영향",
+        "상호작용",
+        "분류",
+        "지역 차이",
+        "사례",
+        "정보 출처",
+        "논쟁",
+        "활용"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "interest_topics/r02",
+      "name": "과학·기술",
+      "authored_anchor_ids": [
+        "interest_topics/r02/r3-m001",
+        "interest_topics/r02/r3-m002"
+      ],
+      "targets": [
+        "물리 현상의 원리",
+        "생물학적 기작",
+        "수학적 모형",
+        "소프트웨어의 작동",
+        "데이터 처리 과정",
+        "기기의 동작",
+        "기술이 일으키는 변화"
+      ],
+      "conditions": [
+        "구성",
+        "작동",
+        "역사",
+        "현재 상태",
+        "변화",
+        "전망",
+        "영향",
+        "상호작용",
+        "분류",
+        "지역 차이",
+        "사례",
+        "정보 출처",
+        "논쟁",
+        "활용"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "interest_topics/r03",
+      "name": "사회·경제",
+      "authored_anchor_ids": [
+        "interest_topics/r03/r3-m001",
+        "interest_topics/r03/r3-m002"
+      ],
+      "targets": [
+        "공공 제도",
+        "노동과 직업 구조",
+        "소비와 가격",
+        "소득과 자원 분배",
+        "도시 생활의 조건",
+        "교육의 기회",
+        "사회적 규범"
+      ],
+      "conditions": [
+        "구성",
+        "작동",
+        "역사",
+        "현재 상태",
+        "변화",
+        "전망",
+        "영향",
+        "상호작용",
+        "분류",
+        "지역 차이",
+        "사례",
+        "정보 출처",
+        "논쟁",
+        "활용"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "interest_topics/r04",
+      "name": "문화·예술",
+      "authored_anchor_ids": [
+        "interest_topics/r04/r3-m001",
+        "interest_topics/r04/r3-m002"
+      ],
+      "targets": [
+        "문학 작품과 장르",
+        "영화와 공연",
+        "시각 예술과 전시",
+        "음악과 공연 문화",
+        "지역 문화",
+        "일상의 의례",
+        "매체와 표현 문화"
+      ],
+      "conditions": [
+        "구성",
+        "작동",
+        "역사",
+        "현재 상태",
+        "변화",
+        "전망",
+        "영향",
+        "상호작용",
+        "분류",
+        "지역 차이",
+        "사례",
+        "정보 출처",
+        "논쟁",
+        "활용"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "interest_topics/r05",
+      "name": "역사·철학",
+      "authored_anchor_ids": [
+        "interest_topics/r05/r3-m001",
+        "interest_topics/r05/r3-m002"
+      ],
+      "targets": [
+        "역사적 사건의 경위",
+        "시대별 생활의 변화",
+        "사료와 증언",
+        "사상의 전개",
+        "앎과 진리의 문제",
+        "윤리적 딜레마",
+        "존재와 삶의 의미"
+      ],
+      "conditions": [
+        "구성",
+        "작동",
+        "역사",
+        "현재 상태",
+        "변화",
+        "전망",
+        "영향",
+        "상호작용",
+        "분류",
+        "지역 차이",
+        "사례",
+        "정보 출처",
+        "논쟁",
+        "활용"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "interest_topics/r06",
+      "name": "건강·생활",
+      "authored_anchor_ids": [
+        "interest_topics/r06/r3-m001",
+        "interest_topics/r06/r3-m002"
+      ],
+      "targets": [
+        "수면과 회복",
+        "운동과 움직임",
+        "식사와 영양",
+        "집안일과 일상 순서",
+        "생활 공간",
+        "보건 정보",
+        "스트레스 관리"
+      ],
+      "conditions": [
+        "구성",
+        "작동",
+        "역사",
+        "현재 상태",
+        "변화",
+        "전망",
+        "영향",
+        "상호작용",
+        "분류",
+        "지역 차이",
+        "사례",
+        "정보 출처",
+        "논쟁",
+        "활용"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "interest_topics/r07",
+      "name": "공간·여행",
+      "authored_anchor_ids": [
+        "interest_topics/r07/r3-m001",
+        "interest_topics/r07/r3-m002"
+      ],
+      "targets": [
+        "장소의 역사",
+        "장소의 공간 구성",
+        "이동 경로",
+        "여행 일정",
+        "교통 수단",
+        "현지 생활과 음식",
+        "사람이 장소를 이용하는 방식"
+      ],
+      "conditions": [
+        "구성",
+        "작동",
+        "역사",
+        "현재 상태",
+        "변화",
+        "전망",
+        "영향",
+        "상호작용",
+        "분류",
+        "지역 차이",
+        "사례",
+        "정보 출처",
+        "논쟁",
+        "활용"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "interest_topics/r08",
+      "name": "관계·공동체",
+      "authored_anchor_ids": [
+        "interest_topics/r08/r3-m001",
+        "interest_topics/r08/r3-m002"
+      ],
+      "targets": [
+        "가족 간 역할",
+        "친구 관계",
+        "협업 집단",
+        "돌봄 네트워크",
+        "지역 공동체",
+        "참여와 의사결정 제도",
+        "온라인 공동체"
+      ],
+      "conditions": [
+        "구성",
+        "작동",
+        "역사",
+        "현재 상태",
+        "변화",
+        "전망",
+        "영향",
+        "상호작용",
+        "분류",
+        "지역 차이",
+        "사례",
+        "정보 출처",
+        "논쟁",
+        "활용"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "interest_topics/r09",
+      "name": "일·학습",
+      "authored_anchor_ids": [
+        "interest_topics/r09/r3-m001",
+        "interest_topics/r09/r3-m002"
+      ],
+      "targets": [
+        "직무의 내용",
+        "도구 활용",
+        "학습 자료",
+        "연습 방법",
+        "협업 절차",
+        "일의 평가 기준",
+        "교육·경력 전환"
+      ],
+      "conditions": [
+        "구성",
+        "작동",
+        "역사",
+        "현재 상태",
+        "변화",
+        "전망",
+        "영향",
+        "상호작용",
+        "분류",
+        "지역 차이",
+        "사례",
+        "정보 출처",
+        "논쟁",
+        "활용"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "motivation_drivers/r01",
+      "name": "탐구",
+      "authored_anchor_ids": [
+        "motivation_drivers/r01/r3-m001",
+        "motivation_drivers/r01/r3-m002"
+      ],
+      "targets": [
+        "개념의 이유",
+        "작동 원리",
+        "예외의 원인",
+        "새로운 영역",
+        "관계의 구조",
+        "결과의 진위",
+        "경계 사례"
+      ],
+      "conditions": [
+        "시작의 이유",
+        "지속의 이유",
+        "회피의 이유",
+        "전환의 이유",
+        "재개의 이유",
+        "중단의 이유",
+        "우선순위의 이유",
+        "부담 감수의 이유",
+        "협력의 이유",
+        "혼자 하는 이유",
+        "다른 대안 거절 이유",
+        "조건부 이유",
+        "복합 이유",
+        "새로 깨달은 이유"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "motivation_drivers/r02",
+      "name": "성취",
+      "authored_anchor_ids": [
+        "motivation_drivers/r02/r3-m001",
+        "motivation_drivers/r02/r3-m002"
+      ],
+      "targets": [
+        "성공의 만족",
+        "자기 기록의 향상",
+        "난제 해결의 보람",
+        "끝까지 해내는 경험",
+        "숙련 증가",
+        "인수 기준 달성",
+        "쓴 노력의 결실"
+      ],
+      "conditions": [
+        "시작의 이유",
+        "지속의 이유",
+        "회피의 이유",
+        "전환의 이유",
+        "재개의 이유",
+        "중단의 이유",
+        "우선순위의 이유",
+        "부담 감수의 이유",
+        "협력의 이유",
+        "혼자 하는 이유",
+        "다른 대안 거절 이유",
+        "조건부 이유",
+        "복합 이유",
+        "새로 깨달은 이유"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "motivation_drivers/r03",
+      "name": "자율",
+      "authored_anchor_ids": [
+        "motivation_drivers/r03/r3-m001",
+        "motivation_drivers/r03/r3-m002"
+      ],
+      "targets": [
+        "일정의 자기 결정",
+        "방식의 자기 결정",
+        "선택 폭 확대",
+        "외부 압력 감소",
+        "독립적 판단",
+        "동의하에 선택",
+        "수정할 자유"
+      ],
+      "conditions": [
+        "시작의 이유",
+        "지속의 이유",
+        "회피의 이유",
+        "전환의 이유",
+        "재개의 이유",
+        "중단의 이유",
+        "우선순위의 이유",
+        "부담 감수의 이유",
+        "협력의 이유",
+        "혼자 하는 이유",
+        "다른 대안 거절 이유",
+        "조건부 이유",
+        "복합 이유",
+        "새로 깨달은 이유"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "motivation_drivers/r04",
+      "name": "안정",
+      "authored_anchor_ids": [
+        "motivation_drivers/r04/r3-m001",
+        "motivation_drivers/r04/r3-m002"
+      ],
+      "targets": [
+        "생활 변동성 감소",
+        "예측 가능한 계획",
+        "기반의 지속",
+        "비용의 예측 가능성",
+        "회복 가능성",
+        "관계의 안정",
+        "돌발 상황 감소"
+      ],
+      "conditions": [
+        "시작의 이유",
+        "지속의 이유",
+        "회피의 이유",
+        "전환의 이유",
+        "재개의 이유",
+        "중단의 이유",
+        "우선순위의 이유",
+        "부담 감수의 이유",
+        "협력의 이유",
+        "혼자 하는 이유",
+        "다른 대안 거절 이유",
+        "조건부 이유",
+        "복합 이유",
+        "새로 깨달은 이유"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "motivation_drivers/r05",
+      "name": "연결",
+      "authored_anchor_ids": [
+        "motivation_drivers/r05/r3-m001",
+        "motivation_drivers/r05/r3-m002"
+      ],
+      "targets": [
+        "가까운 관계 형성",
+        "오래된 관계 회복",
+        "새 공동체 소속",
+        "경험의 공유",
+        "서로 이해받는 관계",
+        "상호 지지",
+        "거리 좁히기"
+      ],
+      "conditions": [
+        "시작의 이유",
+        "지속의 이유",
+        "회피의 이유",
+        "전환의 이유",
+        "재개의 이유",
+        "중단의 이유",
+        "우선순위의 이유",
+        "부담 감수의 이유",
+        "협력의 이유",
+        "혼자 하는 이유",
+        "다른 대안 거절 이유",
+        "조건부 이유",
+        "복합 이유",
+        "새로 깨달은 이유"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "motivation_drivers/r06",
+      "name": "인정",
+      "authored_anchor_ids": [
+        "motivation_drivers/r06/r3-m001",
+        "motivation_drivers/r06/r3-m002"
+      ],
+      "targets": [
+        "기여를 알아주길 바람",
+        "역량 신뢰받기",
+        "책임 수행을 인정받기",
+        "노력이 보이길 바람",
+        "동료의 긍정적 평가",
+        "관점 존중받기",
+        "자기 목소리를 들려주기"
+      ],
+      "conditions": [
+        "시작의 이유",
+        "지속의 이유",
+        "회피의 이유",
+        "전환의 이유",
+        "재개의 이유",
+        "중단의 이유",
+        "우선순위의 이유",
+        "부담 감수의 이유",
+        "협력의 이유",
+        "혼자 하는 이유",
+        "다른 대안 거절 이유",
+        "조건부 이유",
+        "복합 이유",
+        "새로 깨달은 이유"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "motivation_drivers/r07",
+      "name": "창조",
+      "authored_anchor_ids": [
+        "motivation_drivers/r07/r3-m001",
+        "motivation_drivers/r07/r3-m002"
+      ],
+      "targets": [
+        "새로운 형태 만들기",
+        "생각의 소재화",
+        "낯선 표현 찾기",
+        "기존 요소의 재결합",
+        "구체적 결과 사람에게 보여주기",
+        "새 이야기를 만들기",
+        "공간이나 흐름 재구성"
+      ],
+      "conditions": [
+        "시작의 이유",
+        "지속의 이유",
+        "회피의 이유",
+        "전환의 이유",
+        "재개의 이유",
+        "중단의 이유",
+        "우선순위의 이유",
+        "부담 감수의 이유",
+        "협력의 이유",
+        "혼자 하는 이유",
+        "다른 대안 거절 이유",
+        "조건부 이유",
+        "복합 이유",
+        "새로 깨달은 이유"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "motivation_drivers/r08",
+      "name": "즐거움",
+      "authored_anchor_ids": [
+        "motivation_drivers/r08/r3-m001",
+        "motivation_drivers/r08/r3-m002"
+      ],
+      "targets": [
+        "재미있는 과정",
+        "기분 전환",
+        "감각 경험",
+        "가볍게 노는 시간",
+        "편안한 즐거움",
+        "동행과 함께 즐김",
+        "반복해도 질리지 않는 즐거움"
+      ],
+      "conditions": [
+        "시작의 이유",
+        "지속의 이유",
+        "회피의 이유",
+        "전환의 이유",
+        "재개의 이유",
+        "중단의 이유",
+        "우선순위의 이유",
+        "부담 감수의 이유",
+        "협력의 이유",
+        "혼자 하는 이유",
+        "다른 대안 거절 이유",
+        "조건부 이유",
+        "복합 이유",
+        "새로 깨달은 이유"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "motivation_drivers/r09",
+      "name": "의미 추구",
+      "authored_anchor_ids": [
+        "motivation_drivers/r09/r3-m001",
+        "motivation_drivers/r09/r3-m002"
+      ],
+      "targets": [
+        "행동에 이유 찾기",
+        "삶의 방향과 일치",
+        "고통의 의미 이해",
+        "일상의 의미 발견",
+        "타인에게 의미 남기기",
+        "무엇을 지킬지 분명히 하기",
+        "성과 너머의 가치 찾기"
+      ],
+      "conditions": [
+        "시작의 이유",
+        "지속의 이유",
+        "회피의 이유",
+        "전환의 이유",
+        "재개의 이유",
+        "중단의 이유",
+        "우선순위의 이유",
+        "부담 감수의 이유",
+        "협력의 이유",
+        "혼자 하는 이유",
+        "다른 대안 거절 이유",
+        "조건부 이유",
+        "복합 이유",
+        "새로 깨달은 이유"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "preferences/r01",
+      "name": "선호",
+      "authored_anchor_ids": [
+        "preferences/r01/r3-m001",
+        "preferences/r01/r3-m002"
+      ],
+      "targets": [
+        "감각적 특성",
+        "공간의 분위기",
+        "표현의 방식",
+        "활동의 속도",
+        "일정의 형태",
+        "상호작용 방식",
+        "사용하기 편한 형태"
+      ],
+      "conditions": [
+        "부담이 적을 때",
+        "부담을 감수해도",
+        "초기 경험",
+        "익숙한 환경",
+        "혼자 하는 경우",
+        "다른 사람과 함께",
+        "집중을 원할 때",
+        "휴식을 원할 때",
+        "다시 선택할 때",
+        "다른 대안이 있을 때",
+        "양을 줄여야 할 때",
+        "충분히 비교한 뒤",
+        "중요한 일정에서",
+        "평소에는"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "preferences/r02",
+      "name": "비선호",
+      "authored_anchor_ids": [
+        "preferences/r02/r3-m001",
+        "preferences/r02/r3-m002"
+      ],
+      "targets": [
+        "과한 자극",
+        "불편한 동선",
+        "번거로운 절차",
+        "맞지 않는 말투",
+        "부담스러운 교류",
+        "과한 시각 요소",
+        "거슬리는 소리"
+      ],
+      "conditions": [
+        "부담이 적을 때",
+        "부담을 감수해도",
+        "초기 경험",
+        "익숙한 환경",
+        "혼자 하는 경우",
+        "다른 사람과 함께",
+        "집중을 원할 때",
+        "휴식을 원할 때",
+        "다시 선택할 때",
+        "다른 대안이 있을 때",
+        "양을 줄여야 할 때",
+        "충분히 비교한 뒤",
+        "중요한 일정에서",
+        "평소에는"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "preferences/r03",
+      "name": "비교 선택",
+      "authored_anchor_ids": [
+        "preferences/r03/r3-m001",
+        "preferences/r03/r3-m002"
+      ],
+      "targets": [
+        "음식의 풍미",
+        "시각 표현",
+        "소리의 느낌",
+        "장소의 환경",
+        "일상의 순서",
+        "교류의 강도",
+        "작업 도구"
+      ],
+      "conditions": [
+        "부담이 적을 때",
+        "부담을 감수해도",
+        "초기 경험",
+        "익숙한 환경",
+        "혼자 하는 경우",
+        "다른 사람과 함께",
+        "집중을 원할 때",
+        "휴식을 원할 때",
+        "다시 선택할 때",
+        "다른 대안이 있을 때",
+        "양을 줄여야 할 때",
+        "충분히 비교한 뒤",
+        "중요한 일정에서",
+        "평소에는"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "preferences/r04",
+      "name": "우선순위",
+      "authored_anchor_ids": [
+        "preferences/r04/r3-m001",
+        "preferences/r04/r3-m002"
+      ],
+      "targets": [
+        "가격과 품질의 선호 순서",
+        "편안함과 새로움의 순서",
+        "간결함과 정보량의 순서",
+        "친숙함과 탐색의 순서",
+        "속도와 편안함의 순서",
+        "조용함과 활기의 순서",
+        "자유도와 편의성의 순서"
+      ],
+      "conditions": [
+        "부담이 적을 때",
+        "부담을 감수해도",
+        "초기 경험",
+        "익숙한 환경",
+        "혼자 하는 경우",
+        "다른 사람과 함께",
+        "집중을 원할 때",
+        "휴식을 원할 때",
+        "다시 선택할 때",
+        "다른 대안이 있을 때",
+        "양을 줄여야 할 때",
+        "충분히 비교한 뒤",
+        "중요한 일정에서",
+        "평소에는"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "preferences/r05",
+      "name": "조건부 선호",
+      "authored_anchor_ids": [
+        "preferences/r05/r3-m001",
+        "preferences/r05/r3-m002"
+      ],
+      "targets": [
+        "시간 여유",
+        "물리적 환경",
+        "동행 여부",
+        "이용 가능 범위",
+        "가격대",
+        "체력 상태",
+        "태도나 설명 방식"
+      ],
+      "conditions": [
+        "부담이 적을 때",
+        "부담을 감수해도",
+        "초기 경험",
+        "익숙한 환경",
+        "혼자 하는 경우",
+        "다른 사람과 함께",
+        "집중을 원할 때",
+        "휴식을 원할 때",
+        "다시 선택할 때",
+        "다른 대안이 있을 때",
+        "양을 줄여야 할 때",
+        "충분히 비교한 뒤",
+        "중요한 일정에서",
+        "평소에는"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "preferences/r06",
+      "name": "상황별 선택",
+      "authored_anchor_ids": [
+        "preferences/r06/r3-m001",
+        "preferences/r06/r3-m002"
+      ],
+      "targets": [
+        "혼자와 동행의 차이",
+        "일과 휴식의 차이",
+        "낮과 밤의 차이",
+        "집과 외부 공간의 차이",
+        "처음과 익숙해진 뒤의 차이",
+        "짧은 선택과 긴 선택의 차이",
+        "목적에 따른 차이"
+      ],
+      "conditions": [
+        "부담이 적을 때",
+        "부담을 감수해도",
+        "초기 경험",
+        "익숙한 환경",
+        "혼자 하는 경우",
+        "다른 사람과 함께",
+        "집중을 원할 때",
+        "휴식을 원할 때",
+        "다시 선택할 때",
+        "다른 대안이 있을 때",
+        "양을 줄여야 할 때",
+        "충분히 비교한 뒤",
+        "중요한 일정에서",
+        "평소에는"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "preferences/r07",
+      "name": "새 선택 탐색",
+      "authored_anchor_ids": [
+        "preferences/r07/r3-m001",
+        "preferences/r07/r3-m002"
+      ],
+      "targets": [
+        "새로운 장르",
+        "새로운 맛",
+        "낯선 공간",
+        "새로운 활동 방식",
+        "다른 표현 스타일",
+        "다른 도구",
+        "다른 관계 맺는 방식"
+      ],
+      "conditions": [
+        "부담이 적을 때",
+        "부담을 감수해도",
+        "초기 경험",
+        "익숙한 환경",
+        "혼자 하는 경우",
+        "다른 사람과 함께",
+        "집중을 원할 때",
+        "휴식을 원할 때",
+        "다시 선택할 때",
+        "다른 대안이 있을 때",
+        "양을 줄여야 할 때",
+        "충분히 비교한 뒤",
+        "중요한 일정에서",
+        "평소에는"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "preferences/r08",
+      "name": "반복 선택",
+      "authored_anchor_ids": [
+        "preferences/r08/r3-m001",
+        "preferences/r08/r3-m002"
+      ],
+      "targets": [
+        "동일한 맛의 재선택",
+        "같은 장소의 재이용 의향",
+        "같은 분위기의 재선택",
+        "같은 작업 방식의 재선택",
+        "같은 일정 구조의 재선택",
+        "같은 소리의 재선택",
+        "같은 시각 표현의 재선택"
+      ],
+      "conditions": [
+        "부담이 적을 때",
+        "부담을 감수해도",
+        "초기 경험",
+        "익숙한 환경",
+        "혼자 하는 경우",
+        "다른 사람과 함께",
+        "집중을 원할 때",
+        "휴식을 원할 때",
+        "다시 선택할 때",
+        "다른 대안이 있을 때",
+        "양을 줄여야 할 때",
+        "충분히 비교한 뒤",
+        "중요한 일정에서",
+        "평소에는"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "preferences/r09",
+      "name": "선호 변화",
+      "authored_anchor_ids": [
+        "preferences/r09/r3-m001",
+        "preferences/r09/r3-m002"
+      ],
+      "targets": [
+        "감각 취향의 변화",
+        "공간 취향의 변화",
+        "활동 취향의 변화",
+        "표현 취향의 변화",
+        "상호작용 취향의 변화",
+        "생활 리듬 취향의 변화",
+        "작업 방식 취향의 변화"
+      ],
+      "conditions": [
+        "부담이 적을 때",
+        "부담을 감수해도",
+        "초기 경험",
+        "익숙한 환경",
+        "혼자 하는 경우",
+        "다른 사람과 함께",
+        "집중을 원할 때",
+        "휴식을 원할 때",
+        "다시 선택할 때",
+        "다른 대안이 있을 때",
+        "양을 줄여야 할 때",
+        "충분히 비교한 뒤",
+        "중요한 일정에서",
+        "평소에는"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "relationship_style/r01",
+      "name": "소통",
+      "authored_anchor_ids": [
+        "relationship_style/r01/r3-m001",
+        "relationship_style/r01/r3-m002"
+      ],
+      "targets": [
+        "정보 공유",
+        "자기 의도 전달",
+        "상대가 요청한 대답",
+        "진행 상황 전달",
+        "감정 전달",
+        "공동 결정 알림",
+        "오해 바로잡기"
+      ],
+      "conditions": [
+        "직접 대화에서",
+        "글이나 메시지로",
+        "사전에",
+        "사건에 대한 대응",
+        "대상부터 확인",
+        "명확한 합의 아래서",
+        "동의 확보를 요청",
+        "응답을 기다림",
+        "서로 다른 입장을 드러냄",
+        "구체 한계를 말함",
+        "실제 역할을 수행",
+        "이후 상태를 확인",
+        "이전 약속에 따라",
+        "다시 조율함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "relationship_style/r02",
+      "name": "경청",
+      "authored_anchor_ids": [
+        "relationship_style/r02/r3-m001",
+        "relationship_style/r02/r3-m002"
+      ],
+      "targets": [
+        "말을 끊지 않고 듣기",
+        "요지를 되짚기",
+        "이해 확인 질문",
+        "다른 의견을 먼저 듣기",
+        "상대 설명을 기다리기",
+        "침묵을 존중하며 기다리기",
+        "판단을 미루고 들음"
+      ],
+      "conditions": [
+        "직접 대화에서",
+        "음성 통화에서",
+        "사전에",
+        "사건에 대한 대응",
+        "대상부터 확인",
+        "명확한 합의 아래서",
+        "동의 확보를 요청",
+        "응답을 기다림",
+        "서로 다른 입장을 드러냄",
+        "구체 한계를 말함",
+        "실제 역할을 수행",
+        "이후 상태를 확인",
+        "이전 약속에 따라",
+        "다시 조율함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": [
+        "E90-S01"
+      ]
+    },
+    {
+      "draft_region": "relationship_style/r03",
+      "name": "지지",
+      "authored_anchor_ids": [
+        "relationship_style/r03/r3-m001",
+        "relationship_style/r03/r3-m002"
+      ],
+      "targets": [
+        "정서적 격려",
+        "실물이나 시간 도움",
+        "정보 제공",
+        "당사자 선택을 지원",
+        "동행과 실질 지원",
+        "부담 나누기",
+        "회복 지원"
+      ],
+      "conditions": [
+        "직접 대화에서",
+        "글이나 메시지로",
+        "사전에",
+        "사건에 대한 대응",
+        "대상부터 확인",
+        "명확한 합의 아래서",
+        "동의 확보를 요청",
+        "응답을 기다림",
+        "서로 다른 입장을 드러냄",
+        "구체 한계를 말함",
+        "실제 역할을 수행",
+        "이후 상태를 확인",
+        "이전 약속에 따라",
+        "다시 조율함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "relationship_style/r04",
+      "name": "협력",
+      "authored_anchor_ids": [
+        "relationship_style/r04/r3-m001",
+        "relationship_style/r04/r3-m002"
+      ],
+      "targets": [
+        "공통 목표 맞추기",
+        "역할 나누기",
+        "일정 맞추기",
+        "자원 공유",
+        "서로 결과 검토",
+        "차이를 조정해 공동 결정",
+        "기여의 연결"
+      ],
+      "conditions": [
+        "직접 대화에서",
+        "글이나 메시지로",
+        "사전에",
+        "사건에 대한 대응",
+        "대상부터 확인",
+        "명확한 합의 아래서",
+        "동의 확보를 요청",
+        "응답을 기다림",
+        "서로 다른 입장을 드러냄",
+        "구체 한계를 말함",
+        "실제 역할을 수행",
+        "이후 상태를 확인",
+        "이전 약속에 따라",
+        "다시 조율함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "relationship_style/r05",
+      "name": "경계 설정",
+      "authored_anchor_ids": [
+        "relationship_style/r05/r3-m001",
+        "relationship_style/r05/r3-m002"
+      ],
+      "targets": [
+        "가능 범위 설정",
+        "상대 행동의 중단 요청",
+        "공간 접근 조건",
+        "시간의 한계 공유",
+        "개인 정보 공유 경계",
+        "관계 참여 거절",
+        "동의가 필요한 행동 명시"
+      ],
+      "conditions": [
+        "직접 대화에서",
+        "글이나 메시지로",
+        "사전에",
+        "사건에 대한 대응",
+        "대상부터 확인",
+        "명확한 합의 아래서",
+        "동의 확보를 요청",
+        "응답을 기다림",
+        "서로 다른 입장을 드러냄",
+        "구체 한계를 말함",
+        "실제 역할을 수행",
+        "이후 상태를 확인",
+        "이전 약속에 따라",
+        "다시 조율함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "relationship_style/r06",
+      "name": "갈등",
+      "authored_anchor_ids": [
+        "relationship_style/r06/r3-m001",
+        "relationship_style/r06/r3-m002"
+      ],
+      "targets": [
+        "이견을 직접 표현",
+        "합의 조건 제시",
+        "충돌 이유 설명",
+        "상대의 반론 듣기",
+        "불만을 구체화",
+        "협상 시도",
+        "해결되지 않은 차이를 인정"
+      ],
+      "conditions": [
+        "직접 대화에서",
+        "글이나 메시지로",
+        "사전에",
+        "사건에 대한 대응",
+        "대상부터 확인",
+        "명확한 합의 아래서",
+        "동의 확보를 요청",
+        "응답을 기다림",
+        "서로 다른 입장을 드러냄",
+        "구체 한계를 말함",
+        "실제 역할을 수행",
+        "이후 상태를 확인",
+        "이전 약속에 따라",
+        "다시 조율함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "relationship_style/r07",
+      "name": "화해",
+      "authored_anchor_ids": [
+        "relationship_style/r07/r3-m001",
+        "relationship_style/r07/r3-m002"
+      ],
+      "targets": [
+        "사과의 전달",
+        "잘못 인정",
+        "받아들일 수 있는 제안",
+        "신뢰를 복구하는 약속",
+        "공동 연락 재개",
+        "긴장 완화 시도",
+        "관계 회복 합의"
+      ],
+      "conditions": [
+        "직접 대화에서",
+        "글이나 메시지로",
+        "갈등을 확인한 뒤",
+        "사건에 대한 대응",
+        "대상부터 확인",
+        "명확한 합의 아래서",
+        "동의 확보를 요청",
+        "응답을 기다림",
+        "서로 다른 입장을 드러냄",
+        "구체 한계를 말함",
+        "실제 역할을 수행",
+        "이후 상태를 확인",
+        "이전 약속에 따라",
+        "다시 조율함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": [
+        "E90-S05"
+      ]
+    },
+    {
+      "draft_region": "relationship_style/r08",
+      "name": "신뢰",
+      "authored_anchor_ids": [
+        "relationship_style/r08/r3-m001",
+        "relationship_style/r08/r3-m002"
+      ],
+      "targets": [
+        "역할을 믿고 맡김",
+        "비밀을 믿고 공유",
+        "약속 이행 확인",
+        "예측 가능성 평가",
+        "신뢰 근거 설명",
+        "상대 판단을 존중해 위임",
+        "불확실한 신뢰는 단계적으로 확인"
+      ],
+      "conditions": [
+        "직접 대화에서",
+        "글이나 메시지로",
+        "사전에",
+        "사건에 대한 대응",
+        "대상부터 확인",
+        "명확한 합의 아래서",
+        "동의 확보를 요청",
+        "응답을 기다림",
+        "서로 다른 입장을 드러냄",
+        "구체 한계를 말함",
+        "실제 역할을 수행",
+        "이후 상태를 확인",
+        "이전 약속에 따라",
+        "다시 조율함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "relationship_style/r09",
+      "name": "거리 조절",
+      "authored_anchor_ids": [
+        "relationship_style/r09/r3-m001",
+        "relationship_style/r09/r3-m002"
+      ],
+      "targets": [
+        "연락 빈도 줄임",
+        "연락 빈도 늘림",
+        "만남 간격 조정",
+        "관계 참여 범위 축소",
+        "새 관계에 접근",
+        "일시적으로 물러남",
+        "합의된 방식으로 거리 좁힘"
+      ],
+      "conditions": [
+        "직접 대화에서",
+        "글이나 메시지로",
+        "사전에",
+        "사건에 대한 대응",
+        "대상부터 확인",
+        "명확한 합의 아래서",
+        "동의 확보를 요청",
+        "응답을 기다림",
+        "서로 다른 입장을 드러냄",
+        "구체 한계를 말함",
+        "실제 역할을 수행",
+        "이후 상태를 확인",
+        "이전 약속에 따라",
+        "다시 조율함"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "thinking_style/r01",
+      "name": "분석",
+      "authored_anchor_ids": [
+        "thinking_style/r01/r3-m001",
+        "thinking_style/r01/r3-m002"
+      ],
+      "targets": [
+        "구성 요소",
+        "원인 후보",
+        "조건별 차이",
+        "처리 단계",
+        "자원 사용",
+        "실패 지점",
+        "관계의 구성"
+      ],
+      "conditions": [
+        "관측에서 출발",
+        "반례에서 출발",
+        "명시한 전제",
+        "대안과 대조",
+        "구체적 사례에 적용",
+        "한계 표시",
+        "다른 상황 전이",
+        "추론 수정",
+        "불확실성 유지",
+        "우선순위 재구성",
+        "시간 흐름을 반영",
+        "관점 구분",
+        "기대와 실제 대조",
+        "개념의 경계 점검"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "thinking_style/r02",
+      "name": "종합",
+      "authored_anchor_ids": [
+        "thinking_style/r02/r3-m001",
+        "thinking_style/r02/r3-m002"
+      ],
+      "targets": [
+        "공통 근거",
+        "서로 다른 관점",
+        "시간별 단서",
+        "상충하는 정보",
+        "사례에서 규칙",
+        "여러 층의 결과",
+        "부분에서 전체 설명"
+      ],
+      "conditions": [
+        "관측에서 출발",
+        "반례에서 출발",
+        "명시한 전제",
+        "대안과 대조",
+        "구체적 사례에 적용",
+        "한계 표시",
+        "다른 상황 전이",
+        "추론 수정",
+        "불확실성 유지",
+        "우선순위 재구성",
+        "시간 흐름을 반영",
+        "관점 구분",
+        "기대와 실제 대조",
+        "개념의 경계 점검"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "thinking_style/r03",
+      "name": "비교",
+      "authored_anchor_ids": [
+        "thinking_style/r03/r3-m001",
+        "thinking_style/r03/r3-m002"
+      ],
+      "targets": [
+        "같은 척도",
+        "전후 상태",
+        "복수 분류",
+        "비용과 성능",
+        "서로 다른 설명",
+        "예외와 정상",
+        "상황에 따른 차이"
+      ],
+      "conditions": [
+        "관측에서 출발",
+        "반례에서 출발",
+        "명시한 전제",
+        "대안과 대조",
+        "구체적 사례에 적용",
+        "한계 표시",
+        "다른 상황 전이",
+        "추론 수정",
+        "불확실성 유지",
+        "우선순위 재구성",
+        "시간 흐름을 반영",
+        "관점 구분",
+        "기대와 실제 대조",
+        "개념의 경계 점검"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "thinking_style/r04",
+      "name": "인과",
+      "authored_anchor_ids": [
+        "thinking_style/r04/r3-m001",
+        "thinking_style/r04/r3-m002"
+      ],
+      "targets": [
+        "앞선 조건",
+        "중간 요인",
+        "되먹임",
+        "결과 지연",
+        "함께 발생과 원인의 구분",
+        "대안 원인",
+        "조건을 제거한 결과"
+      ],
+      "conditions": [
+        "관측에서 출발",
+        "반례에서 출발",
+        "명시한 전제",
+        "대안과 대조",
+        "구체적 사례에 적용",
+        "한계 표시",
+        "다른 상황 전이",
+        "추론 수정",
+        "불확실성 유지",
+        "우선순위 재구성",
+        "시간 흐름을 반영",
+        "관점 구분",
+        "기대와 실제 대조",
+        "개념의 경계 점검"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "thinking_style/r05",
+      "name": "가설",
+      "authored_anchor_ids": [
+        "thinking_style/r05/r3-m001",
+        "thinking_style/r05/r3-m002"
+      ],
+      "targets": [
+        "가능한 설명",
+        "예상되는 관찰",
+        "반대 결과가 나올 조건",
+        "검증 방법",
+        "범위가 다른 설명",
+        "임시 가정",
+        "기존 가설의 수정"
+      ],
+      "conditions": [
+        "관측에서 출발",
+        "반례에서 출발",
+        "명시한 전제",
+        "대안과 대조",
+        "구체적 사례에 적용",
+        "한계 표시",
+        "다른 상황 전이",
+        "추론 수정",
+        "불확실성 유지",
+        "우선순위 재구성",
+        "시간 흐름을 반영",
+        "관점 구분",
+        "기대와 실제 대조",
+        "개념의 경계 점검"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "thinking_style/r06",
+      "name": "추상화",
+      "authored_anchor_ids": [
+        "thinking_style/r06/r3-m001",
+        "thinking_style/r06/r3-m002"
+      ],
+      "targets": [
+        "공통 규칙",
+        "역할 구조",
+        "상위 개념",
+        "반복되는 관계",
+        "차이를 보존한 유형",
+        "핵심 불변 요소",
+        "종류를 묶는 기준"
+      ],
+      "conditions": [
+        "관측에서 출발",
+        "반례에서 출발",
+        "명시한 전제",
+        "대안과 대조",
+        "구체적 사례에 적용",
+        "한계 표시",
+        "다른 상황 전이",
+        "추론 수정",
+        "불확실성 유지",
+        "우선순위 재구성",
+        "시간 흐름을 반영",
+        "관점 구분",
+        "기대와 실제 대조",
+        "개념의 경계 점검"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "thinking_style/r07",
+      "name": "구체화",
+      "authored_anchor_ids": [
+        "thinking_style/r07/r3-m001",
+        "thinking_style/r07/r3-m002"
+      ],
+      "targets": [
+        "구체 사례",
+        "실행 단계",
+        "관찰할 수치",
+        "조건 분기",
+        "작은 실험",
+        "예외 시나리오",
+        "일상 언어의 예"
+      ],
+      "conditions": [
+        "관측에서 출발",
+        "반례에서 출발",
+        "명시한 전제",
+        "대안과 대조",
+        "구체적 사례에 적용",
+        "한계 표시",
+        "다른 상황 전이",
+        "추론 수정",
+        "불확실성 유지",
+        "우선순위 재구성",
+        "시간 흐름을 반영",
+        "관점 구분",
+        "기대와 실제 대조",
+        "개념의 경계 점검"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "thinking_style/r08",
+      "name": "비판",
+      "authored_anchor_ids": [
+        "thinking_style/r08/r3-m001",
+        "thinking_style/r08/r3-m002"
+      ],
+      "targets": [
+        "전제의 오류",
+        "표본 한계",
+        "증거 부재",
+        "반례",
+        "비교 조건 불일치",
+        "과도한 결론",
+        "권한이나 출처의 한계"
+      ],
+      "conditions": [
+        "관측에서 출발",
+        "반례에서 출발",
+        "명시한 전제",
+        "대안과 대조",
+        "구체적 사례에 적용",
+        "한계 표시",
+        "다른 상황 전이",
+        "추론 수정",
+        "불확실성 유지",
+        "우선순위 재구성",
+        "시간 흐름을 반영",
+        "관점 구분",
+        "기대와 실제 대조",
+        "개념의 경계 점검"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    },
+    {
+      "draft_region": "thinking_style/r09",
+      "name": "성찰",
+      "authored_anchor_ids": [
+        "thinking_style/r09/r3-m001",
+        "thinking_style/r09/r3-m002"
+      ],
+      "targets": [
+        "자기 판단의 전제",
+        "이전 실수",
+        "판단이 바뀐 이유",
+        "자기 선택의 습관",
+        "감정이 해석에 준 영향",
+        "자기 평가의 불확실성",
+        "다음 판단 기준 수정"
+      ],
+      "conditions": [
+        "관측에서 출발",
+        "반례에서 출발",
+        "명시한 전제",
+        "대안과 대조",
+        "구체적 사례에 적용",
+        "한계 표시",
+        "다른 상황 전이",
+        "추론 수정",
+        "불확실성 유지",
+        "우선순위 재구성",
+        "시간 흐름을 반영",
+        "관점 구분",
+        "기대와 실제 대조",
+        "개념의 경계 점검"
+      ],
+      "composed_pair_count": 98,
+      "issue_ids": []
+    }
+  ],
+  "limits": "The matrix checks categorical coexistence, not all natural-language readings of every sentence. A passing structural or semantic screen does not make any draft PM-approved, indexable, screen-connected, or a validated production meaning. PM01 must review the full saved version."
+}

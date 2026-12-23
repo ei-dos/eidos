@@ -9205,9 +9205,9 @@
           "draft_id": "emotional_responses/r05/m003",
           "slot": 3,
           "kind": "composed_candidate",
-          "label": "예상 밖의 결과 · 예상 중",
-          "definition": "대상은 ‘예상 밖의 결과’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 일어나기 전 해당 감정을 느낀다고 밝힘.",
-          "requires": "‘예상 밖의 결과’과 ‘예상 중’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "예상 밖의 결과 · 뜻밖의 사실을 처음 접한 순간",
+          "definition": "대상은 ‘예상 밖의 결과’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 뜻밖의 사실을 처음 접한 순간 해당 감정을 느꼈다고 밝힘.",
+          "requires": "‘예상 밖의 결과’과 ‘뜻밖의 사실을 처음 접한 순간’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "새 사실 발견만으로 감정 추론 금지. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r05/m003–emotional_responses/r05/m016",
@@ -9222,7 +9222,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "예상 밖의 결과",
-          "qualifying_condition": "예상 중"
+          "qualifying_condition": "뜻밖의 사실을 처음 접한 순간"
         },
         {
           "draft_id": "emotional_responses/r05/m004",
@@ -9527,9 +9527,9 @@
           "draft_id": "emotional_responses/r05/m017",
           "slot": 17,
           "kind": "composed_candidate",
-          "label": "갑작스러운 사건 · 예상 중",
-          "definition": "대상은 ‘갑작스러운 사건’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 일어나기 전 해당 감정을 느낀다고 밝힘.",
-          "requires": "‘갑작스러운 사건’과 ‘예상 중’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "갑작스러운 사건 · 뜻밖의 사실을 처음 접한 순간",
+          "definition": "대상은 ‘갑작스러운 사건’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 뜻밖의 사실을 처음 접한 순간 해당 감정을 느꼈다고 밝힘.",
+          "requires": "‘갑작스러운 사건’과 ‘뜻밖의 사실을 처음 접한 순간’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "새 사실 발견만으로 감정 추론 금지. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r05/m017–emotional_responses/r05/m030",
@@ -9544,7 +9544,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "갑작스러운 사건",
-          "qualifying_condition": "예상 중"
+          "qualifying_condition": "뜻밖의 사실을 처음 접한 순간"
         },
         {
           "draft_id": "emotional_responses/r05/m018",
@@ -9849,9 +9849,9 @@
           "draft_id": "emotional_responses/r05/m031",
           "slot": 31,
           "kind": "composed_candidate",
-          "label": "새롭게 알게 된 사실 · 예상 중",
-          "definition": "대상은 ‘새롭게 알게 된 사실’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 일어나기 전 해당 감정을 느낀다고 밝힘.",
-          "requires": "‘새롭게 알게 된 사실’과 ‘예상 중’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "새롭게 알게 된 사실 · 뜻밖의 사실을 처음 접한 순간",
+          "definition": "대상은 ‘새롭게 알게 된 사실’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 뜻밖의 사실을 처음 접한 순간 해당 감정을 느꼈다고 밝힘.",
+          "requires": "‘새롭게 알게 된 사실’과 ‘뜻밖의 사실을 처음 접한 순간’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "새 사실 발견만으로 감정 추론 금지. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r05/m031–emotional_responses/r05/m044",
@@ -9866,7 +9866,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "새롭게 알게 된 사실",
-          "qualifying_condition": "예상 중"
+          "qualifying_condition": "뜻밖의 사실을 처음 접한 순간"
         },
         {
           "draft_id": "emotional_responses/r05/m032",
@@ -10171,9 +10171,9 @@
           "draft_id": "emotional_responses/r05/m045",
           "slot": 45,
           "kind": "composed_candidate",
-          "label": "예상 밖의 호의 · 예상 중",
-          "definition": "대상은 ‘예상 밖의 호의’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 일어나기 전 해당 감정을 느낀다고 밝힘.",
-          "requires": "‘예상 밖의 호의’과 ‘예상 중’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "예상 밖의 호의 · 뜻밖의 사실을 처음 접한 순간",
+          "definition": "대상은 ‘예상 밖의 호의’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 뜻밖의 사실을 처음 접한 순간 해당 감정을 느꼈다고 밝힘.",
+          "requires": "‘예상 밖의 호의’과 ‘뜻밖의 사실을 처음 접한 순간’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "새 사실 발견만으로 감정 추론 금지. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r05/m045–emotional_responses/r05/m058",
@@ -10188,7 +10188,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "예상 밖의 호의",
-          "qualifying_condition": "예상 중"
+          "qualifying_condition": "뜻밖의 사실을 처음 접한 순간"
         },
         {
           "draft_id": "emotional_responses/r05/m046",
@@ -10493,9 +10493,9 @@
           "draft_id": "emotional_responses/r05/m059",
           "slot": 59,
           "kind": "composed_candidate",
-          "label": "급격한 변화 · 예상 중",
-          "definition": "대상은 ‘급격한 변화’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 일어나기 전 해당 감정을 느낀다고 밝힘.",
-          "requires": "‘급격한 변화’과 ‘예상 중’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "급격한 변화 · 뜻밖의 사실을 처음 접한 순간",
+          "definition": "대상은 ‘급격한 변화’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 뜻밖의 사실을 처음 접한 순간 해당 감정을 느꼈다고 밝힘.",
+          "requires": "‘급격한 변화’과 ‘뜻밖의 사실을 처음 접한 순간’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "새 사실 발견만으로 감정 추론 금지. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r05/m059–emotional_responses/r05/m072",
@@ -10510,7 +10510,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "급격한 변화",
-          "qualifying_condition": "예상 중"
+          "qualifying_condition": "뜻밖의 사실을 처음 접한 순간"
         },
         {
           "draft_id": "emotional_responses/r05/m060",
@@ -10815,9 +10815,9 @@
           "draft_id": "emotional_responses/r05/m073",
           "slot": 73,
           "kind": "composed_candidate",
-          "label": "반대로 나온 관찰 · 예상 중",
-          "definition": "대상은 ‘반대로 나온 관찰’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 일어나기 전 해당 감정을 느낀다고 밝힘.",
-          "requires": "‘반대로 나온 관찰’과 ‘예상 중’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "반대로 나온 관찰 · 뜻밖의 사실을 처음 접한 순간",
+          "definition": "대상은 ‘반대로 나온 관찰’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 뜻밖의 사실을 처음 접한 순간 해당 감정을 느꼈다고 밝힘.",
+          "requires": "‘반대로 나온 관찰’과 ‘뜻밖의 사실을 처음 접한 순간’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "새 사실 발견만으로 감정 추론 금지. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r05/m073–emotional_responses/r05/m086",
@@ -10832,7 +10832,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "반대로 나온 관찰",
-          "qualifying_condition": "예상 중"
+          "qualifying_condition": "뜻밖의 사실을 처음 접한 순간"
         },
         {
           "draft_id": "emotional_responses/r05/m074",
@@ -11137,9 +11137,9 @@
           "draft_id": "emotional_responses/r05/m087",
           "slot": 87,
           "kind": "composed_candidate",
-          "label": "숨은 공통점 발견 · 예상 중",
-          "definition": "대상은 ‘숨은 공통점 발견’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 일어나기 전 해당 감정을 느낀다고 밝힘.",
-          "requires": "‘숨은 공통점 발견’과 ‘예상 중’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "숨은 공통점 발견 · 뜻밖의 사실을 처음 접한 순간",
+          "definition": "대상은 ‘숨은 공통점 발견’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 뜻밖의 사실을 처음 접한 순간 해당 감정을 느꼈다고 밝힘.",
+          "requires": "‘숨은 공통점 발견’과 ‘뜻밖의 사실을 처음 접한 순간’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "새 사실 발견만으로 감정 추론 금지. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r05/m087–emotional_responses/r05/m100",
@@ -11154,7 +11154,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "숨은 공통점 발견",
-          "qualifying_condition": "예상 중"
+          "qualifying_condition": "뜻밖의 사실을 처음 접한 순간"
         },
         {
           "draft_id": "emotional_responses/r05/m088",
@@ -16098,9 +16098,9 @@
           "draft_id": "emotional_responses/r08/m004",
           "slot": 4,
           "kind": "composed_candidate",
-          "label": "앞둔 만남 · 사건 직후",
-          "definition": "대상은 ‘앞둔 만남’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 사건을 겪은 즉시 감정이 생겼다고 말함.",
-          "requires": "‘앞둔 만남’과 ‘사건 직후’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "앞둔 만남 · 일정이 확정된 뒤",
+          "definition": "대상은 ‘앞둔 만남’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다가올 일의 일정이 확정된 뒤 기대하는 감정이 생겼다고 밝힘.",
+          "requires": "‘앞둔 만남’과 ‘일정이 확정된 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "도달하고 싶은 상태만 말하면 목표. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r08/m003–emotional_responses/r08/m016",
@@ -16115,7 +16115,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "앞둔 만남",
-          "qualifying_condition": "사건 직후"
+          "qualifying_condition": "일정이 확정된 뒤"
         },
         {
           "draft_id": "emotional_responses/r08/m005",
@@ -16420,9 +16420,9 @@
           "draft_id": "emotional_responses/r08/m018",
           "slot": 18,
           "kind": "composed_candidate",
-          "label": "준비한 결과 · 사건 직후",
-          "definition": "대상은 ‘준비한 결과’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 사건을 겪은 즉시 감정이 생겼다고 말함.",
-          "requires": "‘준비한 결과’과 ‘사건 직후’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "준비한 결과 · 일정이 확정된 뒤",
+          "definition": "대상은 ‘준비한 결과’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다가올 일의 일정이 확정된 뒤 기대하는 감정이 생겼다고 밝힘.",
+          "requires": "‘준비한 결과’과 ‘일정이 확정된 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "도달하고 싶은 상태만 말하면 목표. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r08/m017–emotional_responses/r08/m030",
@@ -16437,7 +16437,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "준비한 결과",
-          "qualifying_condition": "사건 직후"
+          "qualifying_condition": "일정이 확정된 뒤"
         },
         {
           "draft_id": "emotional_responses/r08/m019",
@@ -16742,9 +16742,9 @@
           "draft_id": "emotional_responses/r08/m032",
           "slot": 32,
           "kind": "composed_candidate",
-          "label": "새로운 환경 · 사건 직후",
-          "definition": "대상은 ‘새로운 환경’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 사건을 겪은 즉시 감정이 생겼다고 말함.",
-          "requires": "‘새로운 환경’과 ‘사건 직후’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "새로운 환경 · 일정이 확정된 뒤",
+          "definition": "대상은 ‘새로운 환경’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다가올 일의 일정이 확정된 뒤 기대하는 감정이 생겼다고 밝힘.",
+          "requires": "‘새로운 환경’과 ‘일정이 확정된 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "도달하고 싶은 상태만 말하면 목표. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r08/m031–emotional_responses/r08/m044",
@@ -16759,7 +16759,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "새로운 환경",
-          "qualifying_condition": "사건 직후"
+          "qualifying_condition": "일정이 확정된 뒤"
         },
         {
           "draft_id": "emotional_responses/r08/m033",
@@ -17064,9 +17064,9 @@
           "draft_id": "emotional_responses/r08/m046",
           "slot": 46,
           "kind": "composed_candidate",
-          "label": "새 창작 · 사건 직후",
-          "definition": "대상은 ‘새 창작’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 사건을 겪은 즉시 감정이 생겼다고 말함.",
-          "requires": "‘새 창작’과 ‘사건 직후’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "새 창작 · 일정이 확정된 뒤",
+          "definition": "대상은 ‘새 창작’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다가올 일의 일정이 확정된 뒤 기대하는 감정이 생겼다고 밝힘.",
+          "requires": "‘새 창작’과 ‘일정이 확정된 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "도달하고 싶은 상태만 말하면 목표. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r08/m045–emotional_responses/r08/m058",
@@ -17081,7 +17081,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "새 창작",
-          "qualifying_condition": "사건 직후"
+          "qualifying_condition": "일정이 확정된 뒤"
         },
         {
           "draft_id": "emotional_responses/r08/m047",
@@ -17386,9 +17386,9 @@
           "draft_id": "emotional_responses/r08/m060",
           "slot": 60,
           "kind": "composed_candidate",
-          "label": "생활의 변화 · 사건 직후",
-          "definition": "대상은 ‘생활의 변화’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 사건을 겪은 즉시 감정이 생겼다고 말함.",
-          "requires": "‘생활의 변화’과 ‘사건 직후’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "생활의 변화 · 일정이 확정된 뒤",
+          "definition": "대상은 ‘생활의 변화’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다가올 일의 일정이 확정된 뒤 기대하는 감정이 생겼다고 밝힘.",
+          "requires": "‘생활의 변화’과 ‘일정이 확정된 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "도달하고 싶은 상태만 말하면 목표. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r08/m059–emotional_responses/r08/m072",
@@ -17403,7 +17403,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "생활의 변화",
-          "qualifying_condition": "사건 직후"
+          "qualifying_condition": "일정이 확정된 뒤"
         },
         {
           "draft_id": "emotional_responses/r08/m061",
@@ -17708,9 +17708,9 @@
           "draft_id": "emotional_responses/r08/m074",
           "slot": 74,
           "kind": "composed_candidate",
-          "label": "다가올 여행 · 사건 직후",
-          "definition": "대상은 ‘다가올 여행’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 사건을 겪은 즉시 감정이 생겼다고 말함.",
-          "requires": "‘다가올 여행’과 ‘사건 직후’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "다가올 여행 · 일정이 확정된 뒤",
+          "definition": "대상은 ‘다가올 여행’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다가올 일의 일정이 확정된 뒤 기대하는 감정이 생겼다고 밝힘.",
+          "requires": "‘다가올 여행’과 ‘일정이 확정된 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "도달하고 싶은 상태만 말하면 목표. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r08/m073–emotional_responses/r08/m086",
@@ -17725,7 +17725,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "다가올 여행",
-          "qualifying_condition": "사건 직후"
+          "qualifying_condition": "일정이 확정된 뒤"
         },
         {
           "draft_id": "emotional_responses/r08/m075",
@@ -18030,9 +18030,9 @@
           "draft_id": "emotional_responses/r08/m088",
           "slot": 88,
           "kind": "composed_candidate",
-          "label": "궁금했던 답을 알아갈 때 · 사건 직후",
-          "definition": "대상은 ‘궁금했던 답을 알아갈 때’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 사건을 겪은 즉시 감정이 생겼다고 말함.",
-          "requires": "‘궁금했던 답을 알아갈 때’과 ‘사건 직후’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "궁금했던 답을 알아갈 때 · 일정이 확정된 뒤",
+          "definition": "대상은 ‘궁금했던 답을 알아갈 때’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다가올 일의 일정이 확정된 뒤 기대하는 감정이 생겼다고 밝힘.",
+          "requires": "‘궁금했던 답을 알아갈 때’과 ‘일정이 확정된 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "도달하고 싶은 상태만 말하면 목표. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "emotional_responses/r08/m087–emotional_responses/r08/m100",
@@ -18047,7 +18047,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "궁금했던 답을 알아갈 때",
-          "qualifying_condition": "사건 직후"
+          "qualifying_condition": "일정이 확정된 뒤"
         },
         {
           "draft_id": "emotional_responses/r08/m089",

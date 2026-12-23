@@ -16167,9 +16167,9 @@
           "draft_id": "behavior_patterns/r08/m007",
           "slot": 7,
           "kind": "composed_candidate",
-          "label": "수면으로 회복 · 공동으로 함",
-          "definition": "대상은 ‘수면으로 회복’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다른 사람과 나눠 한 실제 행동임을 진술함.",
-          "requires": "‘수면으로 회복’과 ‘공동으로 함’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "수면으로 회복 · 쉰 뒤 타인에게 상태 알림",
+          "definition": "대상은 ‘수면으로 회복’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 자신의 상태를 다른 사람에게 알렸다고 밝힘.",
+          "requires": "‘수면으로 회복’과 ‘쉰 뒤 타인에게 상태 알림’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m003–behavior_patterns/r08/m016",
@@ -16184,7 +16184,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "수면으로 회복",
-          "qualifying_condition": "공동으로 함"
+          "qualifying_condition": "쉰 뒤 타인에게 상태 알림"
         },
         {
           "draft_id": "behavior_patterns/r08/m008",
@@ -16236,9 +16236,9 @@
           "draft_id": "behavior_patterns/r08/m010",
           "slot": 10,
           "kind": "composed_candidate",
-          "label": "수면으로 회복 · 중간 상태 보고",
-          "definition": "대상은 ‘수면으로 회복’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 실제 실행의 어디까지 왔는지 구체적으로 진술함.",
-          "requires": "‘수면으로 회복’과 ‘중간 상태 보고’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "수면으로 회복 · 쉰 뒤 회복 상태 확인",
+          "definition": "대상은 ‘수면으로 회복’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 회복 상태를 직접 확인했다고 밝힘.",
+          "requires": "‘수면으로 회복’과 ‘쉰 뒤 회복 상태 확인’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m003–behavior_patterns/r08/m016",
@@ -16253,7 +16253,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "수면으로 회복",
-          "qualifying_condition": "중간 상태 보고"
+          "qualifying_condition": "쉰 뒤 회복 상태 확인"
         },
         {
           "draft_id": "behavior_patterns/r08/m011",
@@ -16489,9 +16489,9 @@
           "draft_id": "behavior_patterns/r08/m021",
           "slot": 21,
           "kind": "composed_candidate",
-          "label": "일정 사이의 휴지 · 공동으로 함",
-          "definition": "대상은 ‘일정 사이의 휴지’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다른 사람과 나눠 한 실제 행동임을 진술함.",
-          "requires": "‘일정 사이의 휴지’과 ‘공동으로 함’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "일정 사이의 휴지 · 쉰 뒤 타인에게 상태 알림",
+          "definition": "대상은 ‘일정 사이의 휴지’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 자신의 상태를 다른 사람에게 알렸다고 밝힘.",
+          "requires": "‘일정 사이의 휴지’과 ‘쉰 뒤 타인에게 상태 알림’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m017–behavior_patterns/r08/m030",
@@ -16506,7 +16506,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "일정 사이의 휴지",
-          "qualifying_condition": "공동으로 함"
+          "qualifying_condition": "쉰 뒤 타인에게 상태 알림"
         },
         {
           "draft_id": "behavior_patterns/r08/m022",
@@ -16558,9 +16558,9 @@
           "draft_id": "behavior_patterns/r08/m024",
           "slot": 24,
           "kind": "composed_candidate",
-          "label": "일정 사이의 휴지 · 중간 상태 보고",
-          "definition": "대상은 ‘일정 사이의 휴지’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 실제 실행의 어디까지 왔는지 구체적으로 진술함.",
-          "requires": "‘일정 사이의 휴지’과 ‘중간 상태 보고’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "일정 사이의 휴지 · 쉰 뒤 회복 상태 확인",
+          "definition": "대상은 ‘일정 사이의 휴지’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 회복 상태를 직접 확인했다고 밝힘.",
+          "requires": "‘일정 사이의 휴지’과 ‘쉰 뒤 회복 상태 확인’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m017–behavior_patterns/r08/m030",
@@ -16575,7 +16575,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "일정 사이의 휴지",
-          "qualifying_condition": "중간 상태 보고"
+          "qualifying_condition": "쉰 뒤 회복 상태 확인"
         },
         {
           "draft_id": "behavior_patterns/r08/m025",
@@ -16811,9 +16811,9 @@
           "draft_id": "behavior_patterns/r08/m035",
           "slot": 35,
           "kind": "composed_candidate",
-          "label": "자극에서 벗어남 · 공동으로 함",
-          "definition": "대상은 ‘자극에서 벗어남’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다른 사람과 나눠 한 실제 행동임을 진술함.",
-          "requires": "‘자극에서 벗어남’과 ‘공동으로 함’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "자극에서 벗어남 · 쉰 뒤 타인에게 상태 알림",
+          "definition": "대상은 ‘자극에서 벗어남’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 자신의 상태를 다른 사람에게 알렸다고 밝힘.",
+          "requires": "‘자극에서 벗어남’과 ‘쉰 뒤 타인에게 상태 알림’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m031–behavior_patterns/r08/m044",
@@ -16828,7 +16828,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "자극에서 벗어남",
-          "qualifying_condition": "공동으로 함"
+          "qualifying_condition": "쉰 뒤 타인에게 상태 알림"
         },
         {
           "draft_id": "behavior_patterns/r08/m036",
@@ -16880,9 +16880,9 @@
           "draft_id": "behavior_patterns/r08/m038",
           "slot": 38,
           "kind": "composed_candidate",
-          "label": "자극에서 벗어남 · 중간 상태 보고",
-          "definition": "대상은 ‘자극에서 벗어남’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 실제 실행의 어디까지 왔는지 구체적으로 진술함.",
-          "requires": "‘자극에서 벗어남’과 ‘중간 상태 보고’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "자극에서 벗어남 · 쉰 뒤 회복 상태 확인",
+          "definition": "대상은 ‘자극에서 벗어남’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 회복 상태를 직접 확인했다고 밝힘.",
+          "requires": "‘자극에서 벗어남’과 ‘쉰 뒤 회복 상태 확인’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m031–behavior_patterns/r08/m044",
@@ -16897,7 +16897,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "자극에서 벗어남",
-          "qualifying_condition": "중간 상태 보고"
+          "qualifying_condition": "쉰 뒤 회복 상태 확인"
         },
         {
           "draft_id": "behavior_patterns/r08/m039",
@@ -17133,9 +17133,9 @@
           "draft_id": "behavior_patterns/r08/m049",
           "slot": 49,
           "kind": "composed_candidate",
-          "label": "장시간 작업 후 휴식 · 공동으로 함",
-          "definition": "대상은 ‘장시간 작업 후 휴식’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다른 사람과 나눠 한 실제 행동임을 진술함.",
-          "requires": "‘장시간 작업 후 휴식’과 ‘공동으로 함’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "장시간 작업 후 휴식 · 쉰 뒤 타인에게 상태 알림",
+          "definition": "대상은 ‘장시간 작업 후 휴식’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 자신의 상태를 다른 사람에게 알렸다고 밝힘.",
+          "requires": "‘장시간 작업 후 휴식’과 ‘쉰 뒤 타인에게 상태 알림’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m045–behavior_patterns/r08/m058",
@@ -17150,7 +17150,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "장시간 작업 후 휴식",
-          "qualifying_condition": "공동으로 함"
+          "qualifying_condition": "쉰 뒤 타인에게 상태 알림"
         },
         {
           "draft_id": "behavior_patterns/r08/m050",
@@ -17202,9 +17202,9 @@
           "draft_id": "behavior_patterns/r08/m052",
           "slot": 52,
           "kind": "composed_candidate",
-          "label": "장시간 작업 후 휴식 · 중간 상태 보고",
-          "definition": "대상은 ‘장시간 작업 후 휴식’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 실제 실행의 어디까지 왔는지 구체적으로 진술함.",
-          "requires": "‘장시간 작업 후 휴식’과 ‘중간 상태 보고’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "장시간 작업 후 휴식 · 쉰 뒤 회복 상태 확인",
+          "definition": "대상은 ‘장시간 작업 후 휴식’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 회복 상태를 직접 확인했다고 밝힘.",
+          "requires": "‘장시간 작업 후 휴식’과 ‘쉰 뒤 회복 상태 확인’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m045–behavior_patterns/r08/m058",
@@ -17219,7 +17219,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "장시간 작업 후 휴식",
-          "qualifying_condition": "중간 상태 보고"
+          "qualifying_condition": "쉰 뒤 회복 상태 확인"
         },
         {
           "draft_id": "behavior_patterns/r08/m053",
@@ -17455,9 +17455,9 @@
           "draft_id": "behavior_patterns/r08/m063",
           "slot": 63,
           "kind": "composed_candidate",
-          "label": "교류 후 혼자 쉬기 · 공동으로 함",
-          "definition": "대상은 ‘교류 후 혼자 쉬기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다른 사람과 나눠 한 실제 행동임을 진술함.",
-          "requires": "‘교류 후 혼자 쉬기’과 ‘공동으로 함’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "교류 후 혼자 쉬기 · 쉰 뒤 타인에게 상태 알림",
+          "definition": "대상은 ‘교류 후 혼자 쉬기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 자신의 상태를 다른 사람에게 알렸다고 밝힘.",
+          "requires": "‘교류 후 혼자 쉬기’과 ‘쉰 뒤 타인에게 상태 알림’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m059–behavior_patterns/r08/m072",
@@ -17472,7 +17472,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "교류 후 혼자 쉬기",
-          "qualifying_condition": "공동으로 함"
+          "qualifying_condition": "쉰 뒤 타인에게 상태 알림"
         },
         {
           "draft_id": "behavior_patterns/r08/m064",
@@ -17524,9 +17524,9 @@
           "draft_id": "behavior_patterns/r08/m066",
           "slot": 66,
           "kind": "composed_candidate",
-          "label": "교류 후 혼자 쉬기 · 중간 상태 보고",
-          "definition": "대상은 ‘교류 후 혼자 쉬기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 실제 실행의 어디까지 왔는지 구체적으로 진술함.",
-          "requires": "‘교류 후 혼자 쉬기’과 ‘중간 상태 보고’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "교류 후 혼자 쉬기 · 쉰 뒤 회복 상태 확인",
+          "definition": "대상은 ‘교류 후 혼자 쉬기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 회복 상태를 직접 확인했다고 밝힘.",
+          "requires": "‘교류 후 혼자 쉬기’과 ‘쉰 뒤 회복 상태 확인’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m059–behavior_patterns/r08/m072",
@@ -17541,7 +17541,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "교류 후 혼자 쉬기",
-          "qualifying_condition": "중간 상태 보고"
+          "qualifying_condition": "쉰 뒤 회복 상태 확인"
         },
         {
           "draft_id": "behavior_patterns/r08/m067",
@@ -17777,9 +17777,9 @@
           "draft_id": "behavior_patterns/r08/m077",
           "slot": 77,
           "kind": "composed_candidate",
-          "label": "취미로 쉬기 · 공동으로 함",
-          "definition": "대상은 ‘취미로 쉬기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다른 사람과 나눠 한 실제 행동임을 진술함.",
-          "requires": "‘취미로 쉬기’과 ‘공동으로 함’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "취미로 쉬기 · 쉰 뒤 타인에게 상태 알림",
+          "definition": "대상은 ‘취미로 쉬기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 자신의 상태를 다른 사람에게 알렸다고 밝힘.",
+          "requires": "‘취미로 쉬기’과 ‘쉰 뒤 타인에게 상태 알림’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m073–behavior_patterns/r08/m086",
@@ -17794,7 +17794,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "취미로 쉬기",
-          "qualifying_condition": "공동으로 함"
+          "qualifying_condition": "쉰 뒤 타인에게 상태 알림"
         },
         {
           "draft_id": "behavior_patterns/r08/m078",
@@ -17846,9 +17846,9 @@
           "draft_id": "behavior_patterns/r08/m080",
           "slot": 80,
           "kind": "composed_candidate",
-          "label": "취미로 쉬기 · 중간 상태 보고",
-          "definition": "대상은 ‘취미로 쉬기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 실제 실행의 어디까지 왔는지 구체적으로 진술함.",
-          "requires": "‘취미로 쉬기’과 ‘중간 상태 보고’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "취미로 쉬기 · 쉰 뒤 회복 상태 확인",
+          "definition": "대상은 ‘취미로 쉬기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 회복 상태를 직접 확인했다고 밝힘.",
+          "requires": "‘취미로 쉬기’과 ‘쉰 뒤 회복 상태 확인’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m073–behavior_patterns/r08/m086",
@@ -17863,7 +17863,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "취미로 쉬기",
-          "qualifying_condition": "중간 상태 보고"
+          "qualifying_condition": "쉰 뒤 회복 상태 확인"
         },
         {
           "draft_id": "behavior_patterns/r08/m081",
@@ -18099,9 +18099,9 @@
           "draft_id": "behavior_patterns/r08/m091",
           "slot": 91,
           "kind": "composed_candidate",
-          "label": "계획에 넣은 회복 시간 · 공동으로 함",
-          "definition": "대상은 ‘계획에 넣은 회복 시간’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 다른 사람과 나눠 한 실제 행동임을 진술함.",
-          "requires": "‘계획에 넣은 회복 시간’과 ‘공동으로 함’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "계획에 넣은 회복 시간 · 쉰 뒤 타인에게 상태 알림",
+          "definition": "대상은 ‘계획에 넣은 회복 시간’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 자신의 상태를 다른 사람에게 알렸다고 밝힘.",
+          "requires": "‘계획에 넣은 회복 시간’과 ‘쉰 뒤 타인에게 상태 알림’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m087–behavior_patterns/r08/m100",
@@ -18116,7 +18116,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "계획에 넣은 회복 시간",
-          "qualifying_condition": "공동으로 함"
+          "qualifying_condition": "쉰 뒤 타인에게 상태 알림"
         },
         {
           "draft_id": "behavior_patterns/r08/m092",
@@ -18168,9 +18168,9 @@
           "draft_id": "behavior_patterns/r08/m094",
           "slot": 94,
           "kind": "composed_candidate",
-          "label": "계획에 넣은 회복 시간 · 중간 상태 보고",
-          "definition": "대상은 ‘계획에 넣은 회복 시간’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 실제 실행의 어디까지 왔는지 구체적으로 진술함.",
-          "requires": "‘계획에 넣은 회복 시간’과 ‘중간 상태 보고’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "계획에 넣은 회복 시간 · 쉰 뒤 회복 상태 확인",
+          "definition": "대상은 ‘계획에 넣은 회복 시간’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 휴식이 끝난 뒤 회복 상태를 직접 확인했다고 밝힘.",
+          "requires": "‘계획에 넣은 회복 시간’과 ‘쉰 뒤 회복 상태 확인’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "활동 종료에 회복 목적을 덧붙이지 않음. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "behavior_patterns/r08/m087–behavior_patterns/r08/m100",
@@ -18185,7 +18185,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "계획에 넣은 회복 시간",
-          "qualifying_condition": "중간 상태 보고"
+          "qualifying_condition": "쉰 뒤 회복 상태 확인"
         },
         {
           "draft_id": "behavior_patterns/r08/m095",

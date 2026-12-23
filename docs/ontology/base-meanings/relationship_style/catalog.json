@@ -2358,9 +2358,9 @@
           "draft_id": "relationship_style/r02/m004",
           "slot": 4,
           "kind": "composed_candidate",
-          "label": "말을 끊지 않고 듣기 · 글이나 메시지로",
-          "definition": "대상은 ‘말을 끊지 않고 듣기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 말 대신 쓰거나 메시지를 보내 행동했다고 밝힘.",
-          "requires": "‘말을 끊지 않고 듣기’과 ‘글이나 메시지로’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "말을 끊지 않고 듣기 · 음성 통화에서",
+          "definition": "대상은 ‘말을 끊지 않고 듣기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 상대와 음성 통화하며 해당 관계 행동을 했다고 밝힘.",
+          "requires": "‘말을 끊지 않고 듣기’과 ‘음성 통화에서’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "선택권을 지키는 보편 원칙은 자율성. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r02/m003–relationship_style/r02/m016",
@@ -2375,7 +2375,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "말을 끊지 않고 듣기",
-          "qualifying_condition": "글이나 메시지로"
+          "qualifying_condition": "음성 통화에서"
         },
         {
           "draft_id": "relationship_style/r02/m005",
@@ -2680,9 +2680,9 @@
           "draft_id": "relationship_style/r02/m018",
           "slot": 18,
           "kind": "composed_candidate",
-          "label": "요지를 되짚기 · 글이나 메시지로",
-          "definition": "대상은 ‘요지를 되짚기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 말 대신 쓰거나 메시지를 보내 행동했다고 밝힘.",
-          "requires": "‘요지를 되짚기’과 ‘글이나 메시지로’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "요지를 되짚기 · 음성 통화에서",
+          "definition": "대상은 ‘요지를 되짚기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 상대와 음성 통화하며 해당 관계 행동을 했다고 밝힘.",
+          "requires": "‘요지를 되짚기’과 ‘음성 통화에서’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "선택권을 지키는 보편 원칙은 자율성. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r02/m017–relationship_style/r02/m030",
@@ -2697,7 +2697,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "요지를 되짚기",
-          "qualifying_condition": "글이나 메시지로"
+          "qualifying_condition": "음성 통화에서"
         },
         {
           "draft_id": "relationship_style/r02/m019",
@@ -3002,9 +3002,9 @@
           "draft_id": "relationship_style/r02/m032",
           "slot": 32,
           "kind": "composed_candidate",
-          "label": "이해 확인 질문 · 글이나 메시지로",
-          "definition": "대상은 ‘이해 확인 질문’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 말 대신 쓰거나 메시지를 보내 행동했다고 밝힘.",
-          "requires": "‘이해 확인 질문’과 ‘글이나 메시지로’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "이해 확인 질문 · 음성 통화에서",
+          "definition": "대상은 ‘이해 확인 질문’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 상대와 음성 통화하며 해당 관계 행동을 했다고 밝힘.",
+          "requires": "‘이해 확인 질문’과 ‘음성 통화에서’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "선택권을 지키는 보편 원칙은 자율성. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r02/m031–relationship_style/r02/m044",
@@ -3019,7 +3019,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "이해 확인 질문",
-          "qualifying_condition": "글이나 메시지로"
+          "qualifying_condition": "음성 통화에서"
         },
         {
           "draft_id": "relationship_style/r02/m033",
@@ -3324,9 +3324,9 @@
           "draft_id": "relationship_style/r02/m046",
           "slot": 46,
           "kind": "composed_candidate",
-          "label": "다른 의견을 먼저 듣기 · 글이나 메시지로",
-          "definition": "대상은 ‘다른 의견을 먼저 듣기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 말 대신 쓰거나 메시지를 보내 행동했다고 밝힘.",
-          "requires": "‘다른 의견을 먼저 듣기’과 ‘글이나 메시지로’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "다른 의견을 먼저 듣기 · 음성 통화에서",
+          "definition": "대상은 ‘다른 의견을 먼저 듣기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 상대와 음성 통화하며 해당 관계 행동을 했다고 밝힘.",
+          "requires": "‘다른 의견을 먼저 듣기’과 ‘음성 통화에서’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "선택권을 지키는 보편 원칙은 자율성. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r02/m045–relationship_style/r02/m058",
@@ -3341,7 +3341,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "다른 의견을 먼저 듣기",
-          "qualifying_condition": "글이나 메시지로"
+          "qualifying_condition": "음성 통화에서"
         },
         {
           "draft_id": "relationship_style/r02/m047",
@@ -3646,9 +3646,9 @@
           "draft_id": "relationship_style/r02/m060",
           "slot": 60,
           "kind": "composed_candidate",
-          "label": "상대 설명을 기다리기 · 글이나 메시지로",
-          "definition": "대상은 ‘상대 설명을 기다리기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 말 대신 쓰거나 메시지를 보내 행동했다고 밝힘.",
-          "requires": "‘상대 설명을 기다리기’과 ‘글이나 메시지로’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "상대 설명을 기다리기 · 음성 통화에서",
+          "definition": "대상은 ‘상대 설명을 기다리기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 상대와 음성 통화하며 해당 관계 행동을 했다고 밝힘.",
+          "requires": "‘상대 설명을 기다리기’과 ‘음성 통화에서’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "선택권을 지키는 보편 원칙은 자율성. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r02/m059–relationship_style/r02/m072",
@@ -3663,7 +3663,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "상대 설명을 기다리기",
-          "qualifying_condition": "글이나 메시지로"
+          "qualifying_condition": "음성 통화에서"
         },
         {
           "draft_id": "relationship_style/r02/m061",
@@ -3968,9 +3968,9 @@
           "draft_id": "relationship_style/r02/m074",
           "slot": 74,
           "kind": "composed_candidate",
-          "label": "침묵을 존중하며 기다리기 · 글이나 메시지로",
-          "definition": "대상은 ‘침묵을 존중하며 기다리기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 말 대신 쓰거나 메시지를 보내 행동했다고 밝힘.",
-          "requires": "‘침묵을 존중하며 기다리기’과 ‘글이나 메시지로’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "침묵을 존중하며 기다리기 · 음성 통화에서",
+          "definition": "대상은 ‘침묵을 존중하며 기다리기’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 상대와 음성 통화하며 해당 관계 행동을 했다고 밝힘.",
+          "requires": "‘침묵을 존중하며 기다리기’과 ‘음성 통화에서’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "선택권을 지키는 보편 원칙은 자율성. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r02/m073–relationship_style/r02/m086",
@@ -3985,7 +3985,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "침묵을 존중하며 기다리기",
-          "qualifying_condition": "글이나 메시지로"
+          "qualifying_condition": "음성 통화에서"
         },
         {
           "draft_id": "relationship_style/r02/m075",
@@ -4290,9 +4290,9 @@
           "draft_id": "relationship_style/r02/m088",
           "slot": 88,
           "kind": "composed_candidate",
-          "label": "판단을 미루고 들음 · 글이나 메시지로",
-          "definition": "대상은 ‘판단을 미루고 들음’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 말 대신 쓰거나 메시지를 보내 행동했다고 밝힘.",
-          "requires": "‘판단을 미루고 들음’과 ‘글이나 메시지로’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "판단을 미루고 들음 · 음성 통화에서",
+          "definition": "대상은 ‘판단을 미루고 들음’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 상대와 음성 통화하며 해당 관계 행동을 했다고 밝힘.",
+          "requires": "‘판단을 미루고 들음’과 ‘음성 통화에서’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "선택권을 지키는 보편 원칙은 자율성. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r02/m087–relationship_style/r02/m100",
@@ -4307,7 +4307,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "판단을 미루고 들음",
-          "qualifying_condition": "글이나 메시지로"
+          "qualifying_condition": "음성 통화에서"
         },
         {
           "draft_id": "relationship_style/r02/m089",
@@ -13831,9 +13831,9 @@
           "draft_id": "relationship_style/r07/m005",
           "slot": 5,
           "kind": "composed_candidate",
-          "label": "사과의 전달 · 사전에",
-          "definition": "대상은 ‘사과의 전달’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등·선택이 본격화하기 전 먼저 행동함.",
-          "requires": "‘사과의 전달’과 ‘사전에’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "사과의 전달 · 갈등을 확인한 뒤",
+          "definition": "대상은 ‘사과의 전달’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등이나 상처를 확인한 뒤 관계 회복 행동을 했다고 밝힘.",
+          "requires": "‘사과의 전달’과 ‘갈등을 확인한 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "갈등 논의만 했으면 갈등. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r07/m003–relationship_style/r07/m016",
@@ -13848,7 +13848,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "사과의 전달",
-          "qualifying_condition": "사전에"
+          "qualifying_condition": "갈등을 확인한 뒤"
         },
         {
           "draft_id": "relationship_style/r07/m006",
@@ -14153,9 +14153,9 @@
           "draft_id": "relationship_style/r07/m019",
           "slot": 19,
           "kind": "composed_candidate",
-          "label": "잘못 인정 · 사전에",
-          "definition": "대상은 ‘잘못 인정’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등·선택이 본격화하기 전 먼저 행동함.",
-          "requires": "‘잘못 인정’과 ‘사전에’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "잘못 인정 · 갈등을 확인한 뒤",
+          "definition": "대상은 ‘잘못 인정’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등이나 상처를 확인한 뒤 관계 회복 행동을 했다고 밝힘.",
+          "requires": "‘잘못 인정’과 ‘갈등을 확인한 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "갈등 논의만 했으면 갈등. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r07/m017–relationship_style/r07/m030",
@@ -14170,7 +14170,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "잘못 인정",
-          "qualifying_condition": "사전에"
+          "qualifying_condition": "갈등을 확인한 뒤"
         },
         {
           "draft_id": "relationship_style/r07/m020",
@@ -14475,9 +14475,9 @@
           "draft_id": "relationship_style/r07/m033",
           "slot": 33,
           "kind": "composed_candidate",
-          "label": "받아들일 수 있는 제안 · 사전에",
-          "definition": "대상은 ‘받아들일 수 있는 제안’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등·선택이 본격화하기 전 먼저 행동함.",
-          "requires": "‘받아들일 수 있는 제안’과 ‘사전에’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "받아들일 수 있는 제안 · 갈등을 확인한 뒤",
+          "definition": "대상은 ‘받아들일 수 있는 제안’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등이나 상처를 확인한 뒤 관계 회복 행동을 했다고 밝힘.",
+          "requires": "‘받아들일 수 있는 제안’과 ‘갈등을 확인한 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "갈등 논의만 했으면 갈등. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r07/m031–relationship_style/r07/m044",
@@ -14492,7 +14492,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "받아들일 수 있는 제안",
-          "qualifying_condition": "사전에"
+          "qualifying_condition": "갈등을 확인한 뒤"
         },
         {
           "draft_id": "relationship_style/r07/m034",
@@ -14797,9 +14797,9 @@
           "draft_id": "relationship_style/r07/m047",
           "slot": 47,
           "kind": "composed_candidate",
-          "label": "신뢰를 복구하는 약속 · 사전에",
-          "definition": "대상은 ‘신뢰를 복구하는 약속’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등·선택이 본격화하기 전 먼저 행동함.",
-          "requires": "‘신뢰를 복구하는 약속’과 ‘사전에’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "신뢰를 복구하는 약속 · 갈등을 확인한 뒤",
+          "definition": "대상은 ‘신뢰를 복구하는 약속’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등이나 상처를 확인한 뒤 관계 회복 행동을 했다고 밝힘.",
+          "requires": "‘신뢰를 복구하는 약속’과 ‘갈등을 확인한 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "갈등 논의만 했으면 갈등. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r07/m045–relationship_style/r07/m058",
@@ -14814,7 +14814,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "신뢰를 복구하는 약속",
-          "qualifying_condition": "사전에"
+          "qualifying_condition": "갈등을 확인한 뒤"
         },
         {
           "draft_id": "relationship_style/r07/m048",
@@ -15119,9 +15119,9 @@
           "draft_id": "relationship_style/r07/m061",
           "slot": 61,
           "kind": "composed_candidate",
-          "label": "공동 연락 재개 · 사전에",
-          "definition": "대상은 ‘공동 연락 재개’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등·선택이 본격화하기 전 먼저 행동함.",
-          "requires": "‘공동 연락 재개’과 ‘사전에’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "공동 연락 재개 · 갈등을 확인한 뒤",
+          "definition": "대상은 ‘공동 연락 재개’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등이나 상처를 확인한 뒤 관계 회복 행동을 했다고 밝힘.",
+          "requires": "‘공동 연락 재개’과 ‘갈등을 확인한 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "갈등 논의만 했으면 갈등. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r07/m059–relationship_style/r07/m072",
@@ -15136,7 +15136,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "공동 연락 재개",
-          "qualifying_condition": "사전에"
+          "qualifying_condition": "갈등을 확인한 뒤"
         },
         {
           "draft_id": "relationship_style/r07/m062",
@@ -15441,9 +15441,9 @@
           "draft_id": "relationship_style/r07/m075",
           "slot": 75,
           "kind": "composed_candidate",
-          "label": "긴장 완화 시도 · 사전에",
-          "definition": "대상은 ‘긴장 완화 시도’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등·선택이 본격화하기 전 먼저 행동함.",
-          "requires": "‘긴장 완화 시도’과 ‘사전에’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "긴장 완화 시도 · 갈등을 확인한 뒤",
+          "definition": "대상은 ‘긴장 완화 시도’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등이나 상처를 확인한 뒤 관계 회복 행동을 했다고 밝힘.",
+          "requires": "‘긴장 완화 시도’과 ‘갈등을 확인한 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "갈등 논의만 했으면 갈등. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r07/m073–relationship_style/r07/m086",
@@ -15458,7 +15458,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "긴장 완화 시도",
-          "qualifying_condition": "사전에"
+          "qualifying_condition": "갈등을 확인한 뒤"
         },
         {
           "draft_id": "relationship_style/r07/m076",
@@ -15763,9 +15763,9 @@
           "draft_id": "relationship_style/r07/m089",
           "slot": 89,
           "kind": "composed_candidate",
-          "label": "관계 회복 합의 · 사전에",
-          "definition": "대상은 ‘관계 회복 합의’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등·선택이 본격화하기 전 먼저 행동함.",
-          "requires": "‘관계 회복 합의’과 ‘사전에’의 조건이 모두 직접 근거에서 확인되어야 한다.",
+          "label": "관계 회복 합의 · 갈등을 확인한 뒤",
+          "definition": "대상은 ‘관계 회복 합의’이다. 이 구역에 속하면서 다음 차이가 직접 근거로 드러나는 관찰이다: 갈등이나 상처를 확인한 뒤 관계 회복 행동을 했다고 밝힘.",
+          "requires": "‘관계 회복 합의’과 ‘갈등을 확인한 뒤’의 조건이 모두 직접 근거에서 확인되어야 한다.",
           "excludes": "갈등 논의만 했으면 갈등. 대상만 언급하거나 조건이 추정될 뿐이면 배정하지 않는다.",
           "contrast_check": {
             "same_target_other_conditions": "relationship_style/r07/m087–relationship_style/r07/m100",
@@ -15780,7 +15780,7 @@
           },
           "review_status": "not_reviewed",
           "target_or_focus": "관계 회복 합의",
-          "qualifying_condition": "사전에"
+          "qualifying_condition": "갈등을 확인한 뒤"
         },
         {
           "draft_id": "relationship_style/r07/m090",

@@ -24,6 +24,7 @@ EXPECTED_AXES = (
 REVIEW_SCHEMA = "eidos-meaning-review-candidate-v1"
 MAP_VERSION = "pdm-map:v0.7-m4-review-candidate:v1"
 MANIFEST_NAME = "review-manifest.json"
+SEMANTIC_REVIEW_NAME = "semantic-review.json"
 ASSIGNMENT_RULES = {
     "source": "validated direct user evidence with exact source lineage and time state",
     "hlm": "supported authored meaning and ownership; abstain on quote, negation, ambiguity or conflict",
@@ -246,7 +247,7 @@ def validate_draft_catalogs(root: Path) -> CatalogReview:
     )
 
 
-def manifest_payload(review: CatalogReview) -> dict[str, Any]:
+def manifest_payload(review: CatalogReview, semantic_review_sha256: str) -> dict[str, Any]:
     """The frozen PM review target; it contains no approval or production IDs."""
     return {
         "schema": REVIEW_SCHEMA,
@@ -257,6 +258,7 @@ def manifest_payload(review: CatalogReview) -> dict[str, Any]:
         "map_contract_sha256": review.map_contract_sha256,
         "catalog_set_sha256": review.catalog_set_sha256,
         "definition_rule_set_sha256": review.definition_rule_set_sha256,
+        "semantic_review_sha256": semantic_review_sha256,
         "catalog_sha256_by_axis": dict(review.catalog_hashes),
         "definition_rule_sha256_algorithm": "sha256-canonical-json-v1:axis,region,rules,meaning",
         "assignment_rules": ASSIGNMENT_RULES,
@@ -273,8 +275,57 @@ def manifest_payload(review: CatalogReview) -> dict[str, Any]:
 def review_draft_catalogs(root: Path) -> CatalogReview:
     """Validate the catalog and its exact saved review manifest together."""
     review = validate_draft_catalogs(root)
+    audit, audit_raw = _read_json(Path(root) / SEMANTIC_REVIEW_NAME, max_bytes=262_144)
+    _require(audit.get("schema") == "eidos-semantic-candidate-screen-v1"
+             and audit.get("authoring_role") == "Slave07"
+             and audit.get("status") == "EIDOS-authored_screen_pending_PM01_review"
+             and audit.get("coverage") == {"regions": 108, "authored_anchors": 216,
+                                            "composed_pairs": 10584},
+             "semantic review method or coverage differs")
+    regions = audit.get("regions")
+    _require(isinstance(regions, list) and len(regions) == 108,
+             "semantic review region inventory differs")
+    _text(audit.get("method"), "semantic review method")
+    _text(audit.get("limits"), "semantic review limits")
+    axis_checks = audit.get("axis_checks")
+    _require(isinstance(axis_checks, dict) and set(axis_checks) == set(EXPECTED_AXES)
+             and all(isinstance(value, str) and value.strip() for value in axis_checks.values()),
+             "semantic review axis checks differ")
+    issues = audit.get("issues")
+    _require(isinstance(issues, list) and len(issues) == 6
+             and all(isinstance(item, dict) for item in issues),
+             "semantic review issues differ")
+    _require(all(isinstance(item.get("issue_id"), str) for item in issues)
+             and len({item["issue_id"] for item in issues}) == len(issues)
+             and all(item.get("affected_composed_count") == 7
+                     and isinstance(item.get("reason"), str) and item["reason"].strip()
+                     for item in issues),
+             "semantic review issue evidence differs")
+    expected: list[dict[str, Any]] = []
+    for axis in EXPECTED_AXES:
+        catalog, _ = _read_json(Path(root) / axis / "catalog.json", max_bytes=2_000_000)
+        for region in catalog["regions"]:
+            meanings = region["meanings"]
+            expected.append({
+                "draft_region": region["draft_region"],
+                "name": region["name"],
+                "authored_anchor_ids": [item["draft_id"] for item in meanings[:2]],
+                "targets": list(dict.fromkeys(item["target_or_focus"] for item in meanings[2:])),
+                "conditions": list(dict.fromkeys(item["qualifying_condition"] for item in meanings[2:])),
+                "composed_pair_count": 98,
+                "issue_ids": [item["issue_id"] for item in issues
+                              if item.get("draft_region") == region["draft_region"]],
+            })
+    _require(regions == expected, "semantic review inventory differs from saved catalog")
+    _require(all(item.get("draft_region") in {region["draft_region"] for region in expected}
+                 and item.get("condition_after") in next(region["conditions"] for region in expected
+                                                    if region["draft_region"] == item["draft_region"])
+                 and item.get("condition_before") not in next(region["conditions"] for region in expected
+                                                        if region["draft_region"] == item["draft_region"])
+                 for item in issues), "semantic review resolutions differ from saved catalog")
     manifest, _raw = _read_json(Path(root) / MANIFEST_NAME, max_bytes=16_384)
-    _require(manifest == manifest_payload(review), "frozen review manifest differs from catalog/rule bytes")
+    _require(manifest == manifest_payload(review, sha256(audit_raw).hexdigest()),
+             "frozen review manifest differs from catalog/rule bytes")
     return review
 
 
