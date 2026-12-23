@@ -44,8 +44,8 @@ from eidos.storage.repository import RequestResult
 from eidos.storage.meaning_vectors import search_approved_meaning_vectors
 
 
-E92_RIGHTS_MANIFEST_SHA256 = "17a81709519db0cffe076023bb4703d349b6f0ba642ab594ca84f74116d97cbd"
-E92_SOURCE_SHA256 = "543857b3b8d31065ebb9d440b4684d490d436c4e31ed036fc135dcb0708b2af3"
+E92_RIGHTS_MANIFEST_SHA256 = "de6580d5e21e5ec4ace365f98a50b46f3b25a5c4db775b3ebeccd8694aefd703"
+E92_SOURCE_SHA256 = "76b11d8b7d1c60ff60b754c504e0ad868febcbf0445a606cabe3f92b18cb1279"
 E92_SOURCE_FILENAME = "e92-control-preference.json"
 E92_SELECTION_VERSION = "pdm-selection:v0.7-m5-control-preference:v1"
 

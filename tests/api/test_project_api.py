@@ -428,7 +428,7 @@ def test_project_api_delete_race_does_not_persist_snapshot(
 def _e92_authored_control_export() -> tuple[bytes, bytes]:
     """Build PM-approved local-only source bytes and an immutable rights manifest."""
     phrases = (
-        "저는 음량을 조절할 수 있어서 이 환경이 좋아요.",
+        "저는 순서를 조절할 수 있어서 이 방식이 좋아요.",
         "저는 음량을 조절할 수 있어서 이 환경이 안 좋아요.",
         "\"저는 음량을 조절할 수 있어서 이 환경이 좋아요.\"",
         "저는 음량을 조절할 수 있어서 이 환경이 좋은 것 같아요.",
@@ -470,9 +470,9 @@ def _e92_authored_control_export() -> tuple[bytes, bytes]:
     manifest_bytes = json.dumps(
         manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     ).encode("utf-8")
-    assert source_sha256 == "543857b3b8d31065ebb9d440b4684d490d436c4e31ed036fc135dcb0708b2af3"
+    assert source_sha256 == "76b11d8b7d1c60ff60b754c504e0ad868febcbf0445a606cabe3f92b18cb1279"
     assert hashlib.sha256(manifest_bytes).hexdigest() == (
-        "17a81709519db0cffe076023bb4703d349b6f0ba642ab594ca84f74116d97cbd"
+        "de6580d5e21e5ec4ace365f98a50b46f3b25a5c4db775b3ebeccd8694aefd703"
     )
     return source_bytes, manifest_bytes
 
@@ -604,7 +604,7 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     assert replay_status == 200 and replay_headers["cache-control"] == "no-store"
     assert replay["replayed"] is True
     assert replay["stored_snapshot_id"] == projected["stored_snapshot_id"]
-    assert "저는 음량을 조절할 수 있어서 이 환경이 좋아요." not in json.dumps(projected, ensure_ascii=False)
+    assert "저는 순서를 조절할 수 있어서 이 방식이 좋아요." not in json.dumps(projected, ensure_ascii=False)
     assert "native-evidence:" not in json.dumps(projected)
     forged, forged_headers, _ = _post_json(
         api_server,
