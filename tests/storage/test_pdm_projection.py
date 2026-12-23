@@ -18,6 +18,8 @@ from eidos.pdm.crosswalk import (
     ALTERNATE_MAP_VERSION,
     CrosswalkProjection,
     CROSSWALK_VERSION,
+    CONTEXTUAL_CROSSWALK_VERSION,
+    CONTEXTUAL_MAP_VERSION,
     MAP_VERSION,
     OBSERVATION_RULE_VERSION,
     project_fixture_crosswalk,
@@ -98,6 +100,37 @@ def _projection(payload: bytes):
         )) is not None
     )
     return project_fixture_crosswalk(observations)
+
+
+def test_contextual_korean_hlm_pdm_roundtrip_uses_existing_projection(repo):
+    class MaxSimilarityEmbedding:
+        def embed(self, text):
+            return (1.0,) + (0.0,) * 1023
+
+    tenant = _tenant()
+    conversation = parse_document(_fixture_bytes())
+    imported = repo.import_conversation(tenant, conversation)
+    span = next(item for item in conversation.evidence_spans if item.evidence_id == "E1")
+    message = next(item for item in conversation.messages if item.source_message_id == span.source_message_id)
+    observation = observation_from_evidence(
+        message, span, observation_id="contextual-E1",
+        observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
+        source_id=conversation.provenance.source_id,
+        source_revision=conversation.provenance.source_revision,
+        contextual_embedding=MaxSimilarityEmbedding(),
+    )
+    projection = project_fixture_crosswalk((observation,))
+    saved = repo.persist_pdm_projection(
+        tenant, imported.import_id, projection,
+        map_version=CONTEXTUAL_MAP_VERSION,
+        crosswalk_version=CONTEXTUAL_CROSSWALK_VERSION,
+    )
+    assert (saved.observation_count, saved.membership_count) == (1, 1)
+    assert repo.get_pdm_projection(
+        tenant, imported.import_id,
+        map_version=CONTEXTUAL_MAP_VERSION,
+        crosswalk_version=CONTEXTUAL_CROSSWALK_VERSION,
+    ) == projection
 
 
 def test_fixture_projection_roundtrip_replay_and_lineage(repo, engine) -> None:

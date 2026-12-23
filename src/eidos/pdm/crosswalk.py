@@ -1,4 +1,4 @@
-"""Deterministic crosswalk from the fixed synthetic HLM fixture to PDM slots."""
+"""Deterministic crosswalk from supported HLM evidence to approved predecessor slots."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
+from eidos.hlm.resolver import CONTEXTUAL_RESOLVER_VERSION
 from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
 
@@ -16,6 +17,8 @@ MAP_VERSION = "pdm-map:m2-fixture:v0.1.0"
 CROSSWALK_VERSION = "pdm-crosswalk:m2-fixture:v0.1.0"
 ALTERNATE_MAP_VERSION = "pdm-map:m2-fixture:v0.2.0"
 ALTERNATE_CROSSWALK_VERSION = "pdm-crosswalk:m2-fixture:v0.2.0"
+CONTEXTUAL_MAP_VERSION = "pdm-map:v0.7-m2-approved-predecessor:v1"
+CONTEXTUAL_CROSSWALK_VERSION = "pdm-crosswalk:v0.7-m2-local-context:v1"
 FixtureMode = Literal["v0.1.0", "v0.2.0"]
 
 MUSIC_PREFERENCE_SLOT = "pdm:slot:fixture:preferences:music"
@@ -38,12 +41,12 @@ def _unassigned_reason(observation: Observation) -> str:
     if (
         observation.observation_version != OBSERVATION_RULE_VERSION
         or resolution.catalog_version != CATALOG_VERSION
-        or resolution.resolver_version != RESOLVER_VERSION
+        or resolution.resolver_version not in (RESOLVER_VERSION, CONTEXTUAL_RESOLVER_VERSION)
     ):
         return "unreviewed"
-    if resolution.reason_code == "unsupported":
+    if resolution.reason_code in ("unsupported", "dissimilar", "negated", "quoted"):
         return "unsupported"
-    if resolution.decision == "abstain" and resolution.reason_code == "ambiguous":
+    if resolution.decision == "abstain" and resolution.reason_code in ("ambiguous", "conflicting"):
         return "ambiguous"
     return "unreviewed"
 
@@ -51,7 +54,7 @@ def _unassigned_reason(observation: Observation) -> str:
 def project_fixture_crosswalk(
     observations: Iterable[Observation], *, fixture_mode: FixtureMode = "v0.1.0"
 ) -> CrosswalkProjection:
-    """Project validated observations through the versioned M2 fixture crosswalk.
+    """Project validated observations through the versioned predecessor crosswalk.
 
     This function is deterministic and pure. It never changes an Observation;
     its observation-rule version remains on the original value in the result.
@@ -83,18 +86,22 @@ def project_fixture_crosswalk(
             and (observation.attributed_speaker is None or observation.user_adopted)
             and observation.observation_version == OBSERVATION_RULE_VERSION
             and resolution.catalog_version == CATALOG_VERSION
-            and resolution.resolver_version == RESOLVER_VERSION
+            and resolution.resolver_version in (RESOLVER_VERSION, CONTEXTUAL_RESOLVER_VERSION)
+            and (not alternate or resolution.resolver_version == RESOLVER_VERSION)
             and resolution.decision == "mapped"
             and resolution.reason_code == "direct_support"
             and resolution.concept_id in slots
         ):
+            contextual = resolution.resolver_version == CONTEXTUAL_RESOLVER_VERSION
             memberships.append(
                 Membership(
                     observation_id=observation.observation_id,
                     slot_id=slots[resolution.concept_id],
-                    map_version=ALTERNATE_MAP_VERSION if alternate else MAP_VERSION,
-                    crosswalk_version=ALTERNATE_CROSSWALK_VERSION if alternate else CROSSWALK_VERSION,
-                    reason="fixture_direct_support",
+                    map_version=(CONTEXTUAL_MAP_VERSION if contextual else
+                                 ALTERNATE_MAP_VERSION if alternate else MAP_VERSION),
+                    crosswalk_version=(CONTEXTUAL_CROSSWALK_VERSION if contextual else
+                                       ALTERNATE_CROSSWALK_VERSION if alternate else CROSSWALK_VERSION),
+                    reason="contextual_direct_support" if contextual else "fixture_direct_support",
                     weight=1.0,
                 )
             )

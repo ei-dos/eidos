@@ -17,6 +17,31 @@ Evidence-grounded exploration of language traces and their changes over time. Th
 
 ## Clean local run
 
+### Bounded local HLM/PDM embedding
+
+The optional `embedding` dependency group pins the single local
+`Qwen/Qwen3-Embedding-0.6B` interface. Download model files before handling
+evidence, then supply the local snapshot path. Runtime loading uses local files
+only and does not send text to Hugging Face or another service.
+
+```sh
+uv sync --locked --group embedding --python 3.14.7
+uv run --locked --group embedding hf download Qwen/Qwen3-Embedding-0.6B \
+  --revision 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3 \
+  --cache-dir .venv/hf-cache
+export EIDOS_QWEN_SNAPSHOT=.venv/hf-cache/models--Qwen--Qwen3-Embedding-0.6B/snapshots/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+```
+
+`eidos.hlm.embedding.LocalQwenEmbedding` verifies the pinned model, tokenizer
+and config bytes before loading. It accepts nonempty text up to 4,096
+characters, tokenizes at most 512 tokens, uses the final non-padding token,
+and returns a finite L2-normalized 1,024-dimensional vector. Indexed text and
+queries use that same policy and version; cosine similarity is a candidate
+signal only. HLM requires separate source context and direct support before
+PDM can assign an approved predecessor slot. The existing PostgreSQL span
+index checks source rights, withdrawal, lineage, tenant and active selection;
+local embedding for an index write runs after those checks.
+
 Use a local Docker context. The database helper accepts only the loopback `eidos_m1_test` database, the non-superuser `eidos_m1_app` role, and the project-owned `eidos_m1_pgdata` volume. It checks ownership labels before using or removing the volume. Do not point it at a personal database.
 
 Install CPython 3.14.7, uv 0.13.13, Docker 29.8.2, Compose 5.6.0, and Node 24.21.0 before running these commands. The frontend has a separate pinned npm install.

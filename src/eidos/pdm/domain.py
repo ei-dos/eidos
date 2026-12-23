@@ -14,6 +14,8 @@ import re
 from typing import Literal
 
 from eidos.hlm import HLMExclusion, HLMResolution, ResolverResult, resolve_fixture_candidate
+from eidos.hlm.embedding import EmbeddingModel
+from eidos.hlm.resolver import EvidenceContext, resolve_contextual_candidate
 from eidos.ingestion.parser import EvidenceSpan, IngestedMessage, validate_evidence_span
 
 
@@ -179,6 +181,10 @@ def observation_from_evidence(
     source_id: str,
     source_revision: str,
     resolver: Resolver | None = resolve_fixture_candidate,
+    contextual_embedding: EmbeddingModel | None = None,
+    negated: bool = False,
+    uncertain: bool = False,
+    conflicting: bool = False,
     attributed_speaker: str | None = None,
     user_adopted: bool = False,
     adoption_context: str | None = None,
@@ -189,11 +195,20 @@ def observation_from_evidence(
     An unadopted quote is retained as ``quoted_context`` with its attribution,
     but is never sent to the resolver. A resolver exclusion returns ``None``.
     An absent or abstaining HLM result never discards otherwise valid evidence.
+    When a local embedding is supplied, the HLM resolver receives context
+    derived from this validated message/span rather than caller-supplied vector
+    metadata. The embedding cannot establish speaker, quotation or ownership.
     """
     if message.role != "user":
         return None
     if not isinstance(user_adopted, bool):
         raise ValueError("user_adopted must be a boolean")
+    if any(not isinstance(flag, bool) for flag in (negated, uncertain, conflicting)):
+        raise ValueError("context flags must be boolean")
+    if contextual_embedding is None and (negated or uncertain or conflicting):
+        raise ValueError("context flags require the contextual embedding resolver")
+    if contextual_embedding is not None and resolver not in (resolve_fixture_candidate, None):
+        raise ValueError("contextual embedding cannot be combined with another resolver")
     for value, label in (
         (observation_id, "observation_id"),
         (observation_type, "observation_type"),
@@ -224,8 +239,20 @@ def observation_from_evidence(
 
     effective_type = "quoted_context" if unadopted_quote else observation_type
     resolution: HLMResolution | None = None
-    if resolver is not None and not unadopted_quote:
-        result = resolver(span.evidence_id, message.role)
+    if not unadopted_quote and (resolver is not None or contextual_embedding is not None):
+        if contextual_embedding is None:
+            result = resolver(span.evidence_id, message.role)
+        else:
+            context = EvidenceContext(
+                speaker=message.role, observation_type=effective_type,
+                attributed_speaker=attributed_speaker, user_adopted=user_adopted,
+                adoption_context=adoption_context, negated=negated,
+                uncertain=uncertain, conflicting=conflicting,
+                source_time_utc=message.source_time_utc,
+            )
+            result = resolve_contextual_candidate(
+                span.evidence_id, span.text, context, contextual_embedding,
+            )
         if isinstance(result, HLMExclusion):
             return None
         if not isinstance(result, HLMResolution):

@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from eidos.ingestion.native import parse_native_exports
+from eidos.hlm.embedding import DIMENSIONS, EMBEDDING_VERSION, LocalQwenEmbedding
 from eidos.storage.repository import LOCAL_LEXICAL_HASH_VERSION, PostgresRepository, _local_lexical_hash_vector
 
 
@@ -27,6 +28,48 @@ sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
 
 _TENANTS: set[str] = set()
+
+
+def test_shared_local_qwen_vector_uses_existing_rights_gated_pgvector_index(repo, engine):
+    snapshot = os.environ.get("EIDOS_QWEN_SNAPSHOT")
+    if not snapshot:
+        pytest.skip("local pinned model snapshot not configured")
+    tenant, request_id, evidence, _generation, source_sha = _authorized_native_import(repo)
+    model = LocalQwenEmbedding(snapshot)
+    rights = RIGHTS_PATH.read_bytes()
+
+    written = model.index_evidence(
+        repo, tenant, request_id, 0, evidence["evidence_id"], evidence["exact_text"],
+        rights_manifest_bytes=rights,
+    )
+    matches = model.search_evidence(
+        repo, tenant, evidence["exact_text"], rights_manifest_bytes=rights,
+        request_id=request_id, item_order=0,
+    )
+
+    assert written.replayed is False
+    assert [match.evidence_id for match in matches] == [evidence["evidence_id"]]
+    assert matches[0].embedding_version == EMBEDDING_VERSION
+    assert matches[0].distance < 1e-5
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant})
+        dimension = connection.execute(text(
+            "SELECT vector_dims(embedding) FROM eidos_native_span_index "
+            "WHERE tenant_id=:tenant AND index_id=:index_id"
+        ), {"tenant": tenant, "index_id": written.index_id}).scalar_one()
+    assert dimension == DIMENSIONS
+    assert repo.withdraw_native_span_rights(
+        tenant, source_sha, rights_manifest_bytes=rights,
+    ).withdrawn
+    embed_calls = []
+    with pytest.raises(ValueError, match="withdrawn"):
+        repo.index_evidence_span(
+            tenant, request_id, 0, evidence["evidence_id"],
+            embedding_version=EMBEDDING_VERSION,
+            vector=lambda: embed_calls.append("called") or (1.0,),
+            rights_manifest_bytes=rights,
+        )
+    assert embed_calls == []
 
 
 @pytest.fixture(scope="session")

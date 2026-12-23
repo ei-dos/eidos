@@ -9,7 +9,7 @@ import json
 import math
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
@@ -406,7 +406,7 @@ class PostgresRepository:
 
     def index_evidence_span(
         self, tenant_id: str, request_id: str, item_order: int, evidence_id: str, *,
-        embedding_version: str, vector: Sequence[float], rights_manifest_bytes: bytes,
+        embedding_version: str, vector: Sequence[float] | Callable[[], Sequence[float]], rights_manifest_bytes: bytes,
         span_transform_version: str = SPAN_TO_INDEX_TRANSFORM_VERSION,
     ) -> SpanIndexWrite:
         """Idempotently index one currently selected, rights-bound user span."""
@@ -422,7 +422,6 @@ class PostgresRepository:
         if span_transform_version != SPAN_TO_INDEX_TRANSFORM_VERSION:
             raise ValueError("unsupported span_transform_version")
         rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "index")
-        vector_value, vector_literal = _validated_span_vector(vector)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             identity = connection.execute(text(
@@ -488,6 +487,12 @@ class PostgresRepository:
             ), {"tenant": tenant_id, "source_sha": item["source_sha256"], "rights": rights_sha}).scalar_one_or_none()
             if rights_state != "active":
                 raise ValueError("native span rights have been withdrawn for this tenant and source")
+            # A local embedding callback runs only after exact source, selection,
+            # evidence, and current withdrawal checks. Direct vectors keep their
+            # existing path through the same validator and pgvector index.
+            vector_value, vector_literal = _validated_span_vector(
+                vector() if callable(vector) else vector
+            )
             dimension = connection.execute(text(
                 "SELECT vector_dims(embedding) FROM eidos_native_span_index "
                 "WHERE tenant_id=:tenant AND embedding_version=:version LIMIT 1"
