@@ -1,0 +1,38 @@
+{
+  "schema": "eidos-meaning-review-candidate-v1",
+  "status": "technical_candidate_pending_pm_approval",
+  "task_id": "EIDOS-90",
+  "candidate_version": "eidos-base-meaning-candidate-v0.7-m4:9eae05cbd868213af49d903663942e87bc5db71386858883cc70f2bd61090160",
+  "map_version": "pdm-map:v0.7-m4-review-candidate:v1",
+  "map_contract_sha256": "b3747c695c2a9495f24854dd8020662c06be7c1b5df13f54b4e16bf430d51d1a",
+  "catalog_set_sha256": "23a0f129820426017ebda9a273e656a3a84c721293421290c590c6ce75ac7bd7",
+  "definition_rule_set_sha256": "e6652427690bc2b46e88867008c020d76544a09c89552d4b44e0e49d12198635",
+  "catalog_sha256_by_axis": {
+    "aesthetics_expression": "70b4b7b3de09ce4309e260fe3e22e391f80221e1818ce98bd182fe97335d80d0",
+    "behavior_patterns": "847760ef960f070432232f014430d53883ef7a8371c88e34217a52180f63af51",
+    "core_values": "e2a2fc25db0682303b46d1bac84d261f0115dc0c8c7c1320ec154d47a3d6f7fc",
+    "decision_criteria": "8880ae3a7bed088cd4416d501cda4d97c9adffaf23d91a4c0ec9280223684dd3",
+    "emotional_responses": "8d5025c52575dc80425a226a3ad5d7978d1370cb89ce7e04a981bafe9a7842a8",
+    "goals_aspirations": "0613f187509665a1e9602cc036e312e34795f859d57f97a643fa181079791c48",
+    "inquiry_depth": "ea079ece1e5484910380570307eac68e5b1eac5791de8196e689df0a4a60fcee",
+    "interest_topics": "7f58a4db625202b4d5656a0edbf2893d6858823ab16e06c1cc301178f0872804",
+    "motivation_drivers": "aef9ad93373a96c70510edfafa942faa7a3eedac4843730ae4190bfbb5c4d611",
+    "preferences": "4ce98255e1e631105df93e5db5b9f22643e0488cdee31693f4e22578e2cda676",
+    "relationship_style": "fbd5135d02d2079ae3d2ea20796ea68d7accb7a48240b21b3e1c91d39571c83c",
+    "thinking_style": "7078cd894c1f243eba5cd11329483a4ca602ad9af165aaf9102f81244d96e414"
+  },
+  "definition_rule_sha256_algorithm": "sha256-canonical-json-v1:axis,region,rules,meaning",
+  "assignment_rules": {
+    "source": "validated direct user evidence with exact source lineage and time state",
+    "hlm": "supported authored meaning and ownership; abstain on quote, negation, ambiguity or conflict",
+    "pdm": "both target or focus and qualifying condition must have direct evidence",
+    "boundary": "unsupported or out-of-domain evidence remains unassigned; draft IDs never activate cells"
+  },
+  "counts": {
+    "draft": 10800,
+    "technical_valid": 10800,
+    "pm_approved": 0,
+    "screen_connected": 0
+  },
+  "pm_approval": null
+}
