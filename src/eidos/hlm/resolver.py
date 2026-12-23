@@ -9,6 +9,9 @@ from eidos.hlm.embedding import EmbeddingModel, cosine_similarity
 CATALOG_VERSION = "hlm-catalog:m2-fixture:v0.1.0"
 RESOLVER_VERSION = "hlm-resolver:m2-fixture:v0.1.0"
 CONTEXTUAL_RESOLVER_VERSION = "hlm-resolver:v0.7-m2-local-context:v1"
+CONTROL_PREFERENCE_CATALOG_VERSION = "hlm-catalog:v0.7-m5-control-preference:v1"
+CONTROL_PREFERENCE_RESOLVER_VERSION = "hlm-resolver:v0.7-m5-control-preference:v1"
+CONTROL_PREFERENCE_CONCEPT = "hlm:concept:preference:controllable-environment"
 
 MUSIC_PREFERENCE = "hlm:concept:preference:music"
 CAREER_DATA_ENGINEERING = "hlm:concept:goal:career:data-engineering"
@@ -82,6 +85,51 @@ _SUPPORTED_MUSIC = re.compile(
 )
 _NEGATION = re.compile(r"안\s*좋아|좋아하지\s*않|싫어|관심\s*없|아니|\bnot\b|\bdon't\b", re.I)
 _QUOTE = re.compile(r'["“”]|(?:라고|이라고)\s*(?:말|했|한)')
+_CONTROL_PREFERENCE = re.compile(
+    r"^(?:저는|나는) (?:강도를|음량을|볼륨을|순서를) 조절할 수 있어서 "
+    r"이 (?:환경이|방식이) (?:좋아요|선호해요)\.$"
+)
+_HYPOTHETICAL = re.compile(r"지도 몰라|것 같|아마|만약|(?:할|면) 수도")
+
+
+def resolve_control_preference(
+    evidence_id: str, utterance: str, context: EvidenceContext,
+) -> ResolverResult:
+    """Resolve only the PM01-approved synthetic preference/control rationale."""
+    if not isinstance(evidence_id, str) or not evidence_id.strip():
+        raise ValueError("evidence_id must be non-empty")
+    if not isinstance(utterance, str) or not utterance.strip():
+        raise ValueError("utterance must be non-empty")
+    if not isinstance(context, EvidenceContext):
+        raise TypeError("context must be EvidenceContext")
+    if context.speaker != "user":
+        return HLMExclusion(
+            evidence_id, CONTROL_PREFERENCE_CATALOG_VERSION,
+            CONTROL_PREFERENCE_RESOLVER_VERSION, "non_user_authored",
+        )
+    if context.conflicting:
+        reason = "conflicting"
+    elif context.uncertain or _HYPOTHETICAL.search(utterance):
+        reason = "ambiguous"
+    elif context.negated or context.observation_type == "negated_user" or _NEGATION.search(utterance):
+        reason = "negated"
+    elif (context.observation_type != "direct_user" or context.attributed_speaker is not None
+          or context.user_adopted or _QUOTE.search(utterance)):
+        reason = "quoted"
+    elif _CONTROL_PREFERENCE.fullmatch(utterance.strip()):
+        return HLMResolution(
+            f"hlm-resolution:{CONTROL_PREFERENCE_RESOLVER_VERSION}:{evidence_id}",
+            evidence_id, CONTROL_PREFERENCE_CATALOG_VERSION,
+            CONTROL_PREFERENCE_RESOLVER_VERSION, "mapped",
+            CONTROL_PREFERENCE_CONCEPT, (CONTROL_PREFERENCE_CONCEPT,), "direct_support", None,
+        )
+    else:
+        reason = "unsupported"
+    return HLMResolution(
+        f"hlm-resolution:{CONTROL_PREFERENCE_RESOLVER_VERSION}:{evidence_id}",
+        evidence_id, CONTROL_PREFERENCE_CATALOG_VERSION,
+        CONTROL_PREFERENCE_RESOLVER_VERSION, "abstain", None, (), reason, None,
+    )
 
 
 def resolve_contextual_candidate(
