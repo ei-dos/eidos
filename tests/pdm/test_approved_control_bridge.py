@@ -144,6 +144,28 @@ def test_mismatched_hlm_concept_cannot_assign_even_with_exact_candidate():
     assert _project(changed).memberships == ()
 
 
+def test_mismatched_hlm_resolution_identity_cannot_assign():
+    original = _source()
+    changed = replace(original, hlm_resolution=replace(
+        original.hlm_resolution, resolution_id="hlm-resolution:other-evidence",
+    ))
+    assert _project(changed).memberships == ()
+
+
+def test_non_target_catalog_change_is_rejected():
+    observation = _source()
+    approved, hit, eligible = _inputs(observation)
+    other = replace(approved.meanings[1], label="altered non-target meaning")
+    changed = replace(approved, meanings=(approved.meanings[0], other,
+                                         *approved.meanings[2:]))
+    with pytest.raises(ValueError, match="exact approved M4 catalog"):
+        project_approved_control_preference(
+            (observation,), changed,
+            candidates={observation.observation_id: hit},
+            eligibility={observation.observation_id: eligible},
+        )
+
+
 @pytest.mark.parametrize("control", ["강도를", "음량을", "순서를"])
 def test_exact_approved_control_rationale_accepts_inclusive_cutoff(control):
     observation = _source(f"저는 {control} 조절할 수 있어서 이 환경이 좋아요.")

@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 import math
+from pathlib import Path
 from typing import Literal
 
 from eidos.hlm.embedding import MODEL_REVISION
@@ -20,6 +21,7 @@ from eidos.pdm.meaning_catalog import (
     APPROVED_CANDIDATE_VERSION,
     APPROVED_MAP_VERSION,
     ApprovedCatalog,
+    load_approved_catalog,
 )
 
 
@@ -87,7 +89,10 @@ class VerifiedEvidenceEligibility:
 
 
 def _approved_target(catalog: ApprovedCatalog) -> None:
+    trusted = load_approved_catalog(Path(__file__).resolve().parents[3]
+                                    / "docs/ontology/base-meanings")
     if (not isinstance(catalog, ApprovedCatalog)
+            or catalog != trusted
             or catalog.candidate_version != APPROVED_CANDIDATE_VERSION
             or catalog.map_version != APPROVED_MAP_VERSION
             or catalog.approved_count != 10800
@@ -157,6 +162,9 @@ def project_approved_control_preference(
             and not observation.user_adopted
             and resolution is not None
             and resolution.evidence_id == observation.evidence_id
+            and resolution.resolution_id == (
+                f"hlm-resolution:{CONTROL_PREFERENCE_RESOLVER_VERSION}:{observation.evidence_id}"
+            )
             and resolution.catalog_version == CONTROL_PREFERENCE_CATALOG_VERSION
             and resolution.resolver_version == CONTROL_PREFERENCE_RESOLVER_VERSION
             and resolution.decision == "mapped"
