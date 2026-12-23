@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from eidos.moonphase.geometry import build_proposed_geometry, proposed_table_payload
+from eidos.moonphase.geometry import _axis_basis, build_proposed_geometry, proposed_table_payload
 from eidos.pdm.meaning_catalog import load_approved_catalog
 
 
@@ -22,7 +22,7 @@ def test_approved_ids_have_deterministic_unique_unit_coordinates_and_version_has
 
     assert first == second
     assert first.source_map_version == approved.map_version
-    assert first.geometry_version == "moonphase-geometry:v0.7-m5-proposal:v1"
+    assert first.geometry_version == "moonphase-geometry:v0.7-m5-proposal:v2"
     assert len(first.table_sha256) == 64
     assert len(first.slots) == 10800
     assert [slot.production_id for slot in first.slots] == [
@@ -44,7 +44,7 @@ def test_saved_proposal_has_pinned_table_hash_and_icosahedral_adjacency():
                        .read_text(encoding="utf-8"))
 
     assert saved == proposed_table_payload(geometry)
-    assert saved["table_sha256"] == "89633d34a1891dd199e810c193fbb1bc710057b990b79d8f54d0b1d72cd60438"
+    assert saved["table_sha256"] == "171b7e0c676ec4cd7d212f0538ef75360b0812e69336e55ba00bb272138b6961"
     assert saved["source_map_version"] == approved.map_version
     assert saved["status"] == "candidate_pending_CTO_verification_and_PM01_freeze"
     centers = {item["axis_id"]: item["coordinates"] for item in saved["axis_centers"]}
@@ -53,6 +53,47 @@ def test_saved_proposal_has_pinned_table_hash_and_icosahedral_adjacency():
     edges = saved["adjacency_edges"]
     assert len(edges) == 30
     assert set(Counter(axis for edge in edges for axis in edge).values()) == {5}
+
+
+def test_nine_regions_cover_each_true_voronoi_cell_with_balanced_area():
+    saved = json.loads((Path(__file__).parents[2] / "src/eidos/moonphase/geometry-proposal.json")
+                       .read_text(encoding="utf-8"))
+    centers = {item["axis_id"]: item["coordinates"] for item in saved["axis_centers"]}
+    assert len(saved["voronoi_cells"]) == 12
+    for cell in saved["voronoi_cells"]:
+        assert len(cell["vertices"]) == 5
+        assert math.isclose(cell["area_steradians"], 4 * math.pi / 12, abs_tol=1e-12)
+        for point in cell["vertices"]:
+            assert sum(a * b for a, b in zip(point, centers[cell["axis_id"]])) >= max(
+                sum(a * b for a, b in zip(point, other)) for other in centers.values()) - 1e-12
+    regions = saved["regions"]
+    assert len(regions) == 108
+    expected_cell_area = 4 * math.pi / 12
+    for axis_id in centers:
+        axis_regions = [item for item in regions if item["axis_id"] == axis_id]
+        assert len(axis_regions) == 9
+        assert axis_regions[0]["start_azimuth"] == 0.0
+        assert math.isclose(axis_regions[-1]["end_azimuth"], 2 * math.pi, abs_tol=1e-12)
+        assert all(math.isclose(left["end_azimuth"], right["start_azimuth"], abs_tol=1e-12)
+                   for left, right in zip(axis_regions, axis_regions[1:]))
+        assert math.isclose(sum(item["area_steradians"] for item in axis_regions),
+                            expected_cell_area, abs_tol=1e-6)
+        assert all(math.isclose(item["area_steradians"], expected_cell_area / 9,
+                                abs_tol=1e-6) for item in axis_regions)
+    assert all(sum(a * b for a, b in zip(row["coordinates"], centers[row["axis_id"]]))
+               >= max(sum(a * b for a, b in zip(row["coordinates"], other))
+                      for other_id, other in centers.items() if other_id != row["axis_id"])
+               for row in saved["rows"])
+    by_region = {(item["axis_id"], item["region_number"]): item for item in regions}
+    for row in saved["rows"]:
+        _axis, east, north = _axis_basis(row["axis_id"])
+        angle = math.atan2(sum(a * b for a, b in zip(row["coordinates"], north)),
+                           sum(a * b for a, b in zip(row["coordinates"], east))) % (2 * math.pi)
+        boundary = by_region[row["axis_id"], row["region_number"]]
+        assert boundary["start_azimuth"] - 1e-12 <= angle <= boundary["end_azimuth"] + 1e-12
+    assert any(math.acos(min(1.0, sum(a * b for a, b in zip(row["coordinates"],
+                                                            centers[row["axis_id"]])))) > math.pi / 6
+               for row in saved["rows"])
 
 
 def test_proposal_rejects_wrong_map_or_approved_id_order():
