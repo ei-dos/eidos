@@ -25,6 +25,19 @@ REVIEW_SCHEMA = "eidos-meaning-review-candidate-v1"
 MAP_VERSION = "pdm-map:v0.7-m4-review-candidate:v1"
 MANIFEST_NAME = "review-manifest.json"
 SEMANTIC_REVIEW_NAME = "semantic-review.json"
+APPROVAL_MANIFEST_NAME = "approval-manifest.json"
+APPROVED_REVIEW_MANIFEST_SHA256 = "21c461fd1e9c0d8c45a3418f90cd69064f30adb28b255d8cea0488b25e1715d2"
+APPROVED_SEMANTIC_REVIEW_SHA256 = "8ceef4060f4748d510ed32924006d501c53e19e15be98b9284d083e3f4aab415"
+APPROVED_CANDIDATE_VERSION = "eidos-base-meaning-candidate-v0.7-m4:95834247b8457abf77ec7155af0da29bd530dfe59ab73dd87c6b00e857767916"
+APPROVED_DECISION = {
+    "task_id": "EIDOS-90",
+    "role": "PM01",
+    "card_url": "https://app.notion.com/p/43f3269b1acd8190873de42524206b75",
+    "approved_candidate_commit": "18cbc7e234cf8bb0002224ae86bbc7d07812c3ca",
+    "candidate_version": APPROVED_CANDIDATE_VERSION,
+    "approved_review_manifest_sha256": APPROVED_REVIEW_MANIFEST_SHA256,
+    "approved_semantic_review_sha256": APPROVED_SEMANTIC_REVIEW_SHA256,
+}
 ASSIGNMENT_RULES = {
     "source": "validated direct user evidence with exact source lineage and time state",
     "hlm": "supported authored meaning and ownership; abstain on quote, negation, ambiguity or conflict",
@@ -67,6 +80,28 @@ class CatalogReview:
     technical_valid_count: int
     pm_approved_count: int
     screen_connected_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovedMeaning:
+    production_id: str
+    draft_id: str
+    map_version: str
+    label: str
+    definition: str
+    requires: str
+    excludes: str
+    definition_sha256: str
+    rule_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovedCatalog:
+    candidate_version: str
+    map_version: str
+    approved_count: int
+    screen_connected_count: int
+    meanings: tuple[ApprovedMeaning, ...]
 
 
 def _require(condition: bool, message: str) -> None:
@@ -327,6 +362,75 @@ def review_draft_catalogs(root: Path) -> CatalogReview:
     _require(manifest == manifest_payload(review, sha256(audit_raw).hexdigest()),
              "frozen review manifest differs from catalog/rule bytes")
     return review
+
+
+def _approved_payload(root: Path, review: CatalogReview) -> tuple[dict[str, Any], tuple[ApprovedMeaning, ...]]:
+    """Build the exact approved identity table only after the fixed PM decision matches."""
+    rule_hashes = dict(review.definition_rule_hashes)
+    meanings: list[ApprovedMeaning] = []
+    rows: list[dict[str, str]] = []
+    for axis in EXPECTED_AXES:
+        catalog, _ = _read_json(root / axis / "catalog.json", max_bytes=2_000_000)
+        for region in catalog["regions"]:
+            for item in region["meanings"]:
+                draft_id = item["draft_id"]
+                meaning = ApprovedMeaning(
+                    production_id=f"pdm:v0.7-m4/{axis}/r{region['region_number']:02d}/m{item['slot']:03d}",
+                    draft_id=draft_id,
+                    map_version=review.map_version,
+                    label=item["label"],
+                    definition=item["definition"],
+                    requires=item["requires"],
+                    excludes=item["excludes"],
+                    definition_sha256=sha256(item["definition"].encode("utf-8")).hexdigest(),
+                    rule_sha256=rule_hashes[draft_id],
+                )
+                meanings.append(meaning)
+                rows.append({
+                    "production_id": meaning.production_id,
+                    "draft_id": meaning.draft_id,
+                    "definition_sha256": meaning.definition_sha256,
+                    "rule_sha256": meaning.rule_sha256,
+                })
+    payload = {
+        "schema": "eidos-approved-meaning-map-v1",
+        "status": "PM01_approved_exact_candidate",
+        "approval": APPROVED_DECISION,
+        "map_version": review.map_version,
+        "map_contract_sha256": review.map_contract_sha256,
+        "catalog_set_sha256": review.catalog_set_sha256,
+        "definition_rule_set_sha256": review.definition_rule_set_sha256,
+        "approved_count": 10800,
+        "screen_connected_count": 0,
+        "meanings": rows,
+    }
+    return payload, tuple(meanings)
+
+
+def load_approved_catalog(root: Path) -> ApprovedCatalog:
+    """Expose production IDs only for PM01's byte-pinned E90 decision."""
+    root = Path(root)
+    review = review_draft_catalogs(root)
+    _require(review.candidate_version == APPROVED_CANDIDATE_VERSION,
+             "catalog candidate is not the PM01-approved version")
+    _manifest, manifest_raw = _read_json(root / MANIFEST_NAME, max_bytes=16_384)
+    _require(sha256(manifest_raw).hexdigest() == APPROVED_REVIEW_MANIFEST_SHA256,
+             "review manifest is not the PM01-approved bytes")
+    _audit, audit_raw = _read_json(root / SEMANTIC_REVIEW_NAME, max_bytes=262_144)
+    _require(sha256(audit_raw).hexdigest() == APPROVED_SEMANTIC_REVIEW_SHA256,
+             "semantic review is not the PM01-approved bytes")
+    expected, meanings = _approved_payload(root, review)
+    saved, _ = _read_json(root / APPROVAL_MANIFEST_NAME, max_bytes=4_000_000)
+    _require(saved == expected, "approval manifest differs from the PM01-approved meaning identities")
+    _require(len(meanings) == len({item.production_id for item in meanings}) == 10800,
+             "production meaning IDs are missing or duplicated")
+    return ApprovedCatalog(
+        candidate_version=review.candidate_version,
+        map_version=review.map_version,
+        approved_count=len(meanings),
+        screen_connected_count=0,
+        meanings=meanings,
+    )
 
 
 def emit_production_meanings(review: CatalogReview) -> tuple[object, ...]:
