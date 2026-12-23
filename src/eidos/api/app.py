@@ -26,6 +26,7 @@ from eidos.api.search_metrics import SearchMetrics
 from eidos import application
 from eidos.batch.api_status import read_operations
 from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
+from eidos.hlm.embedding import LocalQwenEmbedding
 from eidos.api.schemas import (
     AnalyticsAggregateResponse,
     BatchOperationsStatusResponse,
@@ -56,6 +57,7 @@ from eidos.pipeline import (
     InvalidSnapshotSelection,
     StoredProjectionUnavailable,
     project_stored_pdm_request,
+    utc_bounds_for_local_dates,
 )
 from eidos.storage import PostgresRepository
 from eidos.analytics.query import AnalyticsFilterError, read_current_aggregate
@@ -127,6 +129,10 @@ def create_app() -> FastAPI:
     app = FastAPI(title="EIDOS Read API", version="0.1.0", lifespan=lifespan)
     app.state.principals = principals
     app.state.repository = repository
+    qwen_snapshot = os.environ.get("EIDOS_QWEN_SNAPSHOT")
+    app.state.qwen_embedder = (
+        LocalQwenEmbedding(FilePath(qwen_snapshot)) if qwen_snapshot else None
+    )
     metrics_setting = os.environ.get("EIDOS_SEARCH_METRICS_ENABLED", "true").strip().casefold()
     if metrics_setting not in {"true", "false"}:
         raise RuntimeError("EIDOS_SEARCH_METRICS_ENABLED must be true or false")
@@ -141,7 +147,10 @@ def create_app() -> FastAPI:
             rights_bytes = rights_path.read_bytes()
         except OSError as exc:
             raise RuntimeError("synthetic rights manifest is unavailable") from exc
-        if hashlib.sha256(rights_bytes).hexdigest() != "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca":
+        if hashlib.sha256(rights_bytes).hexdigest() not in {
+            "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca",
+            application.E92_RIGHTS_MANIFEST_SHA256,
+        }:
             raise RuntimeError("synthetic rights manifest is not approved")
         app.state.synthetic_rights_manifest = rights_bytes
     demo_session_token = os.environ.get("EIDOS_API_DEMO_SESSION_TOKEN")
@@ -586,6 +595,41 @@ def create_app() -> FastAPI:
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> SnapshotProjectResponse:
+        if payload.conversation_choice is not None:
+            rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
+            embedding = getattr(app.state, "qwen_embedder", None)
+            if rights_bytes is None or embedding is None:
+                raise HTTPException(503, "approved native projection is not configured")
+            if payload.end_date < payload.start_date:
+                raise HTTPException(422, "invalid local date range or IANA timezone")
+            try:
+                start_utc, end_utc = utc_bounds_for_local_dates(
+                    payload.start_date, payload.end_date, payload.timezone_name,
+                )
+                result = application.project_selected_native_control_preference(
+                    repository,
+                    tenant_id=principal.tenant_id,
+                    conversation_choice=payload.conversation_choice,
+                    selection_generation=payload.selection_generation,
+                    start_utc=start_utc,
+                    end_utc=end_utc,
+                    timezone_name=payload.timezone_name,
+                    embedding=embedding,
+                    meaning_vector_engine=engine,
+                    rights_manifest_bytes=rights_bytes,
+                )
+            except LookupError as error:
+                raise HTTPException(404, "approved current selection is unavailable") from error
+            except ValueError as error:
+                raise HTTPException(422, "invalid local date range or IANA timezone") from error
+            return SnapshotProjectResponse(
+                stored_snapshot_id=result.stored_snapshot_id,
+                replayed=result.replayed,
+                summary=_snapshot_summary(result.stored_snapshot_id, result.snapshot),
+            )
+
+        if payload.request_id is None or payload.item_order is None:
+            raise HTTPException(422, "stored selection is incomplete")
         try:
             result = project_stored_pdm_request(
                 repository,

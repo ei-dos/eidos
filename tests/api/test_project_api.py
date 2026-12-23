@@ -3,6 +3,8 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import importlib
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -122,7 +124,10 @@ def repo(engine):
                 {"tenant": tenant},
             )
             for table in (
+                "eidos_moonphase_selection_refs",
                 "eidos_moonphase_snapshots",
+                "eidos_active_import_selection_refs",
+                "eidos_active_import_selections",
                 "eidos_import_request_items",
                 "eidos_import_requests",
                 "eidos_pdm_memberships",
@@ -261,7 +266,7 @@ def test_project_api_uses_stored_pdm_for_dates_and_replay(
 
     jan1_payload = _payload(request_id, "2026-01-01", "2026-01-01", "UTC")
     status, headers, first = _post(api_server, jan1_payload, api_server.token_a)
-    assert status == 200
+    assert status == 200, first
     assert headers["cache-control"] == "no-store"
     assert first["replayed"] is False
     assert first["stored_snapshot_id"]
@@ -418,3 +423,270 @@ def test_project_api_delete_race_does_not_persist_snapshot(
             "SELECT count(*) FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant"
         ), {"tenant": _TENANT_A}).scalar_one()
     assert after_snapshots == before_snapshots
+
+
+def _e92_authored_control_export() -> tuple[bytes, bytes]:
+    """Build PM-approved local-only source bytes and an immutable rights manifest."""
+    phrases = (
+        "저는 음량을 조절할 수 있어서 이 환경이 좋아요.",
+        "저는 음량을 조절할 수 있어서 이 환경이 안 좋아요.",
+        "\"저는 음량을 조절할 수 있어서 이 환경이 좋아요.\"",
+        "저는 음량을 조절할 수 있어서 이 환경이 좋은 것 같아요.",
+    )
+    conversations = []
+    for index, phrase in enumerate(phrases):
+        node_id = f"e92-user-node-{index}"
+        conversations.append({
+            "id": f"eidos-authored-e92-control-{index}",
+            "create_time": 1767657600.0 + index,
+            "update_time": 1767657601.0 + index,
+            "current_node": node_id,
+            "mapping": {
+                "root": {"id": "root", "message": None, "parent": None,
+                         "children": [node_id]},
+                node_id: {
+                    "id": node_id, "parent": "root", "children": [],
+                    "message": {
+                        "id": f"e92-user-message-{index}",
+                        "author": {"role": "user"},
+                        "create_time": 1767657600.0 + index,
+                        "content": {"content_type": "text", "parts": [phrase]},
+                    },
+                },
+            },
+        })
+    source_bytes = json.dumps(
+        conversations, ensure_ascii=False, separators=(",", ":"),
+    ).encode("utf-8")
+    source_sha256 = hashlib.sha256(source_bytes).hexdigest()
+    manifest = {
+        "manifest_version": "eidos-native-span-rights-e92-v1",
+        "source_owner": "EIDOS",
+        "dataset_kind": "authored_synthetic_nonpersonal",
+        "scope": "local_tests_only",
+        "operations": ["local_read", "transform", "embed", "index", "query", "rebuild", "delete"],
+        "sources": [{"path": "e92-control-preference.json", "sha256": source_sha256}],
+    }
+    manifest_bytes = json.dumps(
+        manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")
+    assert source_sha256 == "543857b3b8d31065ebb9d440b4684d490d436c4e31ed036fc135dcb0708b2af3"
+    assert hashlib.sha256(manifest_bytes).hexdigest() == (
+        "17a81709519db0cffe076023bb4703d349b6f0ba642ab594ca84f74116d97cbd"
+    )
+    return source_bytes, manifest_bytes
+
+
+def _post_json(
+    server: ProjectApiServer, path: str, body: dict[str, object], token: str | None,
+):
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    request = Request(
+        server.base_url + path,
+        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        response = urlopen(request, timeout=10)
+    except HTTPError as error:
+        response = error
+    return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
+
+
+@pytest.mark.parametrize(
+    "candidate_mode",
+    ["structural-stub", "pinned-qwen-pgvector"],
+    ids=["structural-stub", "pinned-qwen-pgvector"],
+)
+def test_e92_native_selected_control_projects_approved_cell_and_abstains(
+    repo: PostgresRepository, api_server: ProjectApiServer,
+    engine, monkeypatch: pytest.MonkeyPatch, candidate_mode: str,
+) -> None:
+    """Exercise visible native projection with structural and real candidate modes.
+
+    The structural mode uses a deterministic candidate stub and is not runtime
+    evidence. The pinned-qwen-pgvector mode uses the acquired local snapshot and
+    the real approved meaning table; it is skipped until that snapshot is set.
+    """
+    from eidos import application
+    from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
+    from eidos.pdm.meaning_catalog import load_approved_catalog
+    from eidos.storage.meaning_vectors import MeaningVectorSearchHit
+    from eidos.hlm.embedding import LocalQwenEmbedding
+    from eidos.storage.meaning_vectors import sync_approved_meaning_vectors
+
+    source_bytes, rights_manifest = _e92_authored_control_export()
+    monkeypatch.setitem(api_server.app.state._state, "synthetic_rights_manifest", rights_manifest)
+
+    class StructuralQwenStub:
+        def embed(self, _text: str) -> tuple[float, ...]:
+            return (1.0,) + (0.0,) * 1023
+
+    catalog = load_approved_catalog(ROOT / "docs/ontology/base-meanings")
+    if candidate_mode == "structural-stub":
+        monkeypatch.setitem(api_server.app.state._state, "qwen_embedder", StructuralQwenStub())
+        monkeypatch.setattr(
+            application,
+            "_search_approved_meanings",
+            lambda _repository, _vector: (MeaningVectorSearchHit(APPROVED_MEANING_ID, 0.87),),
+        )
+    else:
+        snapshot = os.environ.get("EIDOS_QWEN_SNAPSHOT")
+        if not snapshot:
+            pytest.skip("pinned Qwen snapshot has not been configured for this runtime")
+        embedder = LocalQwenEmbedding(Path(snapshot))
+        sync_approved_meaning_vectors(
+            engine, catalog, embedder, meaning_ids=(APPROVED_MEANING_ID,),
+        )
+        monkeypatch.setitem(api_server.app.state._state, "qwen_embedder", embedder)
+    request_id = f"e92-approved-control-{uuid4()}"
+    imported, headers, import_body = _post_json(
+        api_server,
+        "/v1/native/import",
+        {
+            "request_id": request_id,
+            "export_namespace": "eidos-authored-e92-local-v1",
+            "import_intent": "eidos-v07-m5-control-preference",
+            "files": [{
+                "filename": "e92-control-preference.json",
+                "content_base64": base64.b64encode(source_bytes).decode("ascii"),
+            }],
+        },
+        api_server.token_a,
+    )
+    assert imported == 200 and headers["cache-control"] == "no-store", import_body
+    assert [item["disposition"] for item in import_body["outcomes"]] == ["accepted"] * 4
+    selection = repo.set_active_import_selection(_TENANT_A, [(request_id, 0)])
+
+    visible_project = {
+        "conversation_choice": 1,
+        "selection_generation": selection.generation,
+        "start_date": "2026-01-06",
+        "end_date": "2026-01-06",
+        "timezone_name": "UTC",
+    }
+    unauthenticated, unauth_headers, _ = _post_json(
+        api_server, "/v1/snapshots/project", visible_project, None,
+    )
+    foreign, foreign_headers, _ = _post_json(
+        api_server, "/v1/snapshots/project", visible_project, api_server.token_b,
+    )
+    assert unauthenticated == 401 and unauth_headers["cache-control"] == "no-store"
+    assert foreign == 404 and foreign_headers["cache-control"] == "no-store"
+    status, headers, projected = _post_json(
+        api_server, "/v1/snapshots/project", visible_project, api_server.token_a,
+    )
+    assert status == 200 and headers["cache-control"] == "no-store", projected
+    cells = {cell["slot_id"]: cell for cell in projected["summary"]["cell_states"]}
+    assert APPROVED_MEANING_ID in cells
+    assert cells[APPROVED_MEANING_ID]["observation_count"] == 1
+    assert cells[APPROVED_MEANING_ID]["brightness"] < 0.99
+    assert projected["summary"]["map_version"] == catalog.map_version
+    assert projected["summary"]["crosswalk_version"] == "pdm-crosswalk:v0.7-m5-control-preference:v1"
+    positive_status = repo.get_request_item_status(_TENANT_A, request_id, 0)
+    assert positive_status is not None and positive_status.import_id is not None
+    persisted_projection = repo.get_pdm_projection(
+        _TENANT_A, positive_status.import_id,
+        map_version=catalog.map_version,
+        crosswalk_version="pdm-crosswalk:v0.7-m5-control-preference:v1",
+    )
+    assert persisted_projection is not None and len(persisted_projection.memberships) == 1
+    stored_snapshot = repo.get_moonphase_snapshot(
+        _TENANT_A, projected["stored_snapshot_id"], request_id, 0,
+    )
+    assert stored_snapshot is not None and stored_snapshot.cell_states[0].slot_id == APPROVED_MEANING_ID
+    replay_status, replay_headers, replay = _post_json(
+        api_server, "/v1/snapshots/project", visible_project, api_server.token_a,
+    )
+    assert replay_status == 200 and replay_headers["cache-control"] == "no-store"
+    assert replay["replayed"] is True
+    assert replay["stored_snapshot_id"] == projected["stored_snapshot_id"]
+    assert "저는 음량을 조절할 수 있어서 이 환경이 좋아요." not in json.dumps(projected, ensure_ascii=False)
+    assert "native-evidence:" not in json.dumps(projected)
+    forged, forged_headers, _ = _post_json(
+        api_server,
+        "/v1/snapshots/project",
+        {**visible_project, "request_id": request_id, "item_order": 0},
+        api_server.token_a,
+    )
+    assert forged == 422 and forged_headers["cache-control"] == "no-store"
+
+    for item_order in (1, 2, 3):
+        selection = repo.set_active_import_selection(_TENANT_A, [(request_id, item_order)])
+        if item_order == 1:
+            stale, stale_headers, _ = _post_json(
+                api_server, "/v1/snapshots/project", visible_project, api_server.token_a,
+            )
+            assert stale == 404 and stale_headers["cache-control"] == "no-store"
+        abstained, abstain_headers, result = _post_json(
+            api_server,
+            "/v1/snapshots/project",
+            {**visible_project, "selection_generation": selection.generation},
+            api_server.token_a,
+        )
+        assert abstained == 200 and abstain_headers["cache-control"] == "no-store", result
+        assert APPROVED_MEANING_ID not in {
+            cell["slot_id"] for cell in result["summary"]["cell_states"]
+        }
+        abstained_status = repo.get_request_item_status(_TENANT_A, request_id, item_order)
+        assert abstained_status is not None and abstained_status.import_id is not None
+        abstained_projection = repo.get_pdm_projection(
+            _TENANT_A, abstained_status.import_id,
+            map_version=catalog.map_version,
+            crosswalk_version="pdm-crosswalk:v0.7-m5-control-preference:v1",
+        )
+        assert abstained_projection is not None
+        assert abstained_projection.memberships == ()
+        assert len(abstained_projection.unassigned) == 1
+    monkeypatch.setitem(api_server.app.state._state, "synthetic_rights_manifest", b"altered manifest")
+    rights_denied, rights_headers, _ = _post_json(
+        api_server,
+        "/v1/snapshots/project",
+        {**visible_project, "selection_generation": selection.generation},
+        api_server.token_a,
+    )
+    assert rights_denied == 404 and rights_headers["cache-control"] == "no-store"
+
+    delete = Request(
+        f"{api_server.base_url}/v1/requests/{request_id}/items/3",
+        headers={"Authorization": f"Bearer {api_server.token_a}"},
+        method="DELETE",
+    )
+    try:
+        deleted = urlopen(delete, timeout=10)
+    except HTTPError as error:
+        deleted = error
+    assert deleted.status == 204
+    monkeypatch.setitem(api_server.app.state._state, "synthetic_rights_manifest", rights_manifest)
+    after_delete, after_delete_headers, _ = _post_json(
+        api_server,
+        "/v1/snapshots/project",
+        {**visible_project, "selection_generation": selection.generation},
+        api_server.token_a,
+    )
+    assert after_delete == 404 and after_delete_headers["cache-control"] == "no-store"
+
+
+def test_e92_local_rights_manifest_is_accepted_only_at_its_exact_hash(
+    database_url: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from eidos.api.app import create_app
+
+    _source, manifest = _e92_authored_control_export()
+    manifest_path = tmp_path / "e92-rights.json"
+    manifest_path.write_bytes(manifest)
+    token = secrets.token_urlsafe(32)
+    monkeypatch.setenv("EIDOS_DATABASE_URL", database_url)
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: _TENANT_A}))
+    monkeypatch.setenv("EIDOS_SYNTHETIC_RIGHTS_MANIFEST", str(manifest_path))
+    monkeypatch.delenv("EIDOS_QWEN_SNAPSHOT", raising=False)
+    app = create_app()
+    assert app.state.synthetic_rights_manifest == manifest
+    app.state.repository._engine.dispose()
+
+    manifest_path.write_bytes(manifest + b" ")
+    with pytest.raises(RuntimeError, match="not approved"):
+        create_app()
