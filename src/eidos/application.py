@@ -40,6 +40,11 @@ from eidos.pdm.crosswalk import (
 from eidos.pdm.domain import observation_from_evidence, validated_user_evidence_text
 from eidos.pdm.meaning_catalog import load_approved_catalog
 from eidos.storage import NativeRequestItem, PostgresRepository
+from eidos.storage.evidence import (
+    StoredProjectionUnavailable,
+    _rehydrate_stored_evidence,
+    _validate_native_selection,
+)
 from eidos.storage.repository import RequestResult
 from eidos.storage.meaning_vectors import search_approved_meaning_vectors
 
@@ -51,7 +56,7 @@ E92_SELECTION_VERSION = "pdm-selection:v0.7-m5-control-preference:v1"
 
 
 @dataclass(frozen=True)
-class NativeControlSnapshotResult:
+class NativeProjectionResult:
     """Persisted, read-back snapshot for the current visible native selection."""
 
     stored_snapshot_id: str
@@ -64,31 +69,8 @@ def _search_approved_meanings(meaning_vector_engine: Engine, query_vector):
     return search_approved_meaning_vectors(meaning_vector_engine, query_vector, top_k=100)
 
 
-def project_selected_native_control_preference(
-    repository: PostgresRepository,
-    *,
-    tenant_id: str,
-    conversation_choice: int,
-    selection_generation: int,
-    start_utc: datetime,
-    end_utc: datetime,
-    timezone_name: str,
-    embedding: EmbeddingModel,
-    meaning_vector_engine: Engine,
-    rights_manifest_bytes: bytes,
-) -> NativeControlSnapshotResult:
-    """Resolve, bridge and persist one currently selected approved native item.
-
-    Tenant, import IDs and candidate decisions are derived here from durable
-    request/selection state. The only candidate accepted by the bridge comes
-    from the approved Qwen/pgvector meaning table and retains raw cosine.
-    """
-    if (isinstance(conversation_choice, bool) or not isinstance(conversation_choice, int)
-            or conversation_choice < 1 or isinstance(selection_generation, bool)
-            or not isinstance(selection_generation, int) or selection_generation < 1):
-        raise ValueError("visible selection is invalid")
-    if (start_utc.utcoffset() is None or end_utc.utcoffset() is None or end_utc <= start_utc):
-        raise ValueError("UTC bounds are invalid")
+def _approved_synthetic_manifest(rights_manifest_bytes: bytes | None) -> dict:
+    """Validate the current local-only authorization; never accept user input as a grant."""
     if not isinstance(rights_manifest_bytes, bytes) or (
         sha256(rights_manifest_bytes).hexdigest() != E92_RIGHTS_MANIFEST_SHA256
     ):
@@ -108,6 +90,66 @@ def project_selected_native_control_preference(
             ]):
         raise LookupError("approved local synthetic rights are unavailable")
 
+    return manifest
+
+
+def is_authorized_native_source(
+    rights_manifest_bytes: bytes | None,
+    provenance: object,
+) -> bool:
+    """Current source authorization shared by projection, selection and readback.
+
+    Only the pinned synthetic source is authorized today. A future real-user
+    authorization policy must be backed by server-side tenant/source rights;
+    it must not introduce a second HLM/PDM/Moonphase execution path.
+    """
+    try:
+        manifest = _approved_synthetic_manifest(rights_manifest_bytes)
+    except LookupError:
+        return False
+    if (not isinstance(provenance, dict)
+            or provenance.get("source_sha256") != E92_SOURCE_SHA256
+            or not isinstance(provenance.get("source_locator"), str)
+            or not provenance["source_locator"].startswith(E92_SOURCE_FILENAME + "#/")):
+        return False
+    return any(
+        isinstance(row, dict)
+        and row.get("path") == E92_SOURCE_FILENAME
+        and row.get("sha256") == E92_SOURCE_SHA256
+        for row in manifest["sources"]
+    )
+
+
+def project_selected_native(
+    repository: PostgresRepository,
+    *,
+    tenant_id: str,
+    conversation_choice: int,
+    selection_generation: int,
+    start_utc: datetime,
+    end_utc: datetime,
+    timezone_name: str,
+    embedding: EmbeddingModel,
+    meaning_vector_engine: Engine,
+    rights_manifest_bytes: bytes,
+) -> NativeProjectionResult:
+    """Canonical selected-native application service (not a new demo pipeline).
+
+    Resolve selection and authorization first, then run the one approved
+    HLM/PDM/Moonphase flow with exact stored evidence and the pinned catalog.
+    Source authorization is local-synthetic-only until a real-user policy is
+    approved. The domain bridge remains bounded to the approved meaning;
+    general language coverage is not implied by this common entry point.
+    """
+    if (isinstance(conversation_choice, bool) or not isinstance(conversation_choice, int)
+            or conversation_choice < 1 or isinstance(selection_generation, bool)
+            or not isinstance(selection_generation, int) or selection_generation < 1):
+        raise ValueError("visible selection is invalid")
+    if (start_utc.utcoffset() is None or end_utc.utcoffset() is None or end_utc <= start_utc):
+        raise ValueError("UTC bounds are invalid")
+    # Reject an unavailable or changed authorization before reading selection state.
+    _approved_synthetic_manifest(rights_manifest_bytes)
+
     selection = repository.get_active_import_selection(tenant_id)
     if (selection is None or selection.generation != selection_generation
             or conversation_choice > len(selection.aliases)):
@@ -121,8 +163,6 @@ def project_selected_native_control_preference(
     if (request is None or request["request"]["status"] not in {"completed", "completed_with_errors"}
             or selected_item is None or stored is None or not isinstance(provenance, dict)):
         raise LookupError("approved current native selection is unavailable")
-    from eidos.pipeline import StoredProjectionUnavailable, _rehydrate_stored_evidence, _validate_native_selection
-
     try:
         imported = _validate_native_selection(
             repository,
@@ -135,15 +175,8 @@ def project_selected_native_control_preference(
     except StoredProjectionUnavailable as error:
         raise LookupError("approved current native selection is unavailable") from error
     if (str(imported.get("import_id")) != str(selected_import_id)
-            or provenance.get("source_sha256") != E92_SOURCE_SHA256
-            or selected_item.get("source_sha256") != E92_SOURCE_SHA256
-            or not isinstance(provenance.get("source_locator"), str)
-            or not provenance["source_locator"].startswith(E92_SOURCE_FILENAME + "#/")):
-        raise LookupError("approved current native selection is unavailable")
-    source_binding = next((row for row in manifest["sources"] if isinstance(row, dict)
-                           and row.get("path") == E92_SOURCE_FILENAME
-                           and row.get("sha256") == E92_SOURCE_SHA256), None)
-    if source_binding is None:
+            or not is_authorized_native_source(rights_manifest_bytes, provenance)
+            or selected_item.get("source_sha256") != provenance.get("source_sha256")):
         raise LookupError("approved current native selection is unavailable")
 
     # Reuse the pipeline's single stored-evidence reconstruction contract.
@@ -219,7 +252,12 @@ def project_selected_native_control_preference(
     )
     if readback is None or readback != snapshot:
         raise LookupError("persisted current snapshot is unavailable")
-    return NativeControlSnapshotResult(saved.stored_snapshot_id, saved.replayed, readback)
+    return NativeProjectionResult(saved.stored_snapshot_id, saved.replayed, readback)
+
+
+# Preserve the predecessor import names without a second implementation.
+NativeControlSnapshotResult = NativeProjectionResult
+project_selected_native_control_preference = project_selected_native
 
 
 @dataclass(frozen=True)

@@ -20,6 +20,8 @@ from eidos.pdm.meaning_catalog import (
 
 APPROVED_GEOMETRY_VERSION = "moonphase-geometry:v0.7-m5:approved-v1"
 APPROVED_TABLE_SHA256 = "171b7e0c676ec4cd7d212f0538ef75360b0812e69336e55ba00bb272138b6961"
+# Byte digest of the existing PM01-approved artifact at the accepted E92 baseline.
+APPROVED_ARTIFACT_SHA256 = "dc1db0a5a5dd5c640a9d791a5107c40116795eff9be8b536aeeeb4f466de59b8"
 APPROVED_GEOMETRY_CARD = "https://app.notion.com/p/43f3269b1acd81caa7c7d3b83ad2d452"
 _NORTH_RING = (
     ("preferences", 0),
@@ -376,11 +378,49 @@ def _approved_table_bytes(geometry: ApprovedGeometry) -> bytes:
 
 
 def load_approved_geometry(approved: ApprovedCatalog, path: Path | None = None) -> ApprovedGeometry:
-    """Fail closed unless the saved table is exactly the frozen approved geometry."""
-    geometry = build_approved_geometry(approved)
+    """Validate and consume the frozen coordinates, without runtime regeneration.
+
+    Geometry generation is an authoring-time check; platform math must not
+    cause a valid approved artifact to be rejected (or silently re-frozen).
+    The exact byte digest also protects approval metadata, not just coordinates.
+    """
+    if approved.map_version != APPROVED_MAP_VERSION or approved.candidate_version != APPROVED_CANDIDATE_VERSION:
+        raise ValueError("geometry requires the exact approved M4 map")
+    if len(approved.meanings) != 10800:
+        raise ValueError("geometry requires the complete 12-axis approved catalog")
     source = Path(path) if path is not None else Path(__file__).with_name("geometry-approved.json")
     if source.is_symlink() or not source.is_file() or source.stat().st_size > 4_000_000:
         raise ValueError("approved geometry artifact is missing or invalid")
-    if source.read_bytes() != _approved_table_bytes(geometry):
+    raw = source.read_bytes()
+    if sha256(raw).hexdigest() != APPROVED_ARTIFACT_SHA256:
         raise ValueError("approved geometry artifact differs from PM01 freeze")
-    return geometry
+    payload = json.loads(raw)
+    # Independently verify the canonical table identity from the frozen data,
+    # rather than invoking the machine-dependent generator.
+    table = {key: payload[key] for key in ("axis_centers", "voronoi_cells", "regions", "rows")}
+    table_digest = sha256(json.dumps(table, ensure_ascii=False, sort_keys=True,
+                                    separators=(",", ":")).encode("utf-8")).hexdigest()
+    if (table_digest != APPROVED_TABLE_SHA256 or payload["table_sha256"] != table_digest
+            or payload["geometry_version"] != APPROVED_GEOMETRY_VERSION
+            or payload["source_map_version"] != approved.map_version
+            or payload["source_candidate_version"] != approved.candidate_version
+            or payload["slot_count"] != len(approved.meanings)
+            or len(payload["rows"]) != len(approved.meanings)
+            or len(payload["regions"]) != 108):
+        raise ValueError("approved geometry table identity differs from PM01 freeze")
+    if any(row["production_id"] != meaning.production_id
+           for row, meaning in zip(payload["rows"], approved.meanings, strict=True)):
+        raise ValueError("approved meaning order or ID differs from the frozen M4 table")
+    slots = tuple(GeometrySlot(
+        production_id=row["production_id"], axis_id=row["axis_id"],
+        region_number=row["region_number"], slot_number=row["slot_number"],
+        coordinates=tuple(row["coordinates"]),
+    ) for row in payload["rows"])
+    regions = tuple(RegionBoundary(
+        axis_id=row["axis_id"], region_number=row["region_number"],
+        start_azimuth=row["start_azimuth"], end_azimuth=row["end_azimuth"],
+        area_steradians=row["area_steradians"],
+        representative_direction=tuple(row["representative_direction"]),
+    ) for row in payload["regions"])
+    return ApprovedGeometry(APPROVED_GEOMETRY_VERSION, approved.map_version,
+                            approved.candidate_version, table_digest, regions, slots)

@@ -480,6 +480,27 @@ def _e92_authored_control_export() -> tuple[bytes, bytes]:
     return source_bytes, manifest_bytes
 
 
+def test_selected_native_entry_and_shared_rights_policy_fail_closed_without_database():
+    from eidos import application
+
+    _source, manifest = _e92_authored_control_export()
+    provenance = {
+        "source_sha256": application.E92_SOURCE_SHA256,
+        "source_locator": application.E92_SOURCE_FILENAME + "#/0",
+    }
+    assert application.project_selected_native_control_preference is application.project_selected_native
+    assert application.is_authorized_native_source(manifest, provenance)
+    assert not application.is_authorized_native_source(None, provenance)
+    assert not application.is_authorized_native_source(manifest + b" ", provenance)
+    assert not application.is_authorized_native_source(manifest, None)
+    assert not application.is_authorized_native_source(
+        manifest, {**provenance, "source_sha256": "0" * 64},
+    )
+    assert not application.is_authorized_native_source(
+        manifest, {**provenance, "source_locator": "unapproved.json#/0"},
+    )
+
+
 def _post_json(
     server: ProjectApiServer, path: str, body: dict[str, object], token: str | None,
 ):

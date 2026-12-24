@@ -2,7 +2,7 @@
 
 EIDOS is a personal data engineering project that turns conversation exports into a timeline of observed interests and goals. In the Moonphase view, a reader can select a cell and inspect the exact excerpt behind it. Ambiguous language can remain unassigned rather than forcing a classification.
 
-**Current checkpoint: v0.4 M8.** The local demo uses checked-in synthetic data. Real-user validation, production deployment, and later roadmap work are outside this checkpoint.
+**Current checkpoint: v0.7 M5 (synthetic only).** The approved map contains 10,800 frozen meaning coordinates; the current native projection demonstrates a single approved control-preference meaning. Real-user authorization, general semantic assignment, M6 and later milestones, and production deployment are not part of this checkpoint. The local demo below retains the earlier reproducible v0.4 synthetic path.
 
 ## Try the local demo
 
@@ -32,13 +32,16 @@ Synthetic conversation export → validation and quarantine → PostgreSQL
 
 - **Evidence stays traceable.** Imports retain source identity, message/content-part lineage, source time, and exact text offsets. The browser requests excerpts on demand; snapshot summaries do not include source text.
 - **Replay and deletion have explicit checks.** The same request can be replayed without inflating the projection. The guarded smoke scenarios check that deleting a request invalidates its old snapshot and evidence handles.
+- **One native service, separate authorization.** API and CLI share native import; selected projection uses a single current service with source authorization enforced before interpretation. Production permissions are deliberately not enabled. The runtime validates the exact approved geometry artifact without numerically regenerating it.
 - **Analytics is a separate path.** The aggregate explorer uses authorized synthetic releases, not personal Moonphase data. DuckDB provides a SQL baseline, a bounded Spark run checks parity, and local Iceberg snapshots preserve publication history. Failed quality checks and older backfills must not replace the current valid result.
 
 ## Review the engineering work
 
 | Area | Where to start |
 | --- | --- |
-| Product data and UI | [Pipeline](src/eidos/pipeline.py), [PostgreSQL storage](src/eidos/storage), [API](src/eidos/api), [React source](frontend/src) |
+| Product workflow | [Application service](src/eidos/application.py) — shared native import and selected projection; [Pipeline](src/eidos/pipeline.py) — predecessor compatibility and stored projections |
+| Evidence and search | [Stored evidence checks](src/eidos/storage/evidence.py), [pure search policy](src/eidos/search.py), [PostgreSQL repository](src/eidos/storage/repository.py) |
+| Domain and UI | [HLM](src/eidos/hlm), [PDM](src/eidos/pdm), [Moonphase](src/eidos/moonphase), [API](src/eidos/api), [React source](frontend/src) |
 | Batch publication and lineage | [Airflow runbook](airflow/README.md), [batch regression workflow](.github/workflows/batch-regression.yml) |
 | Synthetic analytics | [DuckDB, Spark and Iceberg verification](tests/analytics/README.md) |
 | Event delivery and recovery | [Kafka exercise](portfolio/kafka_synthetic/README.md): out-of-order messages, a duplicate, and consumer restart checked against an independent PostgreSQL baseline. The broker is not a product dependency. |

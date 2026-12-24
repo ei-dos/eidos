@@ -7,8 +7,6 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import math
-import re
-import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -37,6 +35,18 @@ from eidos.pdm.crosswalk import (
 )
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
+from eidos.storage.evidence import _exact_evidence_slice_matches
+from eidos.search import (
+    EvidenceSearchResult,
+    FusedSpanMatch,
+    KeywordVectorFusionResult,
+    SpanIndexMatch,
+    KEYWORD_VECTOR_MIN_SIMILARITY,
+    LOCAL_LEXICAL_HASH_DIMENSIONS,
+    LOCAL_LEXICAL_HASH_VERSION,
+    _local_lexical_hash_vector,
+    fuse_keyword_vector_evidence,
+)
 
 
 @dataclass(frozen=True)
@@ -155,54 +165,6 @@ class SpanRightsWithdrawal:
     withdrawn: bool
 
 
-@dataclass(frozen=True)
-class SpanIndexMatch:
-    tenant_id: str
-    index_id: UUID
-    request_id: str
-    item_order: int
-    import_id: UUID
-    evidence_id: str
-    source_message_id: str
-    content_part_id: str
-    start_offset: int
-    end_offset: int
-    text_sha256: str
-    source_sha256: str
-    source_locator: str
-    rights_manifest_sha256: str
-    embedding_version: str
-    span_transform_version: str
-    selection_generation: int
-    distance: float
-
-
-@dataclass(frozen=True)
-class FusedSpanMatch:
-    tenant_id: str
-    request_id: str
-    item_order: int
-    import_id: UUID
-    slot_id: str | None
-    evidence_id: str
-    source_message_id: str
-    content_part_id: str
-    start_offset: int
-    end_offset: int
-    text_sha256: str
-    exact_text: str
-    direct_match: bool
-    similarity: float
-    brightness: int
-    embedding_version: str
-
-
-@dataclass(frozen=True)
-class KeywordVectorFusionResult:
-    decision: Literal["direct", "candidate", "abstain"]
-    matches: tuple[FusedSpanMatch, ...]
-
-
 SPAN_RIGHTS_MANIFEST_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca"
 SPAN_UNICODE_RIGHTS_MANIFEST_SHA256 = "cd3933e08cc040fa220aee7bc022f42d5d0f2110b8730749553639b3816efb72"
 # Bind each frozen native source payload to the exact manifest that approved
@@ -215,9 +177,6 @@ _SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256 = {
     "5030d8f777a9537dab8d5242362ae3d0812f1b2255b0d3ab99255900cc8b1dd3": SPAN_UNICODE_RIGHTS_MANIFEST_SHA256,
 }
 SPAN_TO_INDEX_TRANSFORM_VERSION = "whole-validated-span-v1"
-LOCAL_LEXICAL_HASH_VERSION = "local-lexical-hash-v1"
-LOCAL_LEXICAL_HASH_DIMENSIONS = 64
-KEYWORD_VECTOR_MIN_SIMILARITY = 0.35
 _SPAN_RIGHTS_OPERATIONS = frozenset({"embed", "index", "query", "rebuild", "delete"})
 _SPAN_RIGHTS_ALLOWED_PATHS = frozenset({
     "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json",
@@ -227,18 +186,6 @@ _SPAN_RIGHTS_ALLOWED_PATHS = frozenset({
 _SPAN_UNICODE_RIGHTS_ALLOWED_PATHS = frozenset({
     "tests/storage/fixtures/native_unicode_music.json",
 })
-
-
-@dataclass(frozen=True)
-class EvidenceSearchResult:
-    """Grounded result for the fixed synthetic music-preference search."""
-
-    decision: Literal["supported", "abstain"]
-    claim: str | None
-    evidence: tuple[dict[str, Any], ...]
-    unknown_time_evidence: tuple[dict[str, Any], ...]
-    reason: Literal["insufficient", "unknown_time_only", "ambiguous", "unsupported"] | None
-    result_id: str
 
 
 def _identified_evidence_search_result(
@@ -376,19 +323,6 @@ def _snapshot_slots(snapshot: Any) -> Mapping[str, tuple[float, float, float]] |
         approved_geometry = load_approved_geometry(catalog)
         return {slot.production_id: slot.coordinates for slot in approved_geometry.slots}
     return COORDINATES_BY_GEOMETRY[geometry]
-
-
-def _exact_evidence_slice_matches(row: Mapping[str, Any]) -> bool:
-    start, end = row["start_offset"], row["end_offset"]
-    exact_text, content = row["exact_text"], row["text_content"]
-    return (
-        not isinstance(start, bool) and isinstance(start, int)
-        and not isinstance(end, bool) and isinstance(end, int)
-        and start >= 0 and end > start and isinstance(content, str)
-        and end <= len(content) and isinstance(exact_text, str)
-        and content[start:end] == exact_text
-        and sha256(exact_text.encode("utf-8")).hexdigest() == row["text_sha256"]
-    )
 
 
 @dataclass(frozen=True)
@@ -669,89 +603,13 @@ class PostgresRepository:
         if stored_import is None:
             return KeywordVectorFusionResult("abstain", ())
         import_id = UUID(str(stored_import["import"]["import_id"]))
-        keyword_by_id = {
-            row["evidence_id"]: {**row, "import_id": str(import_id)} for row in keyword_rows
-        }
-        evidence_by_id = {
-            row["evidence_id"]: {**row, "import_id": str(import_id)} for row in request_evidence
-        }
-        message_times = {
-            row["source_message_id"]: (row["source_time_state"], row["source_time_utc"])
-            for row in stored_import["messages"]
-        }
-        normalized_query = unicodedata.normalize("NFKC", query_text).casefold()
-        query_terms = set(re.findall(r"[^\W_]+", normalized_query, flags=re.UNICODE))
-        has_music_term = bool(query_terms & {"music", "musical", "음악"})
-        positive_context = bool(query_terms & {"enjoy", "like", "love", "prefer", "즐기", "좋아"})
-        conflicting_context = bool(
-            query_terms & {"hate", "dislike", "detest", "싫어", "not", "never", "no", "않", "안"}
-            or re.search(r"\bdon['’]?t\b", normalized_query)
-        )
-        deduplicated: dict[tuple[str, int, UUID, str, str], FusedSpanMatch] = {}
-        hits_by_id = {
-            hit.evidence_id: hit for hit in vector_hits
-            if hit.tenant_id == tenant_id and hit.request_id == request_id
-            and hit.item_order == item_order and hit.source_sha256 == source_sha256
-        }
-        for evidence_id in dict.fromkeys((*keyword_by_id, *hits_by_id)):
-            vector_hit = hits_by_id.get(evidence_id)
-            keyword_span = keyword_by_id.get(evidence_id)
-            span = keyword_span or evidence_by_id.get(evidence_id)
-            if span is None:
-                continue
-            message_time_state, message_time_utc = message_times.get(span["source_message_id"], (None, None))
-            if start_utc is not None:
-                if (message_time_state != "known" or message_time_utc is None
-                        or not start_utc <= message_time_utc < end_utc):
-                    continue
-            if vector_hit is None and evidence_id not in keyword_by_id:
-                continue
-            if (span.get("source_id", source_id) != source_id
-                    or span.get("source_revision", source_revision) != source_revision):
-                continue
-            if vector_hit is not None and (
-                vector_hit.tenant_id != tenant_id or vector_hit.request_id != request_id
-                or vector_hit.item_order != item_order or vector_hit.source_sha256 != source_sha256
-                or str(vector_hit.import_id) != span.get("import_id", str(vector_hit.import_id))
-                or vector_hit.source_message_id != span.get("source_message_id")
-                or vector_hit.content_part_id != span.get("content_part_id")
-                or vector_hit.start_offset != span.get("start_offset")
-                or vector_hit.end_offset != span.get("end_offset")
-                or vector_hit.text_sha256 != span.get("text_sha256")
-            ):
-                continue
-            similarity = 0.0 if vector_hit is None else 1.0 - vector_hit.distance
-            finite_similarity = (vector_hit is not None and math.isfinite(similarity)
-                and -1.0 <= similarity <= 1.0)
-            valid_similarity = finite_similarity and similarity >= KEYWORD_VECTOR_MIN_SIMILARITY
-            brightness = min(100, max(0, round(100.0 * similarity))) if valid_similarity else 0
-            query_matches_span = bool(query_terms & set(re.findall(
-                r"[^\W_]+", unicodedata.normalize("NFKC", span["exact_text"]).casefold(), flags=re.UNICODE,
-            )))
-            direct = bool(
-                keyword is not None and keyword.decision == "supported"
-                and keyword_span is not None and has_music_term and query_matches_span
-                and positive_context and not conflicting_context
-            )
-            if (vector_hit is None and not direct) or (vector_hit is not None and not valid_similarity and not direct):
-                continue
-            import_id = vector_hit.import_id if vector_hit is not None else UUID(str(span["import_id"]))
-            key = (request_id, item_order, import_id, MUSIC_PREFERENCE_SLOT, evidence_id)
-            deduplicated.setdefault(key, FusedSpanMatch(
-                tenant_id=tenant_id, request_id=request_id, item_order=item_order,
-                import_id=import_id,
-                slot_id=MUSIC_PREFERENCE_SLOT if keyword_span is not None and query_matches_span else None,
-                evidence_id=evidence_id, source_message_id=span["source_message_id"],
-                content_part_id=span["content_part_id"], start_offset=span["start_offset"],
-                end_offset=span["end_offset"], text_sha256=span["text_sha256"],
-                exact_text=span["exact_text"], direct_match=direct,
-                similarity=similarity if finite_similarity else 0.0, brightness=brightness,
-                embedding_version=embedding_version,
-            ))
-        matches = tuple(deduplicated.values())
-        return KeywordVectorFusionResult(
-            "direct" if any(hit.direct_match for hit in matches) else "candidate" if matches else "abstain",
-            matches,
+        return fuse_keyword_vector_evidence(
+            tenant_id=tenant_id, request_id=request_id, item_order=item_order,
+            source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
+            query_text=query_text, embedding_version=embedding_version,
+            start_utc=start_utc, end_utc=end_utc, keyword=keyword, keyword_rows=keyword_rows,
+            vector_hits=vector_hits, request_evidence=request_evidence,
+            stored_import=stored_import, import_id=import_id,
         )
 
     def withdraw_native_span_rights(
@@ -4067,38 +3925,10 @@ def _validated_span_vector(vector: Sequence[float]) -> tuple[tuple[float, ...], 
     return normalized, "[" + ",".join(format(value, ".17g") for value in normalized) + "]"
 
 
-def _local_lexical_hash_vector(value: str, version: str) -> tuple[float, ...] | None:
-    if not isinstance(value, str):
-        raise ValueError("local lexical hash input must be text")
-    if version != LOCAL_LEXICAL_HASH_VERSION:
-        raise ValueError("unsupported local lexical hash version")
-    if unicodedata.unidata_version != "16.0.0":
-        raise RuntimeError("local lexical hash requires Unicode database 16.0.0")
-    normalized = unicodedata.normalize("NFKC", value).casefold()
-    tokens = re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
-    if not tokens:
-        return None
-    counts = [0.0] * LOCAL_LEXICAL_HASH_DIMENSIONS
-    for token in tokens:
-        digest = sha256(version.encode("utf-8") + b"\0" + token.encode("utf-8")).digest()
-        bucket = int.from_bytes(digest[:8], "big") % LOCAL_LEXICAL_HASH_DIMENSIONS
-        counts[bucket] += 1.0 if digest[8] & 1 == 0 else -1.0
-    norm = math.sqrt(sum(count * count for count in counts))
-    if not math.isfinite(norm) or norm <= 0:
-        return None
-    return tuple(count / norm for count in counts)
-
-
 def _valid_index_evidence(row: Mapping[str, Any]) -> bool:
-    start, end = row["start_offset"], row["end_offset"]
-    exact_text, content = row["exact_text"], row["text_content"]
     return (
         row["source_role"] == "user" and row["message_role"] == "user" and row["part_type"] == "text"
-        and isinstance(start, int) and not isinstance(start, bool)
-        and isinstance(end, int) and not isinstance(end, bool)
-        and isinstance(exact_text, str) and isinstance(content, str)
-        and 0 <= start < end <= len(content) and content[start:end] == exact_text
-        and sha256(exact_text.encode("utf-8")).hexdigest() == row["text_sha256"]
+        and _exact_evidence_slice_matches(row)
     )
 
 

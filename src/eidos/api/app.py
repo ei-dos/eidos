@@ -230,12 +230,7 @@ def create_app() -> FastAPI:
                 and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION):
             rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
             provenance = stored.get("request_provenance")
-            if (not isinstance(rights_bytes, bytes)
-                    or hashlib.sha256(rights_bytes).hexdigest() != application.E92_RIGHTS_MANIFEST_SHA256
-                    or not isinstance(provenance, dict)
-                    or provenance.get("source_sha256") != application.E92_SOURCE_SHA256
-                    or not isinstance(provenance.get("source_locator"), str)
-                    or not provenance["source_locator"].startswith(application.E92_SOURCE_FILENAME + "#/")):
+            if not application.is_authorized_native_source(rights_bytes, provenance):
                 raise HTTPException(404, "current visible evidence is unavailable")
             for cell in snapshot.cell_states:
                 evidence = repository.get_snapshot_cell_evidence(
@@ -629,7 +624,7 @@ def create_app() -> FastAPI:
                 start_utc, end_utc = utc_bounds_for_local_dates(
                     payload.start_date, payload.end_date, payload.timezone_name,
                 )
-                result = application.project_selected_native_control_preference(
+                result = application.project_selected_native(
                     repository,
                     tenant_id=principal.tenant_id,
                     conversation_choice=payload.conversation_choice,
@@ -651,6 +646,8 @@ def create_app() -> FastAPI:
                 summary=_snapshot_summary(result.stored_snapshot_id, result.snapshot),
             )
 
+        # Predecessor stored-projection compatibility path. New native
+        # user flows must use the canonical selected-native service above.
         if payload.request_id is None or payload.item_order is None:
             raise HTTPException(422, "stored selection is incomplete")
         try:
@@ -750,15 +747,7 @@ def create_app() -> FastAPI:
                 continue
             provenance = stored.get("request_provenance")
             rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
-            approved_control = (
-                source_sha256 == application.E92_SOURCE_SHA256
-                and isinstance(rights_bytes, bytes)
-                and hashlib.sha256(rights_bytes).hexdigest() == application.E92_RIGHTS_MANIFEST_SHA256
-                and isinstance(provenance, dict)
-                and isinstance(provenance.get("source_locator"), str)
-                and provenance["source_locator"].startswith(application.E92_SOURCE_FILENAME + "#/")
-            )
-            if not approved_control:
+            if not application.is_authorized_native_source(rights_bytes, provenance):
                 permitted = repository.search_music_preference_evidence(
                     principal.tenant_id, request_id, item_order,
                     source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,

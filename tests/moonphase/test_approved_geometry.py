@@ -125,3 +125,23 @@ def test_approved_geometry_loader_fails_closed_on_mismatch(tmp_path, mutation):
     path.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(ValueError, match="approved geometry"):
         load_approved_geometry(approved, path)
+
+
+def test_runtime_geometry_loads_pinned_artifact_without_regenerating(monkeypatch):
+    from eidos.moonphase import geometry
+
+    approved = load_approved_catalog(CATALOG_ROOT)
+
+    def fail_if_generated(*args, **kwargs):
+        raise AssertionError("runtime must not regenerate the frozen table")
+
+    monkeypatch.setattr(geometry, "build_approved_geometry", fail_if_generated)
+    frozen = load_approved_geometry(approved)
+    assert frozen.table_sha256 == geometry.APPROVED_TABLE_SHA256
+    assert len(frozen.slots) == 10800
+    assert tuple(slot.production_id for slot in frozen.slots) == tuple(
+        meaning.production_id for meaning in approved.meanings
+    )
+    swapped = (approved.meanings[1], approved.meanings[0], *approved.meanings[2:])
+    with pytest.raises(ValueError, match="order or ID"):
+        load_approved_geometry(replace(approved, meanings=swapped))
