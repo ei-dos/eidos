@@ -1,4 +1,4 @@
-"""Run the guarded local M7/M8 replay, API, browser-checkpoint, and reset path."""
+"""Run guarded historical M7/M8 replay, API diagnostics, and reset."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from db import local_docker_environment
 from db_guard import read_env_file, validate_config, validate_volume_labels
 from sqlalchemy import create_engine, text
 
-from eidos.pipeline import project_active_stored_pdm_selection
+from eidos.application.diagnostics.projection import project_active_stored_pdm_selection
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -681,7 +681,7 @@ def main(argv: list[str] | None = None) -> int:
                 "--action", "read", "--tenant-id", tenant_id, "--request-id", M2_REQUEST_ID_V02,
             ], runtime_env)
             malformed_verdict = _json_output([
-                uv, "run", "--locked", "--no-sync", "python", "-m", "eidos",
+                uv, "run", "--locked", "--no-sync", "python", "-m", "eidos", "--action", "run",
                 "--tenant-id", tenant_id, "--input", str(invalid_m2),
             ], runtime_env)
             if (m2_prepared.get("status") != "received"
@@ -1046,10 +1046,6 @@ def main(argv: list[str] | None = None) -> int:
             "mixed_m2": m2_state,
         }
         if args.scenario == "m8":
-            print(f"M8 combined snapshot UI checkpoint: {base}/ui/")
-            print(f"Bearer token file (mode 0600): {token_path}")
-            print(f"Load stored snapshot {snapshot_id} using selected alias {m8_state['e3_owner_request_id']} item_order=0.")
-            print("In the UI load the saved snapshot, verify A F2/.6667 and B F1/.5, unassigned E4=ambiguous, unknown-time E5=1, and assistant E6 absent; then request E3 evidence and lineage.")
             print("No single-item Project action produced this combined snapshot.")
             print("M8 combined/API/DB metadata (no token or raw text): " + json.dumps({
                 "generation": m8_state["generation"], "aliases": m8_state["aliases"],
@@ -1057,9 +1053,6 @@ def main(argv: list[str] | None = None) -> int:
                 "e3_owner_revision": m8_state["e3_owner_revision"], "snapshot": m8_state,
                 "api": m8_combined_api, "m2_mixed": m2_state,
             }, sort_keys=True))
-            print("Complete the browser checkpoint, then type CONTINUE to test exclusion.", flush=True)
-            if input().strip() != "CONTINUE":
-                raise RuntimeError("M8 combined browser checkpoint was not continued")
 
             excluded_selection, excluded_snapshot = _project_active_aliases(
                 values["EIDOS_DATABASE_URL"], tenant_id, [REQUEST_ID_M8_I2]
@@ -1085,16 +1078,12 @@ def main(argv: list[str] | None = None) -> int:
                 generation=excluded_selection.generation, unknown_count=0,
                 unassigned_count=0, active_cell_count=1, include_career=False,
             )
-            print(f"M8 excluded-I1 UI checkpoint: {base}/ui/; load {excluded_snapshot.stored_snapshot_id} with request_id={REQUEST_ID_M8_I2}.")
             print("Verify I2-only A F1/.5, B inactive, unassigned 0, unknown 0, E6 absent, and E3 evidence/lineage.")
             print("Metadata (no token or raw text): " + json.dumps({
                 "generation": excluded_selection.generation, "snapshot": excluded_snapshot.stored_snapshot_id,
                 "database": excluded_db, "api": excluded_api,
                 "stale_combined_snapshot_id": snapshot_id,
             }, sort_keys=True))
-            print("Complete the browser checkpoint, then type CONTINUE to reinclude I1.", flush=True)
-            if input().strip() != "CONTINUE":
-                raise RuntimeError("M8 excluded-I1 browser checkpoint was not continued")
 
             reincluded_selection, reincluded_snapshot = _project_active_aliases(
                 values["EIDOS_DATABASE_URL"], tenant_id, [request_id, REQUEST_ID_M8_I2]
@@ -1113,16 +1102,12 @@ def main(argv: list[str] | None = None) -> int:
                 unassigned_count=1, active_cell_count=2, include_career=True,
                 evidence_request_id=reincluded_owner, evidence_revision=reincluded_revision,
             )
-            print(f"M8 reinclude-I1 UI checkpoint: {base}/ui/; load {reincluded_snapshot.stored_snapshot_id} with request_id={reincluded_owner}.")
             print("Verify the re-included combined A F2/.6667 and B F1/.5 snapshot, E4=ambiguous, E5 unknown-time=1, and E6 absent.")
             print("Metadata (no token or raw text): " + json.dumps({
                 "generation": reincluded_selection.generation, "aliases": reincluded_db["aliases"],
                 "snapshot": reincluded_snapshot.stored_snapshot_id, "database": reincluded_db,
                 "api": reincluded_api, "e3_owner_revision": reincluded_revision,
             }, sort_keys=True))
-            print("Complete the browser checkpoint, then type CONTINUE to delete the I1 request.", flush=True)
-            if input().strip() != "CONTINUE":
-                raise RuntimeError("M8 reinclude browser checkpoint was not continued")
 
             i1_delete = _json_output([
                 uv, "run", "--locked", "--no-sync", "python", "-m", "eidos",
@@ -1148,16 +1133,12 @@ def main(argv: list[str] | None = None) -> int:
                 generation=final_i2_selection.generation, unknown_count=0,
                 unassigned_count=0, active_cell_count=1, include_career=False,
             )
-            print(f"M8 deleted-I1 UI checkpoint: {base}/ui/; load {final_i2_snapshot.stored_snapshot_id} with request_id={REQUEST_ID_M8_I2}.")
             print("Verify I2-only A F1/.5, B inactive, unassigned 0, unknown 0, E6 absent, and its E3 evidence/lineage.")
             print("Metadata (no token or raw text): " + json.dumps({
                 "generation": final_i2_selection.generation, "snapshot": final_i2_snapshot.stored_snapshot_id,
                 "database": final_i2_db, "api": final_i2_api,
                 "stale_reincluded_snapshot_id": reincluded_snapshot.stored_snapshot_id,
             }, sort_keys=True))
-            print("Complete the browser checkpoint, then type CONTINUE to delete the final I2 source.", flush=True)
-            if input().strip() != "CONTINUE":
-                raise RuntimeError("M8 deleted-I1 browser checkpoint was not continued")
 
             i2_source_delete = _json_output([
                 uv, "run", "--locked", "--no-sync", "python", "-m", "eidos",
@@ -1178,11 +1159,6 @@ def main(argv: list[str] | None = None) -> int:
             if final_status != 404 or (selection is not None and selection.aliases):
                 raise RuntimeError("deleting final I2 did not stale handles and leave an empty active selection")
             final_empty_id = final_i2_snapshot.stored_snapshot_id
-            print(f"M8 final-empty UI checkpoint: {base}/ui/; old snapshot {final_empty_id} must be unavailable.")
-            print(f"Use request_id={REQUEST_ID_M8_I2} and attempt to load the old snapshot; the UI should report unavailable.")
-            print("Then type CONTINUE for the guarded reset.", flush=True)
-            if input().strip() != "CONTINUE":
-                raise RuntimeError("M8 final-empty browser checkpoint was not continued")
 
             changed_path = _make_changed_body_input(Path(m2_workspace.name))
             changed_request = "m8-local-smoke-same-revision-conflict"
@@ -1209,13 +1185,7 @@ def main(argv: list[str] | None = None) -> int:
                     != "conflicting source identity digest"):
                 raise RuntimeError("M8 same-revision changed-body input was not quarantined fail-closed")
         else:
-            print(f"Headless browser checkpoint pending CTO verification: {base}/ui/")
-            print(f"Bearer token file (mode 0600): {token_path}")
-            print(f"Use request_id={request_id}; item_order=0; dates=2026-01-01..2026-01-03 UTC.")
-            print("Headless/API expected metadata (no token or raw text): " + json.dumps(checkpoint, sort_keys=True))
-            print("CTO must run and record the actual headless project/search/evidence check. Enter CONTINUE only to resume teardown; this input is not browser evidence.", flush=True)
-            if input().strip() != "CONTINUE":
-                raise RuntimeError("smoke teardown was not continued after the browser checkpoint")
+            print("Historical API diagnostic metadata (no token or raw text): " + json.dumps(checkpoint, sort_keys=True))
 
             cli_delete = _json_output([
                 uv, "run", "--locked", "--no-sync", "python", "-m", "eidos",

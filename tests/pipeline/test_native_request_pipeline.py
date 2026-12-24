@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from eidos.application import delete_import_request_item, import_native_exports
-from eidos.pipeline import run_native_pipeline
+from eidos.application import import_native_exports
 from eidos.storage import NativeRequestItem
 from eidos.storage.repository import RequestResult
 
@@ -90,13 +90,13 @@ def test_native_pipeline_uses_one_durable_request_for_items_and_replay():
     first = _export("export-a")
     second = _export("export-b")
 
-    only_a = run_native_pipeline([first], export_namespace="synthetic-e67-request",
+    only_a = import_native_exports([first], export_namespace="synthetic-e67-request",
                                  tenant_id="tenant", request_id="native-a",
                                  repository=repository, import_intent="eidos-67-fixture")
-    both = run_native_pipeline([first, second], export_namespace="synthetic-e67-request",
+    both = import_native_exports([first, second], export_namespace="synthetic-e67-request",
                                tenant_id="tenant", request_id="native-a-b",
                                repository=repository, import_intent="eidos-67-fixture")
-    replay = run_native_pipeline([first, second], export_namespace="synthetic-e67-request",
+    replay = import_native_exports([first, second], export_namespace="synthetic-e67-request",
                                  tenant_id="tenant", request_id="native-a-b",
                                  repository=repository, import_intent="eidos-67-fixture")
 
@@ -131,12 +131,12 @@ def test_native_pipeline_rejects_changed_items_for_an_existing_request():
     repository = NativeRequestRepository()
     first = _export("export-a")
     second = _export("export-b")
-    run_native_pipeline([first], export_namespace="synthetic-e67-request",
+    import_native_exports([first], export_namespace="synthetic-e67-request",
                         tenant_id="tenant", request_id="native-bound",
                         repository=repository, import_intent="eidos-67-fixture")
 
     with pytest.raises(ValueError, match="different fingerprint"):
-        run_native_pipeline([first, second], export_namespace="synthetic-e67-request",
+        import_native_exports([first, second], export_namespace="synthetic-e67-request",
                             tenant_id="tenant", request_id="native-bound",
                             repository=repository, import_intent="eidos-67-fixture")
 
@@ -152,10 +152,10 @@ def test_native_abstention_is_persisted_as_durable_request_quarantine_and_replay
     exports = [
         accepted, (rejected_name, rejected_bytes)
     ]
-    result = run_native_pipeline(exports, export_namespace="synthetic-e67-abstention",
+    result = import_native_exports(exports, export_namespace="synthetic-e67-abstention",
                                  tenant_id="tenant", request_id="native-with-abstention",
                                  repository=repository, import_intent="eidos-67-fixture")
-    replay = run_native_pipeline(exports, export_namespace="synthetic-e67-abstention",
+    replay = import_native_exports(exports, export_namespace="synthetic-e67-abstention",
                                  tenant_id="tenant", request_id="native-with-abstention",
                                  repository=repository, import_intent="eidos-67-fixture")
 
@@ -182,10 +182,10 @@ def test_native_duplicate_file_keeps_second_durable_request_alias_and_replays():
     second = ("second-copy/conversations.json", first[1])
 
     exports = [first, second]
-    result = run_native_pipeline(exports, export_namespace="synthetic-e67-duplicate",
+    result = import_native_exports(exports, export_namespace="synthetic-e67-duplicate",
                                  tenant_id="tenant", request_id="native-duplicate-file",
                                  repository=repository, import_intent="eidos-67-fixture")
-    replay = run_native_pipeline(exports, export_namespace="synthetic-e67-duplicate",
+    replay = import_native_exports(exports, export_namespace="synthetic-e67-duplicate",
                                  tenant_id="tenant", request_id="native-duplicate-file",
                                  repository=repository, import_intent="eidos-67-fixture")
 

@@ -32,7 +32,7 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
     project_fixture_crosswalk,
 )
-from eidos.pipeline import project_stored_request
+from eidos.application.diagnostics.projection import project_stored_request
 from eidos.storage.repository import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]

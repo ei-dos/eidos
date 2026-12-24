@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
-from eidos.application import project_contextual_evidence
+from eidos.application.diagnostics.context import project_contextual_evidence
 from eidos.ingestion import parse_document
 from eidos.pdm import observation_from_evidence
 from eidos.pdm.crosswalk import (

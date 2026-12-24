@@ -30,20 +30,16 @@ h2 { margin: 0; font-size: 1.25rem; letter-spacing: -.02em; }
 h3 { margin-bottom: 4px; font-size: 1rem; }
 .intro { max-width: 62ch; margin-bottom: 0; color: var(--muted); }
 .layout { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
-.access-panel { grid-row: 2; }
-.results-panel { grid-row: 1; }
 .access-panel summary { cursor:pointer; list-style:none; margin:-8px; padding:4px; }
 .access-panel summary::-webkit-details-marker { display:none; }
 .access-panel[open] summary { margin-bottom:20px; }
-.results-panel { display: grid; grid-template-columns: minmax(255px, .72fr) minmax(430px, 1.45fr) minmax(300px, 1fr); grid-template-areas: "heading heading heading" "status status status" "axes moon summary" "axes moon cells" "axes moon evidence" "axes moon lineage"; gap: 20px; }
+.results-panel { display: grid; grid-template-columns: minmax(255px, .72fr) minmax(430px, 1.45fr) minmax(300px, 1fr); grid-template-areas: "heading heading heading" "status status status" "axes moon summary" "axes moon cells"; gap: 20px; }
 .results-panel > .section-heading { grid-area: heading; }
 .results-panel > #live-status { grid-area: status; }
 .results-panel > #summary { grid-area: summary; }
 .results-panel > .axis-nav { grid-area: axes; align-content: start; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .results-panel > .sphere-section { grid-area: moon; align-self: start; }
 .results-panel > #cells { grid-area: cells; }
-.results-panel > #evidence { grid-area: evidence; }
-.results-panel > #lineage { grid-area: lineage; }
 .panel { min-width: 0; padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 24%); }
 .section-heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 22px; }
 .pill { display: inline-flex; align-items: center; min-height: 28px; padding: 3px 10px; border: 1px solid #c5d0eb; border-radius: 999px; color: #284b9f; background: #eff3ff; font-size: .75rem; font-weight: 700; white-space: nowrap; }
@@ -71,10 +67,6 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
 .request-status-empty { grid-column: 1 / -1; padding: 12px; border: 1px dashed #b9c3d1; border-radius: 9px; color: var(--muted); font-size: .85rem; }
 .request-status-empty dt { font-weight: 700; }
 .request-status-empty dd { margin: 2px 0 0; }
-.search-controls { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-.search-controls > h3 { margin-bottom: 6px; }
-.search-controls > .support-note { margin: 0 0 16px; }
-.search-controls .form-row { align-items: start; }
 .live-status { min-height: 24px; margin-bottom: 16px; color: var(--muted); }
 .live-status[data-kind="error"] { color: var(--danger); font-weight: 700; }
 .live-status[data-kind="success"] { color: var(--success); }
@@ -97,8 +89,6 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
 .sphere-status { max-width: 34ch; margin: 0; color: var(--muted); font-size: .85rem; }
 .cells { display: grid; gap: 12px; }
 .cell-card { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.cell-card-inactive { background: var(--surface-soft); }
-.inactive-note { margin: 8px 0 0; color: var(--muted); font-size: .85rem; }
 .cell-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .slot-id { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
 .cell-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
@@ -109,26 +99,8 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
 .evidence-panel { padding: 14px; border-left: 3px solid var(--accent); border-radius: 8px; background: var(--surface-soft); }
 .evidence-list { display: grid; gap: 12px; margin: 12px 0 0; }
 .evidence-item { padding-top: 10px; border-top: 1px solid var(--line); }
-.lineage-toggle { margin-top: 8px; }
-.lineage { margin-top: 14px; }
-.lineage-panel { min-width: 0; padding: 16px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface-soft); }
-.lineage-panel > h3 { margin-bottom: 4px; }
-.lineage-note { margin-bottom: 0; color: var(--muted); font-size: .8rem; }
-.lineage-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.lineage-section > h4 { margin: 0 0 8px; font-size: .9rem; }
-.lineage-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
-.lineage-field { min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface); }
-.lineage-field dt { color: var(--muted); font-size: .72rem; font-weight: 700; }
-.lineage-field dd { margin: 2px 0 0; font-size: .82rem; overflow-wrap: anywhere; }
 .evidence-item h4 { margin: 10px 0 6px; font-size: .9rem; }
 .evidence-meta { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
-.search-result-panel > h3 { margin-bottom: 10px; }
-.search-claim { font-size: 1.05rem; font-weight: 700; }
-.search-reason { color: var(--warning); font-weight: 700; }
-.search-evidence-section { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.search-evidence-section > h4 { margin-bottom: 4px; }
-.search-evidence-section > .evidence-meta { margin-bottom: 10px; }
-.unknown-time-section { border-top-style: dashed; }
 .evidence-quote { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
 .empty-state { padding: 18px; border: 1px dashed #b9c3d1; border-radius: 12px; color: var(--muted); background: var(--surface-soft); }
 .site-footer { padding: 24px 0 36px; }
@@ -140,7 +112,7 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
   .site-header, .layout, .site-footer, .top-nav { width: min(100% - 28px, 680px); }
   .site-header { padding-top: 32px; }
   .layout { grid-template-columns: 1fr; gap: 14px; }
-  .results-panel { display: grid; grid-template-columns: 1fr; grid-template-areas: "heading" "status" "moon" "summary" "axes" "cells" "evidence" "lineage"; }
+  .results-panel { display: grid; grid-template-columns: 1fr; grid-template-areas: "heading" "status" "moon" "summary" "axes" "cells"; }
   .results-panel > .axis-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .panel { padding: 18px; border-radius: 14px; }
   .sphere-layout { grid-template-columns: minmax(0, 280px); justify-content: center; }
@@ -156,7 +128,6 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
   .summary { grid-template-columns: 1fr 1fr; }
   .actions { display: grid; grid-template-columns: 1fr 1fr; }
   .request-status { grid-template-columns: 1fr; }
-  .lineage-fields { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
 @media (prefers-color-scheme: dark) {
@@ -218,7 +189,7 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .analytics-metric { min-width:0; padding:16px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
 .analytics-metric h3 { color:var(--muted); font-size:.9rem; }
 .analytics-value { font:400 clamp(1.7rem,4vw,2.5rem)/1.1 Georgia,serif; color:var(--ink); overflow-wrap:anywhere; }
-.results-panel { grid-template-columns: minmax(190px, .72fr) minmax(340px, 1.75fr) minmax(260px, .9fr); grid-template-areas: "heading heading heading" "status status status" "axes moon detail" "axes moon summary" "axes moon cells" "axes moon selected" "axes moon evidence" "axes moon lineage"; gap: 7px 18px; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.results-panel { grid-template-columns: minmax(190px, .72fr) minmax(340px, 1.75fr) minmax(260px, .9fr); grid-template-areas: "heading heading heading" "status status status" "axes moon detail" "axes moon summary" "axes moon cells"; gap: 7px 18px; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .results-panel > #axis-detail { grid-area: detail; min-width: 0; padding: 20px; border: 1px solid #24324e; border-radius: 16px 16px 0 0; background: #131d32e8; }
 .axis-detail h3 { margin: 15px 0 0; font-family: Georgia, serif; font-size: 1.6rem; font-weight: 400; }
 .detail-animal { display: grid; place-items: center; height: 170px; margin: 10px 0 14px; border-bottom: 1px solid var(--line); }
@@ -227,8 +198,6 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .detail-counts { color: var(--muted); font-size: .76rem; }
 .detail-evidence-button { width: 100%; margin: 3px 0 14px; border-color: #ae9dcb; }
 .detail-note { margin-bottom: 0; color: var(--muted); font-size: .75rem; }
-.results-panel > #selected-evidence { grid-area: selected; }
-.results-panel > #evidence { grid-area: evidence; }
 .results-panel > .axis-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 7px; align-content: start; margin: 0; padding: 18px 13px; border: 1px solid #24324e; border-radius: 17px; background: #131d32e8; }
 .results-panel > .sphere-section { margin: 0; min-height: 0; padding: 0; border: 0; background: transparent; }
 .results-panel > .sphere-section h3 { color: var(--muted); font-size: .78rem; font-weight: 600; text-align: center; letter-spacing: .1em; text-transform: uppercase; }
@@ -247,13 +216,11 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .axis-glyph circle { fill: #f0d8bd; opacity: .86; }
 .axis-animal { font-size: .75rem; }
 .axis-button > span:last-child { color: var(--muted); font-size: .66rem; }
-.results-panel > #summary, .results-panel > .cell-details, .results-panel > #selected-evidence, .results-panel > #evidence, .results-panel > #lineage { min-width: 0; }
+.results-panel > #summary, .results-panel > .cell-details { min-width: 0; }
 .results-panel > #summary { padding: 0; border: 0; background: transparent; }
 .results-panel > .cell-details { grid-area: cells; padding: 10px 14px; border: 1px solid #24324e; border-radius: 12px; background: #131d32e8; }
 .cell-details > summary { color: var(--muted); cursor: pointer; font-size: .8rem; }
 .cell-details .cells { margin-top: 10px; }
-.results-panel > #selected-evidence, .results-panel > #evidence, .results-panel > #lineage { padding-inline: 12px; background: #131d32e8; }
-.results-panel > #lineage { border-radius: 0 0 16px 16px; }
 .snapshot-provenance { grid-column: 1 / -1; padding: 10px 14px; border: 1px solid #24324e; border-radius: 12px; background: #131d32e8; }
 .snapshot-provenance > summary { color: var(--muted); cursor: pointer; font-size: .78rem; }
 .snapshot-provenance-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
@@ -314,7 +281,7 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .moonphase-sphere { width: min(100%, 650px); }
 }
 @media (max-width: 940px) {
-  .results-panel { grid-template-columns: minmax(175px, .7fr) minmax(0, 1.4fr); grid-template-areas: "heading heading" "status status" "axes moon" "detail detail" "summary summary" "cells cells" "selected selected" "evidence evidence" "lineage lineage"; }
+  .results-panel { grid-template-columns: minmax(175px, .7fr) minmax(0, 1.4fr); grid-template-areas: "heading heading" "status status" "axes moon" "detail detail" "summary summary" "cells cells"; }
   .results-panel > #summary { border-radius: 16px; }
 }
 @media (max-width: 680px) {
@@ -326,7 +293,7 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .top-nav .brand { margin-right: 0; font-size: 1.05rem; }
   .top-nav a { font-size: .73rem; }
   .top-nav a:nth-of-type(2) { display: none; }
-  .results-panel { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heading" "status" "moon" "axes" "detail" "summary" "cells" "selected" "evidence" "lineage"; }
+  .results-panel { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heading" "status" "moon" "axes" "detail" "summary" "cells"; }
   .results-panel > .sphere-section { min-height: 0; padding: 0 4px 12px; }
   .results-panel > .axis-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mobile-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: space-around; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #111a2df7; }

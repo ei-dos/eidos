@@ -30,18 +30,19 @@ from eidos.pdm.crosswalk import (
     MUSIC_PREFERENCE_SLOT,
     OBSERVATION_RULE_VERSION,
 )
-from eidos.pipeline import (
-    StoredProjectionUnavailable,
-    _contract_selector_for_digest,
+from eidos.storage.evidence import StoredProjectionUnavailable
+from eidos.application.diagnostics.fixture_import import (
     _contract_selectors_by_digest,
+)
+from eidos.application.diagnostics.projection import (
     _merge_shared_stored_projections,
     _validate_selected_fixture_import,
     _validate_selected_fixture_item,
     project_active_stored_pdm_selection,
     project_stored_pdm_request,
     project_stored_request,
-    run_native_pipeline,
 )
+from eidos.application import import_native_exports
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -130,6 +131,21 @@ def _native_utterance_export(conversation_id: str, utterance: str) -> tuple[str,
     return file_id, json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
+def _contract_selector_for_digest(payloads, source_digest: str) -> str | None:
+    from hashlib import sha256
+    for payload in payloads:
+        if not isinstance(payload, bytes):
+            continue
+        if sha256(payload).hexdigest() != source_digest:
+            continue
+        try:
+            document = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return document.get("contract_version") if isinstance(document, dict) else None
+    return None
+
+
 def test_batched_quarantine_selector_matches_per_record_lookup():
     from hashlib import sha256
 
@@ -142,7 +158,7 @@ def test_batched_quarantine_selector_matches_per_record_lookup():
 
 
 def test_selected_fixture_source_validation_requires_matching_alias_identity():
-    from eidos.pipeline import (
+    from eidos.application.diagnostics.projection import (
         _FIXTURE_SOURCE_DIGESTS,
         _FIXTURE_SOURCE_ID,
         _FIXTURE_SOURCE_KIND,
@@ -337,7 +353,7 @@ def test_native_utterance_evidence_flows_to_music_cell_abstention_and_deletion(
     tenant = _tenant()
     request_id = f"e77-native-music-{uuid4()}"
     file_id, payload = _native_utterance_export("e77-conversation-music", "I enjoy listening to music.")
-    native = run_native_pipeline(
+    native = import_native_exports(
         [(file_id, payload)], export_namespace="e77-approved-synthetic", tenant_id=tenant,
         request_id=request_id, repository=repo, import_intent="eidos-77-native-utterance",
     )
@@ -367,7 +383,7 @@ def test_native_utterance_evidence_flows_to_music_cell_abstention_and_deletion(
 
     no_evidence_id = f"e77-no-evidence-{uuid4()}"
     no_evidence_file, no_evidence_payload = _native_utterance_export(no_evidence_id, "   ")
-    run_native_pipeline(
+    import_native_exports(
         [(no_evidence_file, no_evidence_payload)], export_namespace="e77-approved-synthetic",
         tenant_id=tenant, request_id=f"{no_evidence_id}-request", repository=repo,
         import_intent="eidos-77-native-utterance",
@@ -381,7 +397,7 @@ def test_native_utterance_evidence_flows_to_music_cell_abstention_and_deletion(
 
     abstain_id = f"e77-unsupported-{uuid4()}"
     abstain_file, abstain_payload = _native_utterance_export(abstain_id, "I enjoy the moon.")
-    run_native_pipeline(
+    import_native_exports(
         [(abstain_file, abstain_payload)], export_namespace="e77-approved-synthetic",
         tenant_id=tenant, request_id=f"{abstain_id}-request", repository=repo,
         import_intent="eidos-77-native-utterance",

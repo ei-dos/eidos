@@ -1,7 +1,6 @@
 """Single FastAPI composition root for all EIDOS interfaces."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import secrets
@@ -14,7 +13,6 @@ from sqlalchemy import create_engine
 from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 
-from eidos import application
 from eidos.api.auth import Principal, load_principals
 from eidos.api.routes.ingestion import register_import_routes
 from eidos.api.routes.moonphase import register_moonphase_routes
@@ -22,7 +20,7 @@ from eidos.api.routes.operations import register_operations_routes
 from eidos.api.routes.search import register_search_routes
 from eidos.api.routes.session import register_session_routes
 from eidos.api.search_metrics import SearchMetrics
-from eidos.hlm.embedding import LocalQwenEmbedding
+from eidos.application.runtime_config import load_projection_runtime
 from eidos.paths import UI_ASSET_DIRECTORY
 from eidos.storage import PostgresRepository
 
@@ -55,30 +53,11 @@ def create_app() -> FastAPI:
     app = FastAPI(title="EIDOS Read API", version="0.1.0", lifespan=lifespan)
     app.state.principals = principals
     app.state.repository = repository
-    qwen_snapshot = os.environ.get("EIDOS_QWEN_SNAPSHOT")
-    app.state.qwen_embedder = (
-        LocalQwenEmbedding(FilePath(qwen_snapshot)) if qwen_snapshot else None
-    )
+    app.state.qwen_embedder, app.state.synthetic_rights_manifest = load_projection_runtime()
     metrics_setting = os.environ.get("EIDOS_SEARCH_METRICS_ENABLED", "true").strip().casefold()
     if metrics_setting not in {"true", "false"}:
         raise RuntimeError("EIDOS_SEARCH_METRICS_ENABLED must be true or false")
     app.state.search_metrics = SearchMetrics(enabled=metrics_setting == "true")
-    app.state.synthetic_rights_manifest = None
-    rights_path_raw = os.environ.get("EIDOS_SYNTHETIC_RIGHTS_MANIFEST")
-    if rights_path_raw:
-        rights_path = FilePath(rights_path_raw)
-        try:
-            if rights_path.is_symlink() or not rights_path.is_file():
-                raise ValueError("rights manifest path is not a regular file")
-            rights_bytes = rights_path.read_bytes()
-        except OSError as exc:
-            raise RuntimeError("synthetic rights manifest is unavailable") from exc
-        if hashlib.sha256(rights_bytes).hexdigest() not in {
-            "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca",
-            application.E92_RIGHTS_MANIFEST_SHA256,
-        }:
-            raise RuntimeError("synthetic rights manifest is not approved")
-        app.state.synthetic_rights_manifest = rights_bytes
     demo_session_token = os.environ.get("EIDOS_API_DEMO_SESSION_TOKEN")
     configured_demo_principal = principals.get(demo_session_token) if demo_session_token else None
     configured_demo_tenant = os.environ.get("EIDOS_API_DEMO_TENANT")

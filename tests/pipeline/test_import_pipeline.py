@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from eidos.application import delete_import_request_item, import_native_exports
-from eidos.pipeline import run_native_pipeline
+from eidos.application import import_native_exports
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -156,16 +156,16 @@ def test_native_pipeline_request_items_preserve_file_lineage_and_fingerprint(dat
     engine = create_engine(database_url, pool_pre_ping=True)
     try:
         repository = PostgresRepository(engine)
-        request_a = run_native_pipeline(
+        request_a = import_native_exports(
             [file_a], export_namespace="synthetic-e67-request", tenant_id=tenant_id,
             request_id="native-a", repository=repository, import_intent="eidos-67-native-fixture",
         )
-        request_ab = run_native_pipeline(
+        request_ab = import_native_exports(
             [file_a, file_b, ("export-a-replay/conversations.json", file_a[1])],
             export_namespace="synthetic-e67-request", tenant_id=tenant_id,
             request_id="native-a-b", repository=repository, import_intent="eidos-67-native-fixture",
         )
-        replay_ab = run_native_pipeline(
+        replay_ab = import_native_exports(
             [file_a, file_b, ("export-a-replay/conversations.json", file_a[1])],
             export_namespace="synthetic-e67-request", tenant_id=tenant_id,
             request_id="native-a-b", repository=repository, import_intent="eidos-67-native-fixture",
@@ -199,7 +199,7 @@ def test_native_pipeline_request_items_preserve_file_lineage_and_fingerprint(dat
             assert stored["import"]["source_id"] == outcome.source_id
 
         with pytest.raises(ValueError, match="different fingerprint"):
-            run_native_pipeline(
+            import_native_exports(
                 [file_a, file_b], export_namespace="synthetic-e67-request",
                 tenant_id=tenant_id, request_id="native-a", repository=repository,
                 import_intent="eidos-67-native-fixture",
@@ -208,13 +208,13 @@ def test_native_pipeline_request_items_preserve_file_lineage_and_fingerprint(dat
         rejected_b = json.loads(file_b[1])
         rejected_b[0]["mapping"]["msg-b-user"]["message"]["content"]["content_type"] = "image"
         rejected_bytes = json.dumps(rejected_b, separators=(",", ":")).encode("utf-8")
-        abstained = run_native_pipeline(
+        abstained = import_native_exports(
             [file_a, ("rejected-b/conversations.json", rejected_bytes)],
             export_namespace="synthetic-e67-rejected", tenant_id=tenant_id,
             request_id="native-abstention", repository=repository,
             import_intent="eidos-67-native-fixture",
         )
-        replay_abstained = run_native_pipeline(
+        replay_abstained = import_native_exports(
             [file_a, ("rejected-b/conversations.json", rejected_bytes)],
             export_namespace="synthetic-e67-rejected", tenant_id=tenant_id,
             request_id="native-abstention", repository=repository,

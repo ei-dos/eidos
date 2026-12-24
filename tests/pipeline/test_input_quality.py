@@ -21,10 +21,8 @@ from eidos.pdm.crosswalk import (
     MUSIC_PREFERENCE_SLOT,
     OBSERVATION_RULE_VERSION,
 )
-from eidos.pipeline import (
-    StoredProjectionUnavailable,
-    project_active_stored_pdm_selection,
-)
+from eidos.storage.evidence import StoredProjectionUnavailable
+from eidos.application.diagnostics.projection import project_active_stored_pdm_selection
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]

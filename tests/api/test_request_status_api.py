@@ -358,17 +358,16 @@ def test_cli_native_import_and_item_delete_use_shared_application_lifecycle(
     code = main(["--action", "item-delete", *common, "--item-order", "0"])
     assert code == 0 and json.loads(capsys.readouterr().out)["succeeded"] is True
     assert repo.get_request_import(TENANT_A, request_id, 0) is None
-    from eidos.pipeline import run_native_pipeline
-
-    compatibility = run_native_pipeline(
+    direct_request_id = f"e89-direct-{uuid4()}"
+    direct = application.import_native_exports(
         [(input_path.name, payload)], export_namespace=f"e89-pipeline-{uuid4()}",
-        tenant_id=TENANT_A, request_id=f"e89-pipeline-compat-{uuid4()}",
+        tenant_id=TENANT_A, request_id=direct_request_id,
         repository=repo, import_intent=intent,
     )
-    assert compatibility.request.status == "completed"
-    assert compatibility.outcomes[0].reason_code == "native_content_part_unsupported"
+    assert direct.request.status == "completed"
+    assert direct.outcomes[0].reason_code == "native_content_part_unsupported"
     assert calls == [("import", TENANT_A, request_id), ("import", TENANT_A, request_id),
-                     ("delete", TENANT_A, request_id)]
+                     ("delete", TENANT_A, request_id), ("import", TENANT_A, direct_request_id)]
 
 
 def test_cli_native_import_preserves_distinct_same_basename_file_lineage(

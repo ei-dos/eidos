@@ -1,6 +1,6 @@
-"""Predecessor stored-source projection compatibility use cases.
+"""Historical fixture projection and stored-snapshot diagnostics.
 
-These are kept separate from the current selected-native product path.
+Explicit historical regression use cases, never an alternative current native product path.
 """
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from datetime import date
 from hashlib import sha256
 from typing import Mapping, Sequence
 
+from eidos.application.source_policy import E92_SOURCE_SHA256
 from eidos.hlm import (
     CATALOG_VERSION,
     RESOLVER_VERSION,
@@ -311,6 +312,8 @@ def project_stored_request(
     source_revision = imported["source_revision"]
     source_digest = imported["source_sha256"]
     import_id = imported["import_id"]
+    if source_digest == E92_SOURCE_SHA256 or item.get("source_sha256") == E92_SOURCE_SHA256:
+        raise StoredProjectionUnavailable("use current native selection projection")
     if (
         item["import_id"] != import_id
         or item["source_id"] != source_id
@@ -601,6 +604,9 @@ def project_stored_pdm_request(
     if stored_import is None:
         raise StoredProjectionUnavailable("active stored projection was not found")
     if is_native_selection:
+        if (stored_import["import"].get("source_sha256") == E92_SOURCE_SHA256
+                or selected_item.get("source_sha256") == E92_SOURCE_SHA256):
+            raise StoredProjectionUnavailable("use current native selection projection")
         imported = _validate_native_selection(
             repository,
             tenant_id=tenant_id,

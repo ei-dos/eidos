@@ -35,6 +35,7 @@ from eidos.storage import PostgresRepository
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
+from e92_source import authored_control_export  # noqa: E402
 
 _TENANT_A = "project-api-tenant-a"
 _TENANT_B = "project-api-tenant-b"
@@ -426,67 +427,16 @@ def test_project_api_delete_race_does_not_persist_snapshot(
     assert after_snapshots == before_snapshots
 
 
-def _e92_authored_control_export() -> tuple[bytes, bytes]:
-    """Build PM-approved local-only source bytes and an immutable rights manifest."""
-    phrases = (
-        "저는 순서를 조절할 수 있어서 이 방식이 좋아요.",
-        "저는 음량을 조절할 수 있어서 이 환경이 안 좋아요.",
-        "\"저는 음량을 조절할 수 있어서 이 환경이 좋아요.\"",
-        "저는 음량을 조절할 수 있어서 이 환경이 좋은 것 같아요.",
-    )
-    conversations = []
-    for index, phrase in enumerate(phrases):
-        node_id = f"e92-user-node-{index}"
-        conversations.append({
-            "id": f"eidos-authored-e92-control-{index}",
-            "create_time": 1767657600.0 + index,
-            "update_time": 1767657601.0 + index,
-            "current_node": node_id,
-            "mapping": {
-                "root": {"id": "root", "message": None, "parent": None,
-                         "children": [node_id]},
-                node_id: {
-                    "id": node_id, "parent": "root", "children": [],
-                    "message": {
-                        "id": f"e92-user-message-{index}",
-                        "author": {"role": "user"},
-                        "create_time": 1767657600.0 + index,
-                        "content": {"content_type": "text", "parts": [phrase]},
-                    },
-                },
-            },
-        })
-    source_bytes = json.dumps(
-        conversations, ensure_ascii=False, separators=(",", ":"),
-    ).encode("utf-8")
-    source_sha256 = hashlib.sha256(source_bytes).hexdigest()
-    manifest = {
-        "manifest_version": "eidos-native-span-rights-e92-v1",
-        "source_owner": "EIDOS",
-        "dataset_kind": "authored_synthetic_nonpersonal",
-        "scope": "local_tests_only",
-        "operations": ["local_read", "transform", "embed", "index", "query", "rebuild", "delete"],
-        "sources": [{"path": "e92-control-preference.json", "sha256": source_sha256}],
-    }
-    manifest_bytes = json.dumps(
-        manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-    ).encode("utf-8")
-    assert source_sha256 == "76b11d8b7d1c60ff60b754c504e0ad868febcbf0445a606cabe3f92b18cb1279"
-    assert hashlib.sha256(manifest_bytes).hexdigest() == (
-        "de6580d5e21e5ec4ace365f98a50b46f3b25a5c4db775b3ebeccd8694aefd703"
-    )
-    return source_bytes, manifest_bytes
-
 
 def test_selected_native_entry_and_shared_rights_policy_fail_closed_without_database():
     from eidos import application
 
-    _source, manifest = _e92_authored_control_export()
+    _source, manifest = authored_control_export()
     provenance = {
         "source_sha256": application.E92_SOURCE_SHA256,
         "source_locator": application.E92_SOURCE_FILENAME + "#/0",
     }
-    assert application.project_selected_native_control_preference is application.project_selected_native
+    assert callable(application.project_selected_native)
     assert application.is_authorized_native_source(manifest, provenance)
     assert not application.is_authorized_native_source(None, provenance)
     assert not application.is_authorized_native_source(manifest + b" ", provenance)
@@ -573,7 +523,7 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         sync_approved_meaning_vectors,
     )
 
-    source_bytes, rights_manifest = _e92_authored_control_export()
+    source_bytes, rights_manifest = authored_control_export()
     monkeypatch.setitem(api_server.app.state._state, "synthetic_rights_manifest", rights_manifest)
 
     class StructuralQwenStub:
@@ -794,7 +744,7 @@ def test_e92_local_rights_manifest_is_accepted_only_at_its_exact_hash(
 ) -> None:
     from eidos.api.app import create_app
 
-    _source, manifest = _e92_authored_control_export()
+    _source, manifest = authored_control_export()
     manifest_path = tmp_path / "e92-rights.json"
     manifest_path.write_bytes(manifest)
     token = secrets.token_urlsafe(32)

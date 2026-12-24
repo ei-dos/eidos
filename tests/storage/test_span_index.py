@@ -159,7 +159,7 @@ def _local_lexical_hash_vector(value: str, version: str = "local-lexical-hash-v1
 def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_similarity(repo, engine) -> None:
     from datetime import date, datetime, timezone
 
-    from eidos.pipeline import project_stored_request
+    from eidos.application.diagnostics.projection import project_stored_request
 
     tenant, request_id, evidence, _generation, source_sha256 = _authorized_native_import(repo)
     stored = repo.get_request_import(tenant, request_id, 0)
@@ -603,7 +603,7 @@ def test_rights_withdrawal_tombstone_blocks_old_manifest_and_never_regrants(repo
 def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, engine) -> None:
     from datetime import date
 
-    from eidos.pipeline import project_stored_request
+    from eidos.application.diagnostics.projection import project_stored_request
 
     rights_bytes = UNICODE_RIGHTS_PATH.read_bytes()
     assert hashlib.sha256(rights_bytes).hexdigest() == UNICODE_RIGHTS_SHA256
@@ -795,7 +795,7 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
 def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_projection(repo) -> None:
     from datetime import date
 
-    from eidos.pipeline import project_stored_request
+    from eidos.application.diagnostics.projection import project_stored_request
 
     tenant, request_id, evidence, _generation, source_sha256 = _authorized_native_import(repo)
     stored = repo.get_request_import(tenant, request_id, 0)
@@ -853,7 +853,7 @@ def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_proj
 def test_native_music_lookup_fences_identity_selection_reindex_withdrawal_and_delete(repo) -> None:
     from datetime import date
 
-    from eidos.pipeline import project_stored_request
+    from eidos.application.diagnostics.projection import project_stored_request
 
     tenant, request_id, evidence, initial_generation, source_sha256 = _authorized_native_import(repo)
     stored = repo.get_request_import(tenant, request_id, 0)

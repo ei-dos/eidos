@@ -11,151 +11,18 @@
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to constellation</a>
-    <nav class="top-nav" aria-label="Primary"><span class="brand" aria-label="EIDOS">EIDOS</span><a href="#main" aria-current="page">Moonphase</a><a href="#e83-heading">Evidence</a><a href="#analytics-heading">Aggregate</a><a href="#batch-operations">Batch operations</a><a href="#access-heading">Data access</a></nav>
+    <nav class="top-nav" aria-label="Primary"><span class="brand" aria-label="EIDOS">EIDOS</span><a href="#main" aria-current="page">Moonphase</a><a href="#e83-heading">Evidence</a><a href="#analytics-heading">Aggregate</a><a href="#batch-operations">Batch operations</a></nav>
     <header class="site-header">
       <p class="eyebrow">Lunar Constellation</p>
       <h1>Moonphase</h1>
-      <p class="intro">Select inclusive local dates and a timezone to view stored observations. Source evidence appears only after you request it for a cell.</p>
+      <p class="intro">Select a conversation and time to view stored observations. Source evidence appears only after you request it for a cell.</p>
     </header>
 
     <main id="main" class="layout">
-      <section class="panel results-panel" aria-labelledby="results-heading">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Snapshot detail</p>
-            <h2 id="results-heading">Cells and evidence</h2>
-          </div>
-          <span id="snapshot-status" class="pill pill-muted">Not projected</span>
-        </div>
-        <p id="live-status" class="live-status" role="status" aria-live="polite">Enter access, source, and date details, then project the range.</p>
-        <section id="axis-detail" class="axis-detail" aria-live="polite"></section>
-        <div id="summary" class="summary" hidden></div>
-        <nav class="axis-nav" id="axis-nav" aria-label="12 PDM axes"></nav>
-        <section class="sphere-section" aria-labelledby="sphere-heading">
-          <h3 id="sphere-heading">Fixed-slot Moonphase sphere</h3>
-          <div class="sphere-layout">
-            <svg id="moonphase-sphere" class="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
-              <title id="sphere-title">Moonphase fixed-slot sphere</title>
-              <desc id="sphere-description">The sphere shows slots with API-provided coordinates. Active marker size and opacity represent brightness; muted markers have no active observation currently displayed.</desc>
-              <circle class="sphere-body" cx="140" cy="140" r="124"></circle>
-              <ellipse class="sphere-latitude" cx="140" cy="140" rx="124" ry="43"></ellipse>
-              <ellipse class="sphere-latitude sphere-latitude-inner" cx="140" cy="140" rx="124" ry="86"></ellipse>
-              <path class="sphere-longitude" d="M140 16 C71 51 71 229 140 264 C209 229 209 51 140 16Z"></path>
-              <g id="sphere-slots"></g>
-            </svg>
-            <p id="sphere-status" class="sphere-status" aria-live="polite">Project a date range to show its fixed slots.</p>
-          </div>
-        </section>
-        <details class="cell-details"><summary>Observed cell details and evidence controls</summary><div id="cells" class="cells" aria-live="polite"></div></details>
-        <div id="selected-evidence" class="evidence" aria-live="polite"></div>
-        <div id="evidence" class="evidence" aria-live="polite"></div>
-        <div id="lineage" class="lineage" aria-live="polite"></div>
-      </section>
-      <div id="evidence-explorer"></div>
-      <details class="panel access-panel">
-        <summary class="section-heading"><span><span class="eyebrow">Data controls</span><strong id="access-heading">Open authenticated data and evidence tools</strong></span></summary>
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">Authenticated projection</p>
-            <h2>Choose dates and source</h2>
-          </div>
-          <span class="pill">Same-origin API</span>
-        </div>
-
-        <form id="snapshot-form" autocomplete="off">
-          <label for="api-token">Bearer token <span class="hint">held in page memory only; Reset clears it</span></label>
-          <input id="api-token" name="api-token" type="password" autocomplete="off" spellcheck="false" required>
-
-          <div class="form-row">
-            <div>
-              <label for="start-date">Start date · inclusive</label>
-              <input id="start-date" name="start-date" type="date" required>
-            </div>
-            <div>
-              <label for="end-date">End date · inclusive</label>
-              <input id="end-date" name="end-date" type="date" required>
-            </div>
-          </div>
-
-          <div class="form-row">
-            <div>
-              <label for="timezone-name">IANA timezone</label>
-              <input id="timezone-name" name="timezone-name" value="UTC" autocomplete="off" spellcheck="false" placeholder="Asia/Seoul" required>
-            </div>
-            <div>
-              <label for="request-id">Request ID</label>
-              <input id="request-id" name="request-id" autocomplete="off" spellcheck="false" required>
-            </div>
-          </div>
-
-          <label for="item-order">Item order</label>
-          <input id="item-order" name="item-order" type="number" min="0" step="1" value="0" required>
-
-          <div class="actions">
-            <button class="button button-primary" id="project-button" type="submit">Project date range</button>
-            <button class="button button-secondary" id="reset-button" type="reset">Reset</button>
-          </div>
-        </form>
-        <p class="support-note">The server interprets both dates in the selected timezone and uses an exclusive UTC end boundary after the inclusive end date.</p>
-        <section class="saved-snapshot-controls" aria-labelledby="saved-snapshot-heading">
-          <h3 id="saved-snapshot-heading">Load a saved current snapshot</h3>
-          <p class="support-note">The selected request and item must still be an active alias of this snapshot.</p>
-          <form id="snapshot-load-form" autocomplete="off">
-            <label for="stored-snapshot-id">Stored snapshot ID</label>
-            <input id="stored-snapshot-id" name="stored-snapshot-id" autocomplete="off" spellcheck="false" required>
-            <button class="button button-secondary" id="snapshot-load-button" type="submit">Load current snapshot</button>
-          </form>
-        </section>
-        <section class="request-status-controls" id="batch-operations" aria-labelledby="batch-operations-heading">
-          <h3 id="batch-operations-heading">Batch operations</h3>
-          <p class="support-note">Operational batch status is read separately from personal snapshots and evidence.</p>
-          <button class="button button-secondary" id="batch-refresh" type="button">Refresh batch status</button>
-          <dl id="batch-status" class="request-status" aria-live="polite" aria-atomic="true"><div class="request-status-empty"><dt>Batch status</dt><dd>Enter an authorized token and refresh.</dd></div></dl>
-        </section>
-        <section class="request-status-controls" aria-labelledby="request-status-heading">
-          <h3 id="request-status-heading">Request status</h3>
-          <p class="support-note">Refresh on demand to check processing and the current selection. Status also refreshes after projection or snapshot load.</p>
-          <button class="button button-secondary" id="request-status-refresh" type="button">Refresh request status</button>
-          <dl class="request-status" id="request-status" aria-live="polite" aria-atomic="true">
-            <div class="request-status-empty"><dt>Status</dt><dd>Refresh status to check this request and item.</dd></div>
-          </dl>
-        </section>
-        <section class="search-controls" aria-labelledby="evidence-search-heading">
-          <h3 id="evidence-search-heading">Fixed evidence search</h3>
-          <p class="support-note">Uses the request ID and item order above. Set both UTC bounds to filter by time, or leave both empty.</p>
-          <form id="evidence-search-form" autocomplete="off">
-            <label for="source-id">Source ID</label>
-            <input id="source-id" name="source-id" value="synthetic:canonical-conversation" autocomplete="off" spellcheck="false" required>
-
-            <div class="form-row">
-              <div>
-                <label for="source-revision">Source revision</label>
-                <input id="source-revision" name="source-revision" value="1" autocomplete="off" spellcheck="false" required>
-              </div>
-              <div>
-                <label for="source-sha256">Source SHA-256</label>
-                <input id="source-sha256" name="source-sha256" value="cf931440ba044d7246b10a726f3fbad6ec98e092528e50f1ee5f4eb372242cc2" autocomplete="off" spellcheck="false" pattern="[0-9a-f]{64}" required>
-              </div>
-            </div>
-
-            <div class="form-row">
-              <div>
-                <label for="search-start-utc">Start UTC · optional</label>
-                <input id="search-start-utc" name="search-start-utc" type="datetime-local" step="1">
-              </div>
-              <div>
-                <label for="search-end-utc">End UTC · optional</label>
-                <input id="search-end-utc" name="search-end-utc" type="datetime-local" step="1">
-              </div>
-            </div>
-
-            <button class="button button-primary" id="search-button" type="submit">Search evidence</button>
-          </form>
-        </section>
-      </details>
+      <div id="eidos-app" class="layout" style="display: contents"></div>
     </main>
     <div class="analytics-wrap"><div id="analytics-app"></div></div>
-    <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#sphere-heading">Moon</a><a href="#axis-nav">Axes</a><a href="#axis-detail">Detail</a><a href="#e83-heading">Evidence</a><a href="#analytics-heading">Aggregate</a><a href="#access-heading">Data</a></nav>
+    <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#sphere-heading">Moon</a><a href="#axis-nav">Axes</a><a href="#axis-detail">Detail</a><a href="#e83-heading">Evidence</a><a href="#analytics-heading">Aggregate</a></nav>
     <footer class="site-footer">Exact source text appears only after an explicit evidence request.</footer>
   </body>
 </html>

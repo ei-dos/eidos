@@ -2,7 +2,7 @@
 
 EIDOS is a personal data engineering project that turns conversation exports into a timeline of observed interests and goals. In the Moonphase view, a reader can select a cell and inspect the exact excerpt behind it. Ambiguous language can remain unassigned rather than forcing a classification.
 
-**Current checkpoint: v0.7 M5 (synthetic only).** The approved map contains 10,800 frozen meaning coordinates; the current native projection demonstrates a single approved control-preference meaning. Real-user authorization, general semantic assignment, M6 and later milestones, and production deployment are not part of this checkpoint. The local demo below retains the earlier reproducible v0.4 synthetic path.
+**Current checkpoint: v0.7 M5 (synthetic only).** The approved map contains 10,800 frozen meaning coordinates; the current native projection demonstrates a single approved control-preference meaning. Real-user authorization, general semantic assignment, M6 and later milestones, and production deployment are not part of this checkpoint. The local demo below exercises the current selected-native M5 path.
 
 ## Try the local demo
 
@@ -13,12 +13,16 @@ Tested toolchain: Python 3.14.7, uv 0.13.13, Docker 29.8.2 / Compose 5.6.0, and 
 ```sh
 git clone https://github.com/ei-dos/eidos.git
 cd eidos
-uv sync --locked --python 3.14.7
-(cd frontend && npm ci)
-uv run --locked python tests/environment/local_runtime_smoke.py
+uv sync --locked --group embedding --python 3.14.7
+# Configure the installed pinned Qwen model as described in the local runbook.
+cp .env.example .env
+uv run --locked python tests/environment/db.py up
+uv run --locked python tests/environment/db.py migrate
+(cd frontend && npm ci && npm run build)
+uv run --locked --group embedding python tests/environment/native_demo.py
 ```
 
-At the browser checkpoint, open `http://127.0.0.1:8000/ui/`. Use the request ID, date range, timezone, and temporary local token-file path printed by the script. Project the range, select a cell, and request its evidence. The terminal pauses so you can check the UI. Type `CONTINUE` to run deletion and cleanup checks; that input does not by itself verify what the browser displayed.
+Open `http://127.0.0.1:8000/ui/`, choose the approved synthetic conversation and January 6, 2026, project the period, and select the cell to inspect its evidence. The same-origin local demo session needs no manually entered token. The demo is bounded to one approved meaning, not proof of general semantic coverage. Ctrl-C stops the service; the guarded reset in the runbook removes only the disposable test database. Earlier fixture smoke scenarios remain API/DB regression diagnostics, not alternative product demos.
 
 For manual setup, API endpoints, cumulative replay scenarios, and the guarded test command, see the [local runbook](docs/local-runtime.md).
 
@@ -41,7 +45,7 @@ See the [code architecture and module responsibilities](docs/architecture.md) fo
 
 | Area | Where to start |
 | --- | --- |
-| Product workflow | [Application service](src/eidos/application) — shared native import and selected projection; [Pipeline](src/eidos/pipeline.py) — predecessor compatibility and stored projections |
+| Product workflow | [Application service](src/eidos/application) — native import, selected projection and local runtime configuration shared by API/CLI; [Diagnostics](src/eidos/application/diagnostics) — explicit historical synthetic regression only |
 | Evidence and search | [Stored evidence checks](src/eidos/storage/evidence.py), [pure search policy](src/eidos/search.py), [single PostgreSQL repository facade](src/eidos/storage/repository.py) ([import, deletion, selection, indexing and projection modules](src/eidos/storage/repositories)) |
 | Domain and UI | [HLM](src/eidos/hlm), [PDM](src/eidos/pdm), [Moonphase](src/eidos/moonphase), [API](src/eidos/api), [React source](frontend/src), [shared Moonphase view state](frontend/src/moonphase/view.js) and [API response handling](frontend/src/api/client.js) |
 | Batch publication and lineage | [Airflow runbook](airflow/README.md), [batch regression workflow](.github/workflows/batch-regression.yml) |

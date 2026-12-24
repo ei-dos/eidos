@@ -27,7 +27,7 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
     project_fixture_crosswalk,
 )
-from eidos.pipeline import project_active_stored_pdm_selection
+from eidos.application.diagnostics.projection import project_active_stored_pdm_selection
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]

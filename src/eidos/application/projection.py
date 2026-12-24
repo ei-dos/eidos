@@ -184,7 +184,3 @@ def project_selected_native(
     if readback is None or readback != snapshot:
         raise LookupError("persisted current snapshot is unavailable")
     return NativeProjectionResult(saved.stored_snapshot_id, saved.replayed, readback)
-
-NativeControlSnapshotResult = NativeProjectionResult
-
-project_selected_native_control_preference = project_selected_native

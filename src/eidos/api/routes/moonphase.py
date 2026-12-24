@@ -24,12 +24,12 @@ from eidos.moonphase import Snapshot
 from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION
-from eidos.pipeline import (
+from eidos.application.diagnostics.projection import (
     InvalidSnapshotSelection,
-    StoredProjectionUnavailable,
     project_stored_pdm_request,
-    utc_bounds_for_local_dates,
 )
+from eidos.storage.evidence import StoredProjectionUnavailable
+from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
 
 
@@ -41,7 +41,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         selection_generation: int,
         start_utc: datetime | None,
         end_utc: datetime | None,
-    ) -> tuple[str, int, str, Snapshot]:
+    ) -> tuple[str, str, int, Snapshot]:
         if not principal.synthetic_demo:
             raise HTTPException(403, "synthetic demo session required")
         if (start_utc is None) != (end_utc is None):
@@ -89,6 +89,10 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                         != cell.evidence_ids):
                     raise HTTPException(404, "current visible evidence is unavailable")
             return stored_snapshot_id, request_id, item_order, snapshot
+        # The current approved dataset must never expose a historical fixture
+        # snapshot, even if a prior version was persisted for that source.
+        if stored.get("request_provenance", {}).get("source_sha256") == application.E92_SOURCE_SHA256:
+            raise HTTPException(404, "current approved projection is unavailable")
         # A snapshot may cover every alias in the active selection, not only
         # the visible conversation. Recheck each native alias and every cell's
         # included spans against the current rights-bound index before exposing
@@ -284,8 +288,10 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 summary=_snapshot_summary(result.stored_snapshot_id, result.snapshot),
             )
 
-        # Predecessor stored-projection compatibility path. New native
-        # user flows must use the canonical selected-native service above.
+        # Request IDs are an explicit bearer-authenticated diagnostic interface.
+        # The product session may only project its current visible selection.
+        if principal.synthetic_demo:
+            raise HTTPException(403, "demo session requires visible selection")
         if payload.request_id is None or payload.item_order is None:
             raise HTTPException(422, "stored selection is incomplete")
         try:

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from eidos.application import project_contextual_evidence
+from eidos.application.diagnostics.context import project_contextual_evidence
 from eidos.hlm.embedding import (
     DIMENSIONS,
     EMBEDDING_VERSION,

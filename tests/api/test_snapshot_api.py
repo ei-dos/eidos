@@ -27,7 +27,8 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
     project_fixture_crosswalk,
 )
-from eidos.pipeline import project_stored_request, run_native_pipeline
+from eidos.application.diagnostics.projection import project_stored_request
+from eidos.application import import_native_exports
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -285,7 +286,7 @@ def test_native_selection_projects_through_api_and_delete_invalidates_readback(
 ) -> None:
     request_id = f"native-api-request-{uuid4()}"
     source_file = _native_music_export()
-    result = run_native_pipeline(
+    result = import_native_exports(
         [("synthetic/export.json", source_file)],
         export_namespace="caller-controlled-label",
         tenant_id=_TENANT_A,
@@ -533,7 +534,7 @@ def test_native_rights_withdrawal_revokes_legacy_snapshot_routes(repo, api_serve
     relative_path = "tests/storage/fixtures/native_m1_music.json"
     source_file = NATIVE_MUSIC_PATH.read_bytes()
     rights_bytes = NATIVE_RIGHTS_PATH.read_bytes()
-    result = run_native_pipeline(
+    result = import_native_exports(
         [(relative_path, source_file)], export_namespace="eidos-m1-span-rights-v1",
         tenant_id=_TENANT_A, request_id=request_id, repository=repo,
     )

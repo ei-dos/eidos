@@ -4,12 +4,13 @@ import test from "node:test";
 
 const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
 const app = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8").catch(() => "");
-const legacy = await readFile(new URL("../src/legacy/controller.js", import.meta.url), "utf8");
-const react = await readFile(new URL("../src/main.jsx", import.meta.url), "utf8");
+const mount = await readFile(new URL("../src/main.jsx", import.meta.url), "utf8");
+const panel = await readFile(new URL("../src/moonphase/panel.jsx", import.meta.url), "utf8");
+const react = panel;
 const shared = await readFile(new URL("../src/moonphase/current-evidence.js", import.meta.url), "utf8");
 
 test("E83 exposes visible evidence choices without developer identifiers", () => {
-  assert.ok(html.includes('id="evidence-explorer"'), "the explorer is reachable in the rendered UI");
+  assert.ok(mount.includes('id="evidence-explorer"'), "the explorer is reachable in the rendered UI");
   assert.match(app, /\/v1\/session/);
   assert.match(app, /\/v1\/evidence\/options/);
   assert.match(app, /\/v1\/evidence\/search/);
@@ -27,8 +28,18 @@ test("E83 exposes visible evidence choices without developer identifiers", () =>
   assert.match(app, /requestGeneration\.current\s*(?:\+\+|\+=\s*1)/);
   assert.match(app, /controller\.abort\(\)/);
   assert.match(shared, /openCurrentCellEvidence\(slotId\)/);
-  assert.match(legacy, /openCurrentCellEvidence\(cell\.slot_id\)/);
+  assert.match(panel, /openCurrentCellEvidence\(cell\.slot_id\)/);
   assert.match(react, /openCurrentCellEvidence\(point\.slotId\)/);
   assert.doesNotMatch(app, /name=["'](?:request_id|item_order|source_id|source_revision|source_sha256|result_id)["']/);
   assert.doesNotMatch(app, /name=["'](?:api-token|dev-token|bearer-token)["']/);
+});
+
+
+test("product UI has no duplicate manual snapshot/token display path", () => {
+  assert.doesNotMatch(html, /snapshot-form|api-token|stored-snapshot-id|evidence-search-form/);
+  assert.doesNotMatch(mount, /legacy\//);
+  assert.match(panel, /eidos:visible-moonphase/);
+  assert.match(panel, /eidos:clear-visible-moonphase/);
+  assert.doesNotMatch(panel, /fetch\(/);
+  assert.match(panel, /openCurrentCellEvidence\(cell\.slot_id\)/);
 });

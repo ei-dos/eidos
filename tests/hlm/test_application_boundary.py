@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from eidos.application import (
+from eidos.application.diagnostics.context import (
     APPROVED_PREDECESSOR_PROTOTYPES,
     project_contextual_evidence,
 )
