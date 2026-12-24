@@ -1,8 +1,6 @@
 """Bounded fixture and local-context HLM resolution over the existing catalog."""
 
-from dataclasses import dataclass
 import re
-from typing import Literal, TypeAlias
 
 from eidos.hlm.embedding import EmbeddingModel, cosine_similarity
 
@@ -16,68 +14,11 @@ CONTROL_PREFERENCE_CONCEPT = "hlm:concept:preference:controllable-environment"
 MUSIC_PREFERENCE = "hlm:concept:preference:music"
 CAREER_DATA_ENGINEERING = "hlm:concept:goal:career:data-engineering"
 
-Decision: TypeAlias = Literal["mapped", "broader", "abstain"]
-
-
-@dataclass(frozen=True, slots=True)
-class HLMResolution:
-    """Canonical HLM result for eligible user-authored evidence."""
-
-    resolution_id: str
-    evidence_id: str
-    catalog_version: str
-    resolver_version: str
-    decision: Decision
-    concept_id: str | None
-    candidate_ids: tuple[str, ...]
-    reason_code: str
-    confidence: None = None
-
-
-@dataclass(frozen=True, slots=True)
-class HLMExclusion:
-    """Pre-resolution exclusion; it is not an HLM decision or mapping."""
-
-    evidence_id: str
-    catalog_version: str
-    resolver_version: str
-    reason_code: str
-
-
-ResolverResult: TypeAlias = HLMResolution | HLMExclusion
-
-
-@dataclass(frozen=True, slots=True)
-class EvidenceContext:
-    """Source facts that an embedding cannot establish from similarity.
-
-    Source time is deliberately independent of ingestion time and may be None.
-    The caller must derive these facts from validated source evidence; a vector
-    search result is never a substitute for this record.
-    """
-
-    speaker: str
-    observation_type: str
-    attributed_speaker: str | None = None
-    user_adopted: bool = False
-    adoption_context: str | None = None
-    negated: bool = False
-    uncertain: bool = False
-    conflicting: bool = False
-    source_time_utc: str | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.speaker, str) or not self.speaker.strip():
-            raise ValueError("source speaker is required")
-        if not isinstance(self.observation_type, str) or not self.observation_type.strip():
-            raise ValueError("observation type is required")
-        if self.user_adopted and (
-            not self.attributed_speaker or not self.adoption_context
-        ):
-            raise ValueError("quote adoption requires speaker attribution and explicit context")
-        if self.adoption_context is not None and not self.user_adopted:
-            raise ValueError("adoption context requires explicit user adoption")
-
+from eidos.hlm.models import Decision as Decision
+from eidos.hlm.models import EvidenceContext as EvidenceContext
+from eidos.hlm.models import HLMExclusion as HLMExclusion
+from eidos.hlm.models import HLMResolution as HLMResolution
+from eidos.hlm.models import ResolverResult as ResolverResult
 
 _SUPPORTED_MUSIC = re.compile(
     r"^(?:나는 |저는 )?음악(?:을|이| 감상을| 듣는 것을| 듣는 걸)?\s*"
@@ -117,18 +58,17 @@ def resolve_control_preference(
           or context.user_adopted or _QUOTE.search(utterance)):
         reason = "quoted"
     elif _CONTROL_PREFERENCE.fullmatch(utterance.strip()):
-        return HLMResolution(
-            f"hlm-resolution:{CONTROL_PREFERENCE_RESOLVER_VERSION}:{evidence_id}",
-            evidence_id, CONTROL_PREFERENCE_CATALOG_VERSION,
-            CONTROL_PREFERENCE_RESOLVER_VERSION, "mapped",
-            CONTROL_PREFERENCE_CONCEPT, (CONTROL_PREFERENCE_CONCEPT,), "direct_support", None,
+        return _resolution(
+            evidence_id, "mapped", CONTROL_PREFERENCE_CONCEPT, (CONTROL_PREFERENCE_CONCEPT,), "direct_support",
+            catalog_version=CONTROL_PREFERENCE_CATALOG_VERSION,
+            resolver_version=CONTROL_PREFERENCE_RESOLVER_VERSION,
         )
     else:
         reason = "unsupported"
-    return HLMResolution(
-        f"hlm-resolution:{CONTROL_PREFERENCE_RESOLVER_VERSION}:{evidence_id}",
-        evidence_id, CONTROL_PREFERENCE_CATALOG_VERSION,
-        CONTROL_PREFERENCE_RESOLVER_VERSION, "abstain", None, (), reason, None,
+    return _resolution(
+        evidence_id, "abstain", None, (), reason,
+        catalog_version=CONTROL_PREFERENCE_CATALOG_VERSION,
+        resolver_version=CONTROL_PREFERENCE_RESOLVER_VERSION,
     )
 
 
@@ -167,23 +107,20 @@ def resolve_contextual_candidate(
         if context.user_adopted and supported_text.startswith(('"', '“')) and supported_text.endswith(('"', '”')):
             supported_text = supported_text[1:-1]
         if not _SUPPORTED_MUSIC.fullmatch(supported_text):
-            return HLMResolution(
-                f"hlm-resolution:{CONTEXTUAL_RESOLVER_VERSION}:{evidence_id}",
-                evidence_id, CATALOG_VERSION, CONTEXTUAL_RESOLVER_VERSION,
-                "abstain", None, (), "unsupported", None,
+            return _resolution(
+                evidence_id, "abstain", None, (), "unsupported",
+                resolver_version=CONTEXTUAL_RESOLVER_VERSION,
             )
         similarity = cosine_similarity(embedding.embed(supported_text), embedding.embed("음악을 좋아해."))
         if similarity >= 0.60:
-            return HLMResolution(
-                f"hlm-resolution:{CONTEXTUAL_RESOLVER_VERSION}:{evidence_id}",
-                evidence_id, CATALOG_VERSION, CONTEXTUAL_RESOLVER_VERSION,
-                "mapped", MUSIC_PREFERENCE, (MUSIC_PREFERENCE,), "direct_support", None,
+            return _resolution(
+                evidence_id, "mapped", MUSIC_PREFERENCE, (MUSIC_PREFERENCE,), "direct_support",
+                resolver_version=CONTEXTUAL_RESOLVER_VERSION,
             )
         reason = "dissimilar"
-    return HLMResolution(
-        f"hlm-resolution:{CONTEXTUAL_RESOLVER_VERSION}:{evidence_id}",
-        evidence_id, CATALOG_VERSION, CONTEXTUAL_RESOLVER_VERSION,
-        "abstain", None, (), reason, None,
+    return _resolution(
+        evidence_id, "abstain", None, (), reason,
+        resolver_version=CONTEXTUAL_RESOLVER_VERSION,
     )
 
 _USER_FIXTURE_RESULTS: dict[
@@ -208,12 +145,15 @@ def _resolution(
     concept_id: str | None,
     candidate_ids: tuple[str, ...],
     reason_code: str,
+    *,
+    catalog_version: str = CATALOG_VERSION,
+    resolver_version: str = RESOLVER_VERSION,
 ) -> HLMResolution:
     return HLMResolution(
-        resolution_id=f"hlm-resolution:{RESOLVER_VERSION}:{evidence_id}",
+        resolution_id=f"hlm-resolution:{resolver_version}:{evidence_id}",
         evidence_id=evidence_id,
-        catalog_version=CATALOG_VERSION,
-        resolver_version=RESOLVER_VERSION,
+        catalog_version=catalog_version,
+        resolver_version=resolver_version,
         decision=decision,
         concept_id=concept_id,
         candidate_ids=candidate_ids,

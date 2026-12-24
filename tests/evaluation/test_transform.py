@@ -8,7 +8,9 @@ import pytest
 
 from eidos.evaluation.rights import DescriptorBinding, authorize_current, withdraw
 from eidos.evaluation.transform import (
-    CandidateSpan, SourceNotAuthorized, transform_synthetic_source,
+    CandidateSpan,
+    SourceNotAuthorized,
+    transform_synthetic_source,
 )
 
 RIGHTS = (Path(__file__).parent / "fixtures" / "synthetic_release.rights.json").read_bytes()

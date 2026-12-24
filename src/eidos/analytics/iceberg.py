@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
+import fcntl
+import json
+import os
+import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import fcntl
 from hashlib import sha256
-import json
-import os
 from pathlib import Path
-import tempfile
 from typing import Any
 
 from .aggregation import (
     AnalyticsGateError,
     AnalyticsQualityFailure,
-    _PreparedAggregate,
     _authorize_current_publication,
+    _PreparedAggregate,
     _quality_prepare,
     _write_quarantine,
 )

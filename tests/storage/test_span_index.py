@@ -4,19 +4,18 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
 import sys
 import unicodedata
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
 
-from eidos.ingestion.native import parse_native_exports
 from eidos.hlm.embedding import DIMENSIONS, EMBEDDING_VERSION, LocalQwenEmbedding
-from eidos.storage.repository import LOCAL_LEXICAL_HASH_VERSION, PostgresRepository, _local_lexical_hash_vector
-
+from eidos.ingestion.native import parse_native_exports
+from eidos.storage.repository import LOCAL_LEXICAL_HASH_VERSION, PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
 RIGHTS_PATH = ROOT / "tests/storage/fixtures/native_span_rights_v2.json"

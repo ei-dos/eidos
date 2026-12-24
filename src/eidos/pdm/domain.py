@@ -6,16 +6,20 @@ data, infer PDM slots, or replace an observation when HLM has no resolution.
 
 from __future__ import annotations
 
+import math
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-import math
-import re
 from typing import Literal
 
-from eidos.hlm import HLMExclusion, HLMResolution, ResolverResult, resolve_fixture_candidate
+from eidos.hlm import (
+    HLMExclusion,
+    HLMResolution,
+    ResolverResult,
+    resolve_fixture_candidate,
+)
 from eidos.ingestion.parser import EvidenceSpan, IngestedMessage, validate_evidence_span
-
 
 TimeState = Literal["known", "unknown"]
 UnassignedReason = Literal["unsupported", "ambiguous", "unreviewed"]

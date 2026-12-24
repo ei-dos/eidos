@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 import secrets
 import shutil
 import socket
@@ -14,17 +13,17 @@ import sys
 import tempfile
 import time
 from datetime import date
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from sqlalchemy import create_engine, text
-
 from db import local_docker_environment
 from db_guard import read_env_file, validate_config, validate_volume_labels
+from sqlalchemy import create_engine, text
+
 from eidos.pipeline import project_active_stored_pdm_selection
 from eidos.storage import PostgresRepository
-
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/m1_synthetic.json"

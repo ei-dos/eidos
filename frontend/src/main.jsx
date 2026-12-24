@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import AnalyticsExplorer from "./analytics.jsx";
-import EvidenceExplorer from "./evidence-explorer.jsx";
-import { openCurrentCellEvidence } from "./current-evidence.js";
-import "./app.js";
+import AnalyticsExplorer from "./components/analytics.jsx";
+import EvidenceExplorer from "./components/evidence-explorer.jsx";
+import { openCurrentCellEvidence } from "./moonphase/current-evidence.js";
+import "./legacy/controller.js";
 
 const axes = [
   ["interest_topics", "Collector", "Raven", "M7 41 L18 38 Q24 27 39 27 L45 20 Q52 16 58 20 L63 17 L64 23 L77 27 L64 29 Q61 41 48 43 L44 55 L39 55 L39 44 L31 45 L26 55 L21 55 L23 44 L12 48Z"],

@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 
 import psycopg
-
 from db_guard import (
     UnsafeDatabaseTarget,
     is_local_docker_endpoint,
@@ -18,7 +17,6 @@ from db_guard import (
     validate_config,
     validate_volume_labels,
 )
-
 
 ROOT = Path(__file__).resolve().parents[2]
 

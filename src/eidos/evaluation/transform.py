@@ -6,21 +6,19 @@ the authenticated product import path. No model or external service is used.
 
 from __future__ import annotations
 
+import json
+import unicodedata
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from hashlib import sha256
-import json
 from pathlib import Path
-import unicodedata
 
+from .heldout import DESCRIPTOR_SHA256 as HELDOUT_DESCRIPTOR_SHA256
+from .heldout import EXPECTATIONS_SHA256 as HELDOUT_EXPECTATIONS_SHA256
+from .heldout import RIGHTS_SHA256 as HELDOUT_RIGHTS_SHA256
+from .heldout import SOURCE_SHA256 as HELDOUT_SOURCE_SHA256
+from .heldout import _fixed_metadata as _fixed_heldout_metadata
 from .rights import DescriptorBinding, authorize_current
-from .heldout import (
-    DESCRIPTOR_SHA256 as HELDOUT_DESCRIPTOR_SHA256,
-    EXPECTATIONS_SHA256 as HELDOUT_EXPECTATIONS_SHA256,
-    RIGHTS_SHA256 as HELDOUT_RIGHTS_SHA256,
-    SOURCE_SHA256 as HELDOUT_SOURCE_SHA256,
-    _fixed_metadata as _fixed_heldout_metadata,
-)
 
 TRANSFORM_VERSION = "v0.5-m4-unicode-evidence-v1"
 NORMALIZATION_VERSION = "NFC-Unicode-16.0.0"

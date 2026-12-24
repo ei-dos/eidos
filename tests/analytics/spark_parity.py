@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
+from datetime import datetime
+from pathlib import Path
 from time import perf_counter
 from typing import Any
 
@@ -143,7 +143,8 @@ def run_pinned_spark_parity(
 def _spark_worker() -> None:
     import argparse
 
-    from pyspark.sql import SparkSession, functions as F
+    from pyspark.sql import SparkSession
+    from pyspark.sql import functions as F
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--spark-worker", action="store_true")

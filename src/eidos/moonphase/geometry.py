@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from bisect import bisect_left
-from functools import lru_cache
-from hashlib import sha256
 import json
 import math
+from bisect import bisect_left
+from dataclasses import dataclass
+from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 
 from eidos.pdm.meaning_catalog import (
@@ -16,7 +16,6 @@ from eidos.pdm.meaning_catalog import (
     EXPECTED_AXES,
     ApprovedCatalog,
 )
-
 
 APPROVED_GEOMETRY_VERSION = "moonphase-geometry:v0.7-m5:approved-v1"
 APPROVED_TABLE_SHA256 = "171b7e0c676ec4cd7d212f0538ef75360b0812e69336e55ba00bb272138b6961"

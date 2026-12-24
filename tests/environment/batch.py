@@ -240,7 +240,7 @@ def main() -> int:
             return current.returncode
         try:
             current_row = json.loads(current.stdout.strip().splitlines()[-1])
-        except (json.JSONDecodeError, IndexError) as exc:
+        except (json.JSONDecodeError, IndexError):
             print("Could not read the current artifact verification result.", file=sys.stderr)
             return 1
         if not any(row["release_id"] == current_row["release_id"]

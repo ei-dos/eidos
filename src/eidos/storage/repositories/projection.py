@@ -1,19 +1,21 @@
 """Internal repository responsibility: Persist and retrieve PDM observations, Moonphase snapshots and exact evidence lineage."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
+
 from sqlalchemy import JSON, bindparam, text
+
 from eidos.hlm import HLMResolution
 from eidos.moonphase import CellState, Snapshot
 from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION
 from eidos.pdm import Membership, Observation, Unassigned, validate_memberships
 from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, CrosswalkProjection
 from eidos.storage.evidence import _exact_evidence_slice_matches
-from eidos.storage import _repository_common as _common
-from eidos.storage._repository_common import (
+from eidos.storage.repositories import common as _common
+from eidos.storage.repositories.common import (
     PdmPersistenceResult,
     SnapshotPersistenceResult,
     _lock_active_snapshot_aliases,
@@ -900,7 +902,6 @@ class ProjectionRepository:
             ):
                 return None
             start, end = row["start_offset"], row["end_offset"]
-            exact_text = row["exact_text"]
             if not _exact_evidence_slice_matches(row):
                 return None
 

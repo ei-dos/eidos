@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from hashlib import sha256
-import json
 
 import pytest
 
@@ -13,7 +13,6 @@ from eidos.analytics.rights import (
     SourceIdentity,
     evaluate_rights,
 )
-
 
 EVALUATED_AT = datetime(2026, 12, 14, tzinfo=timezone.utc)
 SOURCE = SourceIdentity(

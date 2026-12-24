@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import subprocess
 import sys
 import time
+from datetime import date, datetime, timezone
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -21,15 +21,18 @@ from eidos.api.schemas import SnapshotCellLineageResponse
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture
 from eidos.pdm import observation_from_evidence
-from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, OBSERVATION_RULE_VERSION, project_fixture_crosswalk
+from eidos.pdm.crosswalk import (
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    OBSERVATION_RULE_VERSION,
+    project_fixture_crosswalk,
+)
 from eidos.pipeline import project_active_stored_pdm_selection
 from eidos.storage import PostgresRepository
-
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
-
 
 SOURCE_ID = "synthetic:canonical-conversation"
 SOURCE_REVISION = "1"
@@ -187,7 +190,7 @@ def _get(api_server, path: str, token: str | None, method: str = "GET"):
 
 def test_loopback_delete_one_conversation_item_revokes_only_its_api_aliases(repo, api_server):
     request_id = f"e68-api-multi-{uuid4()}"
-    source_a = SOURCE_ID
+    _source_a = SOURCE_ID
     source_b = f"synthetic:e68-api-b-{uuid4()}"
     intent = "e68-api-same-intent"
     payload_a = (ROOT / "tests/fixtures/m1_synthetic.json").read_bytes()

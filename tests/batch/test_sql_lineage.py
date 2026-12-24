@@ -1,17 +1,23 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from dataclasses import replace
+
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 
-from eidos.batch.release import freeze_release, validate_release
 from eidos.batch.quality import evaluate_batch_quality
-from eidos.batch.runner import publish_batch as _publish_impl, transform, validate_input
-from eidos.batch.sql_lineage import BatchLineageConflict, find_publications, project_publication
+from eidos.batch.release import freeze_release, validate_release
+from eidos.batch.runner import publish_batch as _publish_impl
+from eidos.batch.runner import transform, validate_input
+from eidos.batch.sql_lineage import (
+    BatchLineageConflict,
+    find_publications,
+    project_publication,
+)
 
 
 @pytest.fixture

@@ -1,5 +1,6 @@
 """M1 source-preserving conversation ingestion."""
 
+from .native import NativeExportBatch, NativeItemOutcome, parse_native_exports
 from .parser import (
     ContractError,
     EvidenceSpan,
@@ -7,11 +8,10 @@ from .parser import (
     IngestedMessage,
     QuarantinedEvidence,
     QuarantineRecord,
-    parse_documents,
     parse_document,
+    parse_documents,
     validate_evidence_span,
 )
-from .native import NativeExportBatch, NativeItemOutcome, parse_native_exports
 
 __all__ = [
     "ContractError",

@@ -1,18 +1,17 @@
 """Pure evidence-search matching policy; PostgreSQL owns retrieval and authorization."""
 from __future__ import annotations
 
+import math
+import re
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-import math
-import re
-import unicodedata
 from typing import Any, Literal
 from uuid import UUID
 
 from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
-
 
 LOCAL_LEXICAL_HASH_VERSION = "local-lexical-hash-v1"
 LOCAL_LEXICAL_HASH_DIMENSIONS = 64

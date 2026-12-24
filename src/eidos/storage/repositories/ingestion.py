@@ -1,14 +1,16 @@
 """Internal repository responsibility: Native and predecessor import, request jobs, evidence persistence and reads."""
 from __future__ import annotations
 
-from hashlib import sha256
 from collections.abc import Sequence
+from hashlib import sha256
 from typing import Any
 from uuid import UUID, uuid4
+
 from sqlalchemy import JSON, bindparam, text
+
 from eidos.ingestion.parser import IngestedConversation, QuarantineRecord
-from eidos.storage import _repository_common as _common
-from eidos.storage._repository_common import (
+from eidos.storage.repositories import common as _common
+from eidos.storage.repositories.common import (
     ImportJobBusyError,
     ImportJobClaim,
     ImportResult,
@@ -16,7 +18,6 @@ from eidos.storage._repository_common import (
     QuarantineResult,
     RequestItemStatus,
     RequestResult,
-    _RequestItem,
     _canonical_sha256,
     _get_import,
     _lock_identity,
@@ -25,6 +26,7 @@ from eidos.storage._repository_common import (
     _prepare_items,
     _prepare_native_request_items,
     _request_fingerprint,
+    _RequestItem,
     _required_request_id,
     _required_tenant,
     _set_tenant,

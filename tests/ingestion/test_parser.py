@@ -5,19 +5,22 @@ from uuid import uuid4
 
 import pytest
 
+from eidos.hlm.resolver import (
+    MUSIC_PREFERENCE,
+    HLMExclusion,
+    HLMResolution,
+    resolve_native_catalog_utterance,
+)
 from eidos.ingestion import (
-    ContractError, EvidenceSpan, parse_document, parse_documents, parse_native_exports,
+    ContractError,
+    EvidenceSpan,
+    parse_document,
+    parse_documents,
+    parse_native_exports,
     validate_evidence_span,
 )
 from eidos.pipeline import run_pipeline, serialize_result
-from eidos.hlm.resolver import (
-    HLMExclusion,
-    HLMResolution,
-    MUSIC_PREFERENCE,
-    resolve_native_catalog_utterance,
-)
 from eidos.storage import ImportResult, QuarantineResult
-
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "m1_synthetic.json"
 NATIVE_FIXTURES = Path(__file__).parent / "fixtures" / "native_chatgpt"

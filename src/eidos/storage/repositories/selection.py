@@ -4,9 +4,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
+
 from sqlalchemy import text
-from eidos.storage import _repository_common as _common
-from eidos.storage._repository_common import (
+
+from eidos.storage.repositories import common as _common
+from eidos.storage.repositories.common import (
     ActiveImportSelection,
     _eligible_selection_evidence,
     _required_tenant,

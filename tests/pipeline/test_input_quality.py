@@ -1,18 +1,17 @@
 from __future__ import annotations
 
 import json
-from hashlib import sha256
 import os
-from pathlib import Path
 import subprocess
 import sys
 from datetime import date
+from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
 
-from eidos.pipeline import StoredProjectionUnavailable, project_active_stored_pdm_selection
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
 from eidos.moonphase.domain import SLOT_COORDINATES
 from eidos.pdm.crosswalk import (
@@ -22,8 +21,11 @@ from eidos.pdm.crosswalk import (
     MUSIC_PREFERENCE_SLOT,
     OBSERVATION_RULE_VERSION,
 )
+from eidos.pipeline import (
+    StoredProjectionUnavailable,
+    project_active_stored_pdm_selection,
+)
 from eidos.storage import PostgresRepository
-
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/m1_synthetic.json"

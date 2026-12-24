@@ -1,8 +1,8 @@
 """E90 exact-version approval transition and production identity fence."""
 
 import json
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -14,7 +14,6 @@ from eidos.pdm.meaning_catalog import (
     load_approved_catalog,
     review_draft_catalogs,
 )
-
 
 ROOT = Path(__file__).parents[2] / "docs/ontology/base-meanings"
 

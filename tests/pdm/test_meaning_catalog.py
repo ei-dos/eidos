@@ -1,8 +1,8 @@
 """EIDOS-90 draft catalog safety and version review tests."""
 
-from pathlib import Path
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -14,7 +14,6 @@ from eidos.pdm.meaning_catalog import (
     review_draft_catalogs,
     validate_draft_catalogs,
 )
-
 
 CATALOG_ROOT = Path(__file__).parents[2] / "docs/ontology/base-meanings"
 

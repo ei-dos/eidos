@@ -7,7 +7,6 @@ from threading import Lock
 from time import perf_counter
 from typing import Literal
 
-
 SearchStatus = Literal["direct", "candidate", "abstain", "error"]
 _ALLOWED_STATUSES = ("direct", "candidate", "abstain", "error")
 _logger = logging.getLogger("eidos.api.search_metrics")

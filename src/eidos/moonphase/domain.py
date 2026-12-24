@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
-import math
-from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, Mapping
 
-from eidos.pdm.domain import Unassigned
 from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION, load_approved_geometry
+from eidos.paths import ONTOLOGY_CATALOG_ROOT
+from eidos.pdm.domain import Unassigned
 from eidos.pdm.meaning_catalog import load_approved_catalog
-
 
 FORMULA_VERSION = "moonphase-formula:m2-fixture:v0.1.0"
 GEOMETRY_VERSION = "moonphase-geometry:m2-fixture:v0.1.0"
@@ -39,8 +38,7 @@ COORDINATES_BY_GEOMETRY = MappingProxyType({
 
 @lru_cache(maxsize=1)
 def _approved_coordinates() -> Mapping[str, tuple[float, float, float]]:
-    catalog = load_approved_catalog(Path(__file__).resolve().parents[3]
-                                    / "docs/ontology/base-meanings")
+    catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
     geometry = load_approved_geometry(catalog)
     return MappingProxyType({slot.production_id: slot.coordinates for slot in geometry.slots})
 

@@ -6,9 +6,14 @@ from pathlib import Path
 
 import pytest
 
+from eidos.batch.quality import (
+    FRESHNESS_MAX_AGE,
+    evaluate_batch_quality,
+    resolve_freshness_reference,
+)
 from eidos.batch.release import ReleaseError, freeze_release
-from eidos.batch.quality import FRESHNESS_MAX_AGE, evaluate_batch_quality, resolve_freshness_reference
-from eidos.batch.runner import BatchError, publish_batch as _publish_batch_impl, run_batch
+from eidos.batch.runner import BatchError, run_batch
+from eidos.batch.runner import publish_batch as _publish_batch_impl
 
 
 def _release(tmp_path: Path) -> tuple[Path, Path]:
@@ -96,7 +101,7 @@ def test_conflicting_run_intent_leaves_publication_unchanged(tmp_path: Path) -> 
 
 def test_older_logical_date_backfill_does_not_promote_current(tmp_path: Path) -> None:
     from eidos.batch.release import validate_release
-    from eidos.batch.runner import publish_batch, transform, validate_input
+    from eidos.batch.runner import transform, validate_input
     payload, manifest_path = _release(tmp_path)
     manifest, raw = validate_release(payload, manifest_path)
     transformed = transform(validate_input(raw))
@@ -114,7 +119,12 @@ def test_older_logical_date_backfill_does_not_promote_current(tmp_path: Path) ->
 
 def test_cooperative_cancel_before_publish_preserves_last_success(tmp_path: Path) -> None:
     from eidos.batch.release import validate_release
-    from eidos.batch.runner import BatchCancelled, publish_batch, request_cancellation, transform, validate_input
+    from eidos.batch.runner import (
+        BatchCancelled,
+        request_cancellation,
+        transform,
+        validate_input,
+    )
     payload, manifest_path = _release(tmp_path)
     manifest, raw = validate_release(payload, manifest_path)
     transformed = transform(validate_input(raw))
@@ -140,9 +150,10 @@ def test_concurrent_conflicting_publish_has_one_immutable_intent(tmp_path: Path,
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import contextmanager
     from threading import Event, current_thread
+
     import eidos.batch.runner as runner
     from eidos.batch.release import validate_release
-    from eidos.batch.runner import publish_batch, transform, validate_input
+    from eidos.batch.runner import transform, validate_input
     payload, manifest_path = _release(tmp_path)
     manifest, raw = validate_release(payload, manifest_path)
     content = transform(validate_input(raw))
@@ -187,9 +198,10 @@ def test_concurrent_backfill_cannot_replace_newer_current(tmp_path: Path, monkey
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import contextmanager
     from threading import Event, current_thread
-    from eidos.batch.release import validate_release
+
     import eidos.batch.runner as runner
-    from eidos.batch.runner import publish_batch, transform, validate_input
+    from eidos.batch.release import validate_release
+    from eidos.batch.runner import transform, validate_input
     payload, manifest_path = _release(tmp_path)
     manifest, raw = validate_release(payload, manifest_path)
     content = transform(validate_input(raw))
@@ -236,9 +248,15 @@ def test_cancel_and_publish_lock_order_is_fail_closed(tmp_path: Path, monkeypatc
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import contextmanager
     from threading import Event, current_thread
+
     import eidos.batch.runner as runner
     from eidos.batch.release import validate_release
-    from eidos.batch.runner import BatchCancelled, publish_batch, request_cancellation, transform, validate_input
+    from eidos.batch.runner import (
+        BatchCancelled,
+        request_cancellation,
+        transform,
+        validate_input,
+    )
     payload, manifest_path = _release(tmp_path)
     manifest, raw = validate_release(payload, manifest_path)
     content = transform(validate_input(raw))
@@ -298,6 +316,7 @@ def test_cancel_and_publish_lock_order_is_fail_closed(tmp_path: Path, monkeypatc
 
 def test_cancellation_marker_is_validated_and_idempotent(tmp_path: Path) -> None:
     from hashlib import sha256
+
     from eidos.batch.runner import request_cancellation
 
     root = tmp_path / "out"
@@ -319,7 +338,7 @@ def test_cancellation_marker_is_validated_and_idempotent(tmp_path: Path) -> None
 def test_partial_artifact_stage_leaves_no_final_and_retry_recovers(tmp_path: Path, monkeypatch) -> None:
     import eidos.batch.runner as runner
     from eidos.batch.release import validate_release
-    from eidos.batch.runner import publish_batch, transform, validate_input
+    from eidos.batch.runner import transform, validate_input
     payload, manifest_path = _release(tmp_path)
     manifest, raw = validate_release(payload, manifest_path)
     content = transform(validate_input(raw))
@@ -362,7 +381,7 @@ def test_partial_artifact_stage_leaves_no_final_and_retry_recovers(tmp_path: Pat
 def test_partial_intent_stage_leaves_no_final_and_retry_recovers(tmp_path: Path, monkeypatch) -> None:
     import eidos.batch.runner as runner
     from eidos.batch.release import validate_release
-    from eidos.batch.runner import publish_batch, transform, validate_input
+    from eidos.batch.runner import transform, validate_input
     payload, manifest_path = _release(tmp_path)
     manifest, raw = validate_release(payload, manifest_path)
     content = transform(validate_input(raw))

@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
-import math
-from pathlib import Path
 from typing import Literal
 
 from eidos.hlm.embedding import MODEL_REVISION
@@ -15,6 +14,7 @@ from eidos.hlm.resolver import (
     CONTROL_PREFERENCE_CONCEPT,
     CONTROL_PREFERENCE_RESOLVER_VERSION,
 )
+from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.crosswalk import CrosswalkProjection
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
 from eidos.pdm.meaning_catalog import (
@@ -23,7 +23,6 @@ from eidos.pdm.meaning_catalog import (
     ApprovedCatalog,
     load_approved_catalog,
 )
-
 
 APPROVED_MEANING_ID = "pdm:v0.7-m4/preferences/r01/m001"
 APPROVED_DEFINITION_SHA256 = "2d0d603b1e1fc1221ae5ca6da149663b6c6e07fd0d62ac604e0368c07b22c5c4"
@@ -89,8 +88,7 @@ class VerifiedEvidenceEligibility:
 
 
 def _approved_target(catalog: ApprovedCatalog) -> None:
-    trusted = load_approved_catalog(Path(__file__).resolve().parents[3]
-                                    / "docs/ontology/base-meanings")
+    trusted = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
     if (not isinstance(catalog, ApprovedCatalog)
             or catalog != trusted
             or catalog.candidate_version != APPROVED_CANDIDATE_VERSION

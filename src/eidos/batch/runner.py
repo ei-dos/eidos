@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-from hashlib import sha256
-from datetime import datetime, timezone
+import fcntl
 import json
 import os
-from pathlib import Path
 import tempfile
 from contextlib import contextmanager
+from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
 from typing import Any, Callable
 
-import fcntl
-
-from .release import validate_release
 from .quality import (
     FRESHNESS_MAX_AGE,
     FRESHNESS_POLICY_VERSION,
     QUALITY_POLICY_VERSION,
-    QualityReport,
     QualityValidationError,
     evaluate_batch_quality,
     normalize_utc,
@@ -26,6 +23,7 @@ from .quality import (
     resolve_freshness_reference,
     validate_batch_document,
 )
+from .release import validate_release
 
 TRANSFORM_VERSION = "eidos-batch-transform-v1"
 

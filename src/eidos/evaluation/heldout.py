@@ -6,12 +6,12 @@ the held-out source is opened. They are not a general language model.
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-import json
 from pathlib import Path
-import re
 
 from .rights import DescriptorBinding, authorize_current
 

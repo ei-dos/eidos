@@ -5,26 +5,44 @@ second connection pool nor handle user-facing orchestration.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
-from hashlib import sha256
 import json
 import math
 from collections.abc import Mapping, Sequence
-from pathlib import Path
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
 from typing import Any, Literal
 from uuid import UUID
+
 from sqlalchemy import text
+
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
+from eidos.ingestion.parser import (
+    CONTRACT_VERSION,
+    PARSER_VERSION,
+    IngestedConversation,
+    QuarantineRecord,
+    parse_documents,
+)
 from eidos.moonphase import Snapshot
-from eidos.moonphase.domain import ALTERNATE_GEOMETRY_VERSION, COORDINATES_BY_GEOMETRY, GEOMETRY_VERSION
+from eidos.moonphase.domain import (
+    ALTERNATE_GEOMETRY_VERSION,
+    COORDINATES_BY_GEOMETRY,
+    GEOMETRY_VERSION,
+)
 from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION, load_approved_geometry
-from eidos.ingestion.parser import CONTRACT_VERSION, PARSER_VERSION, IngestedConversation, QuarantineRecord, parse_documents
-from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, ALTERNATE_CROSSWALK_VERSION, ALTERNATE_MAP_VERSION, OBSERVATION_RULE_VERSION
+from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
+from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    OBSERVATION_RULE_VERSION,
+)
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
-from eidos.storage.evidence import _exact_evidence_slice_matches
 from eidos.search import EvidenceSearchResult
+from eidos.storage.evidence import _exact_evidence_slice_matches
 
 
 @dataclass(frozen=True)
@@ -296,8 +314,7 @@ def _snapshot_slots(snapshot: Any) -> Mapping[str, tuple[float, float, float]] |
     if geometry is None or snapshot["geometry_version"] != geometry:
         return None
     if geometry == APPROVED_GEOMETRY_VERSION:
-        catalog = load_approved_catalog(Path(__file__).resolve().parents[3]
-                                        / "docs/ontology/base-meanings")
+        catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
         approved_geometry = load_approved_geometry(catalog)
         return {slot.production_id: slot.coordinates for slot in approved_geometry.slots}
     return COORDINATES_BY_GEOMETRY[geometry]

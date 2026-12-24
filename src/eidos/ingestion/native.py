@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import math
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
-import json
-import math
 from typing import Iterable, Literal
 
 from .parser import ContractError, EvidenceSpan, IngestedConversation, parse_document
-
 
 _NATIVE_UNSUPPORTED_TYPE_LABELS = frozenset({"image", "audio", "video", "file"})
 

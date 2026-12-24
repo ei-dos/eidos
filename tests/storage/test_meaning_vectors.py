@@ -1,24 +1,22 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
-import sys
 
 import pytest
-from sqlalchemy import event
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 
 from eidos.hlm.embedding import DIMENSIONS, MODEL_REVISION
 from eidos.pdm.meaning_catalog import load_approved_catalog, review_draft_catalogs
+from eidos.storage import meaning_vectors as meaning_vector_storage
 from eidos.storage.meaning_vectors import (
     _MeaningDefinition,
     _sync_meaning_definitions,
     sync_approved_meaning_vectors,
 )
-from eidos.storage import meaning_vectors as meaning_vector_storage
-
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))

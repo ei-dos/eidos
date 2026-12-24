@@ -6,12 +6,14 @@ from pathlib import Path
 import pytest
 
 from eidos.evaluation.heldout import (
-    BASELINE_VERSION, MUSIC_CONCEPT_ID, HeldoutNotAuthorized,
-    evaluate_heldout, fixture_hlm_baseline,
+    BASELINE_VERSION,
+    MUSIC_CONCEPT_ID,
+    RIGHTS_SHA256,
+    HeldoutNotAuthorized,
+    evaluate_heldout,
+    fixture_hlm_baseline,
 )
 from eidos.evaluation.rights import withdraw
-from eidos.evaluation.heldout import RIGHTS_SHA256
-
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

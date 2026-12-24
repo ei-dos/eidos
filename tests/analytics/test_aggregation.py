@@ -1,26 +1,26 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 
 import duckdb
 import pytest
 
 import eidos.analytics.aggregation as aggregation
+from eidos.analytics import source_profile
 from eidos.analytics.aggregation import (
     AnalyticsGateError,
     AnalyticsInputError,
-    _Unit,
     _aggregate_rows,
     _load_profile,
     _normalize_units,
     _statistics,
+    _Unit,
     run_aggregation,
 )
 from eidos.analytics.rights import RightsGateDecision
-
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PAYLOAD = FIXTURES / "synthetic_observation_release.json"
@@ -122,7 +122,11 @@ def test_same_input_and_versions_reproduce_parquet_and_restricted_lineage(tmp_pa
 def test_quality_failure_is_quarantined_before_iceberg_publish_and_same_run_retry_succeeds(
     tmp_path: Path, monkeypatch
 ) -> None:
-    from eidos.analytics.iceberg import ICEBERG_IDENTIFIER, _catalog, run_iceberg_aggregation
+    from eidos.analytics.iceberg import (
+        ICEBERG_IDENTIFIER,
+        _catalog,
+        run_iceberg_aggregation,
+    )
 
     args = {
         "payload_path": PAYLOAD,
@@ -174,6 +178,7 @@ def test_quality_failure_is_quarantined_before_iceberg_publish_and_same_run_retr
 
 def test_freshness_sidecar_binds_both_unchanged_source_triplets() -> None:
     from hashlib import sha256
+
     from eidos.analytics.aggregation import _load_freshness_record
     from eidos.analytics.rights import SourceIdentity
 
@@ -286,7 +291,7 @@ def test_source_validation_errors_map_to_distinct_quarantine_codes(message: str,
 
 
 def test_m4_read_denial_happens_before_source_payload_open(tmp_path: Path, monkeypatch) -> None:
-    original_gate = aggregation.evaluate_rights
+    original_gate = source_profile.evaluate_rights
     source_opened = False
     original_read_bytes = Path.read_bytes
 
@@ -304,7 +309,7 @@ def test_m4_read_denial_happens_before_source_payload_open(tmp_path: Path, monke
             source_opened = True
         return original_read_bytes(path)
 
-    monkeypatch.setattr(aggregation, "evaluate_rights", deny_read)
+    monkeypatch.setattr(source_profile, "evaluate_rights", deny_read)
     monkeypatch.setattr(Path, "read_bytes", guarded_read_bytes)
     with pytest.raises(AnalyticsGateError, match="denied source read/transform"):
         _run(tmp_path / "denied.parquet")
@@ -390,8 +395,8 @@ def test_runner_rejects_symlink_or_nonregular_fixture_before_open(
     approved_inputs = {key: dict(value) for key, value in aggregation._APPROVED_INPUTS.items()}
     approved_inputs["synthetic-observation-profile-v1"].update(safe_paths)
     approved_inputs["synthetic-observation-profile-v1"][fixture_field] = candidate
-    monkeypatch.setattr(aggregation, "_APPROVED_INPUTS", approved_inputs)
-    monkeypatch.setattr(aggregation, "_PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(source_profile, "_APPROVED_INPUTS", approved_inputs)
+    monkeypatch.setattr(source_profile, "_PROJECT_ROOT", tmp_path)
     opened: list[Path] = []
     original_read_bytes = Path.read_bytes
 
@@ -432,7 +437,7 @@ def test_second_approved_profile_runs_through_real_m2_aggregate(tmp_path: Path) 
 
 
 def test_publication_denial_is_rechecked_and_writes_nothing(tmp_path: Path, monkeypatch) -> None:
-    original_gate = aggregation.evaluate_rights
+    original_gate = source_profile.evaluate_rights
     calls = 0
 
     def allow_read_deny_publication(*args, **kwargs):
@@ -447,7 +452,7 @@ def test_publication_denial_is_rechecked_and_writes_nothing(tmp_path: Path, monk
                                       reason_codes=("local_publication_not_granted",)),
         )
 
-    monkeypatch.setattr(aggregation, "evaluate_rights", allow_read_deny_publication)
+    monkeypatch.setattr(source_profile, "evaluate_rights", allow_read_deny_publication)
     output = tmp_path / "denied" / "aggregate.parquet"
     with pytest.raises(AnalyticsGateError, match="denied local aggregate publication"):
         _run(output)

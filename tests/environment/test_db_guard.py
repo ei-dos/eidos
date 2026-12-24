@@ -5,7 +5,6 @@ from copy import deepcopy
 from subprocess import CompletedProcess
 
 import pytest
-
 from db import require_owned_volume
 from db_guard import (
     EXPECTED,
@@ -15,7 +14,6 @@ from db_guard import (
     validate_config,
     validate_volume_labels,
 )
-
 
 VALID = {
     **EXPECTED,

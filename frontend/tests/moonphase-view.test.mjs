@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates, spherePosition } from "../src/moonphase-view.js";
-import { readApiJson, readEvidenceJson, scopeParams } from "../src/api-client.js";
+import { axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates, spherePosition } from "../src/moonphase/view.js";
+import { readApiJson, readEvidenceJson, scopeParams } from "../src/api/client.js";
 
 test("approved and predecessor slot IDs use the same axis selection", () => {
   const approved = "pdm:v0.7-m4/preferences/r01/m001";

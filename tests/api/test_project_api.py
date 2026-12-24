@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
-import importlib
 import base64
 import hashlib
+import importlib
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import sys
-from threading import Event, Thread
 import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from threading import Event, Thread
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -32,11 +32,9 @@ from eidos.pdm.crosswalk import (
 )
 from eidos.storage import PostgresRepository
 
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
-
 
 _TENANT_A = "project-api-tenant-a"
 _TENANT_B = "project-api-tenant-b"
@@ -567,12 +565,13 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     evidence. The pinned-qwen-pgvector mode uses the acquired local snapshot and
     the real approved meaning table; it is skipped until that snapshot is set.
     """
-    from eidos import application
+    from eidos.hlm.embedding import LocalQwenEmbedding
     from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
     from eidos.pdm.meaning_catalog import load_approved_catalog
-    from eidos.storage.meaning_vectors import MeaningVectorSearchHit
-    from eidos.hlm.embedding import LocalQwenEmbedding
-    from eidos.storage.meaning_vectors import sync_approved_meaning_vectors
+    from eidos.storage.meaning_vectors import (
+        MeaningVectorSearchHit,
+        sync_approved_meaning_vectors,
+    )
 
     source_bytes, rights_manifest = _e92_authored_control_export()
     monkeypatch.setitem(api_server.app.state._state, "synthetic_rights_manifest", rights_manifest)
@@ -584,8 +583,9 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     catalog = load_approved_catalog(ROOT / "docs/ontology/base-meanings")
     if candidate_mode == "structural-stub":
         monkeypatch.setitem(api_server.app.state._state, "qwen_embedder", StructuralQwenStub())
+        from eidos.application import projection
         monkeypatch.setattr(
-            application,
+            projection,
             "_search_approved_meanings",
             lambda _repository, _vector: (MeaningVectorSearchHit(APPROVED_MEANING_ID, 0.87),),
         )

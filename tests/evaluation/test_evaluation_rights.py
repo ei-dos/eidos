@@ -1,14 +1,20 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from hashlib import sha256
 import json
 import os
+from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
-from eidos.evaluation.rights import DescriptorBinding, OPERATIONS, authorize, authorize_current, withdraw
+from eidos.evaluation.rights import (
+    OPERATIONS,
+    DescriptorBinding,
+    authorize,
+    authorize_current,
+    withdraw,
+)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "synthetic_release.rights.json"
 BYTES = FIXTURE.read_bytes()

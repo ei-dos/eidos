@@ -1,21 +1,35 @@
 """Internal repository responsibility: Evidence indexing, rights withdrawal and scoped search."""
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from hashlib import sha256
-from collections.abc import Callable, Sequence
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
+
 from sqlalchemy import text
+
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
-from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, MUSIC_PREFERENCE_SLOT, OBSERVATION_RULE_VERSION
-from eidos.search import EvidenceSearchResult, KeywordVectorFusionResult, SpanIndexMatch, LOCAL_LEXICAL_HASH_VERSION, _local_lexical_hash_vector, fuse_keyword_vector_evidence
-from eidos.storage import _repository_common as _common
-from eidos.storage._repository_common import (
+from eidos.pdm.crosswalk import (
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    MUSIC_PREFERENCE_SLOT,
+    OBSERVATION_RULE_VERSION,
+)
+from eidos.search import (
+    LOCAL_LEXICAL_HASH_VERSION,
+    EvidenceSearchResult,
+    KeywordVectorFusionResult,
+    SpanIndexMatch,
+    _local_lexical_hash_vector,
+    fuse_keyword_vector_evidence,
+)
+from eidos.storage.repositories import common as _common
+from eidos.storage.repositories.common import (
+    _SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256,
     SPAN_TO_INDEX_TRANSFORM_VERSION,
     SpanIndexWrite,
     SpanRightsWithdrawal,
-    _SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256,
     _identified_evidence_search_result,
     _required_request_id,
     _required_tenant,

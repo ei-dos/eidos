@@ -1,7 +1,7 @@
-import { clearVisibleMoonphase, openCurrentCellEvidence } from "./current-evidence.js";
-import { axes, buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, updateKnownSlotCoordinates } from "./moonphase-view.js";
-import { element, requestStatusMessage, renderRequestStatus, renderSummary, renderSnapshotLineage, renderCells, renderEvidenceSearch } from "./legacy-panels.js";
-import { projectionErrorMessage, utcQueryBound, localDateInZone, readApiJson } from "./api-client.js";
+import { clearVisibleMoonphase, openCurrentCellEvidence } from "../moonphase/current-evidence.js";
+import { axes, buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, updateKnownSlotCoordinates } from "../moonphase/view.js";
+import { element, requestStatusMessage, renderRequestStatus, renderSummary, renderSnapshotLineage, renderCells, renderEvidenceSearch } from "./panels.js";
+import { projectionErrorMessage, utcQueryBound, localDateInZone, readApiJson } from "../api/client.js";
 
 const form = document.querySelector("#snapshot-form");
 const tokenInput = document.querySelector("#api-token");

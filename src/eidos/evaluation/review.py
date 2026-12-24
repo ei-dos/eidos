@@ -7,24 +7,27 @@ output or treats an E73 candidate as an approved label.
 
 from __future__ import annotations
 
+import json
+import unicodedata
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from hashlib import sha256
-import json
 from pathlib import Path
-import unicodedata
 
+from .heldout import DESCRIPTOR_SHA256 as HELDOUT_DESCRIPTOR_SHA256
+from .heldout import EXPECTATIONS_SHA256 as HELDOUT_EXPECTATIONS_SHA256
+from .heldout import RIGHTS_SHA256 as HELDOUT_RIGHTS_SHA256
+from .heldout import SOURCE_SHA256 as HELDOUT_SOURCE_SHA256
+from .heldout import _fixed_metadata as _fixed_heldout_metadata
 from .rights import DescriptorBinding, authorize_current
-from .heldout import (
-    DESCRIPTOR_SHA256 as HELDOUT_DESCRIPTOR_SHA256,
-    EXPECTATIONS_SHA256 as HELDOUT_EXPECTATIONS_SHA256,
-    RIGHTS_SHA256 as HELDOUT_RIGHTS_SHA256,
-    SOURCE_SHA256 as HELDOUT_SOURCE_SHA256,
-    _fixed_metadata as _fixed_heldout_metadata,
-)
 from .transform import (
-    E71_DESCRIPTOR, E72_RIGHTS_SHA256, E73_SOURCE_SHA256, Transformation,
-    HeldoutTransformation, _heldout_output_sha256, transform_heldout_records,
+    E71_DESCRIPTOR,
+    E72_RIGHTS_SHA256,
+    E73_SOURCE_SHA256,
+    HeldoutTransformation,
+    Transformation,
+    _heldout_output_sha256,
+    transform_heldout_records,
 )
 
 REFERENCE_VERSION = "v0.5-m5-synthetic-expectation-v2"

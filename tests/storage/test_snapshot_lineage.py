@@ -1,16 +1,17 @@
 from __future__ import annotations
 
+import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-import os
-import sys
 from threading import Event, Lock, current_thread
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
 
+import eidos.storage.repositories.common as repository_module
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
 from eidos.ingestion import parse_document
 from eidos.pdm import observation_from_evidence
@@ -24,14 +25,11 @@ from eidos.pdm.crosswalk import (
     project_fixture_crosswalk,
 )
 from eidos.pipeline import project_active_stored_pdm_selection
-import eidos.storage._repository_common as repository_module
 from eidos.storage import PostgresRepository
-
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
-
 
 SOURCE_ID = "synthetic:canonical-conversation"
 SOURCE_REVISION = "1"

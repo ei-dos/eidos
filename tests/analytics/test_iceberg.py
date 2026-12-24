@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
-import json
 from pathlib import Path
 from threading import Event, Thread, current_thread
 
@@ -17,12 +17,11 @@ import eidos.analytics.iceberg as iceberg
 from eidos.analytics.aggregation import AnalyticsGateError
 from eidos.analytics.iceberg import (
     ICEBERG_IDENTIFIER,
-    _intent,
     _catalog,
+    _intent,
     run_iceberg_aggregation,
 )
 from eidos.analytics.rights import RightsGateDecision
-
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PAYLOAD = FIXTURES / "synthetic_observation_release.json"

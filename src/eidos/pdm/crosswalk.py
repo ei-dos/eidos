@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-import math
 from typing import Literal
 
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
 from eidos.hlm.embedding import EMBEDDING_VERSION
-from eidos.hlm.resolver import CONTEXTUAL_RESOLVER_VERSION
-from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
+from eidos.hlm.resolver import (
+    CAREER_DATA_ENGINEERING,
+    CONTEXTUAL_RESOLVER_VERSION,
+    MUSIC_PREFERENCE,
+)
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
-
 
 OBSERVATION_RULE_VERSION = "pdm-observation-rule:m2-fixture:v0.1.0"
 MAP_VERSION = "pdm-map:m2-fixture:v0.1.0"

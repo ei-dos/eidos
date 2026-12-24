@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-from datetime import date
-from dataclasses import dataclass, field
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import subprocess
 import sys
 import time
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -20,18 +20,21 @@ from sqlalchemy import create_engine, text
 
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture, utc_bounds_for_local_dates
-from eidos.pipeline import project_stored_request, run_native_pipeline
 from eidos.pdm import observation_from_evidence
-from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, OBSERVATION_RULE_VERSION, project_fixture_crosswalk
+from eidos.pdm.crosswalk import (
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    OBSERVATION_RULE_VERSION,
+    project_fixture_crosswalk,
+)
+from eidos.pipeline import project_stored_request, run_native_pipeline
 from eidos.storage import PostgresRepository
-
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE_MUSIC_PATH = ROOT / "tests/storage/fixtures/native_m1_music.json"
 NATIVE_RIGHTS_PATH = ROOT / "tests/storage/fixtures/native_span_rights_v2.json"
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
-
 
 _TENANT_A = "api-test-tenant-a"
 _TENANT_B = "api-test-tenant-b"

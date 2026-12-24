@@ -1,19 +1,21 @@
 """E92 proposed 10,800-slot geometry invariants before PM freeze."""
 
-from collections import Counter
-from dataclasses import replace
 import json
 import math
-from pathlib import Path
 import shutil
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
 from eidos.moonphase.geometry import (
-    _axis_basis, approved_table_payload, build_approved_geometry, load_approved_geometry,
+    _axis_basis,
+    approved_table_payload,
+    build_approved_geometry,
+    load_approved_geometry,
 )
 from eidos.pdm.meaning_catalog import load_approved_catalog
-
 
 CATALOG_ROOT = Path(__file__).parents[2] / "docs/ontology/base-meanings"
 

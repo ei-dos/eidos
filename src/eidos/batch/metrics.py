@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
 import logging
 import math
 import re
+from collections.abc import Mapping
 from typing import Any
 
 _ALLOWED_STATUSES = frozenset({"success", "failure", "skipped"})

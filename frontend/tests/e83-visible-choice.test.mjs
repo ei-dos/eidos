@@ -3,10 +3,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
-const app = await readFile(new URL("../src/evidence-explorer.jsx", import.meta.url), "utf8").catch(() => "");
-const legacy = await readFile(new URL("../src/app.js", import.meta.url), "utf8");
+const app = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8").catch(() => "");
+const legacy = await readFile(new URL("../src/legacy/controller.js", import.meta.url), "utf8");
 const react = await readFile(new URL("../src/main.jsx", import.meta.url), "utf8");
-const shared = await readFile(new URL("../src/current-evidence.js", import.meta.url), "utf8");
+const shared = await readFile(new URL("../src/moonphase/current-evidence.js", import.meta.url), "utf8");
 
 test("E83 exposes visible evidence choices without developer identifiers", () => {
   assert.ok(html.includes('id="evidence-explorer"'), "the explorer is reachable in the rendered UI");

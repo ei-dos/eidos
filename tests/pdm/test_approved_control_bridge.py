@@ -18,7 +18,6 @@ from eidos.pdm.approved_bridge import (
 from eidos.pdm.domain import observation_from_evidence
 from eidos.pdm.meaning_catalog import load_approved_catalog
 
-
 ROOT = Path(__file__).parents[2] / "docs/ontology/base-meanings"
 POSITIVE = "저는 음량을 조절할 수 있어서 이 환경이 좋아요."
 

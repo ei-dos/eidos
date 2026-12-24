@@ -2,97 +2,48 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from datetime import date, datetime, time, timedelta, timezone
-from hashlib import sha256
 import json
 import math
-from pathlib import Path
+from collections.abc import Iterable, Mapping
+from datetime import datetime
+from hashlib import sha256
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from eidos.pdm.crosswalk import (
-    ALTERNATE_CROSSWALK_VERSION, ALTERNATE_MAP_VERSION, CROSSWALK_VERSION, MAP_VERSION,
-    FixtureMode,
-)
-from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
-from eidos.pdm.approved_bridge import (
-    APPROVED_MEANING_ID, BRIDGE_CROSSWALK_VERSION, BRIDGE_OBSERVATION_VERSION,
-)
 from eidos.hlm.resolver import (
-    CONTROL_PREFERENCE_CATALOG_VERSION, CONTROL_PREFERENCE_CONCEPT,
+    CONTROL_PREFERENCE_CATALOG_VERSION,
+    CONTROL_PREFERENCE_CONCEPT,
     CONTROL_PREFERENCE_RESOLVER_VERSION,
 )
-from eidos.pdm.meaning_catalog import load_approved_catalog
-from eidos.moonphase.geometry import load_approved_geometry
-
 from eidos.moonphase.domain import (
-    FORMULA_VERSION,
-    GEOMETRY_VERSION,
     ALTERNATE_GEOMETRY_VERSION,
     ALTERNATE_SLOT_COORDINATES,
+    FORMULA_VERSION,
+    GEOMETRY_VERSION,
     SLOT_COORDINATES,
     CellState,
     Snapshot,
 )
-
-
-UTC = timezone.utc
-
-
-def _canonical_utc(value: datetime, label: str) -> datetime:
-    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{label} must be a timezone-aware datetime")
-    normalized = value.astimezone(UTC)
-    if value.utcoffset() != timedelta(0):
-        raise ValueError(f"{label} must be supplied in UTC")
-    return normalized
-
-
-def _local_midnight_utc(day: date, zone: ZoneInfo) -> datetime:
-    local = datetime.combine(day, time.min)
-    candidates: list[datetime] = []
-    for fold in (0, 1):
-        aware = local.replace(tzinfo=zone, fold=fold)
-        round_trip = aware.astimezone(UTC).astimezone(zone)
-        if round_trip.replace(tzinfo=None) == local:
-            candidates.append(aware.astimezone(UTC))
-    distinct = set(candidates)
-    if not distinct:
-        raise ValueError(f"local midnight does not exist in {zone.key} on {day.isoformat()}")
-    if len(distinct) > 1:
-        raise ValueError(f"local midnight is ambiguous in {zone.key} on {day.isoformat()}")
-    return next(iter(distinct))
-
-
-def utc_bounds_for_local_dates(
-    start_date: date, end_date: date, timezone_name: str
-) -> tuple[datetime, datetime]:
-    """Convert inclusive local calendar dates to UTC half-open bounds.
-
-    Ambiguous or nonexistent local midnight boundaries are rejected instead of
-    silently choosing a fold or inventing an offset.
-    """
-    if not isinstance(start_date, date) or isinstance(start_date, datetime):
-        raise TypeError("start_date must be a date")
-    if not isinstance(end_date, date) or isinstance(end_date, datetime):
-        raise TypeError("end_date must be a date")
-    if start_date > end_date:
-        raise ValueError("start_date must not be after end_date")
-    if not isinstance(timezone_name, str) or not timezone_name:
-        raise ValueError("timezone_name must be a non-empty IANA zone name")
-    try:
-        zone = ZoneInfo(timezone_name)
-    except ZoneInfoNotFoundError as error:
-        raise ValueError(f"unknown IANA timezone: {timezone_name}") from error
-    try:
-        exclusive_end_date = end_date + timedelta(days=1)
-    except OverflowError as error:
-        raise ValueError("end_date cannot be advanced to an exclusive boundary") from error
-    start = _local_midnight_utc(start_date, zone)
-    end = _local_midnight_utc(exclusive_end_date, zone)
-    if start >= end:
-        raise ValueError("local date selection must produce a non-empty UTC interval")
-    return start, end
+from eidos.moonphase.geometry import load_approved_geometry
+from eidos.moonphase.period import UTC as UTC
+from eidos.moonphase.period import _canonical_utc
+from eidos.moonphase.period import (
+    utc_bounds_for_local_dates as utc_bounds_for_local_dates,
+)
+from eidos.paths import ONTOLOGY_CATALOG_ROOT
+from eidos.pdm.approved_bridge import (
+    APPROVED_MEANING_ID,
+    BRIDGE_CROSSWALK_VERSION,
+    BRIDGE_OBSERVATION_VERSION,
+)
+from eidos.pdm.crosswalk import (
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    FixtureMode,
+)
+from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
+from eidos.pdm.meaning_catalog import load_approved_catalog
 
 
 def _source_instant(observation: Observation) -> datetime:
@@ -386,8 +337,7 @@ def aggregate_approved(
     Current rights and selection must have been checked by the upstream bridge.
     Candidate similarity never contributes to period frequency or brightness.
     """
-    catalog = load_approved_catalog(Path(__file__).resolve().parents[3]
-                                    / "docs/ontology/base-meanings")
+    catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
     geometry = load_approved_geometry(catalog)
     target = next((slot for slot in geometry.slots
                    if slot.production_id == APPROVED_MEANING_ID), None)

@@ -7,9 +7,12 @@ from pathlib import Path
 import pytest
 
 from tools.candidate_delivery import (
-    AckEvidence, CandidateKey, CandidateQueue, Probe, SendResult,
+    AckEvidence,
+    CandidateKey,
+    CandidateQueue,
+    Probe,
+    SendResult,
 )
-
 
 KEY = CandidateKey("EIDOS-999", "a" * 40, "Slave04")
 CARD = "https://app.notion.com/p/" + "b" * 32

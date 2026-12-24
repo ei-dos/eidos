@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from typing import Any
 from uuid import UUID
+
 from sqlalchemy import JSON, bindparam, text
-from eidos.storage import _repository_common as _common
-from eidos.storage._repository_common import (
+
+from eidos.storage.repositories import common as _common
+from eidos.storage.repositories.common import (
     _required_request_id,
     _required_tenant,
     _set_tenant,

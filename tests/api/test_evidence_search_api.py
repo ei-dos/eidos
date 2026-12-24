@@ -1,40 +1,43 @@
 from __future__ import annotations
 
-from dataclasses import replace
-from datetime import date, datetime
-from http.cookies import SimpleCookie
-import importlib
 import hashlib
+import importlib
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import subprocess
 import sys
 import time
+from dataclasses import replace
+from datetime import date, datetime
+from http.cookies import SimpleCookie
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 from eidos.api.schemas import EvidenceSearchResponse
+from eidos.api.search_metrics import SearchMetrics
 from eidos.ingestion import parse_document, parse_native_exports
 from eidos.pdm import observation_from_evidence
-from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, OBSERVATION_RULE_VERSION, project_fixture_crosswalk
+from eidos.pdm.crosswalk import (
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    OBSERVATION_RULE_VERSION,
+    project_fixture_crosswalk,
+)
 from eidos.pipeline import project_stored_request
 from eidos.storage.repository import PostgresRepository
-from eidos.api.search_metrics import SearchMetrics
-
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
-
 
 _TENANT_A = f"api-search-a-{uuid4()}"
 _TENANT_B = f"api-search-b-{uuid4()}"
@@ -724,7 +727,7 @@ def test_visible_lexical_search_denies_deleted_selection(repo, api_server):
 
 def test_authenticated_visible_scope_search_uses_no_storage_identifiers(repo, api_server):
     request_id = f"api-visible-scope-{uuid4()}"
-    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
+    _source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
 
     session_status, session_headers, session_cookie = _open_demo_session(api_server, api_server["base_url"])
     assert session_status == 204 and session_cookie is not None

@@ -9,8 +9,13 @@ import pytest
 from eidos.hlm import resolve_fixture_candidate
 from eidos.ingestion import EvidenceSpan, parse_document
 from eidos.ingestion.parser import IngestedMessage
-from eidos.pdm import Membership, Observation, Unassigned, observation_from_evidence, validate_memberships
-
+from eidos.pdm import (
+    Membership,
+    Observation,
+    Unassigned,
+    observation_from_evidence,
+    validate_memberships,
+)
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "m1_synthetic.json"
 OBSERVATION_VERSION = "pdm-observation-rule:m2-fixture:v0.1.0"

@@ -7,13 +7,13 @@ This module reads metadata bytes supplied by the caller, never source payloads.
 
 from __future__ import annotations
 
+import json
+import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
-import json
-import os
 from pathlib import Path
-import re
 from typing import Literal
 
 Operation = Literal["read", "transform", "review", "regenerate", "publish"]

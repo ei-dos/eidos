@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime, timedelta
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -69,11 +69,12 @@ def eidos_synthetic_batch_v1():
 
     @task
     def quality_task(transformed: str, release: dict[str, str], **context: Any) -> dict[str, Any]:
+        from airflow.sdk.exceptions import AirflowFailException
+
         from eidos.batch.metrics import emit_batch_metric
-        from eidos.batch.runner import BatchQualityFailure, quality_gate
         from eidos.batch.quality import resolve_freshness_reference
         from eidos.batch.release import validate_release
-        from airflow.sdk.exceptions import AirflowFailException
+        from eidos.batch.runner import BatchQualityFailure, quality_gate
         started = perf_counter()
         metric_count = 0
         try:
@@ -170,10 +171,11 @@ def eidos_synthetic_batch_v1():
 
     @task(retries=3, retry_delay=timedelta(seconds=30))
     def index_publication_task(lineage: dict[str, str]) -> dict[str, str]:
+        from sqlalchemy import create_engine
+
         from eidos.batch.metrics import emit_batch_metric
         from eidos.batch.release import validate_release
         from eidos.batch.sql_lineage import project_publication
-        from sqlalchemy import create_engine
         started = perf_counter()
         try:
             root = Path(os.environ["EIDOS_BATCH_OUTPUT"])

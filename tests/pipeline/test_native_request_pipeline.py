@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from hashlib import sha256
 import json
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,7 +11,6 @@ from eidos.application import delete_import_request_item, import_native_exports
 from eidos.pipeline import run_native_pipeline
 from eidos.storage import NativeRequestItem
 from eidos.storage.repository import RequestResult
-
 
 FIXTURES = Path(__file__).parents[1] / "ingestion" / "fixtures" / "native_chatgpt"
 

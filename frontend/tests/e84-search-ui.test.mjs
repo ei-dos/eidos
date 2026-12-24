@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { presentFusionMatch } from "../src/evidence-search-result.js";
+import { presentFusionMatch } from "../src/components/evidence-search-result.js";
 
-const explorer = await readFile(new URL("../src/evidence-explorer.jsx", import.meta.url), "utf8");
-const presentation = await readFile(new URL("../src/evidence-search-result.js", import.meta.url), "utf8");
+const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
+const presentation = await readFile(new URL("../src/components/evidence-search-result.js", import.meta.url), "utf8");
 
 test("E84 submits visible-selection keyword/vector search to the fused API", () => {
   assert.match(explorer, /fetch\([\s\S]*?\/v1\/evidence\/search/);

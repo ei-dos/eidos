@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from hashlib import sha256
 import json
-from pathlib import Path
 import re
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from hashlib import sha256
 
 from sqlalchemy import Engine, text
 
-from eidos.hlm.embedding import DIMENSIONS, MODEL_REVISION, LocalQwenEmbedding, validated_embedding
+from eidos.hlm.embedding import (
+    MODEL_REVISION,
+    LocalQwenEmbedding,
+    validated_embedding,
+)
+from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.meaning_catalog import (
     APPROVED_CANDIDATE_VERSION,
     APPROVED_MAP_VERSION,
@@ -20,7 +24,6 @@ from eidos.pdm.meaning_catalog import (
     ApprovedMeaning,
     load_approved_catalog,
 )
-
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _MIN_APPROVED_COSINE_SIMILARITY = 0.60
@@ -96,7 +99,7 @@ def sync_approved_meaning_vectors(
     embedded after that connection closes. Only then does a guarded bulk write
     begin, so model loading and inference never run under database locks.
     """
-    trusted_catalog_root = Path(__file__).resolve().parents[3] / "docs/ontology/base-meanings"
+    trusted_catalog_root = ONTOLOGY_CATALOG_ROOT
     trusted_catalog = load_approved_catalog(trusted_catalog_root)
     if catalog != trusted_catalog:
         raise ValueError("meaning catalog differs from the trusted PM-approved catalog")
@@ -135,7 +138,7 @@ def search_approved_meaning_vectors(
     if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 100:
         raise ValueError("top_k must be an integer from 1 through 100")
     query = validated_embedding(query_vector)
-    catalog_root = Path(__file__).resolve().parents[3] / "docs/ontology/base-meanings"
+    catalog_root = ONTOLOGY_CATALOG_ROOT
     catalog = load_approved_catalog(catalog_root)
     meanings = _validated_approved_catalog(catalog)
     rows = []

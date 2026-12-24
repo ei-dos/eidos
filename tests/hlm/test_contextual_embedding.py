@@ -2,27 +2,36 @@
 
 from __future__ import annotations
 
+import math
+import os
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
-import math
-import os
 
 import pytest
 
 from eidos.application import project_contextual_evidence
 from eidos.hlm.embedding import (
-    DIMENSIONS, EMBEDDING_VERSION, MODEL_REVISION, LocalQwenEmbedding,
-    cosine_similarity, validated_embedding,
+    DIMENSIONS,
+    EMBEDDING_VERSION,
+    MODEL_REVISION,
+    LocalQwenEmbedding,
+    cosine_similarity,
+    validated_embedding,
 )
 from eidos.hlm.resolver import (
-    CONTEXTUAL_RESOLVER_VERSION, EvidenceContext, HLMResolution,
-    MUSIC_PREFERENCE, resolve_contextual_candidate,
+    CONTEXTUAL_RESOLVER_VERSION,
+    MUSIC_PREFERENCE,
+    EvidenceContext,
+    HLMResolution,
+    resolve_contextual_candidate,
 )
 from eidos.ingestion import parse_document
 from eidos.pdm.crosswalk import (
-    CONTEXTUAL_CROSSWALK_VERSION, CONTEXTUAL_MAP_VERSION,
-    MUSIC_PREFERENCE_SLOT, OBSERVATION_RULE_VERSION,
+    CONTEXTUAL_CROSSWALK_VERSION,
+    CONTEXTUAL_MAP_VERSION,
+    MUSIC_PREFERENCE_SLOT,
+    OBSERVATION_RULE_VERSION,
 )
 
 

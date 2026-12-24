@@ -3,20 +3,19 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from pathlib import Path
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
 
-from eidos.ingestion.parser import parse_document, parse_documents, QuarantineRecord
 from eidos.ingestion.native import parse_native_exports
+from eidos.ingestion.parser import QuarantineRecord, parse_document, parse_documents
 from eidos.storage import NativeRequestItem, PostgresRepository
-
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))

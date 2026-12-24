@@ -3,19 +3,18 @@
 from __future__ import annotations
 
 import argparse
-from hashlib import sha256
 import json
 import os
+from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 
+from db_guard import read_env_file, validate_config
 from sqlalchemy import create_engine, text
 
-from db_guard import read_env_file, validate_config
 from eidos.hlm.embedding import DIMENSIONS, MODEL_REVISION, LocalQwenEmbedding
 from eidos.pdm.meaning_catalog import load_approved_catalog
 from eidos.storage.meaning_vectors import sync_approved_meaning_vectors
-
 
 ROOT = Path(__file__).resolve().parents[2]
 

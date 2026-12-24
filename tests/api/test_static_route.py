@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import importlib
-from pathlib import Path
 import secrets
 import socket
-from threading import Thread
 import time
+from pathlib import Path
+from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import urlopen
 

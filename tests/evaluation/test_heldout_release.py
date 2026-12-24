@@ -1,8 +1,8 @@
 """E75 phase-1 freeze: metadata rights before held-out source-byte reads."""
 
+import json
 from datetime import datetime, timezone
 from hashlib import sha256
-import json
 from pathlib import Path
 
 from eidos.evaluation.rights import DescriptorBinding, authorize_current, withdraw

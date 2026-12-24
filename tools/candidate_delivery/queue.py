@@ -7,14 +7,13 @@ adapters. This module never reads or writes the EIDOS Report spool.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-from dataclasses import dataclass
 import os
-from pathlib import Path
 import re
 import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Iterator, Literal
-
 
 _TASK = re.compile(r"EIDOS-[1-9][0-9]*\Z")
 _SHA = re.compile(r"[0-9a-f]{40}\Z")

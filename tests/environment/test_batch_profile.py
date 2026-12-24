@@ -4,8 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-
-from eidos.batch.release import freeze_release
 from batch import (
     LABELS,
     PROJECT,
@@ -17,6 +15,8 @@ from batch import (
     network_is_absent,
 )
 from db_guard import UnsafeDatabaseTarget
+
+from eidos.batch.release import freeze_release
 
 
 def test_batch_profile_has_separate_pinned_services_and_volumes() -> None:

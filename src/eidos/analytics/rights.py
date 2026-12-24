@@ -7,11 +7,11 @@ evaluation time so expiration decisions are deterministic and replayable.
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
-import json
-import re
 from typing import Any
 
 RIGHTS_MANIFEST_VERSION = "eidos-analytics-rights-v1"

@@ -5,13 +5,19 @@ from pathlib import Path
 
 import pytest
 
-from eidos.application import APPROVED_PREDECESSOR_PROTOTYPES, project_contextual_evidence
+from eidos.application import (
+    APPROVED_PREDECESSOR_PROTOTYPES,
+    project_contextual_evidence,
+)
 from eidos.hlm.embedding import EMBEDDING_VERSION
 from eidos.hlm.resolver import CONTEXTUAL_RESOLVER_VERSION
 from eidos.ingestion import parse_document
 from eidos.pdm.crosswalk import (
-    CAREER_DATA_ENGINEERING_SLOT, MUSIC_PREFERENCE_SLOT, OBSERVATION_RULE_VERSION,
-    MeaningCandidate, project_fixture_crosswalk,
+    CAREER_DATA_ENGINEERING_SLOT,
+    MUSIC_PREFERENCE_SLOT,
+    OBSERVATION_RULE_VERSION,
+    MeaningCandidate,
+    project_fixture_crosswalk,
 )
 
 

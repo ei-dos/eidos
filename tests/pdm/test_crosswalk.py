@@ -20,7 +20,6 @@ from eidos.pdm.crosswalk import (
     project_fixture_crosswalk,
 )
 
-
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "m1_synthetic.json"
 
 

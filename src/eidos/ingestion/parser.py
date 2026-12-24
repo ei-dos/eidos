@@ -6,179 +6,27 @@ the exact JSON bytes so source digests describe the imported representation.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
 from datetime import datetime, timezone
 from hashlib import sha256
-from typing import Any, Iterable, Literal, Mapping
+from typing import Any, Iterable, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-import json
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    StrictInt,
-    StrictStr,
-    ValidationError,
-    field_validator,
-)
 
+from pydantic import ValidationError
+
+from .input_schema import _M2ConversationInput
+from .models import ContractError as ContractError
+from .models import EvidenceSpan as EvidenceSpan
+from .models import IngestedConversation as IngestedConversation
+from .models import IngestedMessage as IngestedMessage
+from .models import QuarantinedEvidence as QuarantinedEvidence
+from .models import QuarantineRecord as QuarantineRecord
+from .models import SourceProvenance as SourceProvenance
 
 CONTRACT_VERSION = "m1"
 PARSER_VERSION = "m1.1"
 M2_CONTRACT_VERSION = "m2"
 M2_PARSER_VERSION = "m2.0"
-
-
-class ContractError(ValueError):
-    """The document does not satisfy its versioned input contract."""
-
-    def __init__(self, message: str, *, field_path: str | None = None) -> None:
-        super().__init__(message)
-        self.field_path = field_path
-
-
-class _M2InputModel(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-
-class _M2SourceInput(_M2InputModel):
-    source_id: StrictStr
-    revision: StrictStr
-    kind: Literal["synthetic_fixture", "licensed_reference", "person_provided"]
-    locator: StrictStr
-
-    @field_validator("source_id", "revision", "locator")
-    @classmethod
-    def non_empty_identity(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("must be a non-empty string")
-        return value
-
-
-class _M2ContentPartInput(_M2InputModel):
-    model_config = ConfigDict(strict=True, extra="allow")
-
-    content_part_id: StrictStr
-    type: Literal["text"]
-    text: StrictStr
-
-    @field_validator("content_part_id")
-    @classmethod
-    def non_empty_id(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("must be a non-empty string")
-        return value
-
-
-class _M2MessageInput(_M2InputModel):
-    source_message_id: StrictStr
-    order: StrictInt = Field(ge=0)
-    role: StrictStr
-    locator: StrictStr
-    source_time: StrictStr | None
-    source_time_zone: StrictStr | None
-    content_parts: list[_M2ContentPartInput] = Field(min_length=1)
-
-    @field_validator("source_message_id", "role", "locator")
-    @classmethod
-    def non_empty_message_fields(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("must be a non-empty string")
-        return value
-
-
-class _M2EvidenceSpanInput(_M2InputModel):
-    evidence_id: StrictStr
-    source_message_id: StrictStr
-    content_part_id: StrictStr
-    start: StrictInt
-    end: StrictInt
-    text: StrictStr
-    sha256_utf8: StrictStr
-
-    @field_validator("evidence_id", "source_message_id", "content_part_id", "sha256_utf8")
-    @classmethod
-    def non_empty_evidence_fields(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("must be a non-empty string")
-        return value
-
-
-class _M2ConversationInput(_M2InputModel):
-    contract_version: Literal["m2"]
-    conversation_id: StrictStr
-    source: _M2SourceInput
-    messages: list[_M2MessageInput]
-    evidence_spans: list[_M2EvidenceSpanInput] = Field(default_factory=list)
-
-    @field_validator("conversation_id")
-    @classmethod
-    def non_empty_conversation_id(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("must be a non-empty string")
-        return value
-
-
-@dataclass(frozen=True)
-class EvidenceSpan:
-    """A validated half-open Unicode span tied to its exact source part."""
-
-    evidence_id: str
-    source_message_id: str
-    content_part_id: str
-    start: int
-    end: int
-    text: str
-    sha256_utf8: str
-
-
-@dataclass(frozen=True)
-class SourceProvenance:
-    source_id: str
-    source_revision: str
-    source_kind: str
-    source_locator: str
-    source_sha256_utf8: str
-    import_intent: str
-    contract_version: str
-    parser_version: str
-
-
-@dataclass(frozen=True)
-class IngestedMessage:
-    source_message_id: str
-    order: int
-    role: str
-    content_parts: tuple[Mapping[str, Any], ...]
-    locator: str
-    source_time_original: str | None
-    source_time_zone: str | None
-    source_time_utc: str | None
-
-
-@dataclass(frozen=True)
-class IngestedConversation:
-    conversation_id: str
-    provenance: SourceProvenance
-    messages: tuple[IngestedMessage, ...]
-    evidence_spans: tuple[EvidenceSpan, ...]
-    quarantined_evidence: tuple["QuarantinedEvidence", ...]
-
-
-@dataclass(frozen=True)
-class QuarantineRecord:
-    source_id: str | None
-    source_revision: str | None
-    reason: str
-    source_sha256_utf8: str
-
-
-@dataclass(frozen=True)
-class QuarantinedEvidence:
-    evidence_id: str | None
-    source_message_id: str | None
-    content_part_id: str | None
-    reason: str
 
 
 def _required_string(value: Any, label: str) -> str:

@@ -1,20 +1,19 @@
 from __future__ import annotations
 
 import json
-from hashlib import sha256
 import os
-from pathlib import Path
 import subprocess
 import sys
+from hashlib import sha256
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
 
-from eidos.storage import PostgresRepository
-from eidos.pipeline import run_native_pipeline
 from eidos.application import delete_import_request_item, import_native_exports
-
+from eidos.pipeline import run_native_pipeline
+from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests/fixtures/m1_synthetic.json"

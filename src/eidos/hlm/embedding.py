@@ -8,12 +8,11 @@ L2 normalization, and cosine similarity. Similarity is candidate evidence only.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from hashlib import sha256
 from pathlib import Path
-import math
 from typing import Protocol
-
 
 MODEL_ID = "Qwen/Qwen3-Embedding-0.6B"
 MODEL_REVISION = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"

@@ -5,7 +5,9 @@ from hashlib import sha256
 from uuid import UUID
 
 from eidos.search import (
-    EvidenceSearchResult, LOCAL_LEXICAL_HASH_VERSION, SpanIndexMatch,
+    LOCAL_LEXICAL_HASH_VERSION,
+    EvidenceSearchResult,
+    SpanIndexMatch,
     fuse_keyword_vector_evidence,
 )
 

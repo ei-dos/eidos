@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-import importlib
 import base64
+import importlib
 import json
 import os
-from pathlib import Path
 import secrets
 import socket
 import sys
-from threading import Thread
 import time
+from pathlib import Path
+from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -18,9 +18,8 @@ import pytest
 import uvicorn
 from sqlalchemy import create_engine, text
 
-from eidos.storage import NativeRequestItem, PostgresRepository
 from eidos.ingestion import parse_native_exports
-
+from eidos.storage import NativeRequestItem, PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
@@ -194,7 +193,7 @@ def test_native_delete_revokes_overlapping_conversation_aliases_and_fences_repla
 def test_native_duplicate_alias_status_is_serialized(api_server, repo: PostgresRepository) -> None:
     fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"
     conversation_a = json.loads((fixture_root / "export-a/conversations.json").read_bytes())[0]
-    conversation_b = json.loads((fixture_root / "export-b/conversations.json").read_bytes())[0]
+    _conversation_b = json.loads((fixture_root / "export-b/conversations.json").read_bytes())[0]
     export_one = json.dumps([conversation_a], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     export_two = json.dumps([conversation_a], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     namespace = f"synthetic-e68-duplicate-{uuid4()}"
@@ -242,6 +241,7 @@ def test_api_native_import_delete_uses_shared_application_lifecycle_and_keeps_li
 ) -> None:
     from hashlib import sha256
     from urllib.request import Request, urlopen
+
     from eidos import application
 
     payload = _mixed_native_export()
@@ -312,6 +312,7 @@ def test_cli_native_import_and_item_delete_use_shared_application_lifecycle(
     api_server, repo: PostgresRepository, tmp_path: Path, capsys, monkeypatch,
 ) -> None:
     from hashlib import sha256
+
     from eidos import application
     from eidos.__main__ import main
 
@@ -374,6 +375,7 @@ def test_cli_native_import_preserves_distinct_same_basename_file_lineage(
     api_server, tmp_path: Path, capsys,
 ) -> None:
     from hashlib import sha256
+
     from eidos.__main__ import main
 
     fixture_root = ROOT / "tests/ingestion/fixtures/native_chatgpt"

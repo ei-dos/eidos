@@ -1,6 +1,6 @@
 // Display-only adapters for the existing legacy admin/diagnostic panels.
 // The controller owns selection, abort, credentials, and generation checks.
-import { axes, displaySlotLabel, isSlotOnAxis } from "./moonphase-view.js";
+import { axes, displaySlotLabel, isSlotOnAxis } from "../moonphase/view.js";
 
 export function element(tag, className, text) {
   const node = document.createElement(tag);

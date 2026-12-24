@@ -7,13 +7,12 @@ this first slice deliberately has no production or indexing output path.
 
 from __future__ import annotations
 
+import json
+import stat
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 from pathlib import Path
-import stat
 from typing import Any
-
 
 EXPECTED_AXES = (
     "aesthetics_expression", "behavior_patterns", "core_values",

@@ -37,11 +37,13 @@ Synthetic conversation export → validation and quarantine → PostgreSQL
 
 ## Review the engineering work
 
+See the [code architecture and module responsibilities](docs/architecture.md) for the current implementation structure.
+
 | Area | Where to start |
 | --- | --- |
-| Product workflow | [Application service](src/eidos/application.py) — shared native import and selected projection; [Pipeline](src/eidos/pipeline.py) — predecessor compatibility and stored projections |
-| Evidence and search | [Stored evidence checks](src/eidos/storage/evidence.py), [pure search policy](src/eidos/search.py), [single PostgreSQL repository facade](src/eidos/storage/repository.py) (import, deletion, selection, indexing and projection modules) |
-| Domain and UI | [HLM](src/eidos/hlm), [PDM](src/eidos/pdm), [Moonphase](src/eidos/moonphase), [API](src/eidos/api), [React source](frontend/src), [shared Moonphase view state](frontend/src/moonphase-view.js) and [API response handling](frontend/src/api-client.js) |
+| Product workflow | [Application service](src/eidos/application) — shared native import and selected projection; [Pipeline](src/eidos/pipeline.py) — predecessor compatibility and stored projections |
+| Evidence and search | [Stored evidence checks](src/eidos/storage/evidence.py), [pure search policy](src/eidos/search.py), [single PostgreSQL repository facade](src/eidos/storage/repository.py) ([import, deletion, selection, indexing and projection modules](src/eidos/storage/repositories)) |
+| Domain and UI | [HLM](src/eidos/hlm), [PDM](src/eidos/pdm), [Moonphase](src/eidos/moonphase), [API](src/eidos/api), [React source](frontend/src), [shared Moonphase view state](frontend/src/moonphase/view.js) and [API response handling](frontend/src/api/client.js) |
 | Batch publication and lineage | [Airflow runbook](airflow/README.md), [batch regression workflow](.github/workflows/batch-regression.yml) |
 | Synthetic analytics | [DuckDB, Spark and Iceberg verification](tests/analytics/README.md) |
 | Event delivery and recovery | [Kafka exercise](portfolio/kafka_synthetic/README.md): out-of-order messages, a duplicate, and consumer restart checked against an independent PostgreSQL baseline. The broker is not a product dependency. |

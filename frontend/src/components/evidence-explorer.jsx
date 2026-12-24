@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { clearVisibleMoonphase, publishVisibleMoonphase } from "./current-evidence.js";
+import { clearVisibleMoonphase, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
 import { presentFusionMatch } from "./evidence-search-result.js";
-import { readEvidenceJson as readJson, scopeParams } from "./api-client.js";
+import { readEvidenceJson as readJson, scopeParams } from "../api/client.js";
 
 function EvidenceSpans({ spans }) {
   if (!spans?.length) return <p>No permitted source span is available.</p>;

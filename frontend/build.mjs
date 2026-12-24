@@ -9,7 +9,8 @@ const output = resolve(root, "dist");
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
-await cp(source, output, { recursive: true, filter: (path) => !path.endsWith("/app.js") && !path.endsWith("/main.jsx") });
+await cp(resolve(source, "index.html"), resolve(output, "index.html"));
+await cp(resolve(source, "styles.css"), resolve(output, "styles.css"));
 await build({
   entryPoints: [resolve(source, "main.jsx")],
   outfile: resolve(output, "app.js"),

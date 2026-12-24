@@ -15,14 +15,15 @@ from eidos.moonphase.domain import (
     SLOT_A,
     SLOT_B,
     SLOT_C,
-    SLOT_COORDINATES,
     Snapshot,
 )
 from eidos.pdm import Observation, observation_from_evidence
 from eidos.pdm.crosswalk import (
-    ALTERNATE_CROSSWALK_VERSION, ALTERNATE_MAP_VERSION, MAP_VERSION, project_fixture_crosswalk,
+    ALTERNATE_CROSSWALK_VERSION,
+    ALTERNATE_MAP_VERSION,
+    MAP_VERSION,
+    project_fixture_crosswalk,
 )
-
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "m1_synthetic.json"
 OBSERVATION_VERSION = "pdm-observation-rule:m2-fixture:v0.1.0"

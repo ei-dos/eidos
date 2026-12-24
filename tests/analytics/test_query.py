@@ -1,19 +1,19 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip("pyiceberg")
 pytest.importorskip("pyarrow")
 
+from eidos.analytics import source_profile
 from eidos.analytics.aggregation import AnalyticsGateError, _aggregate_rows
 from eidos.analytics.iceberg import _aggregate_sha256, run_iceberg_aggregation
 from eidos.analytics.query import read_current_aggregate
-
 
 ROOT = Path(__file__).parent
 FIXTURES = ROOT / "fixtures"
@@ -42,7 +42,7 @@ def approved_fixture_paths_for_worktree(monkeypatch):
             "profile_version": aggregation.M2_PROFILE_V2_VERSION,
         },
     }
-    monkeypatch.setattr(aggregation, "_APPROVED_INPUTS", approved)
+    monkeypatch.setattr(source_profile, "_APPROVED_INPUTS", approved)
     monkeypatch.setattr(query, "_APPROVED_INPUTS", approved)
 
 
@@ -117,8 +117,10 @@ def test_metric_and_dimension_filters_preserve_manifest_hashes(tmp_path: Path, v
 
 
 def test_nonzero_n_with_zero_known_category_keeps_required_keys(tmp_path: Path, monkeypatch):
-    import pyarrow as pa
     from types import SimpleNamespace
+
+    import pyarrow as pa
+
     import eidos.analytics.query as query
     result = _publish(tmp_path)
     catalog = query._readonly_catalog(result.catalog_path, result.warehouse_path)
@@ -283,6 +285,7 @@ def test_sqlite_preflight_connection_is_explicitly_closed(tmp_path: Path, monkey
 def test_catalog_engine_disposed_when_initialization_fails(tmp_path: Path, monkeypatch):
     import sqlalchemy
     from pyiceberg.catalog.sql import SqlCatalog
+
     import eidos.analytics.query as query
 
     result = _publish(tmp_path)
@@ -307,8 +310,10 @@ def test_catalog_engine_disposed_when_initialization_fails(tmp_path: Path, monke
 
 @pytest.mark.parametrize("stage", ["load", "snapshot", "summary", "scan", "schema", "success"])
 def test_catalog_engine_disposed_for_every_read_stage(tmp_path: Path, monkeypatch, stage: str):
-    import pyarrow as pa
     from types import SimpleNamespace
+
+    import pyarrow as pa
+
     import eidos.analytics.query as query
 
     result = _publish(tmp_path)
@@ -362,6 +367,7 @@ def test_catalog_engine_disposed_for_every_read_stage(tmp_path: Path, monkeypatc
 ])
 def test_producer_digest_survives_arrow_roundtrip(kind: str, n: int, k: int, unknown: int):
     import pyarrow as pa
+
     import eidos.analytics.aggregation as aggregation
     from eidos.analytics.query import _producer_order
 
@@ -420,8 +426,10 @@ def test_healthy_query_does_not_change_sqlite_catalog_or_warehouse(tmp_path: Pat
 def test_complete_intent_checksum_rejects_numeric_tampering_before_filter(
     tmp_path: Path, monkeypatch, metric_id: str, field: str,
 ):
-    import pyarrow as pa
     from types import SimpleNamespace
+
+    import pyarrow as pa
+
     import eidos.analytics.query as query
 
     result = _publish(tmp_path)
@@ -444,8 +452,10 @@ def test_complete_intent_checksum_rejects_numeric_tampering_before_filter(
 
 
 def test_unapproved_aggregate_row_is_rejected(tmp_path: Path, monkeypatch):
-    import pyarrow as pa
     from types import SimpleNamespace
+
+    import pyarrow as pa
+
     import eidos.analytics.query as query
     result=_publish(tmp_path)
     real_catalog=query._readonly_catalog(result.catalog_path,result.warehouse_path)

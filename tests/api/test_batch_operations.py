@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path
-import sqlite3
+import importlib
 import json
+import sqlite3
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -11,8 +12,6 @@ from eidos.batch.api_status import read_operations
 from eidos.batch.release import freeze_release
 from eidos.batch.runner import run_batch
 from eidos.batch.sql_lineage import project_publication
-import importlib
-import os
 
 
 def test_batch_operations_is_unavailable_without_batch_sources(tmp_path: Path):
@@ -72,8 +71,9 @@ def test_airflow_metadata_and_published_artifact_are_read(tmp_path: Path):
 
 def test_authenticated_operations_api_and_index_outage(tmp_path: Path, monkeypatch, request):
     # Existing personal database remains the app's required repository; batch remains optional.
-    from tests.environment.db_guard import read_env_file
     from pathlib import Path
+
+    from tests.environment.db_guard import read_env_file
     values = read_env_file(Path(__file__).resolve().parents[2] / ".env")
     monkeypatch.setenv("EIDOS_DATABASE_URL", values["EIDOS_DATABASE_URL"])
     token = "test-token-0123456789-0123456789-012345"

@@ -5,12 +5,11 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from eidos.analytics.iceberg import run_iceberg_aggregation
 from eidos.api.schemas import AnalyticsMetric
-
 
 FIXTURES = Path(__file__).parents[1] / "analytics" / "fixtures"
 
@@ -20,6 +19,7 @@ def approved_fixture_paths_for_worktree(monkeypatch):
     """Use exact approved fixture bytes from this isolated checkout."""
     import eidos.analytics.aggregation as aggregation
     import eidos.analytics.query as query
+    import eidos.analytics.source_profile as source_profile
 
     approved = {
         aggregation.M2_PROFILE_ID: {
@@ -37,13 +37,15 @@ def approved_fixture_paths_for_worktree(monkeypatch):
             "profile_version": aggregation.M2_PROFILE_V2_VERSION,
         },
     }
-    monkeypatch.setattr(aggregation, "_APPROVED_INPUTS", approved)
+    monkeypatch.setattr(source_profile, "_APPROVED_INPUTS", approved)
     monkeypatch.setattr(query, "_APPROVED_INPUTS", approved)
 
 
 def test_aggregate_checksum_tamper_returns_503_filtered_and_unfiltered(tmp_path: Path, monkeypatch):
-    import pyarrow as pa
     from types import SimpleNamespace
+
+    import pyarrow as pa
+
     import eidos.analytics.query as query
 
     token = "eidos-analytics-token-0123456789-abcdef0123456789"
@@ -101,7 +103,7 @@ def test_analytics_current_permission_and_personal_path_isolation(tmp_path: Path
     denied = "eidos-personal-token-0123456789-abcdef0123456789"
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({denied:"tenant-a"}))
     monkeypatch.setenv("EIDOS_ANALYTICS_TOKENS_JSON", json.dumps([token]))
-    result = run_iceberg_aggregation(
+    _result = run_iceberg_aggregation(
         payload_path=FIXTURES/"synthetic_observation_release.json",
         rights_manifest_path=FIXTURES/"synthetic_observation_rights.json",
         profile_path=FIXTURES/"synthetic_observation_profile.json",

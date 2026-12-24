@@ -1,3 +1,5 @@
+# Imported pytest fixture is intentionally rebound by named test parameters.
+# ruff: noqa: F811
 """E74 synthetic expectations stay bound to the frozen synthetic release."""
 
 from dataclasses import replace
@@ -11,7 +13,7 @@ from eidos.evaluation.review import (
     REFERENCE_SHA256, ReviewNotAuthorized, review_synthetic_evidence,
 )
 from eidos.evaluation.rights import withdraw
-from test_transform import RIGHTS, RIGHTS_SHA, context, transform
+from test_transform import RIGHTS, RIGHTS_SHA, context, transform  # noqa: F401
 
 
 REFERENCE = Path(__file__).parent / "fixtures" / "synthetic_review_reference.json"

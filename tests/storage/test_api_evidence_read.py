@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from datetime import date
-from concurrent.futures import ThreadPoolExecutor
 import os
-from pathlib import Path
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from pathlib import Path
 from threading import Event, Lock, current_thread
 from uuid import uuid4
 
@@ -14,15 +14,18 @@ from sqlalchemy import create_engine, text
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture, utc_bounds_for_local_dates
 from eidos.pdm import observation_from_evidence
-from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, OBSERVATION_RULE_VERSION, project_fixture_crosswalk
+from eidos.pdm.crosswalk import (
+    CROSSWALK_VERSION,
+    MAP_VERSION,
+    OBSERVATION_RULE_VERSION,
+    project_fixture_crosswalk,
+)
 from eidos.storage import PostgresRepository
-from eidos.storage import _repository_common as repository_module
-
+from eidos.storage.repositories import common as repository_module
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
-
 
 _TENANTS: set[str] = set()
 

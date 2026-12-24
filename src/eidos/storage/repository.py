@@ -8,72 +8,48 @@ from __future__ import annotations
 
 from sqlalchemy import Engine, create_engine
 
-from eidos.storage._repository_common import (
-    ActiveImportSelection,
-    ImportJobBusyError,
-    ImportJobClaim,
-    ImportResult,
-    NativeRequestItem,
-    PdmPersistenceResult,
-    QuarantineResult,
-    RequestItemStatus,
-    RequestResult,
-    SPAN_RIGHTS_MANIFEST_SHA256,
-    SPAN_TO_INDEX_TRANSFORM_VERSION,
-    SPAN_UNICODE_RIGHTS_MANIFEST_SHA256,
-    SnapshotPersistenceResult,
-    SpanIndexWrite,
-    SpanRightsWithdrawal,
-    _RequestItem,
-    _SNAPSHOT_PROJECTION_GEOMETRY,
-    _SPAN_RIGHTS_ALLOWED_PATHS,
-    _SPAN_RIGHTS_OPERATIONS,
-    _SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256,
-    _SPAN_UNICODE_RIGHTS_ALLOWED_PATHS,
-    _canonical_json,
-    _canonical_sha256,
-    _eligible_selection_evidence,
-    _get_import,
-    _identified_evidence_search_result,
-    _lock_active_snapshot_aliases,
-    _lock_identities,
-    _lock_identity,
-    _lock_snapshot_request_aliases,
-    _native_conversation_sha256,
-    _parse_utc,
-    _pdm_observation_matches,
-    _prepare_items,
-    _prepare_native_request_items,
-    _request_fingerprint,
-    _required_request_id,
-    _required_tenant,
-    _set_tenant,
-    _snapshot_content,
-    _snapshot_native_rights_are_current,
-    _snapshot_selection_is_current,
-    _snapshot_sha256,
-    _snapshot_slots,
-    _source_time_metadata,
-    _valid_digest,
-    _valid_index_evidence,
-    _validate_native_span_rights,
-    _validated_span_vector,
+from eidos.search import KEYWORD_VECTOR_MIN_SIMILARITY as KEYWORD_VECTOR_MIN_SIMILARITY
+from eidos.search import LOCAL_LEXICAL_HASH_DIMENSIONS as LOCAL_LEXICAL_HASH_DIMENSIONS
+from eidos.search import LOCAL_LEXICAL_HASH_VERSION as LOCAL_LEXICAL_HASH_VERSION
+from eidos.search import EvidenceSearchResult as EvidenceSearchResult
+from eidos.search import FusedSpanMatch as FusedSpanMatch
+from eidos.search import KeywordVectorFusionResult as KeywordVectorFusionResult
+from eidos.search import SpanIndexMatch as SpanIndexMatch
+from eidos.search import _local_lexical_hash_vector as _local_lexical_hash_vector
+from eidos.storage.repositories.common import (
+    SPAN_RIGHTS_MANIFEST_SHA256 as SPAN_RIGHTS_MANIFEST_SHA256,
 )
-from eidos.search import (
-    EvidenceSearchResult,
-    FusedSpanMatch,
-    KeywordVectorFusionResult,
-    SpanIndexMatch,
-    KEYWORD_VECTOR_MIN_SIMILARITY,
-    LOCAL_LEXICAL_HASH_DIMENSIONS,
-    LOCAL_LEXICAL_HASH_VERSION,
-    _local_lexical_hash_vector,
+from eidos.storage.repositories.common import (
+    SPAN_TO_INDEX_TRANSFORM_VERSION as SPAN_TO_INDEX_TRANSFORM_VERSION,
 )
-from eidos.storage.repository_index import EvidenceIndexRepository
-from eidos.storage.repository_selection import SelectionRepository
-from eidos.storage.repository_import import ImportRepository
-from eidos.storage.repository_deletion import DeletionRepository
-from eidos.storage.repository_projection import ProjectionRepository
+from eidos.storage.repositories.common import (
+    SPAN_UNICODE_RIGHTS_MANIFEST_SHA256 as SPAN_UNICODE_RIGHTS_MANIFEST_SHA256,
+)
+from eidos.storage.repositories.common import (
+    ActiveImportSelection as ActiveImportSelection,
+)
+from eidos.storage.repositories.common import ImportJobBusyError as ImportJobBusyError
+from eidos.storage.repositories.common import ImportJobClaim as ImportJobClaim
+from eidos.storage.repositories.common import ImportResult as ImportResult
+from eidos.storage.repositories.common import NativeRequestItem as NativeRequestItem
+from eidos.storage.repositories.common import (
+    PdmPersistenceResult as PdmPersistenceResult,
+)
+from eidos.storage.repositories.common import QuarantineResult as QuarantineResult
+from eidos.storage.repositories.common import RequestItemStatus as RequestItemStatus
+from eidos.storage.repositories.common import RequestResult as RequestResult
+from eidos.storage.repositories.common import (
+    SnapshotPersistenceResult as SnapshotPersistenceResult,
+)
+from eidos.storage.repositories.common import SpanIndexWrite as SpanIndexWrite
+from eidos.storage.repositories.common import (
+    SpanRightsWithdrawal as SpanRightsWithdrawal,
+)
+from eidos.storage.repositories.deletion import DeletionRepository
+from eidos.storage.repositories.index import EvidenceIndexRepository
+from eidos.storage.repositories.ingestion import ImportRepository
+from eidos.storage.repositories.projection import ProjectionRepository
+from eidos.storage.repositories.selection import SelectionRepository
 
 
 class PostgresRepository(

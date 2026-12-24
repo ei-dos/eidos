@@ -2,23 +2,33 @@
 
 from __future__ import annotations
 
-from hashlib import sha256
 import json
-from pathlib import Path
 import re
 import sqlite3
+from hashlib import sha256
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from .aggregation import (
+    _APPROVED_INPUTS,
     DUCKDB_REQUIRED_VERSION,
-    AnalyticsGateError, M2_PROFILE_ID, M2_PROFILE_V2_ID,
-    M2_PROFILE_SHA256, M2_PROFILE_V2_SHA256,
-    _APPROVED_INPUTS, _assert_regular_fixture_file, _lexical_absolute,
-    _load_profile, _source_from_binding, _strict_json_object,
+    M2_PROFILE_ID,
+    M2_PROFILE_SHA256,
+    M2_PROFILE_V2_ID,
+    M2_PROFILE_V2_SHA256,
+    AnalyticsGateError,
+    _assert_regular_fixture_file,
+    _lexical_absolute,
+    _load_profile,
+    _source_from_binding,
+    _strict_json_object,
 )
 from .iceberg import (
-    ICEBERG_IDENTIFIER, ICEBERG_NAMESPACE, ICEBERG_TABLE, ICEBERG_REQUIRED_VERSION,
+    ICEBERG_IDENTIFIER,
+    ICEBERG_NAMESPACE,
+    ICEBERG_REQUIRED_VERSION,
+    ICEBERG_TABLE,
     _aggregate_sha256,
 )
 from .rights import evaluate_rights

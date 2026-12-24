@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import replace
-from copy import deepcopy
-from datetime import date, datetime, timezone
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from copy import deepcopy
+from dataclasses import replace
+from datetime import date, datetime, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -20,19 +20,6 @@ from eidos.hlm import (
 )
 from eidos.hlm.resolver import CAREER_DATA_ENGINEERING, MUSIC_PREFERENCE
 from eidos.moonphase.domain import SLOT_COORDINATES
-from eidos.pipeline import (
-    StoredProjectionUnavailable,
-    _contract_selector_for_digest,
-    _contract_selectors_by_digest,
-    _merge_shared_stored_projections,
-    _validate_selected_fixture_import,
-    _validate_selected_fixture_item,
-    _validate_shared_source_message_fingerprints,
-    project_active_stored_pdm_selection,
-    project_stored_request,
-    project_stored_pdm_request,
-    run_native_pipeline,
-)
 from eidos.pdm.crosswalk import (
     ALTERNATE_CROSSWALK_VERSION,
     ALTERNATE_MAP_VERSION,
@@ -43,13 +30,23 @@ from eidos.pdm.crosswalk import (
     MUSIC_PREFERENCE_SLOT,
     OBSERVATION_RULE_VERSION,
 )
+from eidos.pipeline import (
+    StoredProjectionUnavailable,
+    _contract_selector_for_digest,
+    _contract_selectors_by_digest,
+    _merge_shared_stored_projections,
+    _validate_selected_fixture_import,
+    _validate_selected_fixture_item,
+    project_active_stored_pdm_selection,
+    project_stored_pdm_request,
+    project_stored_request,
+    run_native_pipeline,
+)
 from eidos.storage import PostgresRepository
-
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file, validate_config  # noqa: E402
-
 
 _TENANTS: set[str] = set()
 
@@ -145,7 +142,11 @@ def test_batched_quarantine_selector_matches_per_record_lookup():
 
 
 def test_selected_fixture_source_validation_requires_matching_alias_identity():
-    from eidos.pipeline import _FIXTURE_SOURCE_DIGESTS, _FIXTURE_SOURCE_ID, _FIXTURE_SOURCE_KIND
+    from eidos.pipeline import (
+        _FIXTURE_SOURCE_DIGESTS,
+        _FIXTURE_SOURCE_ID,
+        _FIXTURE_SOURCE_KIND,
+    )
 
     item = {"item_status": "accepted", "import_id": "import-1", "source_id": _FIXTURE_SOURCE_ID,
             "source_revision": "1", "source_sha256": _FIXTURE_SOURCE_DIGESTS["1"]}
