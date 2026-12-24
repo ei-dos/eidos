@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 import eidos.storage.repositories.common as repository_module
+from eidos.hlm import resolve_fixture_candidate
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
 from eidos.ingestion import parse_document
 from eidos.pdm import observation_from_evidence
@@ -24,7 +25,7 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
     project_fixture_crosswalk,
 )
-from eidos.application.diagnostics.projection import project_active_stored_pdm_selection
+from historical_rows import seed_historical_selection
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,7 +96,7 @@ def _seed_alias(repo: PostgresRepository, tenant: str, intent: str) -> str:
         if (observation := observation_from_evidence(
             messages[span.source_message_id],
             span,
-            observation_id=f"pdm-observation:{span.evidence_id}",
+            resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{span.evidence_id}",
             observation_type="direct_user",
             observation_version=OBSERVATION_RULE_VERSION,
             source_id=conversation.provenance.source_id,
@@ -117,7 +118,7 @@ def _seed_selected_snapshot(repo: PostgresRepository, tenant: str):
     request_a = _seed_alias(repo, tenant, "development")
     request_b = _seed_alias(repo, tenant, "import-retry")
     selection = repo.set_active_import_selection(tenant, [(request_a, 0), (request_b, 0)])
-    snapshot = project_active_stored_pdm_selection(
+    snapshot = seed_historical_selection(
         repo,
         tenant_id=tenant,
         start_date=date(2026, 1, 1),
@@ -286,7 +287,7 @@ def test_v02_cell_lineage_is_bound_to_alternate_snapshot_versions(repo: Postgres
     tenant = _tenant()
     other_tenant = _tenant()
     request_a, request_b, v01 = _seed_selected_snapshot(repo, tenant)
-    v02 = project_active_stored_pdm_selection(
+    v02 = seed_historical_selection(
         repo,
         tenant_id=tenant,
         start_date=date(2026, 1, 1),
@@ -326,7 +327,7 @@ def test_snapshot_lineage_unobserved_cell_and_read_delete_lock_order(
     tenant = _tenant()
     request_a, request_b = _seed_alias(repo, tenant, "development"), _seed_alias(repo, tenant, "import-retry")
     repo.set_active_import_selection(tenant, [(request_a, 0), (request_b, 0)])
-    empty_snapshot = project_active_stored_pdm_selection(
+    empty_snapshot = seed_historical_selection(
         repo,
         tenant_id=tenant,
         start_date=date(2026, 1, 10),
@@ -342,7 +343,7 @@ def test_snapshot_lineage_unobserved_cell_and_read_delete_lock_order(
         "E1",
     ) is None
 
-    populated_snapshot = project_active_stored_pdm_selection(
+    populated_snapshot = seed_historical_selection(
         repo,
         tenant_id=tenant,
         start_date=date(2026, 1, 1),

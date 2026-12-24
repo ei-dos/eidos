@@ -32,7 +32,7 @@ def _fixture_observations() -> dict[str, Observation]:
         observation = observation_from_evidence(
             message,
             span,
-            observation_id=f"pdm-observation:{span.evidence_id}",
+            resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{span.evidence_id}",
             observation_type="direct_user",
             observation_version=OBSERVATION_VERSION,
             source_id=conversation.provenance.source_id,
@@ -320,3 +320,15 @@ def test_explicitly_adopted_quote_is_eligible_for_direct_user_resolution():
     assert observation.adoption_context == "explicit synthetic personal adoption"
     assert observation.observation_type == "direct_user"
     assert observation.hlm_resolution is None
+
+
+def test_observation_without_explicit_hlm_never_uses_fixture_resolver():
+    from pathlib import Path
+    from eidos.ingestion import parse_document
+    conversation = parse_document((Path(__file__).parents[1] / "fixtures/m1_synthetic.json").read_bytes())
+    span = next(x for x in conversation.evidence_spans if x.evidence_id == "E1")
+    message = next(x for x in conversation.messages if x.source_message_id == span.source_message_id)
+    observation = observation_from_evidence(message, span, observation_id="uninterpreted",
+        observation_type="direct_user", observation_version="current",
+        source_id=conversation.provenance.source_id, source_revision=conversation.provenance.source_revision)
+    assert observation is not None and observation.hlm_resolution is None

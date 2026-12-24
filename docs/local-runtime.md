@@ -37,16 +37,7 @@ and config bytes before loading. It accepts nonempty text up to 4,096
 characters, tokenizes at most 512 tokens, uses the final non-padding token,
 and returns a finite L2-normalized 1,024-dimensional vector. Indexed text and
 queries use that same policy and version; cosine similarity is a candidate
-signal only. `eidos.application.diagnostics.context.project_contextual_evidence` validates a
-message/span, passes its source context to HLM, and uses the same local embedder
-to compare only the two approved predecessor PDM prototypes. A candidate needs
-cosine similarity at least 0.60 and a 0.05 margin over the runner-up. PDM needs
-both supported HLM evidence and a matching typed candidate; its domain
-calculation does not execute the model. This historical M2 diagnostic does not vectorize the
-10,800-map target or connect Moonphase brightness. The existing
-PostgreSQL span index checks source rights, withdrawal, lineage, tenant and
-active selection. The model loads before the index transaction; text inference
-for an index write runs only after those checks.
+signal only. The current selected-native application service authorizes the source and its exact evidence before HLM interpretation, uses the approved PDM meaning catalog and persists the resulting Moonphase snapshot through a single repository. Unsupported or ambiguous evidence does not create a membership. Only the pinned synthetic source is authorized at this checkpoint.
 
 Use a local Docker context. The database helper accepts only the loopback `eidos_m1_test` database, the non-superuser `eidos_m1_app` role, and the project-owned `eidos_m1_pgdata` volume. It checks ownership labels before using or removing the volume. Do not point it at a personal database.
 
@@ -62,17 +53,7 @@ uv run --locked --no-sync python tests/environment/db.py verify
 uv run --locked --no-sync python tests/environment/db.py migrate
 ```
 
-Export the local placeholder environment values for the application command, then run the approved synthetic fixture through the installed module entrypoint:
-
-```sh
-. ./.env
-export EIDOS_DATABASE_URL
-uv run --locked python -m eidos \
-  --action run --tenant-id synthetic-demo \
-  --input tests/fixtures/m1_synthetic.json
-```
-
-The CLI prints import/quarantine identifiers and replay status only. It does not print source message text. Repeating the same fixture is idempotent. Parser-invalid records are persisted without inventing source IDs; identical byte digests replay idempotently, while distinct invalid records remain separate.
+Use the current native demo described below or the native import CLI. Historical M1/M2 fixture bytes are retained under tests; they are not standalone CLI execution formats.
 
 ## Authenticated read-only API
 
@@ -110,17 +91,9 @@ Open `http://127.0.0.1:8000/ui/`. Choose the synthetic conversation and project 
 
 The CLI can project the same authorized selection via `--action project-native --conversation-choice N --selection-generation G --start-date YYYY-MM-DD --end-date YYYY-MM-DD --timezone UTC` using the same configured local embedding and rights manifest. The bearer-authenticated batch panel is separate read-only diagnostics, not the user journey.
 
-## Historical API and DB regression diagnostics
+## Regression fixtures
 
-The existing smoke harness exercises the earlier fixture contracts, request replay, cumulative selection, exact source lineage, stale handles, deletion and guarded teardown through CLI and authenticated API. It is no longer a browser demo and does not pause for retired manual UI forms.
-
-```sh
-uv run --locked python tests/environment/local_runtime_smoke.py
-uv run --locked python tests/environment/local_runtime_smoke.py --scenario v0.2
-uv run --locked python tests/environment/local_runtime_smoke.py --scenario m8
-```
-
-The M8 scenario continues to verify deduplicated overlapping source observations, excluded/reincluded aliases, stale snapshot/evidence/lineage handles and final deletion. The harness refuses existing test containers/volumes and only resets the owned disposable target. These diagnostic results do not imply current native browser acceptance.
+The immutable past synthetic data remains available to storage and parser regression tests; the test helper constructs historical database rows for access, replay, lineage, stale-handle and deletion assertions. Current end-to-end acceptance uses `tests/api/test_project_api.py` (native import, selected projection, readback, replay, context abstention and deletion). No separate historical smoke program, fixture import action or request-ID projection remains in the product runtime.
 
 ## Tests and cleanup
 

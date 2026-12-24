@@ -21,8 +21,6 @@ from eidos.pdm.crosswalk import (
     MUSIC_PREFERENCE_SLOT,
     OBSERVATION_RULE_VERSION,
 )
-from eidos.storage.evidence import StoredProjectionUnavailable
-from eidos.application.diagnostics.projection import project_active_stored_pdm_selection
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -85,6 +83,24 @@ def _cli(
     item_order: int | None = None,
     project_dates: bool = False,
 ) -> dict[str, object]:
+    if action in {"run", "prepare", "process", "project"}:
+        from historical_imports import seed_fixture_documents, serialize_result, serialize_request_result, serialize_stored_projection
+        from historical_rows import seed_historical_snapshot
+        from datetime import date
+        engine = create_engine(database_url, pool_pre_ping=True)
+        try:
+            repository = PostgresRepository(engine)
+            payloads = [path.read_bytes() for path in inputs or []]
+            if action == "run":
+                return serialize_result(seed_fixture_documents(payloads, tenant_id=tenant_id, repository=repository))
+            if action == "project":
+                return serialize_stored_projection(seed_historical_snapshot(repository,
+                    tenant_id=tenant_id, request_id=request_id, item_order=item_order,
+                    start_date=date(2026,1,1), end_date=date(2026,1,2), timezone_name="Asia/Seoul"))
+            method = repository.prepare_request if action == "prepare" else repository.process_request
+            return serialize_request_result(method(tenant_id, request_id, payloads))
+        finally:
+            engine.dispose()
     command = [sys.executable, "-m", "eidos", "--tenant-id", tenant_id, "--action", action]
     if request_id is not None:
         command.extend(("--request-id", request_id))
@@ -365,14 +381,21 @@ def test_invalid_evidence_is_quarantined_and_never_enters_selection_pdm_or_cells
     assert selection.aliases == ((request_id, 0, import_id),)
     status = repo.get_request_item_status(tenant_id, request_id, 0)
     assert status is not None and status.selected is True
-    with pytest.raises(StoredProjectionUnavailable):
-        project_active_stored_pdm_selection(
-            repo,
-            tenant_id=tenant_id,
-            start_date=date(2026, 1, 1),
-            end_date=date(2026, 1, 2),
-            timezone_name="Asia/Seoul",
-        )
+    # The current native path must reject the historical/unapproved source
+    # before consulting the embedder, even if the storage selection is valid.
+    from datetime import datetime, timezone
+    from e92_source import authored_control_export
+    from eidos.application import project_selected_native
+    _, manifest = authored_control_export()
+    class FailIfEmbedded:
+        def embed(self, _text):
+            raise AssertionError("unapproved source reached inference")
+    with pytest.raises(LookupError):
+        project_selected_native(repo, tenant_id=tenant_id, conversation_choice=1,
+            selection_generation=selection.generation,
+            start_utc=datetime(2026,1,1,tzinfo=timezone.utc),
+            end_utc=datetime(2026,1,3,tzinfo=timezone.utc),timezone_name="Asia/Seoul",
+            embedding=FailIfEmbedded(),meaning_vector_engine=repo._engine,rights_manifest_bytes=manifest)
 
     projected = _cli(
         database_url, tenant_id, "project", request_id=request_id, item_order=0, project_dates=True

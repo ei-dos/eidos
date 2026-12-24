@@ -11,14 +11,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
-from eidos.application.diagnostics.context import project_contextual_evidence
+from eidos.hlm import resolve_fixture_candidate
 from eidos.ingestion import parse_document
 from eidos.pdm import observation_from_evidence
 from eidos.pdm.crosswalk import (
     ALTERNATE_CROSSWALK_VERSION,
     ALTERNATE_MAP_VERSION,
-    CONTEXTUAL_CROSSWALK_VERSION,
-    CONTEXTUAL_MAP_VERSION,
     CROSSWALK_VERSION,
     MAP_VERSION,
     OBSERVATION_RULE_VERSION,
@@ -92,7 +90,7 @@ def _projection(payload: bytes):
         for span in conversation.evidence_spans
         if (observation := observation_from_evidence(
             messages[span.source_message_id], span,
-            observation_id=f"pdm-observation:{span.evidence_id}",
+            resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{span.evidence_id}",
             observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
             source_id=conversation.provenance.source_id,
             source_revision=conversation.provenance.source_revision,
@@ -101,36 +99,6 @@ def _projection(payload: bytes):
     return project_fixture_crosswalk(observations)
 
 
-def test_contextual_korean_hlm_pdm_roundtrip_uses_existing_projection(repo):
-    class MaxSimilarityEmbedding:
-        def embed(self, text):
-            if "데이터 엔지니어" in text:
-                return (0.0, 1.0) + (0.0,) * 1022
-            return (1.0,) + (0.0,) * 1023
-
-    tenant = _tenant()
-    conversation = parse_document(_fixture_bytes())
-    imported = repo.import_conversation(tenant, conversation)
-    span = next(item for item in conversation.evidence_spans if item.evidence_id == "E1")
-    message = next(item for item in conversation.messages if item.source_message_id == span.source_message_id)
-    projection = project_contextual_evidence(
-        message, span, observation_id="contextual-E1",
-        observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
-        source_id=conversation.provenance.source_id,
-        source_revision=conversation.provenance.source_revision,
-        embedding=MaxSimilarityEmbedding(),
-    )
-    saved = repo.persist_pdm_projection(
-        tenant, imported.import_id, projection,
-        map_version=CONTEXTUAL_MAP_VERSION,
-        crosswalk_version=CONTEXTUAL_CROSSWALK_VERSION,
-    )
-    assert (saved.observation_count, saved.membership_count) == (1, 1)
-    assert repo.get_pdm_projection(
-        tenant, imported.import_id,
-        map_version=CONTEXTUAL_MAP_VERSION,
-        crosswalk_version=CONTEXTUAL_CROSSWALK_VERSION,
-    ) == projection
 
 
 def test_fixture_projection_roundtrip_replay_and_lineage(repo, engine) -> None:

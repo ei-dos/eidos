@@ -14,22 +14,17 @@ from sqlalchemy import create_engine
 from eidos import application
 from eidos.application.runtime_config import load_projection_runtime
 from eidos.moonphase import utc_bounds_for_local_dates
-from eidos.application.diagnostics.projection import project_stored_request
-from eidos.application.diagnostics.fixture_import import import_fixture_documents
 from eidos.cli_output import (
-    serialize_request_result,
     serialize_request_summary,
-    serialize_result,
     serialize_snapshot,
-    serialize_stored_projection,
 )
 from eidos.storage import PostgresRepository
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--action", choices=("run", "prepare", "process", "native-import", "cancel", "delete", "item-delete", "source-delete", "read", "project-native", "project", "snapshot-read"),
-                        required=True, help="native import/projection or explicit historical diagnostic action")
+    parser.add_argument("--action", choices=("native-import", "cancel", "delete", "item-delete", "source-delete", "read", "project-native", "snapshot-read"),
+                        required=True, help="native import, projection or source/request lifecycle action")
     parser.add_argument("--tenant-id", required=True, help="trusted tenant selected by the caller")
     parser.add_argument(
         "--input", action="append", default=[], help="input JSON file; repeat for a batch"
@@ -51,7 +46,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def execute_action(args, payloads, repository, parser, *, engine=None):
-    intents = args.import_intent or ["development"] * len(payloads)
     if args.action == "native-import":
         if not args.request_id or not args.export_namespace or not payloads:
             parser.error("native-import requires --request-id, --export-namespace, and at least one --input")
@@ -86,13 +80,6 @@ def execute_action(args, payloads, repository, parser, *, engine=None):
                 "reason_code": outcome.reason_code,
             } for outcome in result.outcomes],
         }
-    elif args.action in {"prepare", "process"}:
-        if not args.request_id or not payloads:
-            parser.error("prepare/process require --request-id and at least one --input")
-        result = (repository.prepare_request(args.tenant_id, args.request_id, payloads, import_intents=intents)
-                  if args.action == "prepare" else
-                  repository.process_request(args.tenant_id, args.request_id, payloads, import_intents=intents))
-        output = serialize_request_result(result)
     elif args.action in {"cancel", "delete"}:
         if not args.request_id:
             parser.error("cancel/delete require --request-id")
@@ -140,20 +127,6 @@ def execute_action(args, payloads, repository, parser, *, engine=None):
         )
         output = {"stored_snapshot_id": result.stored_snapshot_id, "replayed": result.replayed,
                   **serialize_snapshot(result.snapshot)}
-    elif args.action == "project":
-        if not args.request_id or args.item_order is None:
-            parser.error("project requires --request-id and --item-order")
-        if args.start_date is None or args.end_date is None or not args.timezone:
-            parser.error("project requires --start-date, --end-date, and --timezone")
-        output = serialize_stored_projection(project_stored_request(
-            repository,
-            tenant_id=args.tenant_id,
-            request_id=args.request_id,
-            item_order=args.item_order,
-            start_date=args.start_date,
-            end_date=args.end_date,
-            timezone_name=args.timezone,
-        ))
     elif args.action == "snapshot-read":
         if not args.stored_snapshot_id or not args.request_id or args.item_order is None:
             parser.error("snapshot-read requires --stored-snapshot-id, --request-id, and --item-order")
@@ -163,11 +136,6 @@ def execute_action(args, payloads, repository, parser, *, engine=None):
             args.request_id,
             args.item_order,
         ))
-    else:
-        if not payloads:
-            parser.error("run requires at least one --input")
-        result = import_fixture_documents(payloads, tenant_id=args.tenant_id, repository=repository, import_intents=intents)
-        output = serialize_result(result)
     return output
 
 

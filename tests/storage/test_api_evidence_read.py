@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
+from eidos.hlm import resolve_fixture_candidate
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture, utc_bounds_for_local_dates
 from eidos.pdm import observation_from_evidence
@@ -90,7 +91,7 @@ def _project(repo: PostgresRepository, tenant: str, start: date, end: date, zone
         if (observation := observation_from_evidence(
             messages[span.source_message_id],
             span,
-            observation_id=f"pdm-observation:{span.evidence_id}",
+            resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{span.evidence_id}",
             observation_type="direct_user",
             observation_version=OBSERVATION_RULE_VERSION,
             source_id=conversation.provenance.source_id,

@@ -1,4 +1,4 @@
-"""Validated fixture ingestion for explicit historical diagnostic runs."""
+"""Test-only data arrangement for historical parser and repository assertions."""
 from __future__ import annotations
 
 import json
@@ -28,7 +28,7 @@ class ValidationOutcome:
     parser_version: str | None
     reason: str | None = None
 
-def import_fixture_documents(
+def seed_fixture_documents(
     payloads: Iterable[bytes], *, tenant_id: str, repository: PostgresRepository,
     import_intents: Sequence[str] | None = None,
 ) -> PipelineResult:
@@ -110,3 +110,59 @@ def _versions_for_selector(selector: str | None) -> tuple[str | None, str | None
     if selector == "m1":
         return "m1", PARSER_VERSION
     return None, None
+
+def serialize_result(result: PipelineResult) -> dict[str, object]:
+    """Return a compact, raw-content-free JSON-compatible summary."""
+    return {
+        "imports": [
+            {
+                "import_id": str(item.import_id),
+                "status": item.status,
+                "replayed": item.replayed,
+                "quarantine_reason": item.quarantine_reason,
+                **_serialize_validation(result.import_validation.get(str(item.import_id))),
+            }
+            for item in result.imports
+        ],
+        "quarantined": [
+            {
+                "record_id": str(item.record_id),
+                "status": item.status,
+                "replayed": item.replayed,
+                **_serialize_validation(result.quarantine_validation.get(str(item.record_id))),
+            }
+            for item in result.quarantined
+        ],
+    }
+
+def _serialize_validation(outcome: ValidationOutcome | None) -> dict[str, object]:
+    if outcome is None:
+        return {}
+    return {
+        "validation_decision": outcome.decision,
+        "contract_version": outcome.contract_version,
+        "parser_version": outcome.parser_version,
+        "validation_reason": outcome.reason,
+    }
+
+def serialize_request_result(result) -> dict[str, object]:
+    return {"request_id": result.request_id, "fingerprint": result.fingerprint,
+            "status": result.status, "replayed": result.replayed}
+
+
+from eidos.cli_output import serialize_snapshot
+def serialize_stored_projection(result) -> dict[str, object]:
+    """Serialize the M4 completion summary and its verified snapshot readback."""
+    return {
+        "request_id": result.request_id,
+        "item_order": result.item_order,
+        "import_id": result.import_id,
+        "stored_snapshot_id": result.stored_snapshot_id,
+        "content_snapshot_id": result.content_snapshot_id,
+        "project_replayed": result.project_replayed,
+        "snapshot_replayed": result.snapshot_replayed,
+        "observation_count": result.observation_count,
+        "membership_count": result.membership_count,
+        "unassigned_count": result.unassigned_count,
+        "snapshot": serialize_snapshot(result.snapshot)["snapshot"],
+    }

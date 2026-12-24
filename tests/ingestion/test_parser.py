@@ -19,8 +19,8 @@ from eidos.ingestion import (
     parse_native_exports,
     validate_evidence_span,
 )
-from eidos.application.diagnostics.fixture_import import import_fixture_documents
-from eidos.cli_output import serialize_result
+from historical_imports import seed_fixture_documents
+from historical_imports import serialize_result
 from eidos.storage import ImportResult, QuarantineResult
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "m1_synthetic.json"
@@ -518,7 +518,7 @@ def test_pipeline_cli_validation_summary_is_versioned_for_m2_and_keeps_m1_shape(
     valid_m2 = _m2_fixture_document()
     valid_m2_payload = _bytes(valid_m2)
     valid_output = serialize_result(
-        import_fixture_documents([valid_m2_payload], tenant_id="tenant", repository=repository)
+        seed_fixture_documents([valid_m2_payload], tenant_id="tenant", repository=repository)
     )
     valid_row = valid_output["imports"][0]
     assert valid_row["validation_decision"] == "valid"
@@ -530,7 +530,7 @@ def test_pipeline_cli_validation_summary_is_versioned_for_m2_and_keeps_m1_shape(
     invalid_m2["source"]["source_id"] = "synthetic:m2-missing-time"
     del invalid_m2["messages"][3]["source_time"]
     invalid_output = serialize_result(
-        import_fixture_documents([_bytes(invalid_m2)], tenant_id="tenant", repository=repository)
+        seed_fixture_documents([_bytes(invalid_m2)], tenant_id="tenant", repository=repository)
     )
     invalid_row = invalid_output["quarantined"][0]
     assert invalid_row["validation_decision"] == "quarantined"
@@ -541,7 +541,7 @@ def test_pipeline_cli_validation_summary_is_versioned_for_m2_and_keeps_m1_shape(
     unsupported = _m2_fixture_document()
     unsupported["contract_version"] = "m9"
     unsupported_output = serialize_result(
-        import_fixture_documents([_bytes(unsupported)], tenant_id="tenant", repository=repository)
+        seed_fixture_documents([_bytes(unsupported)], tenant_id="tenant", repository=repository)
     )
     unsupported_row = unsupported_output["quarantined"][0]
     assert unsupported_row["validation_decision"] == "quarantined"
@@ -549,7 +549,7 @@ def test_pipeline_cli_validation_summary_is_versioned_for_m2_and_keeps_m1_shape(
     assert unsupported_row["parser_version"] is None
 
     non_bytes_output = serialize_result(
-        import_fixture_documents(["not bytes"], tenant_id="tenant", repository=repository)
+        seed_fixture_documents(["not bytes"], tenant_id="tenant", repository=repository)
     )
     non_bytes_row = non_bytes_output["quarantined"][0]
     assert non_bytes_row["validation_decision"] == "quarantined"
@@ -557,7 +557,7 @@ def test_pipeline_cli_validation_summary_is_versioned_for_m2_and_keeps_m1_shape(
     assert non_bytes_row["parser_version"] is None
 
     m1_output = serialize_result(
-        import_fixture_documents([FIXTURE.read_bytes()], tenant_id="tenant", repository=repository)
+        seed_fixture_documents([FIXTURE.read_bytes()], tenant_id="tenant", repository=repository)
     )
     assert set(m1_output["imports"][0]) == {
         "import_id", "status", "replayed", "quarantine_reason"
@@ -566,7 +566,7 @@ def test_pipeline_cli_validation_summary_is_versioned_for_m2_and_keeps_m1_shape(
     invalid_m1 = _document()
     invalid_m1["messages"] = "invalid"
     invalid_m1_output = serialize_result(
-        import_fixture_documents([_bytes(invalid_m1)], tenant_id="tenant", repository=repository)
+        seed_fixture_documents([_bytes(invalid_m1)], tenant_id="tenant", repository=repository)
     )
     assert set(invalid_m1_output["quarantined"][0]) == {
         "record_id", "status", "replayed"
@@ -596,7 +596,7 @@ def test_m2_unknown_zone_quarantine_reason_does_not_echo_payload_value():
             return tuple(QuarantineResult(uuid4(), "stored", False) for _ in records)
 
     output = serialize_result(
-        import_fixture_documents([payload], tenant_id="tenant", repository=RepositoryStub())
+        seed_fixture_documents([payload], tenant_id="tenant", repository=RepositoryStub())
     )
     reason = output["quarantined"][0]["validation_reason"]
     assert "messages.0.source_time_zone" in reason

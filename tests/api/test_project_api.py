@@ -22,14 +22,6 @@ import pytest
 import uvicorn
 from sqlalchemy import create_engine, text
 
-from eidos.ingestion import parse_document
-from eidos.pdm import observation_from_evidence
-from eidos.pdm.crosswalk import (
-    CROSSWALK_VERSION,
-    MAP_VERSION,
-    OBSERVATION_RULE_VERSION,
-    project_fixture_crosswalk,
-)
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -144,75 +136,6 @@ def repo(engine):
                 )
 
 
-def _seed_stored_pdm(repo: PostgresRepository, tenant_id: str) -> tuple[str, object]:
-    payload = (ROOT / "tests/fixtures/m1_synthetic.json").read_bytes()
-    request_id = f"project-api-request-{uuid4()}"
-    repo.prepare_request(tenant_id, request_id, [payload])
-    assert repo.process_request(tenant_id, request_id, [payload]).status == "completed"
-    imported = repo.get_request_import(tenant_id, request_id, 0)
-    assert imported is not None
-
-    conversation = parse_document(payload)
-    messages = {message.source_message_id: message for message in conversation.messages}
-    observations = tuple(
-        observation
-        for span in conversation.evidence_spans
-        if (observation := observation_from_evidence(
-            messages[span.source_message_id],
-            span,
-            observation_id=f"pdm-observation:{span.evidence_id}",
-            observation_type="direct_user",
-            observation_version=OBSERVATION_RULE_VERSION,
-            source_id=conversation.provenance.source_id,
-            source_revision=conversation.provenance.source_revision,
-        )) is not None
-    )
-    projection = project_fixture_crosswalk(observations)
-    import_id = imported["import"]["import_id"]
-    repo.persist_pdm_projection(
-        tenant_id,
-        import_id,
-        projection,
-        map_version=MAP_VERSION,
-        crosswalk_version=CROSSWALK_VERSION,
-    )
-    return request_id, import_id
-
-
-def _pdm_rows(engine, tenant_id: str, import_id) -> dict[str, object]:
-    with engine.begin() as connection:
-        connection.execute(
-            text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": tenant_id}
-        )
-        refs = connection.execute(text(
-            "SELECT observation_id,observation_row_id,evidence_id,hlm_resolution_id "
-            "FROM eidos_pdm_import_observation_refs WHERE tenant_id=:tenant AND import_id=:import_id "
-            "ORDER BY observation_id"
-        ), {"tenant": tenant_id, "import_id": import_id}).mappings().all()
-        memberships = connection.execute(text(
-            "SELECT m.observation_row_id,m.slot_id,m.map_version,m.crosswalk_version,m.reason,m.weight "
-            "FROM eidos_pdm_memberships m JOIN eidos_pdm_import_observation_refs r "
-            "ON r.tenant_id=m.tenant_id AND r.observation_row_id=m.observation_row_id "
-            "WHERE r.tenant_id=:tenant AND r.import_id=:import_id "
-            "ORDER BY m.observation_row_id,m.map_version,m.crosswalk_version,m.slot_id"
-        ), {"tenant": tenant_id, "import_id": import_id}).mappings().all()
-        unassigned = connection.execute(text(
-            "SELECT u.observation_row_id,u.map_version,u.crosswalk_version,u.reason "
-            "FROM eidos_pdm_unassigned u JOIN eidos_pdm_import_observation_refs r "
-            "ON r.tenant_id=u.tenant_id AND r.observation_row_id=u.observation_row_id "
-            "WHERE r.tenant_id=:tenant AND r.import_id=:import_id "
-            "ORDER BY u.observation_row_id,u.map_version,u.crosswalk_version"
-        ), {"tenant": tenant_id, "import_id": import_id}).mappings().all()
-    return {
-        "observation_rows": tuple(tuple(row.values()) for row in refs),
-        "observation_count": len(refs),
-        "membership_rows": tuple(tuple(row.values()) for row in memberships),
-        "membership_count": len(memberships),
-        "unassigned_rows": tuple(tuple(row.values()) for row in unassigned),
-        "unassigned_count": len(unassigned),
-    }
-
-
 def _post(
     server: ProjectApiServer,
     payload: dict[str, object],
@@ -250,182 +173,119 @@ def _get(server: ProjectApiServer, path: str, token: str) -> tuple[int, dict[str
     )
 
 
-def _payload(request_id: str, start: str, end: str, timezone_name: str) -> dict[str, object]:
-    return {
-        "request_id": request_id,
-        "item_order": 0,
-        "start_date": start,
-        "end_date": end,
-        "timezone_name": timezone_name,
-    }
+def _current_fixture(repo, server, monkeypatch):
+    from eidos import application
+    from eidos.application import projection
+    from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
+    from eidos.storage.meaning_vectors import MeaningVectorSearchHit
+    source, manifest = authored_control_export()
+    req = f"current-projection-{uuid4()}"
+    result = application.import_native_exports(
+        [("e92-control-preference.json", source)], export_namespace="current-native-test",
+        tenant_id=_TENANT_A, request_id=req, repository=repo,
+        import_intent="eidos-v07-m5-control-preference")
+    assert result.request.status == "completed"
+    selection = repo.set_active_import_selection(_TENANT_A, [(req, 0)])
+    class Model:
+        def embed(self, _text):
+            return (1.0,) + (0.0,) * 1023
+    model = Model()
+    monkeypatch.setitem(server.app.state._state, "qwen_embedder", model)
+    monkeypatch.setitem(server.app.state._state, "synthetic_rights_manifest", manifest)
+    monkeypatch.setattr(projection, "_search_approved_meanings",
+        lambda *_: (MeaningVectorSearchHit(APPROVED_MEANING_ID, .87),))
+    return req, {"conversation_choice":1,"selection_generation":selection.generation,
+        "start_date":"2026-01-06","end_date":"2026-01-06","timezone_name":"UTC"}, model
 
 
-def test_project_api_uses_stored_pdm_for_dates_and_replay(
-    repo: PostgresRepository, engine, api_server: ProjectApiServer
-) -> None:
-    request_id, import_id = _seed_stored_pdm(repo, _TENANT_A)
-    before = _pdm_rows(engine, _TENANT_A, import_id)
-
-    jan1_payload = _payload(request_id, "2026-01-01", "2026-01-01", "UTC")
-    status, headers, first = _post(api_server, jan1_payload, api_server.token_a)
-    assert status == 200, first
-    assert headers["cache-control"] == "no-store"
+def test_current_native_period_projection_replay_and_dates(repo, api_server, monkeypatch):
+    req, payload, _ = _current_fixture(repo, api_server, monkeypatch)
+    first_status, _, first = _post(api_server, payload, api_server.token_a)
+    assert first_status == 200 and first["summary"]["active_cell_count"] == 1
     assert first["replayed"] is False
-    assert first["stored_snapshot_id"]
-    assert first["summary"]["start_utc"] == "2026-01-01T00:00:00Z"
-    assert first["summary"]["end_utc"] == "2026-01-02T00:00:00Z"
-    jan1_cells = {cell["slot_id"]: cell for cell in first["summary"]["cell_states"]}
-    assert set(jan1_cells) == {
-        "pdm:slot:fixture:preferences:music",
-        "pdm:slot:fixture:goals_aspirations:career:data-engineering",
-    }
-    assert jan1_cells["pdm:slot:fixture:preferences:music"]["brightness"] == 0.5
-    assert "음악을 좋아해." not in json.dumps(first, ensure_ascii=False)
-    assert api_server.token_a not in json.dumps(first)
-
-    status, headers, replay = _post(api_server, jan1_payload, api_server.token_a)
-    assert status == 200
-    assert headers["cache-control"] == "no-store"
-    assert replay["replayed"] is True
-    assert replay["stored_snapshot_id"] == first["stored_snapshot_id"]
-    assert replay["summary"] == first["summary"]
-
-    status, _, jan2 = _post(
-        api_server, _payload(request_id, "2026-01-02", "2026-01-02", "UTC"), api_server.token_a
-    )
-    assert status == 200
-    jan2_summary = jan2["summary"]
-    jan2_cells = {cell["slot_id"]: cell for cell in jan2_summary["cell_states"]}
-    assert set(jan2_cells) == {"pdm:slot:fixture:preferences:music"}
-    assert jan2_cells["pdm:slot:fixture:preferences:music"]["frequency"] == 1.0
-    assert jan2_cells["pdm:slot:fixture:preferences:music"]["brightness"] == 0.5
-    assert jan2_cells["pdm:slot:fixture:preferences:music"]["observation_count"] == 1
-    assert jan2_summary["unknown_time_observation_count"] == 1
-    assert jan2_summary["unassigned_count"] == 1
-
-    status, _, full_range = _post(
-        api_server, _payload(request_id, "2026-01-01", "2026-01-02", "UTC"), api_server.token_a
-    )
-    assert status == 200
-    full_cells = {cell["slot_id"]: cell for cell in full_range["summary"]["cell_states"]}
-    assert full_cells["pdm:slot:fixture:preferences:music"]["brightness"] == 0.6667
-    assert full_cells["pdm:slot:fixture:preferences:music"]["brightness"] != jan1_cells[
-        "pdm:slot:fixture:preferences:music"
-    ]["brightness"]
-
-    status, _, seoul = _post(
-        api_server, _payload(request_id, "2026-01-01", "2026-01-01", "Asia/Seoul"), api_server.token_a
-    )
-    assert status == 200
-    assert seoul["summary"]["start_utc"] == "2025-12-31T15:00:00Z"
-    assert seoul["summary"]["end_utc"] == "2026-01-01T15:00:00Z"
-
-    dst_cases = (
-        ("2026-03-08", "America/New_York", "2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z"),
-        ("2026-11-01", "America/New_York", "2026-11-01T04:00:00Z", "2026-11-02T05:00:00Z"),
-    )
-    for day, timezone_name, expected_start, expected_end in dst_cases:
-        status, headers, result = _post(
-            api_server, _payload(request_id, day, day, timezone_name), api_server.token_a
-        )
-        assert status == 200
-        assert headers["cache-control"] == "no-store"
-        assert result["summary"]["start_utc"] == expected_start
-        assert result["summary"]["end_utc"] == expected_end
-
-    assert _pdm_rows(engine, _TENANT_A, import_id) == before
+    second_status, _, second = _post(api_server, payload, api_server.token_a)
+    assert second_status == 200 and second["replayed"] is True
+    assert second["stored_snapshot_id"] == first["stored_snapshot_id"]
+    assert second["summary"] == first["summary"]
+    dst_status, _, dst = _post(api_server, {**payload, "start_date":"2026-03-08", "end_date":"2026-03-08",
+        "timezone_name":"America/New_York"}, api_server.token_a)
+    assert dst_status == 200 and dst["summary"]["active_cell_count"] == 0
+    assert dst["summary"]["start_utc"].startswith("2026-03-08T05:00:00")
+    assert dst["summary"]["end_utc"].startswith("2026-03-09T04:00:00")
 
 
-def test_project_api_auth_validation_tenant_and_stale_alias(
-    repo: PostgresRepository, api_server: ProjectApiServer
-) -> None:
-    request_id, _ = _seed_stored_pdm(repo, _TENANT_A)
-    valid = _payload(request_id, "2026-01-01", "2026-01-01", "UTC")
-
-    status, headers, _ = _post(api_server, valid, None)
-    assert status == 401
-    assert headers["cache-control"] == "no-store"
-    status, headers, _ = _post(api_server, valid, api_server.token_b)
-    assert status == 404
-    assert headers["cache-control"] == "no-store"
-
-    status, headers, _ = _post(
-        api_server,
-        _payload(request_id, "2026-02-30", "2026-03-01", "UTC"),
-        api_server.token_a,
-    )
-    assert status == 422
-    assert headers["cache-control"] == "no-store"
-    for payload in (
-        _payload(request_id, "2026-01-02", "2026-01-01", "UTC"),
-        _payload(request_id, "2026-01-01", "2026-01-01", "Mars/Olympus"),
-    ):
-        status, headers, _ = _post(api_server, payload, api_server.token_a)
-        assert status == 422
-        assert headers["cache-control"] == "no-store"
-
+def test_current_native_auth_selection_and_retired_write_contract(repo, api_server, monkeypatch):
+    req, valid, _ = _current_fixture(repo, api_server, monkeypatch)
+    for token, expected in ((None,401),(api_server.token_b,404)):
+        status, headers, _ = _post(api_server, valid, token)
+        assert status == expected and headers["cache-control"] == "no-store"
+    for invalid in ({**valid,"start_date":"2026-02-30"},
+        {**valid,"end_date":"2026-01-05"}, {**valid,"timezone_name":"Mars/Olympus"},
+        {"request_id":req,"item_order":0,"start_date":"2026-01-06","end_date":"2026-01-06","timezone_name":"UTC"}):
+        status, headers, _ = _post(api_server, invalid, api_server.token_a)
+        assert status == 422 and headers["cache-control"] == "no-store"
     status, _, result = _post(api_server, valid, api_server.token_a)
     assert status == 200
-    stale_path = "/v1/snapshots/" + result["stored_snapshot_id"] + "?" + urlencode(
-        {"request_id": request_id, "item_order": 0}
-    )
-    assert repo.delete_request(_TENANT_A, request_id)
+    stale_path = "/v1/snapshots/" + result["stored_snapshot_id"] + "?" + urlencode({"request_id":req,"item_order":0})
+    from eidos.application import delete_import_request_item
+    assert delete_import_request_item(repo, tenant_id=_TENANT_A, request_id=req,item_order=0)
     status, headers, _ = _post(api_server, valid, api_server.token_a)
-    assert status == 404
-    assert headers["cache-control"] == "no-store"
+    assert status == 404 and headers["cache-control"] == "no-store"
     status, headers, _ = _get(api_server, stale_path, api_server.token_a)
-    assert status == 404
-    assert headers["cache-control"] == "no-store"
+    assert status == 404 and headers["cache-control"] == "no-store"
 
 
-def test_project_api_delete_race_does_not_persist_snapshot(
-    repo: PostgresRepository,
-    engine,
-    api_server: ProjectApiServer,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    request_id, import_id = _seed_stored_pdm(repo, _TENANT_A)
-    before_pdm = _pdm_rows(engine, _TENANT_A, import_id)
-    assert before_pdm["observation_count"] == 5
-    with engine.begin() as connection:
-        connection.execute(
-            text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": _TENANT_A}
-        )
-        before_snapshots = connection.execute(text(
-            "SELECT count(*) FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant"
-        ), {"tenant": _TENANT_A}).scalar_one()
-
-    projection_read = Event()
-    allow_projection_to_continue = Event()
-    repository = api_server.app.state.repository
-    original_get_projection = repository.get_pdm_projection
-
-    def pause_after_projection(tenant_id, selected_import_id):
-        projection = original_get_projection(tenant_id, selected_import_id)
-        projection_read.set()
-        assert allow_projection_to_continue.wait(timeout=5)
-        return projection
-
-    monkeypatch.setattr(repository, "get_pdm_projection", pause_after_projection)
-    payload = _payload(request_id, "2026-01-01", "2026-01-02", "UTC")
+def test_current_native_delete_race_does_not_publish_snapshot(repo, engine, api_server, monkeypatch):
+    req, payload, model = _current_fixture(repo, api_server, monkeypatch)
+    entered, release = Event(), Event()
+    real_embed = model.embed
+    def pause(text):
+        entered.set()
+        assert release.wait(timeout=8)
+        return real_embed(text)
+    monkeypatch.setattr(model,"embed",pause)
+    from eidos.application import delete_import_request_item
     with ThreadPoolExecutor(max_workers=1) as workers:
-        response_future = workers.submit(_post, api_server, payload, api_server.token_a)
-        assert projection_read.wait(timeout=5)
-        assert repo.delete_request(_TENANT_A, request_id)
-        allow_projection_to_continue.set()
-        status, headers, _ = response_future.result(timeout=10)
-
-    assert status == 404
-    assert headers["cache-control"] == "no-store"
+        future = workers.submit(_post, api_server, payload, api_server.token_a)
+        assert entered.wait(timeout=8)
+        assert delete_import_request_item(repo,tenant_id=_TENANT_A,request_id=req,item_order=0)
+        release.set()
+        status,headers,_ = future.result(timeout=15)
+    assert status == 404 and headers["cache-control"] == "no-store"
     with engine.begin() as connection:
-        connection.execute(
-            text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": _TENANT_A}
-        )
-        after_snapshots = connection.execute(text(
-            "SELECT count(*) FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant"
-        ), {"tenant": _TENANT_A}).scalar_one()
-    assert after_snapshots == before_snapshots
+        connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant":_TENANT_A})
+        assert connection.execute(text("SELECT count(*) FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant"),{"tenant":_TENANT_A}).scalar_one()==0
 
+
+def test_current_native_rejects_altered_evidence_and_source_before_projection(repo, engine, api_server, monkeypatch):
+    from copy import deepcopy
+    req, payload, model = _current_fixture(repo, api_server, monkeypatch)
+    original = repo.get_request_import(_TENANT_A, req, 0)
+    assert original is not None
+    service_repo = api_server.app.state.repository
+    original_get = service_repo.get_request_import
+    variants = ("text", "role", "part_id", "part_type", "offset", "digest", "source")
+    def forbidden(_text):
+        raise AssertionError("corrupt evidence reached the model")
+    monkeypatch.setattr(model, "embed", forbidden)
+    for variant in variants:
+        altered = deepcopy(original)
+        if variant == "text": altered["messages"][0]["text_content"] = "corrupted"
+        elif variant == "role": altered["messages"][0]["role"] = "assistant"
+        elif variant == "part_id": altered["messages"][0]["content_part_id"] = "incorrect-part"
+        elif variant == "part_type": altered["messages"][0]["part_type"] = "markdown"
+        elif variant == "offset": altered["evidence"][0]["start_offset"] = 1
+        elif variant == "digest": altered["evidence"][0]["text_sha256"] = "0" * 64
+        else: altered["import"]["source_id"] = "chatgpt-native:forged-source"
+        monkeypatch.setattr(service_repo, "get_request_import",
+            lambda tenant,request,item,*,row=altered: row if request==req else original_get(tenant,request,item))
+        status, headers, _ = _post(api_server, payload, api_server.token_a)
+        assert status in (404,422), variant
+        assert headers["cache-control"] == "no-store"
+    monkeypatch.setattr(service_repo, "get_request_import", original_get)
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant":_TENANT_A})
+        assert connection.execute(text("SELECT count(*) FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant"),{"tenant":_TENANT_A}).scalar_one()==0
 
 
 def test_selected_native_entry_and_shared_rights_policy_fail_closed_without_database():
@@ -526,8 +386,10 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     source_bytes, rights_manifest = authored_control_export()
     monkeypatch.setitem(api_server.app.state._state, "synthetic_rights_manifest", rights_manifest)
 
+    model_calls = []
     class StructuralQwenStub:
         def embed(self, _text: str) -> tuple[float, ...]:
+            model_calls.append(_text)
             return (1.0,) + (0.0,) * 1023
 
     catalog = load_approved_catalog(ROOT / "docs/ontology/base-meanings")
@@ -657,6 +519,7 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     )
     assert forged == 422 and forged_headers["cache-control"] == "no-store"
 
+    previous_model_calls = len(model_calls)
     for item_order in (1, 2, 3):
         selection = repo.set_active_import_selection(_TENANT_A, [(request_id, item_order)])
         if item_order == 1:
@@ -684,6 +547,8 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         assert abstained_projection is not None
         assert abstained_projection.memberships == ()
         assert len(abstained_projection.unassigned) == 1
+    if candidate_mode == "structural-stub":
+        assert previous_model_calls == 2 and len(model_calls) == previous_model_calls
     monkeypatch.setitem(api_server.app.state._state, "synthetic_rights_manifest", b"altered manifest")
     rights_denied, rights_headers, _ = _post_json(
         api_server,

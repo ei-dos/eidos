@@ -162,18 +162,26 @@ def project_selected_native(
     projection = project_approved_control_preference(
         observations, catalog, candidates=candidates, eligibility=eligibility,
     )
-    repository.persist_pdm_projection(
-        tenant_id, imported["import_id"], projection,
-        map_version=catalog.map_version, crosswalk_version=BRIDGE_CROSSWALK_VERSION,
-    )
-    snapshot = aggregate_approved(
-        projection.observations, projection.memberships, projection.unassigned,
-        selection_version=E92_SELECTION_VERSION,
-        start_utc=start_utc, end_utc=end_utc, timezone_name=timezone_name,
-    )
-    saved = repository.persist_moonphase_snapshot(
-        tenant_id, snapshot, [(request_id, item_order)],
-    )
+    try:
+        repository.persist_pdm_projection(
+            tenant_id, imported["import_id"], projection,
+            map_version=catalog.map_version, crosswalk_version=BRIDGE_CROSSWALK_VERSION,
+        )
+        snapshot = aggregate_approved(
+            projection.observations, projection.memberships, projection.unassigned,
+            selection_version=E92_SELECTION_VERSION,
+            start_utc=start_utc, end_utc=end_utc, timezone_name=timezone_name,
+        )
+        saved = repository.persist_moonphase_snapshot(
+            tenant_id, snapshot, [(request_id, item_order)],
+        )
+    except ValueError as error:
+        current_selection = repository.get_active_import_selection(tenant_id)
+        current_import = repository.get_request_import(tenant_id, request_id, item_order)
+        if (current_selection is None or current_selection.generation != selection_generation
+                or current_import is None):
+            raise LookupError("current visible selection changed during projection") from error
+        raise
     current = repository.get_active_import_selection(tenant_id)
     if (current is None or current.generation != selection_generation
             or current.aliases[conversation_choice - 1] != (request_id, item_order, selected_import_id)):

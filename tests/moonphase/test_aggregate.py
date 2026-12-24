@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from eidos.hlm import resolve_fixture_candidate
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture, utc_bounds_for_local_dates
 from eidos.moonphase.domain import (
@@ -40,7 +41,7 @@ def _fixture_inputs():
         observation = observation_from_evidence(
             messages[span.source_message_id],
             span,
-            observation_id=f"pdm-observation:{span.evidence_id}",
+            resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{span.evidence_id}",
             observation_type="direct_user",
             observation_version=OBSERVATION_VERSION,
             source_id=conversation.provenance.source_id,

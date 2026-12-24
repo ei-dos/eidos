@@ -17,6 +17,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
+from eidos.hlm import resolve_fixture_candidate
 from eidos.api.schemas import SnapshotCellLineageResponse
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture
@@ -27,7 +28,7 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
     project_fixture_crosswalk,
 )
-from eidos.application.diagnostics.projection import project_active_stored_pdm_selection
+from historical_rows import seed_historical_selection
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -152,7 +153,7 @@ def _seed_alias(repo: PostgresRepository, tenant: str, intent: str) -> str:
         if (observation := observation_from_evidence(
             messages[span.source_message_id],
             span,
-            observation_id=f"pdm-observation:{span.evidence_id}",
+            resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{span.evidence_id}",
             observation_type="direct_user",
             observation_version=OBSERVATION_RULE_VERSION,
             source_id=conversation.provenance.source_id,
@@ -219,7 +220,7 @@ def test_loopback_delete_one_conversation_item_revokes_only_its_api_aliases(repo
             for span in conversation.evidence_spans
             if (observation := observation_from_evidence(
                 messages[span.source_message_id], span,
-                observation_id=f"pdm-observation:{conversation.provenance.source_id}:{span.evidence_id}",
+                resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{conversation.provenance.source_id}:{span.evidence_id}",
                 observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
                 source_id=conversation.provenance.source_id,
                 source_revision=conversation.provenance.source_revision,
@@ -304,7 +305,7 @@ def test_loopback_snapshot_cell_lineage_auth_versions_staleness_and_disclosure(
     request_a = _seed_alias(repo, TENANT_A, "development")
     request_b = _seed_alias(repo, TENANT_A, "import-retry")
     repo.set_active_import_selection(TENANT_A, [(request_a, 0), (request_b, 0)])
-    snapshot = project_active_stored_pdm_selection(
+    snapshot = seed_historical_selection(
         repo,
         tenant_id=TENANT_A,
         start_date=date(2026, 1, 1),
@@ -372,7 +373,7 @@ def test_loopback_snapshot_lineage_rejects_unobserved_cell_and_missing_parameter
     request_a = _seed_alias(repo, TENANT_A, "development")
     request_b = _seed_alias(repo, TENANT_A, "import-retry")
     repo.set_active_import_selection(TENANT_A, [(request_a, 0), (request_b, 0)])
-    snapshot = project_active_stored_pdm_selection(
+    snapshot = seed_historical_selection(
         repo,
         tenant_id=TENANT_A,
         start_date=date(2026, 1, 10),

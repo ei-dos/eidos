@@ -24,11 +24,6 @@ from eidos.moonphase import Snapshot
 from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION
-from eidos.application.diagnostics.projection import (
-    InvalidSnapshotSelection,
-    project_stored_pdm_request,
-)
-from eidos.storage.evidence import StoredProjectionUnavailable
 from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
 
@@ -255,59 +250,32 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> SnapshotProjectResponse:
-        if payload.conversation_choice is not None:
-            rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
-            embedding = getattr(app.state, "qwen_embedder", None)
-            if rights_bytes is None or embedding is None:
-                raise HTTPException(503, "approved native projection is not configured")
-            if payload.end_date < payload.start_date:
-                raise HTTPException(422, "invalid local date range or IANA timezone")
-            try:
-                start_utc, end_utc = utc_bounds_for_local_dates(
-                    payload.start_date, payload.end_date, payload.timezone_name,
-                )
-                result = application.project_selected_native(
-                    repository,
-                    tenant_id=principal.tenant_id,
-                    conversation_choice=payload.conversation_choice,
-                    selection_generation=payload.selection_generation,
-                    start_utc=start_utc,
-                    end_utc=end_utc,
-                    timezone_name=payload.timezone_name,
-                    embedding=embedding,
-                    meaning_vector_engine=engine,
-                    rights_manifest_bytes=rights_bytes,
-                )
-            except LookupError as error:
-                raise HTTPException(404, "approved current selection is unavailable") from error
-            except ValueError as error:
-                raise HTTPException(422, "invalid local date range or IANA timezone") from error
-            return SnapshotProjectResponse(
-                stored_snapshot_id=result.stored_snapshot_id,
-                replayed=result.replayed,
-                summary=_snapshot_summary(result.stored_snapshot_id, result.snapshot),
-            )
-
-        # Request IDs are an explicit bearer-authenticated diagnostic interface.
-        # The product session may only project its current visible selection.
-        if principal.synthetic_demo:
-            raise HTTPException(403, "demo session requires visible selection")
-        if payload.request_id is None or payload.item_order is None:
-            raise HTTPException(422, "stored selection is incomplete")
+        rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
+        embedding = getattr(app.state, "qwen_embedder", None)
+        if rights_bytes is None or embedding is None:
+            raise HTTPException(503, "approved native projection is not configured")
+        if payload.end_date < payload.start_date:
+            raise HTTPException(422, "invalid local date range or IANA timezone")
         try:
-            result = project_stored_pdm_request(
+            start_utc, end_utc = utc_bounds_for_local_dates(
+                payload.start_date, payload.end_date, payload.timezone_name,
+            )
+            result = application.project_selected_native(
                 repository,
                 tenant_id=principal.tenant_id,
-                request_id=payload.request_id,
-                item_order=payload.item_order,
-                start_date=payload.start_date,
-                end_date=payload.end_date,
+                conversation_choice=payload.conversation_choice,
+                selection_generation=payload.selection_generation,
+                start_utc=start_utc,
+                end_utc=end_utc,
                 timezone_name=payload.timezone_name,
+                embedding=embedding,
+                meaning_vector_engine=engine,
+                rights_manifest_bytes=rights_bytes,
             )
-        except InvalidSnapshotSelection as error:
+        except LookupError as error:
+            raise HTTPException(404, "approved current selection is unavailable") from error
+        except ValueError as error:
             raise HTTPException(422, "invalid local date range or IANA timezone") from error
-        except StoredProjectionUnavailable as error:
-            raise HTTPException(404, "stored projection not found") from error
         return SnapshotProjectResponse(
             stored_snapshot_id=result.stored_snapshot_id,
             replayed=result.replayed,

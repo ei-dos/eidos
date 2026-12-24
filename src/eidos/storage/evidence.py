@@ -93,7 +93,8 @@ def _rehydrate_stored_evidence(
             (item for item in message.content_parts if item["content_part_id"] == span.content_part_id),
             None,
         )
-        if part is None or not validate_evidence_span(part["text"], span, role=message.role):
+        if (part is None or part.get("type") != "text"
+                or not validate_evidence_span(part["text"], span, role=message.role)):
             raise ValueError(f"stored evidence failed slice/digest validation: {span.evidence_id}")
         if span.evidence_id in spans:
             raise ValueError("stored request contains duplicate evidence identifiers")

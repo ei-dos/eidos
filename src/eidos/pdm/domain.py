@@ -17,7 +17,6 @@ from eidos.hlm import (
     HLMExclusion,
     HLMResolution,
     ResolverResult,
-    resolve_fixture_candidate,
 )
 from eidos.ingestion.parser import EvidenceSpan, IngestedMessage, validate_evidence_span
 
@@ -200,7 +199,7 @@ def observation_from_evidence(
     observation_version: str,
     source_id: str,
     source_revision: str,
-    resolver: Resolver | None = resolve_fixture_candidate,
+    resolver: Resolver | None = None,
     precomputed_resolution: ResolverResult | None | object = _UNSET,
     attributed_speaker: str | None = None,
     user_adopted: bool = False,
@@ -213,14 +212,13 @@ def observation_from_evidence(
     but is never sent to the resolver. A resolver exclusion returns ``None``.
     An absent or abstaining HLM result never discards otherwise valid evidence.
     The application may pass a precomputed HLM result. PDM domain calculation
-    never executes an embedding model; legacy fixture/pipeline resolvers retain
-    their existing call signatures.
+    never executes an embedding model. No fixture resolver is selected by default.
     """
     if message.role != "user":
         return None
     if not isinstance(user_adopted, bool):
         raise ValueError("user_adopted must be a boolean")
-    if precomputed_resolution is not _UNSET and resolver not in (resolve_fixture_candidate, None):
+    if precomputed_resolution is not _UNSET and resolver is not None:
         raise ValueError("precomputed HLM cannot be combined with another resolver")
     for value, label in (
         (observation_id, "observation_id"),

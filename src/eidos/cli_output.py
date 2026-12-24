@@ -1,47 +1,7 @@
 """JSON-only CLI response adapters (no business logic)."""
 from __future__ import annotations
 
-from eidos.application.diagnostics.fixture_import import PipelineResult, ValidationOutcome
-from eidos.application.diagnostics.projection import StoredProjectionResult
 from eidos.moonphase import Snapshot
-
-def serialize_result(result: PipelineResult) -> dict[str, object]:
-    """Return a compact, raw-content-free JSON-compatible summary."""
-    return {
-        "imports": [
-            {
-                "import_id": str(item.import_id),
-                "status": item.status,
-                "replayed": item.replayed,
-                "quarantine_reason": item.quarantine_reason,
-                **_serialize_validation(result.import_validation.get(str(item.import_id))),
-            }
-            for item in result.imports
-        ],
-        "quarantined": [
-            {
-                "record_id": str(item.record_id),
-                "status": item.status,
-                "replayed": item.replayed,
-                **_serialize_validation(result.quarantine_validation.get(str(item.record_id))),
-            }
-            for item in result.quarantined
-        ],
-    }
-
-def _serialize_validation(outcome: ValidationOutcome | None) -> dict[str, object]:
-    if outcome is None:
-        return {}
-    return {
-        "validation_decision": outcome.decision,
-        "contract_version": outcome.contract_version,
-        "parser_version": outcome.parser_version,
-        "validation_reason": outcome.reason,
-    }
-
-def serialize_request_result(result) -> dict[str, object]:
-    return {"request_id": result.request_id, "fingerprint": result.fingerprint,
-            "status": result.status, "replayed": result.replayed}
 
 def serialize_request_summary(summary: dict[str, object] | None) -> dict[str, object] | None:
     if summary is None:
@@ -95,20 +55,4 @@ def serialize_snapshot(snapshot: Snapshot | None) -> dict[str, object]:
                 for item in snapshot.unassigned
             ],
         },
-    }
-
-def serialize_stored_projection(result: StoredProjectionResult) -> dict[str, object]:
-    """Serialize the M4 completion summary and its verified snapshot readback."""
-    return {
-        "request_id": result.request_id,
-        "item_order": result.item_order,
-        "import_id": result.import_id,
-        "stored_snapshot_id": result.stored_snapshot_id,
-        "content_snapshot_id": result.content_snapshot_id,
-        "project_replayed": result.project_replayed,
-        "snapshot_replayed": result.snapshot_replayed,
-        "observation_count": result.observation_count,
-        "membership_count": result.membership_count,
-        "unassigned_count": result.unassigned_count,
-        "snapshot": serialize_snapshot(result.snapshot)["snapshot"],
     }

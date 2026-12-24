@@ -49,15 +49,10 @@ def test_native_projection_uses_shared_runtime_and_service(monkeypatch):
         "rights_manifest_bytes":b"synthetic-manifest"})]
 
 
-def test_current_dataset_cannot_use_historical_projection():
-    from datetime import date
-    from types import SimpleNamespace
+def test_historical_write_commands_not_exposed():
     import pytest
-    from eidos.application.diagnostics.projection import project_stored_pdm_request
-    from eidos.storage.evidence import StoredProjectionUnavailable
-    item = {"item_order": 0, "native_disposition":"accepted", "source_sha256":application.E92_SOURCE_SHA256}
-    repo = SimpleNamespace(get_request=lambda *a: {"request":{"status":"completed"}, "items":[item]},
-        get_request_import=lambda *a: {"import":{"source_sha256":"different-stored-digest"}})
-    with pytest.raises(StoredProjectionUnavailable, match="current native selection"):
-        project_stored_pdm_request(repo, tenant_id="tenant", request_id="request", item_order=0,
-            start_date=date(2026,1,6), end_date=date(2026,1,6), timezone_name="UTC")
+    parser = build_parser()
+    for action in ("run","prepare","process","project"):
+        with pytest.raises(SystemExit) as error:
+            parser.parse_args(["--action",action,"--tenant-id","tenant"])
+        assert error.value.code == 2

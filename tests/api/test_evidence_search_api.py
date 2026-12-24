@@ -22,6 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
+from eidos.hlm import resolve_fixture_candidate
 from eidos.api.schemas import EvidenceSearchResponse
 from eidos.api.search_metrics import SearchMetrics
 from eidos.ingestion import parse_document, parse_native_exports
@@ -32,7 +33,7 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
     project_fixture_crosswalk,
 )
-from eidos.application.diagnostics.projection import project_stored_request
+from historical_rows import seed_historical_snapshot
 from eidos.storage.repository import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -147,7 +148,7 @@ def _seed(repo: PostgresRepository, tenant: str, request_id: str) -> None:
         observation for span in conversation.evidence_spans
         if (observation := observation_from_evidence(
             messages[span.source_message_id], span,
-            observation_id=f"pdm-observation:{span.evidence_id}", observation_type="direct_user",
+            resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{span.evidence_id}", observation_type="direct_user",
             observation_version=OBSERVATION_RULE_VERSION, source_id=conversation.provenance.source_id,
             source_revision=conversation.provenance.source_revision,
         )) is not None
@@ -184,7 +185,7 @@ def _seed_indexed_native_music(repo: PostgresRepository, tenant: str, request_id
     assert imported is not None
     evidence = repo.get_request_evidence(tenant, request_id, 0)[0]
     assert evidence["evidence_id"] == _NATIVE_EVIDENCE_ID
-    project_stored_request(
+    seed_historical_snapshot(
         repo, tenant_id=tenant, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
     )
@@ -316,7 +317,7 @@ def test_demo_session_loads_current_2d_cell_and_withdrawal_or_deletion_revokes_b
     assert deleted_import is not None
     deleted_source_id = deleted_import["import"]["source_id"]
     deleted_source_revision = deleted_import["import"]["source_revision"]
-    projection = project_stored_request(
+    projection = seed_historical_snapshot(
         repo, tenant_id=_TENANT_A, request_id=deleted_request, item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
     )
@@ -344,7 +345,7 @@ def test_demo_current_snapshot_fails_closed_on_ambiguity_and_selection_change(re
     source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
     session_status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
     assert session_status == 204 and session_cookie is not None
-    project_stored_request(
+    seed_historical_snapshot(
         repo, tenant_id=_TENANT_A, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 2), end_date=date(2026, 1, 3), timezone_name="UTC",
     )

@@ -18,6 +18,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
+from eidos.hlm import resolve_fixture_candidate
 from eidos.ingestion import parse_document
 from eidos.moonphase import aggregate_fixture, utc_bounds_for_local_dates
 from eidos.pdm import observation_from_evidence
@@ -27,7 +28,7 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
     project_fixture_crosswalk,
 )
-from eidos.application.diagnostics.projection import project_stored_request
+from historical_rows import seed_historical_snapshot
 from eidos.application import import_native_exports
 from eidos.storage import PostgresRepository
 
@@ -167,7 +168,7 @@ def _seed_projection(repo: PostgresRepository, tenant: str) -> tuple[str, object
         if (observation := observation_from_evidence(
             messages[span.source_message_id],
             span,
-            observation_id=f"pdm-observation:{span.evidence_id}",
+            resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{span.evidence_id}",
             observation_type="direct_user",
             observation_version=OBSERVATION_RULE_VERSION,
             source_id=conversation.provenance.source_id,
@@ -281,7 +282,7 @@ def _native_music_export() -> bytes:
     return json.dumps([conversation], separators=(",", ":")).encode("utf-8")
 
 
-def test_native_selection_projects_through_api_and_delete_invalidates_readback(
+def test_historical_snapshot_read_and_delete_with_retired_projection_rejected(
     repo: PostgresRepository, api_server: ApiServer
 ) -> None:
     request_id = f"native-api-request-{uuid4()}"
@@ -301,7 +302,7 @@ def test_native_selection_projects_through_api_and_delete_invalidates_readback(
     assert selection.generation > 0
     assert repo.get_request_item_status(_TENANT_A, request_id, 0).selected is True
 
-    projection = project_stored_request(
+    projection = seed_historical_snapshot(
         repo,
         tenant_id=_TENANT_A,
         request_id=request_id,
@@ -324,9 +325,9 @@ def test_native_selection_projects_through_api_and_delete_invalidates_readback(
             "timezone_name": "UTC",
         },
     )
-    assert status == 200
+    assert status == 422
     assert headers["cache-control"] == "no-store"
-    snapshot_id = projected["stored_snapshot_id"]
+    snapshot_id = projection.stored_snapshot_id
     status, headers, summary = _request(
         api_server, _summary_path(snapshot_id, request_id), api_server.token_a
     )
@@ -362,7 +363,7 @@ def test_native_selection_projects_through_api_and_delete_invalidates_readback(
             "timezone_name": "UTC",
         },
     )
-    assert status == 404
+    assert status == 422
     assert headers["cache-control"] == "no-store"
     status, headers, _ = _request(
         api_server, _summary_path(snapshot_id, request_id), api_server.token_a
@@ -548,7 +549,7 @@ def test_native_rights_withdrawal_revokes_legacy_snapshot_routes(repo, api_serve
         _TENANT_A, request_id, 0, evidence["evidence_id"], embedding_version="e86-rights-test-v1",
         vector=[1.0, 0.0, 0.0], rights_manifest_bytes=rights_bytes,
     )
-    projection = project_stored_request(
+    projection = seed_historical_snapshot(
         repo, tenant_id=_TENANT_A, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
     )

@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from eidos.application import delete_import_request_item, import_native_exports
-from eidos.application import import_native_exports
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,6 +53,18 @@ def _run_entrypoint(database_url: str, tenant_id: str, *inputs: Path, action: st
                     request_id: str | None = None, intents: list[str] | None = None,
                     item_order: int | None = None) -> dict[str, object]:
     _TEST_TENANTS.add(tenant_id)
+    if action in {"run", "prepare", "process"}:
+        from historical_imports import seed_fixture_documents, serialize_result, serialize_request_result
+        engine = create_engine(database_url, pool_pre_ping=True)
+        try:
+            repository = PostgresRepository(engine)
+            payloads = [path.read_bytes() for path in inputs]
+            if action == "run":
+                return serialize_result(seed_fixture_documents(payloads, tenant_id=tenant_id, repository=repository, import_intents=intents))
+            method = repository.prepare_request if action == "prepare" else repository.process_request
+            return serialize_request_result(method(tenant_id, request_id, payloads, import_intents=intents))
+        finally:
+            engine.dispose()
     env = os.environ.copy()
     env["EIDOS_DATABASE_URL"] = database_url
     command = [sys.executable, "-m", "eidos", "--tenant-id", tenant_id, "--action", action]
@@ -78,7 +89,7 @@ def _run_entrypoint(database_url: str, tenant_id: str, *inputs: Path, action: st
     return json.loads(completed.stdout)
 
 
-def test_python_module_pipeline_persists_fixture_and_replays_deterministically(database_url: str) -> None:
+def test_historical_storage_pipeline_persists_fixture_and_replays_deterministically(database_url: str) -> None:
     tenant_id = f"m1-pipeline-{uuid4()}"
     first = _run_entrypoint(database_url, tenant_id, FIXTURE, FIXTURE)
     replay = _run_entrypoint(database_url, tenant_id, FIXTURE)
@@ -299,7 +310,7 @@ def test_native_application_use_cases_persist_partial_reason_replay_and_delete_o
         engine.dispose()
 
 
-def test_python_module_pipeline_accepts_m2_and_only_persists_valid_evidence(
+def test_historical_storage_pipeline_accepts_m2_and_only_persists_valid_evidence(
     database_url: str, tmp_path: Path
 ) -> None:
     tenant_id = f"m2-pipeline-{uuid4()}"
@@ -343,7 +354,7 @@ def test_python_module_pipeline_accepts_m2_and_only_persists_valid_evidence(
         engine.dispose()
 
 
-def test_python_module_pipeline_quarantines_m2_missing_required_time_field(
+def test_historical_storage_pipeline_quarantines_m2_missing_required_time_field(
     database_url: str, tmp_path: Path
 ) -> None:
     tenant_id = f"m2-invalid-{uuid4()}"
@@ -378,7 +389,7 @@ def test_python_module_pipeline_quarantines_m2_missing_required_time_field(
         engine.dispose()
 
 
-def test_python_module_pipeline_persists_identity_conflicts_and_replays_quarantine(
+def test_historical_storage_pipeline_persists_identity_conflicts_and_replays_quarantine(
     database_url: str, tmp_path: Path
 ) -> None:
     tenant_id = f"m1-quarantine-{uuid4()}"
@@ -419,7 +430,7 @@ def test_python_module_pipeline_persists_identity_conflicts_and_replays_quaranti
         engine.dispose()
 
 
-def test_python_module_pipeline_preserves_missing_identity_quarantine(database_url: str, tmp_path: Path) -> None:
+def test_historical_storage_pipeline_preserves_missing_identity_quarantine(database_url: str, tmp_path: Path) -> None:
     tenant_id = f"m1-unknown-quarantine-{uuid4()}"
     invalid_bytes = b"\xff"
     invalid_path = tmp_path / "invalid-utf8.json"
@@ -447,7 +458,7 @@ def test_python_module_pipeline_preserves_missing_identity_quarantine(database_u
         engine.dispose()
 
 
-def test_python_module_groups_conflicts_by_intent_in_either_input_order(database_url: str, tmp_path: Path) -> None:
+def test_historical_storage_groups_conflicts_by_intent_in_either_input_order(database_url: str, tmp_path: Path) -> None:
     valid = FIXTURE.read_bytes()
     invalid_doc = json.loads(valid)
     invalid_doc["contract_version"] = "unsupported"
@@ -461,7 +472,7 @@ def test_python_module_groups_conflicts_by_intent_in_either_input_order(database
         assert len(result["quarantined"]) == 2
 
 
-def test_python_module_lifecycle_and_request_scoped_evidence(database_url: str, tmp_path: Path) -> None:
+def test_historical_storage_lifecycle_and_request_scoped_evidence(database_url: str, tmp_path: Path) -> None:
     tenant_id, request_id = f"cli-lifecycle-{uuid4()}", f"cli-{uuid4()}"
     input_path = tmp_path / "valid.json"
     input_path.write_bytes(FIXTURE.read_bytes())
@@ -492,7 +503,7 @@ def test_python_module_lifecycle_and_request_scoped_evidence(database_url: str, 
     assert stale["evidence"] is None
 
 
-def test_python_module_cancellation_is_real_before_commit(database_url: str, tmp_path: Path) -> None:
+def test_historical_storage_cancellation_is_real_before_commit(database_url: str, tmp_path: Path) -> None:
     tenant_id, request_id = f"cli-cancel-{uuid4()}", f"cancel-{uuid4()}"
     input_path = tmp_path / "valid.json"
     input_path.write_bytes(FIXTURE.read_bytes())
@@ -500,16 +511,11 @@ def test_python_module_cancellation_is_real_before_commit(database_url: str, tmp
     assert prepared["status"] == "received"
     cancelled = _run_entrypoint(database_url, tenant_id, action="cancel", request_id=request_id)
     assert cancelled["succeeded"] is True
-    command = [sys.executable, "-m", "eidos", "--tenant-id", tenant_id, "--action", "process",
-               "--request-id", request_id, "--input", str(input_path)]
-    env = os.environ.copy()
-    env["EIDOS_DATABASE_URL"] = database_url
-    completed = subprocess.run(command, cwd=ROOT, env=env, check=False, capture_output=True, text=True)
-    assert completed.returncode == 1
-    assert "ValueError" in completed.stderr
+    with pytest.raises(ValueError):
+        _run_entrypoint(database_url, tenant_id, input_path, action="process", request_id=request_id)
 
 
-def test_python_module_request_preserves_same_bytes_under_distinct_intents(database_url: str, tmp_path: Path) -> None:
+def test_historical_storage_request_preserves_same_bytes_under_distinct_intents(database_url: str, tmp_path: Path) -> None:
     tenant_id, request_id = f"cli-intents-{uuid4()}", f"intents-{uuid4()}"
     input_path = tmp_path / "valid.json"
     input_path.write_bytes(FIXTURE.read_bytes())
@@ -525,7 +531,7 @@ def test_python_module_request_preserves_same_bytes_under_distinct_intents(datab
         engine.dispose()
 
 
-def test_python_module_quarantined_request_read_exposes_metadata_and_reason_only(
+def test_historical_storage_quarantined_request_read_exposes_metadata_and_reason_only(
     database_url: str, tmp_path: Path
 ) -> None:
     tenant_id, request_id = f"cli-quarantine-{uuid4()}", f"quarantine-{uuid4()}"

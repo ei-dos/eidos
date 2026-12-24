@@ -4,7 +4,6 @@ import json
 import os
 import subprocess
 import sys
-from copy import deepcopy
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -31,16 +30,11 @@ from eidos.pdm.crosswalk import (
     OBSERVATION_RULE_VERSION,
 )
 from eidos.storage.evidence import StoredProjectionUnavailable
-from eidos.application.diagnostics.fixture_import import (
-    _contract_selectors_by_digest,
-)
-from eidos.application.diagnostics.projection import (
+from historical_rows import (
     _merge_shared_stored_projections,
-    _validate_selected_fixture_import,
-    _validate_selected_fixture_item,
-    project_active_stored_pdm_selection,
-    project_stored_pdm_request,
-    project_stored_request,
+    seed_historical_selection,
+    seed_historical_period,
+    seed_historical_snapshot,
 )
 from eidos.application import import_native_exports
 from eidos.storage import PostgresRepository
@@ -131,64 +125,6 @@ def _native_utterance_export(conversation_id: str, utterance: str) -> tuple[str,
     return file_id, json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def _contract_selector_for_digest(payloads, source_digest: str) -> str | None:
-    from hashlib import sha256
-    for payload in payloads:
-        if not isinstance(payload, bytes):
-            continue
-        if sha256(payload).hexdigest() != source_digest:
-            continue
-        try:
-            document = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return None
-        return document.get("contract_version") if isinstance(document, dict) else None
-    return None
-
-
-def test_batched_quarantine_selector_matches_per_record_lookup():
-    from hashlib import sha256
-
-    payloads = [{"malformed": True}, b'{"contract_version":"m2"}', b"not json",
-                b'{"contract_version":"m1"}']
-    byte_payloads = [payload for payload in payloads if isinstance(payload, bytes)]
-    digests = [sha256(payload).hexdigest() for payload in byte_payloads]
-    expected = {digest: _contract_selector_for_digest(byte_payloads, digest) for digest in set(digests)}
-    assert _contract_selectors_by_digest(payloads, digests) == expected
-
-
-def test_selected_fixture_source_validation_requires_matching_alias_identity():
-    from eidos.application.diagnostics.projection import (
-        _FIXTURE_SOURCE_DIGESTS,
-        _FIXTURE_SOURCE_ID,
-        _FIXTURE_SOURCE_KIND,
-    )
-
-    item = {"item_status": "accepted", "import_id": "import-1", "source_id": _FIXTURE_SOURCE_ID,
-            "source_revision": "1", "source_sha256": _FIXTURE_SOURCE_DIGESTS["1"]}
-    stored = {"import": {"status": "accepted", "import_id": "import-1",
-                         "source_kind": _FIXTURE_SOURCE_KIND, "source_id": item["source_id"],
-                         "source_revision": item["source_revision"], "source_sha256": item["source_sha256"]}}
-    _validate_selected_fixture_item(item)
-    assert _validate_selected_fixture_item(item, expected_import_id="import-1") is None
-    assert _validate_selected_fixture_import(item, stored, exact_import_id=True) is stored["import"]
-    with pytest.raises(StoredProjectionUnavailable):
-        _validate_selected_fixture_item(item, expected_import_id="other")
-    numeric_item = {**item, "import_id": 1}
-    numeric_stored = {"import": {**stored["import"], "import_id": "1"}}
-    with pytest.raises(StoredProjectionUnavailable):
-        _validate_selected_fixture_import(numeric_item, numeric_stored, exact_import_id=True)
-
-
-def test_quarantine_selector_batch_matches_legacy_lookup_and_deduplicates_digests():
-    payloads = [b'{"contract_version":"m2"}', b"not json", b'{"contract_version":"m2"}']
-    digests = [__import__("hashlib").sha256(item).hexdigest() for item in payloads]
-    expected = {digest: _contract_selector_for_digest(payloads, digest) for digest in set(digests)}
-    actual = _contract_selectors_by_digest(payloads, digests)
-    assert actual == expected
-    assert len(actual) == 2
-
-
 def _completed_request(
     repo: PostgresRepository, tenant: str, payload: bytes, *, intent: str = "development"
 ) -> str:
@@ -224,22 +160,14 @@ def _cli(tenant: str, *arguments: str, database_url: str) -> dict[str, object]:
 
 
 def _project(database_url: str, tenant: str, request_id: str):
-    return _cli(
-        tenant,
-        "--action",
-        "project",
-        "--request-id",
-        request_id,
-        "--item-order",
-        "0",
-        "--start-date",
-        "2026-01-01",
-        "--end-date",
-        "2026-01-02",
-        "--timezone",
-        "Asia/Seoul",
-        database_url=database_url,
-    )
+    from historical_imports import serialize_stored_projection
+    engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        return serialize_stored_projection(seed_historical_snapshot(PostgresRepository(engine),
+            tenant_id=tenant, request_id=request_id, item_order=0,
+            start_date=date(2026,1,1), end_date=date(2026,1,2), timezone_name="Asia/Seoul"))
+    finally:
+        engine.dispose()
 
 
 def _snapshot_read(database_url: str, tenant: str, request_id: str, snapshot_id: str):
@@ -257,7 +185,7 @@ def _snapshot_read(database_url: str, tenant: str, request_id: str, snapshot_id:
     )
 
 
-def test_cli_projects_stored_fixture_replays_reads_and_blocks_deleted_request(
+def test_historical_fixture_snapshot_replay_and_current_cli_read_and_deletion(
     repo: PostgresRepository, database_url: str
 ) -> None:
     tenant = _tenant()
@@ -363,7 +291,7 @@ def test_native_utterance_evidence_flows_to_music_cell_abstention_and_deletion(
     assert stored is not None
     assert [row["evidence_id"] for row in stored["evidence"]] == [evidence_id]
 
-    projection_result = project_stored_request(
+    projection_result = seed_historical_snapshot(
         repo, tenant_id=tenant, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="Asia/Seoul",
     )
@@ -388,7 +316,7 @@ def test_native_utterance_evidence_flows_to_music_cell_abstention_and_deletion(
         tenant_id=tenant, request_id=f"{no_evidence_id}-request", repository=repo,
         import_intent="eidos-77-native-utterance",
     )
-    empty = project_stored_request(
+    empty = seed_historical_snapshot(
         repo, tenant_id=tenant, request_id=f"{no_evidence_id}-request", item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="Asia/Seoul",
     )
@@ -402,7 +330,7 @@ def test_native_utterance_evidence_flows_to_music_cell_abstention_and_deletion(
         tenant_id=tenant, request_id=f"{abstain_id}-request", repository=repo,
         import_intent="eidos-77-native-utterance",
     )
-    abstained = project_stored_request(
+    abstained = seed_historical_snapshot(
         repo, tenant_id=tenant, request_id=f"{abstain_id}-request", item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="Asia/Seoul",
     )
@@ -416,7 +344,7 @@ def test_native_utterance_evidence_flows_to_music_cell_abstention_and_deletion(
     assert repo.delete_request_item(tenant, request_id, 0)
     assert repo.get_request_import(tenant, request_id, 0) is None
     with pytest.raises(ValueError, match="accepted request item"):
-        project_stored_request(
+        seed_historical_snapshot(
             repo, tenant_id=tenant, request_id=request_id, item_order=0,
             start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="Asia/Seoul",
         )
@@ -467,7 +395,7 @@ def test_date_range_projection_reads_stored_pdm_without_mutation(
     import_id = stored["import"]["import_id"]
     before = _pdm_storage_state(repo, tenant, import_id)
 
-    first = project_stored_pdm_request(
+    first = seed_historical_period(
         repo,
         tenant_id=tenant,
         request_id=request_id,
@@ -483,7 +411,7 @@ def test_date_range_projection_reads_stored_pdm_without_mutation(
     assert set(cells) == {MUSIC_PREFERENCE_SLOT, CAREER_DATA_ENGINEERING_SLOT}
     assert cells[MUSIC_PREFERENCE_SLOT].brightness == 0.5
 
-    replay = project_stored_pdm_request(
+    replay = seed_historical_period(
         repo,
         tenant_id=tenant,
         request_id=request_id,
@@ -517,7 +445,7 @@ def test_date_range_projection_rejects_noncanonical_source_kind(
         ), {"tenant": tenant, "import_id": import_id})
 
     with pytest.raises(StoredProjectionUnavailable):
-        project_stored_pdm_request(
+        seed_historical_period(
             repo,
             tenant_id=tenant,
             request_id=request_id,
@@ -566,7 +494,7 @@ def _active_projection(
     fixture_mode: str = "v0.1.0",
     timezone_name: str = "Asia/Seoul",
 ):
-    return project_active_stored_pdm_selection(
+    return seed_historical_selection(
         repo,
         tenant_id=tenant,
         start_date=start,
@@ -662,40 +590,6 @@ def test_revision_two_partial_overlap_and_identical_full_export_are_aggregated_o
     assert alternate_cells[CAREER_DATA_ENGINEERING_SLOT].brightness == 0.5
     assert alternate.snapshot.map_version == ALTERNATE_MAP_VERSION
     assert alternate.snapshot.crosswalk_version == ALTERNATE_CROSSWALK_VERSION
-
-    # A changed persisted full-message fingerprint fails before aggregation.
-    original_get_import = repo.get_request_import
-    stored_i1 = original_get_import(tenant, request_i1, 0)
-    stored_i2 = original_get_import(tenant, request_i2, 0)
-    assert stored_i1 is not None and stored_i2 is not None
-    variants = ("text", "role", "time", "part_id", "part_type", "offset", "digest", "source")
-    for variant in variants:
-        altered = deepcopy(stored_i2)
-        if variant == "text":
-            altered["messages"][0]["text_content"] += " altered remainder"
-        elif variant == "role":
-            altered["messages"][0]["role"] = "assistant"
-        elif variant == "time":
-            altered["messages"][0]["source_time_original"] = "2026-01-02T09:01:00Z"
-        elif variant == "part_id":
-            altered["messages"][0]["content_part_id"] = "M2-P2"
-        elif variant == "part_type":
-            altered["messages"][0]["part_type"] = "markdown"
-        elif variant == "offset":
-            altered["evidence"][0]["start_offset"] = 1
-        elif variant == "digest":
-            altered["evidence"][0]["text_sha256"] = "0" * 64
-        else:
-            altered["import"]["source_id"] = "synthetic:other-source"
-        monkeypatch.setattr(
-            repo, "get_request_import",
-            lambda _tenant, request_id, _order, *, _original=original_get_import,
-                   _altered=altered, _variant=variant:
-                _altered if request_id == request_i2 else _original(_tenant, request_id, _order),
-        )
-        with pytest.raises(StoredProjectionUnavailable):
-            _active_projection(repo, tenant, date(2026, 1, 1), date(2026, 1, 2), timezone_name="UTC")
-    monkeypatch.setattr(repo, "get_request_import", original_get_import)
 
     # Excluding revision 1 makes its old snapshot stale and leaves only I2's E3.
     i2_only_selection = repo.set_active_import_selection(tenant, [(request_i2, 0)])
