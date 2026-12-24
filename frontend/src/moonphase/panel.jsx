@@ -63,7 +63,7 @@ function AxisDetail({ detail }) {
 }
 
 function MoonParticles({ markers }) {
-  return <><g aria-hidden="true">{moonDust.map((point, index) => <circle className="moon-dust" key={index} cx={point.x} cy={point.y} r={point.r} opacity={point.opacity} />)}</g>{markers.map((point) => <g key={point.slotId} className="sphere-slot-target" role="button" tabIndex={0} aria-label={`Request direct evidence for ${point.label}`} onClick={() => openCurrentCellEvidence(point.slotId)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } }}><circle className={point.brightness == null ? "sphere-slot sphere-slot-inactive" : "sphere-slot"} cx={point.cx} cy={point.cy} r={point.radius} fillOpacity={point.opacity} data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}><title>{point.brightness == null ? `${point.label}; no active observations` : `${point.label}; brightness ${point.brightness.toFixed(4)}`}</title></circle></g>)}</>;
+  return <><g aria-hidden="true">{moonDust.map((point, index) => <circle className="moon-dust" key={index} cx={point.x} cy={point.y} r={point.r} opacity={point.opacity} />)}</g>{markers.map((point) => <g key={point.slotId} className="sphere-slot-target" role="button" tabIndex={0} aria-label={`Request direct evidence for ${point.label}`} onClick={() => openCurrentCellEvidence(point.slotId)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } }}><circle className={point.brightness == null ? "sphere-slot sphere-slot-inactive" : "sphere-slot"} cx={point.cx} cy={point.cy} r={point.radius} fillOpacity={point.opacity} data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}><title>{point.brightness == null ? `${point.label}; no active observations` : `${point.label}; brightness ${point.brightness}`}</title></circle></g>)}</>;
 }
 
 function AxisNavigation({ selected, setSelected }) {
@@ -95,8 +95,8 @@ function CellList({ cells, selectedAxis, projected }) {
   return <>{cells.map((cell) => <article className="cell-card" key={cell.slot_id}>
     <div className="cell-top"><div><h3>{displaySlotLabel(cell.slot_id)}</h3><p className="slot-id">Observed in selected period</p></div>
       <span className="pill">{count(cell.observation_count)} observations</span></div>
-    <div className="cell-values">{[["X coordinate", cell.coordinates?.[0]], ["Y coordinate", cell.coordinates?.[1]], ["Z coordinate", cell.coordinates?.[2]], ["Brightness", cell.brightness], ["Frequency", cell.frequency]].map(([name, value]) =>
-      <div className="cell-value" key={name}><span>{name}</span><strong>{decimal(value, name.endsWith("coordinate") ? 3 : 4)}</strong></div>)}</div>
+    <div className="cell-values">{[["X coordinate", cell.coordinates?.[0]], ["Y coordinate", cell.coordinates?.[1]], ["Z coordinate", cell.coordinates?.[2]], ["Brightness", cell.display_brightness], ["Frequency", cell.frequency]].map(([name, value]) =>
+      <div className="cell-value" key={name}><span>{name}</span><strong>{name === "Brightness" ? (Number.isInteger(value) && value >= 0 && value <= 99 ? `${value} / 99` : "Unavailable") : decimal(value, name.endsWith("coordinate") ? 3 : 4)}</strong></div>)}</div>
     <div className="actions"><button type="button" className="button button-secondary" data-slot-id={cell.slot_id} aria-label={`Request direct evidence for ${displaySlotLabel(cell.slot_id)}`} onClick={() => openCurrentCellEvidence(cell.slot_id)}>Request evidence</button></div>
   </article>)}</>;
 }

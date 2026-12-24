@@ -11,22 +11,14 @@ from eidos.application.source_policy import (
     is_authorized_native_source,
 )
 from eidos.hlm.embedding import MODEL_REVISION, EmbeddingModel
-from eidos.hlm.resolver import (
-    CONTROL_PREFERENCE_CONCEPT,
-    EvidenceContext,
-    resolve_control_preference,
-)
+from eidos.hlm.resolver import EvidenceContext, resolve_catalog_statement
 from eidos.moonphase import Snapshot
 from eidos.moonphase.aggregate import aggregate_approved
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
-from eidos.pdm.approved_bridge import (
-    APPROVED_DEFINITION_SHA256,
-    APPROVED_MEANING_ID,
-    BRIDGE_CROSSWALK_VERSION,
-    BRIDGE_OBSERVATION_VERSION,
-    ApprovedMeaningHit,
-    VerifiedEvidenceEligibility,
-    project_approved_control_preference,
+from eidos.pdm.approved_bridge import ApprovedMeaningHit
+from eidos.pdm.catalog_matching import (
+    CATALOG_CROSSWALK_VERSION, CATALOG_OBSERVATION_VERSION,
+    CATALOG_SELECTION_VERSION, project_catalog,
 )
 from eidos.pdm.domain import observation_from_evidence
 from eidos.pdm.meaning_catalog import load_approved_catalog
@@ -37,8 +29,6 @@ from eidos.storage.evidence import (
     _validate_native_selection,
 )
 from eidos.storage.meaning_vectors import search_approved_meaning_vectors
-
-E92_SELECTION_VERSION = "pdm-selection:v0.7-m5-control-preference:v1"
 
 @dataclass(frozen=True)
 class NativeProjectionResult:
@@ -70,8 +60,8 @@ def project_selected_native(
     Resolve selection and authorization first, then run the one approved
     HLM/PDM/Moonphase flow with exact stored evidence and the pinned catalog.
     Source authorization is local-synthetic-only until a real-user policy is
-    approved. The domain bridge remains bounded to the approved meaning;
-    general language coverage is not implied by this common entry point.
+    approved. The complete catalog is eligible for retrieval; the conservative
+    explicit-evidence policy retains unsupported language as unassigned.
     """
     if (isinstance(conversation_choice, bool) or not isinstance(conversation_choice, int)
             or conversation_choice < 1 or isinstance(selection_generation, bool)
@@ -115,13 +105,14 @@ def project_selected_native(
     messages, spans = _rehydrate_stored_evidence(stored)
     catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
     observations = []
-    candidates: dict[str, ApprovedMeaningHit] = {}
-    eligibility: dict[str, VerifiedEvidenceEligibility] = {}
+    by_id = {meaning.production_id: meaning for meaning in catalog.meanings}
+    candidates: dict[str, tuple[ApprovedMeaningHit, ...]] = {}
+    evidence_texts: dict[str, str] = {}
     for evidence_id, span in sorted(spans.items()):
         message = messages[span.source_message_id]
         if message.role != "user" or not evidence_id.startswith("native-evidence:"):
             continue
-        resolution = resolve_control_preference(
+        resolution = resolve_catalog_statement(
             evidence_id,
             span.text,
             EvidenceContext(speaker=message.role, observation_type="direct_user",
@@ -129,9 +120,9 @@ def project_selected_native(
         )
         observation = observation_from_evidence(
             message, span,
-            observation_id=f"pdm-observation:{evidence_id}",
+            observation_id=f"pdm-observation:approved-catalog-v1:{evidence_id}",
             observation_type="direct_user",
-            observation_version=BRIDGE_OBSERVATION_VERSION,
+            observation_version=CATALOG_OBSERVATION_VERSION,
             source_id=imported["source_id"],
             source_revision=imported["source_revision"],
             resolver=None,
@@ -140,36 +131,32 @@ def project_selected_native(
         if observation is None:
             continue
         observations.append(observation)
-        if resolution.decision != "mapped" or resolution.concept_id != CONTROL_PREFERENCE_CONCEPT:
+        evidence_texts[evidence_id] = span.text
+        if resolution.decision not in {"mapped", "broader"}:
             continue
         vector = embedding.embed(span.text)
         hits = _search_approved_meanings(meaning_vector_engine, vector)
-        matching = next((hit for hit in hits if hit.meaning_id == APPROVED_MEANING_ID), None)
-        if matching is not None:
-            candidates[observation.observation_id] = ApprovedMeaningHit(
-                observation.observation_id, evidence_id, matching.meaning_id,
-                APPROVED_DEFINITION_SHA256,
-                catalog.map_version,
-                MODEL_REVISION, matching.cosine_similarity, "candidate",
+        candidates[observation.observation_id] = tuple(
+            ApprovedMeaningHit(
+                observation.observation_id, evidence_id, hit.meaning_id,
+                by_id[hit.meaning_id].definition_sha256, catalog.map_version,
+                MODEL_REVISION, hit.cosine_similarity, "candidate",
             )
-        eligibility[observation.observation_id] = VerifiedEvidenceEligibility(
-            observation.observation_id, evidence_id, imported["source_id"],
-            imported["source_revision"], span.source_message_id, span.content_part_id,
-            span.start, span.end, span.sha256_utf8,
-            rights_current=True, selection_current=True,
+            for hit in hits if hit.meaning_id in by_id
         )
 
-    projection = project_approved_control_preference(
-        observations, catalog, candidates=candidates, eligibility=eligibility,
+    projection = project_catalog(
+        observations, catalog, candidates=candidates, evidence_texts=evidence_texts,
     )
     try:
         repository.persist_pdm_projection(
             tenant_id, imported["import_id"], projection,
-            map_version=catalog.map_version, crosswalk_version=BRIDGE_CROSSWALK_VERSION,
+            map_version=catalog.map_version, crosswalk_version=CATALOG_CROSSWALK_VERSION,
         )
         snapshot = aggregate_approved(
             projection.observations, projection.memberships, projection.unassigned,
-            selection_version=E92_SELECTION_VERSION,
+            selection_version=CATALOG_SELECTION_VERSION,
+            crosswalk_version=CATALOG_CROSSWALK_VERSION,
             start_utc=start_utc, end_utc=end_utc, timezone_name=timezone_name,
         )
         saved = repository.persist_moonphase_snapshot(

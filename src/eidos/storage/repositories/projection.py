@@ -210,18 +210,22 @@ class ProjectionRepository:
                 if membership.observation_id not in row_ids:
                     raise ValueError("membership references an observation outside this projection")
                 inserted = connection.execute(text(
-                    "INSERT INTO eidos_pdm_memberships (tenant_id,observation_row_id,slot_id,map_version,crosswalk_version,reason,weight) "
-                    "VALUES (:tenant,:row_id,:slot,:map,:crosswalk,:reason,:weight) ON CONFLICT DO NOTHING RETURNING observation_row_id"
+                    "INSERT INTO eidos_pdm_memberships (tenant_id,observation_row_id,slot_id,map_version,crosswalk_version,reason,weight,cosine_similarity,model_revision,embedding_version,rule_sha256) "
+                    "VALUES (:tenant,:row_id,:slot,:map,:crosswalk,:reason,:weight,:similarity,:model,:embedding,:rule) ON CONFLICT DO NOTHING RETURNING observation_row_id"
                 ), {"tenant": tenant_id, "row_id": row_ids[membership.observation_id], "slot": membership.slot_id,
                     "map": membership.map_version, "crosswalk": membership.crosswalk_version,
-                    "reason": membership.reason, "weight": float(membership.weight)}).scalar_one_or_none()
+                    "reason": membership.reason, "weight": float(membership.weight),
+                    "similarity": membership.cosine_similarity, "model": membership.model_revision,
+                    "embedding": membership.embedding_version, "rule": membership.rule_sha256}).scalar_one_or_none()
                 if inserted is None:
                     stored = connection.execute(text(
-                        "SELECT reason,weight FROM eidos_pdm_memberships WHERE tenant_id=:tenant AND observation_row_id=:row_id "
+                        "SELECT reason,weight,cosine_similarity,model_revision,embedding_version,rule_sha256 FROM eidos_pdm_memberships WHERE tenant_id=:tenant AND observation_row_id=:row_id "
                         "AND slot_id=:slot AND map_version=:map AND crosswalk_version=:crosswalk"
                     ), {"tenant": tenant_id, "row_id": row_ids[membership.observation_id], "slot": membership.slot_id,
                         "map": membership.map_version, "crosswalk": membership.crosswalk_version}).mappings().one_or_none()
-                    if stored is None or stored["reason"] != membership.reason or stored["weight"] != float(membership.weight):
+                    if (stored is None or stored["reason"] != membership.reason or stored["weight"] != float(membership.weight)
+                            or any(stored[key] != getattr(membership, key)
+                                   for key in ("cosine_similarity", "model_revision", "embedding_version", "rule_sha256"))):
                         raise ValueError("membership replay conflicts with stored projection")
                 else:
                     replayed = False
@@ -306,8 +310,10 @@ class ProjectionRepository:
                 memberships.extend(Membership(
                     observation_id=observation.observation_id, slot_id=item["slot_id"], map_version=item["map_version"],
                     crosswalk_version=item["crosswalk_version"], reason=item["reason"], weight=item["weight"],
+                    cosine_similarity=item["cosine_similarity"], model_revision=item["model_revision"],
+                    embedding_version=item["embedding_version"], rule_sha256=item["rule_sha256"],
                 ) for item in connection.execute(text(
-                    "SELECT slot_id,map_version,crosswalk_version,reason,weight FROM eidos_pdm_memberships "
+                    "SELECT slot_id,map_version,crosswalk_version,reason,weight,cosine_similarity,model_revision,embedding_version,rule_sha256 FROM eidos_pdm_memberships "
                     "WHERE tenant_id=:tenant AND observation_row_id=:row_id "
                     "AND map_version=:map AND crosswalk_version=:crosswalk ORDER BY slot_id"
                 ), {"tenant": tenant_id, "row_id": row["observation_row_id"],
@@ -518,6 +524,7 @@ class ProjectionRepository:
         *,
         start_utc: datetime | None = None,
         end_utc: datetime | None = None,
+        crosswalk_version: str | None = None,
     ) -> str | None:
         """Resolve one current snapshot for an exact selected alias and optional bounds.
 
@@ -566,6 +573,9 @@ class ProjectionRepository:
             if start_utc is not None and end_utc is not None:
                 bounds_sql = "AND snapshot.start_utc=:start AND snapshot.end_utc=:end"
                 params.update({"start": start_utc, "end": end_utc})
+            if crosswalk_version is not None:
+                bounds_sql += " AND snapshot.crosswalk_version=:crosswalk"
+                params["crosswalk"] = crosswalk_version
             matches = connection.execute(text(
                 "SELECT snapshot.stored_snapshot_id FROM eidos_moonphase_snapshots snapshot "
                 "JOIN eidos_moonphase_selection_refs ref ON ref.tenant_id=snapshot.tenant_id "
@@ -791,6 +801,7 @@ class ProjectionRepository:
                 "o.hlm_decision,o.hlm_concept_id,o.hlm_candidate_ids,o.hlm_reason_code,"
                 "membership.slot_id AS membership_slot_id,membership.map_version,"
                 "membership.crosswalk_version,membership.reason AS membership_reason,membership.weight,"
+                "membership.cosine_similarity,membership.model_revision,membership.embedding_version,membership.rule_sha256,"
                 "e.evidence_id,e.source_message_id AS evidence_message_id,e.source_role AS evidence_role,"
                 "e.content_part_id AS evidence_part_id,e.start_offset,e.end_offset,e.exact_text,e.text_sha256,"
                 "msg.source_message_id AS message_source_id,msg.message_order,msg.role AS message_role,msg.locator,msg.source_time_state,"
@@ -973,6 +984,10 @@ class ProjectionRepository:
                     "crosswalk_version": row["crosswalk_version"],
                     "membership_reason": row["membership_reason"],
                     "membership_weight": row["weight"],
+                    "cosine_similarity": row["cosine_similarity"],
+                    "model_revision": row["model_revision"],
+                    "embedding_version": row["embedding_version"],
+                    "rule_sha256": row["rule_sha256"],
                 },
                 "snapshot": {
                     "stored_snapshot_id": row["stored_snapshot_id"],

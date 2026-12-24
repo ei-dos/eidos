@@ -402,7 +402,7 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     evidence. The pinned-qwen-pgvector mode uses the acquired local snapshot and
     the real approved meaning table; it is skipped until that snapshot is set.
     """
-    from eidos.hlm.embedding import LocalQwenEmbedding
+    from eidos.hlm.embedding import LocalQwenEmbedding, MODEL_REVISION
     from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
     from eidos.pdm.meaning_catalog import load_approved_catalog
     from eidos.storage.meaning_vectors import (
@@ -494,15 +494,18 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     assert cells[APPROVED_MEANING_ID]["observation_count"] == 1
     assert cells[APPROVED_MEANING_ID]["brightness"] < 0.99
     assert projected["summary"]["map_version"] == catalog.map_version
-    assert projected["summary"]["crosswalk_version"] == "pdm-crosswalk:v0.7-m5-control-preference:v1"
+    assert projected["summary"]["crosswalk_version"] == "pdm-crosswalk:approved-catalog-explicit:v1"
     positive_status = repo.get_request_item_status(_TENANT_A, request_id, 0)
     assert positive_status is not None and positive_status.import_id is not None
     persisted_projection = repo.get_pdm_projection(
         _TENANT_A, positive_status.import_id,
         map_version=catalog.map_version,
-        crosswalk_version="pdm-crosswalk:v0.7-m5-control-preference:v1",
+        crosswalk_version="pdm-crosswalk:approved-catalog-explicit:v1",
     )
     assert persisted_projection is not None and len(persisted_projection.memberships) == 1
+    assert persisted_projection.memberships[0].cosine_similarity is not None
+    assert persisted_projection.memberships[0].model_revision == MODEL_REVISION
+    assert persisted_projection.memberships[0].rule_sha256
     stored_snapshot = repo.get_moonphase_snapshot(
         _TENANT_A, projected["stored_snapshot_id"], request_id, 0,
     )
@@ -512,6 +515,9 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
                                             APPROVED_MEANING_ID,evidence_id)
     assert lineage is not None
     assert lineage["pdm"]["membership_reason"] == "supported_hlm_with_similarity_candidate"
+    assert lineage["pdm"]["cosine_similarity"] == persisted_projection.memberships[0].cosine_similarity
+    assert lineage["pdm"]["model_revision"] == MODEL_REVISION
+    assert cells[APPROVED_MEANING_ID]["display_brightness"] == 50
     assert lineage["evidence"]["text_sha256"] == hashlib.sha256("저는 순서를 조절할 수 있어서 이 방식이 좋아요.".encode()).hexdigest()
     assert repo.get_snapshot_cell_lineage(_TENANT_B, projected["stored_snapshot_id"], request_id, 0,
                                            APPROVED_MEANING_ID,evidence_id) is None
@@ -586,7 +592,7 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         abstained_projection = repo.get_pdm_projection(
             _TENANT_A, abstained_status.import_id,
             map_version=catalog.map_version,
-            crosswalk_version="pdm-crosswalk:v0.7-m5-control-preference:v1",
+            crosswalk_version="pdm-crosswalk:approved-catalog-explicit:v1",
         )
         assert abstained_projection is not None
         assert abstained_projection.memberships == ()

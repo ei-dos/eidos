@@ -87,7 +87,7 @@ Set `EIDOS_QWEN_SNAPSHOT` to the installed pinned local model described above, m
 uv run --locked --group embedding python tests/environment/native_demo.py
 ```
 
-Open `http://127.0.0.1:8000/ui/`. Choose the synthetic conversation and project January 6, 2026. The visible selection uses the same-origin local session, shared native projection service and verified readback. Select a cell to explicitly request evidence. No bearer token, request ID, source hash, or stored snapshot ID is needed in the product UI. The sample covers one approved meaning and does not enable real-user data.
+Open `http://127.0.0.1:8000/ui/`. Choose the synthetic conversation and project January 6, 2026. The visible selection uses the same-origin local session, shared native projection service and verified readback. Select a cell to explicitly request evidence. No bearer token, request ID, source hash, or stored snapshot ID is needed in the product UI. The authorized sample covers one approved meaning and does not enable real-user data. The common catalog matcher accepts additional meanings only when their direct source conditions are supported; its deterministic multi-axis tests do not certify arbitrary conversation quality. Migrate to head before reprojecting the current synthetic selection; older snapshots are not silently changed or assigned fabricated scores.
 
 The CLI can project the same authorized selection via `--action project-native --conversation-choice N --selection-generation G --start-date YYYY-MM-DD --end-date YYYY-MM-DD --timezone UTC` using the same configured local embedding and rights manifest. The bearer-authenticated batch panel is separate read-only diagnostics, not the user journey.
 

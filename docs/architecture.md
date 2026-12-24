@@ -16,7 +16,7 @@ ingestion -> HLM -> PDM -> Moonphase
 storage/ (single PostgreSQL repository facade, pgvector)
 ```
 
-An authorized native import through API or CLI uses the same application service. The selected-native projection is one service; the current source authorization is intentionally restricted to the approved synthetic source, and the demonstrated HLM/PDM bridge covers one approved meaning. User-data authorization and general semantic coverage are separate future product work, not an alternative runtime.
+An authorized native import through API or CLI uses the same application service. The selected-native projection is one service; the current source authorization is intentionally restricted to the approved synthetic source, and the shared matcher retrieves candidates across the byte-pinned approved 10,800-cell catalog. It retains original cosine similarity, model/embedding and rule versions on accepted memberships. Explicit source support is conservative: the existing control-preference rule plus literal approved meaning/target-and-condition anchors and direct first-person speech-act cues. This is not validated general language understanding. Arbitrary paraphrases, unclear exclusions and unsupported statements remain unassigned; real-user authorization and demonstrated broad coverage require future approved work, not an alternative runtime.
 
 | Location | Responsibility |
 | --- | --- |
@@ -35,7 +35,7 @@ An authorized native import through API or CLI uses the same application service
 
 The domain neither calls API routes nor opens database connections. Application orchestration selects the validated source and its exact evidence; PDM only assigns supported observations, and Moonphase only displays their aggregation. The repository owns transactions, tenant predicates, source rights, deletion and versioned persistence; the internal repository method groups must not instantiate separate connection pools.
 
-The frozen geometry artifact remains the canonical position table. The product reads and validates its exact approved bytes and table identity; the numerical generator is a development/authoring tool, not a runtime dependency. Brightness and source understanding are not determined by geometry.
+The frozen geometry artifact remains the canonical position table. Search and period summaries use the common integer 0–99 presentation function; raw similarity and period accumulation remain independent and unchanged. The product reads and validates its exact approved bytes and table identity; the numerical generator is a development/authoring tool, not a runtime dependency. Brightness and source understanding are not determined by geometry.
 
 ## Frontend
 

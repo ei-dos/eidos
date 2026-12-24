@@ -12,15 +12,16 @@ test("approved and predecessor slot IDs use the same axis selection", () => {
   assert.equal(axisIdForSlot("pdm:v0.7-m4/unknown/r01/m001"), null);
   assert.equal(isSlotOnAxis(other, "preferences"), false);
   const known = new Map();
-  const cells = [{slot_id: approved, coordinates: [0, 0, 1], brightness: 0.5},
-    {slot_id: other, coordinates: [1, 0, 0], brightness: 0.2}];
+  const cells = [{slot_id: approved, coordinates: [0, 0, 1], brightness: 0.5, display_brightness: 50},
+    {slot_id: other, coordinates: [1, 0, 0], brightness: 0.2, display_brightness: 20}];
   const version = updateKnownSlotCoordinates(known, null, {geometry_version:"v1",cell_states:cells});
   const selected = buildMoonphaseMarkers(known, cells.filter(cell => isSlotOnAxis(cell.slot_id, "preferences")), "preferences");
   assert.equal(selected.markers.length, 1);
   assert.equal(selected.markers[0].slotId, approved);
   assert.equal(selected.markers[0].label, "Preferences cell");
   assert.deepEqual({cx:selected.markers[0].cx, cy:selected.markers[0].cy}, spherePosition([0,0,1]));
-  assert.equal(selected.markers[0].brightness, 0.5);
+  assert.equal(selected.markers[0].brightness, 50);
+  assert.equal(selected.markers[0].radius, 2.5);
   updateKnownSlotCoordinates(known, version, {geometry_version:"v2",cell_states:[]});
   assert.equal(known.size, 0);
 });

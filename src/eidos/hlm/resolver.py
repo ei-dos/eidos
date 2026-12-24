@@ -170,3 +170,27 @@ def resolve_native_catalog_utterance(
             evidence_id, "mapped", MUSIC_PREFERENCE, (MUSIC_PREFERENCE,), "direct_support"
         )
     return _resolution(evidence_id, "abstain", None, (), "unsupported")
+
+
+CATALOG_STATEMENT_VERSION = "hlm-catalog:explicit-self-report:v1"
+CATALOG_RESOLVER_VERSION = "hlm-resolver:explicit-self-report:v1"
+SELF_REPORT_CONCEPT = "hlm:concept:explicit-self-report"
+_DIRECT_SELF = re.compile(r"^(?:저는|나는|제가|내가)\s+")
+# Reject uncertain or attributed statements before candidate retrieval.
+_UNSUPPORTED_CONTEXT = re.compile(
+    r"[?？\n;；]|(?:않|못하|아니|싫|안\s|라고|이라며|타인|다른 사람|"
+    r"만약|가정|예를 들어|것 같|지도 몰|아마|하지만|그러나|반면|"
+    r"라고 생각하는 사람|라고 말한)", re.I
+)
+
+def resolve_catalog_statement(evidence_id: str, utterance: str, context: EvidenceContext) -> ResolverResult:
+    """Recognize explicit authored statements, not arbitrary fluent text or PDM slots."""
+    existing = resolve_control_preference(evidence_id, utterance, context)
+    if isinstance(existing, HLMExclusion) or existing.decision == "mapped":
+        return existing
+    if (existing.reason_code != "unsupported" or not _DIRECT_SELF.match(utterance.strip())
+            or _UNSUPPORTED_CONTEXT.search(utterance)):
+        return existing
+    return _resolution(evidence_id, "broader", SELF_REPORT_CONCEPT, (SELF_REPORT_CONCEPT,),
+                       "explicit_self_report", catalog_version=CATALOG_STATEMENT_VERSION,
+                       resolver_version=CATALOG_RESOLVER_VERSION)

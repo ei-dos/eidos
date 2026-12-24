@@ -54,10 +54,11 @@ export function buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis) {
     if (!isSlotOnAxis(slotId, selectedAxis)) continue;
     const active = activeById.get(slotId);
     const { cx, cy } = spherePosition(coordinates);
+    const value = active?.display_brightness;
+    const brightness = Number.isInteger(value) && value >= 0 && value <= 99 ? value : null;
     markers.push({ slotId, label: displaySlotLabel(slotId), cx, cy,
-      radius: active ? 2.5 + 4 * active.brightness : 2.5,
-      brightness: active?.brightness ?? null, coordinates,
-      opacity: active ? 0.28 + 0.72 * active.brightness : 0.5 });
+      radius: 2.5, brightness, coordinates,
+      opacity: brightness == null ? 0.18 : brightness / 100 });
   }
   return { markers, activeCount: activeById.size };
 }

@@ -32,6 +32,10 @@ from eidos.pdm.approved_bridge import (
     BRIDGE_OBSERVATION_VERSION,
 )
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
+from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, CATALOG_OBSERVATION_VERSION
+from eidos.hlm.embedding import MODEL_REVISION, EMBEDDING_VERSION
+from eidos.hlm.resolver import CATALOG_STATEMENT_VERSION, CATALOG_RESOLVER_VERSION, SELF_REPORT_CONCEPT
+from eidos.pdm.approved_bridge import MIN_COSINE_SIMILARITY
 from eidos.pdm.meaning_catalog import load_approved_catalog
 
 
@@ -101,7 +105,8 @@ def _snapshot_id(
                 item.crosswalk_version,
                 item.reason,
                 float(item.weight),
-            )
+            ) + ((item.cosine_similarity, item.model_revision, item.embedding_version, item.rule_sha256)
+                 if item.cosine_similarity is not None else ())
             for item in memberships
         ),
         "unassigned": sorted((item.observation_id, item.reason) for item in unassigned),
@@ -187,6 +192,35 @@ def _aggregate(
         for item in links:
             observation = observations_by_id[item.observation_id]
             resolution = observation.hlm_resolution
+            if crosswalk_version == CATALOG_CROSSWALK_VERSION:
+                control_supported = (resolution is not None
+                    and resolution.decision == "mapped"
+                    and resolution.concept_id == CONTROL_PREFERENCE_CONCEPT
+                    and resolution.catalog_version == CONTROL_PREFERENCE_CATALOG_VERSION
+                    and resolution.resolver_version == CONTROL_PREFERENCE_RESOLVER_VERSION
+                    and resolution.reason_code == "direct_support"
+                    and resolution.candidate_ids == (CONTROL_PREFERENCE_CONCEPT,)
+                    and item.slot_id == APPROVED_MEANING_ID)
+                literal_supported = (resolution is not None
+                    and resolution.decision == "broader"
+                    and resolution.concept_id == SELF_REPORT_CONCEPT
+                    and resolution.catalog_version == CATALOG_STATEMENT_VERSION
+                    and resolution.resolver_version == CATALOG_RESOLVER_VERSION
+                    and resolution.reason_code == "explicit_self_report"
+                    and resolution.candidate_ids == (SELF_REPORT_CONCEPT,))
+                if (not (control_supported or literal_supported)
+                        or observation.observation_version != CATALOG_OBSERVATION_VERSION
+                        or observation.observation_type != "direct_user"
+                        or observation.source_role != "user"
+                        or observation.attributed_speaker is not None or observation.user_adopted
+                        or resolution is None or resolution.evidence_id != observation.evidence_id
+                        or resolution.resolution_id != f"hlm-resolution:{resolution.resolver_version}:{observation.evidence_id}"
+                        or item.reason != "supported_hlm_with_similarity_candidate"
+                        or item.weight != 1.0 or item.cosine_similarity is None
+                        or item.cosine_similarity < MIN_COSINE_SIMILARITY
+                        or item.model_revision != MODEL_REVISION or item.embedding_version != EMBEDDING_VERSION):
+                    raise ValueError("catalog aggregation requires supported versioned memberships")
+                continue
             if (
                 item.slot_id != APPROVED_MEANING_ID
                 or item.reason != "supported_hlm_with_similarity_candidate"
@@ -296,23 +330,33 @@ def aggregate_approved(
     start_utc: datetime,
     end_utc: datetime,
     timezone_name: str = "UTC",
+    crosswalk_version: str = BRIDGE_CROSSWALK_VERSION,
 ) -> Snapshot:
-    """Aggregate a bridge-approved meaning on the pinned M4/M5 catalog geometry.
+    """Aggregate approved memberships on the pinned catalog geometry.
 
     Current rights and selection must have been checked by the upstream bridge.
     Candidate similarity never contributes to period frequency or brightness.
     """
     catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
     geometry = load_approved_geometry(catalog)
-    target = next((slot for slot in geometry.slots
-                   if slot.production_id == APPROVED_MEANING_ID), None)
-    if target is None:
-        raise ValueError("approved bridge target is missing from frozen geometry")
+    if crosswalk_version == CATALOG_CROSSWALK_VERSION:
+        coordinates = {slot.production_id: slot.coordinates for slot in geometry.slots}
+        rules = {meaning.production_id: meaning.rule_sha256 for meaning in catalog.meanings}
+        memberships = tuple(memberships)
+        if any(item.rule_sha256 != rules.get(item.slot_id) for item in memberships):
+            raise ValueError("catalog membership rule differs from approved meaning")
+    elif crosswalk_version == BRIDGE_CROSSWALK_VERSION:
+        target = next((slot for slot in geometry.slots if slot.production_id == APPROVED_MEANING_ID), None)
+        if target is None:
+            raise ValueError("approved bridge target is missing from frozen geometry")
+        coordinates = {APPROVED_MEANING_ID: target.coordinates}
+    else:
+        raise ValueError("unknown approved crosswalk")
     return _aggregate(
         observations, memberships, unassigned,
         selection_version=selection_version, start_utc=start_utc, end_utc=end_utc,
         timezone_name=timezone_name, map_version=catalog.map_version,
-        crosswalk_version=BRIDGE_CROSSWALK_VERSION,
+        crosswalk_version=crosswalk_version,
         geometry_version=geometry.geometry_version,
-        coordinates={APPROVED_MEANING_ID: target.coordinates}, approved=True,
+        coordinates=coordinates, approved=True,
     )

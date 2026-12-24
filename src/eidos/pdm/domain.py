@@ -140,6 +140,10 @@ class Membership:
     crosswalk_version: str
     reason: str
     weight: float
+    cosine_similarity: float | None = None
+    model_revision: str | None = None
+    embedding_version: str | None = None
+    rule_sha256: str | None = None
 
     def __post_init__(self) -> None:
         for label in (
@@ -158,6 +162,17 @@ class Membership:
             finite = False
         if not finite or not 0 <= self.weight <= 1:
             raise ValueError("membership weight must be a finite number in [0, 1]")
+        provenance = (self.cosine_similarity, self.model_revision, self.embedding_version, self.rule_sha256)
+        if any(value is not None for value in provenance):
+            if (isinstance(self.cosine_similarity, bool)
+                    or not isinstance(self.cosine_similarity, (int, float))
+                    or not math.isfinite(self.cosine_similarity)
+                    or not -1 <= self.cosine_similarity <= 1):
+                raise ValueError("accepted similarity must be a finite original cosine")
+            _required_text(self.model_revision, "model_revision")
+            _required_text(self.embedding_version, "embedding_version")
+            if not isinstance(self.rule_sha256, str) or not _SHA256_RE.fullmatch(self.rule_sha256):
+                raise ValueError("accepted matching rule digest is required")
 
 
 @dataclass(frozen=True, slots=True)

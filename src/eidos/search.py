@@ -12,6 +12,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
+from eidos.moonphase.display import display_brightness
 
 LOCAL_LEXICAL_HASH_VERSION = "local-lexical-hash-v1"
 LOCAL_LEXICAL_HASH_DIMENSIONS = 64
@@ -164,7 +165,7 @@ def fuse_keyword_vector_evidence(
         finite_similarity = (vector_hit is not None and math.isfinite(similarity)
             and -1.0 <= similarity <= 1.0)
         valid_similarity = finite_similarity and similarity >= KEYWORD_VECTOR_MIN_SIMILARITY
-        brightness = min(100, max(0, round(100.0 * similarity))) if valid_similarity else 0
+        brightness = display_brightness(similarity) if valid_similarity else 0
         query_matches_span = bool(query_terms & set(re.findall(
             r"[^\W_]+", unicodedata.normalize("NFKC", span["exact_text"]).casefold(), flags=re.UNICODE,
         )))

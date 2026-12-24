@@ -3,7 +3,8 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+from eidos.moonphase.display import display_brightness
 
 
 class CellSummary(BaseModel):
@@ -14,6 +15,11 @@ class CellSummary(BaseModel):
     frequency: float
     brightness: float
     observation_count: int
+
+    @computed_field
+    @property
+    def display_brightness(self) -> int:
+        return display_brightness(self.brightness)
 
 
 class SnapshotSummary(BaseModel):
@@ -258,7 +264,7 @@ class VisibleFusionMatchResponse(BaseModel):
     end_offset: int
     direct_match: bool
     similarity: float
-    brightness: int
+    brightness: int = Field(ge=0, le=99)
     reason: Literal["approved_synthetic_evidence"]
 
 
@@ -392,6 +398,10 @@ class SnapshotLineagePdm(BaseModel):
     crosswalk_version: str
     membership_reason: str
     membership_weight: float
+    cosine_similarity: float | None = None
+    model_revision: str | None = None
+    embedding_version: str | None = None
+    rule_sha256: str | None = None
 
 
 class SnapshotLineageSnapshot(BaseModel):

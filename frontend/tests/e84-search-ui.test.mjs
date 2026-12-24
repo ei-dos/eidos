@@ -29,11 +29,11 @@ test("E84 submits visible-selection keyword/vector search to the fused API", () 
 test("fusion result presentation keeps direct, candidate, and unassigned states distinct", () => {
   assert.deepEqual(presentFusionMatch({ direct_match: true, slot_id: "fixture:preferences", similarity: 0.67, brightness: 67 }), {
     label: "Direct match", cellLabel: "Assigned Moonphase cell", brightness: 67,
-    brightnessLabel: "Search brightness 67 / 100",
+    brightnessLabel: "Search brightness 67 / 99",
   });
   assert.deepEqual(presentFusionMatch({ direct_match: false, slot_id: null, similarity: 0.45, brightness: 45 }), {
     label: "Candidate", cellLabel: "Unassigned · no Moonphase cell", brightness: 45,
-    brightnessLabel: "Search brightness 45 / 100",
+    brightnessLabel: "Search brightness 45 / 99",
   });
   assert.equal(presentFusionMatch({ direct_match: true, slot_id: "fixture:preferences", similarity: 0, brightness: 0 }).brightnessLabel, "Unlit");
   assert.equal(presentFusionMatch({ direct_match: false, slot_id: null, similarity: Number.NaN, brightness: 100 }).brightnessLabel, "Unlit · valid similarity unavailable");

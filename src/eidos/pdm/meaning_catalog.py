@@ -93,6 +93,8 @@ class ApprovedMeaning:
     excludes: str
     definition_sha256: str
     rule_sha256: str
+    target_or_focus: str | None = None
+    qualifying_condition: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -387,6 +389,8 @@ def _approved_payload(root: Path, review: CatalogReview) -> tuple[dict[str, Any]
                     excludes=item["excludes"],
                     definition_sha256=sha256(item["definition"].encode("utf-8")).hexdigest(),
                     rule_sha256=rule_hashes[draft_id],
+                    target_or_focus=item.get("target_or_focus"),
+                    qualifying_condition=item.get("qualifying_condition"),
                 )
                 meanings.append(meaning)
                 rows.append({
