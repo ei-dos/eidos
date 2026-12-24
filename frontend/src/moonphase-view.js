@@ -1,0 +1,63 @@
+// Renderer-independent view state for the existing 2D Moonphase.
+// Do not derive values from geometry or introduce a 3D implementation here.
+export const axes = [
+  ["interest_topics", "Interest topics"], ["inquiry_depth", "Inquiry depth"],
+  ["preferences", "Preferences"], ["aesthetics_expression", "Aesthetics & expression"],
+  ["core_values", "Core values"], ["decision_criteria", "Decision criteria"],
+  ["goals_aspirations", "Goals & aspirations"], ["motivation_drivers", "Motivation"],
+  ["thinking_style", "Thinking style"], ["emotional_responses", "Emotional responses"],
+  ["behavior_patterns", "Behavior patterns"], ["relationship_style", "Relationships"],
+];
+
+export function axisIdForSlot(slotId) {
+  if (typeof slotId !== "string") return null;
+  const approved = /^pdm:v0\.7-m4\/([a-z_]+)\/r[0-9]{2}\/m[0-9]{3}$/.exec(slotId);
+  if (approved && axes.some(([id]) => id === approved[1])) return approved[1];
+  const legacy = axes.find(([id]) => slotId.startsWith(`pdm:slot:fixture:${id}:`));
+  return legacy?.[0] ?? null;
+}
+
+export function isSlotOnAxis(slotId, selectedAxis) {
+  return !selectedAxis || axisIdForSlot(slotId) === selectedAxis;
+}
+
+export function displaySlotLabel(slotId) {
+  const axis = axes.find(([id]) => id === axisIdForSlot(slotId));
+  return axis ? `${axis[1]} cell` : "Moonphase cell";
+}
+
+export function spherePosition(coordinates) {
+  const [x, y, z] = coordinates;
+  // A fixed orthographic view along the cube diagonal uses every API axis.
+  const horizontal = (x - y) / Math.SQRT2;
+  const vertical = (x + y - 2 * z) / Math.sqrt(6);
+  return { cx: 140 + horizontal * 120, cy: 140 - vertical * 120 };
+}
+
+
+export function updateKnownSlotCoordinates(knownSlots, previousGeometryVersion, snapshot) {
+  if (previousGeometryVersion && previousGeometryVersion !== snapshot.geometry_version) knownSlots.clear();
+  for (const cell of snapshot.cell_states || []) {
+    if (typeof cell.slot_id === "string" && Array.isArray(cell.coordinates)
+        && cell.coordinates.length === 3
+        && cell.coordinates.every((coordinate) => typeof coordinate === "number" && Number.isFinite(coordinate))) {
+      knownSlots.set(cell.slot_id, [...cell.coordinates]);
+    }
+  }
+  return snapshot.geometry_version;
+}
+
+export function buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis) {
+  const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
+  const markers = [];
+  for (const [slotId, coordinates] of knownSlots) {
+    if (!isSlotOnAxis(slotId, selectedAxis)) continue;
+    const active = activeById.get(slotId);
+    const { cx, cy } = spherePosition(coordinates);
+    markers.push({ slotId, label: displaySlotLabel(slotId), cx, cy,
+      radius: active ? 2.5 + 4 * active.brightness : 2.5,
+      brightness: active?.brightness ?? null, coordinates,
+      opacity: active ? 0.28 + 0.72 * active.brightness : 0.5 });
+  }
+  return { markers, activeCount: activeById.size };
+}

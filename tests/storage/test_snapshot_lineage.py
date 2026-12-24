@@ -24,7 +24,7 @@ from eidos.pdm.crosswalk import (
     project_fixture_crosswalk,
 )
 from eidos.pipeline import project_active_stored_pdm_selection
-import eidos.storage.repository as repository_module
+import eidos.storage._repository_common as repository_module
 from eidos.storage import PostgresRepository
 
 

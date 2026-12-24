@@ -1,4 +1,7 @@
 import { clearVisibleMoonphase, openCurrentCellEvidence } from "./current-evidence.js";
+import { axes, buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, updateKnownSlotCoordinates } from "./moonphase-view.js";
+import { element, requestStatusMessage, renderRequestStatus, renderSummary, renderSnapshotLineage, renderCells, renderEvidenceSearch } from "./legacy-panels.js";
+import { projectionErrorMessage, utcQueryBound, localDateInZone, readApiJson } from "./api-client.js";
 
 const form = document.querySelector("#snapshot-form");
 const tokenInput = document.querySelector("#api-token");
@@ -42,14 +45,6 @@ axisDetailRoot.addEventListener("axis:request-evidence", (event) => {
 selectedEvidenceRoot.addEventListener("evidence:lineage", (event) => {
   lineageButton(event.detail.span, event.detail.slotId, event.detail.context, event.detail.button);
 });
-const axes = [
-  ["interest_topics", "Interest topics"], ["inquiry_depth", "Inquiry depth"],
-  ["preferences", "Preferences"], ["aesthetics_expression", "Aesthetics & expression"],
-  ["core_values", "Core values"], ["decision_criteria", "Decision criteria"],
-  ["goals_aspirations", "Goals & aspirations"], ["motivation_drivers", "Motivation"],
-  ["thinking_style", "Thinking style"], ["emotional_responses", "Emotional responses"],
-  ["behavior_patterns", "Behavior patterns"], ["relationship_style", "Relationships"],
-];
 let selectedAxis;
 axisNav.addEventListener("axis-select", (event) => {
   const { id, label, button } = event.detail;
@@ -96,75 +91,9 @@ batchRefreshButton.addEventListener("click", async () => {
   } finally { batchRefreshButton.disabled = false; }
 });
 
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = String(text);
-  return node;
-}
-
 function setStatus(message, kind = "info") {
   liveStatus.textContent = message;
   liveStatus.dataset.kind = kind;
-}
-
-function statusLabel(value, labels) {
-  return Object.hasOwn(labels, value) ? labels[value] : "Unavailable";
-}
-
-function requestStatusMessage(message) {
-  const row = element("div", "request-status-empty");
-  row.append(element("dt", "", "Status"), element("dd", "", message));
-  return row;
-}
-
-function renderRequestStatus(status) {
-  const requestPhases = {
-    received: "Received",
-    completed: "Completed",
-    completed_with_errors: "Completed with errors",
-    quarantined: "Quarantined",
-    cancelled: "Cancelled",
-  };
-  const jobPhases = {
-    not_started: "Not started",
-    not_recorded: "Not recorded",
-    claimed: "Claimed",
-    retryable: "Retryable",
-    completed: "Completed",
-    completed_with_errors: "Completed with errors",
-    quarantined: "Quarantined",
-    cancelled: "Cancelled",
-  };
-  const outcomes = {
-    pending: "Pending",
-    accepted: "Accepted",
-    duplicate: "Duplicate",
-    quarantined: "Quarantined",
-    cancelled: "Cancelled",
-  };
-  const reasons = {
-    parser_quarantine: "Parser quarantine · parser_quarantine",
-    identity_conflict: "Identity conflict · identity_conflict",
-  };
-  const field = (label, value) => {
-    const row = element("div", "request-status-field");
-    row.append(element("dt", "", label), element("dd", "", value));
-    return row;
-  };
-  const selected = status.selected === true ? "Selected" : status.selected === false ? "Not selected" : "Unavailable";
-  const selectionGeneration = Number.isSafeInteger(status.selection_generation)
-    && status.selection_generation >= 0
-    ? status.selection_generation
-    : "Unavailable";
-  requestStatusRoot.replaceChildren(
-    field("Request phase", statusLabel(status.request_phase, requestPhases)),
-    field("Job phase", statusLabel(status.job_phase, jobPhases)),
-    field("Item outcome", statusLabel(status.item_outcome, outcomes)),
-    field("Reason code", status.reason_code == null ? "None" : statusLabel(status.reason_code, reasons)),
-    field("Current selection", selected),
-    field("Selection generation", selectionGeneration),
-  );
 }
 
 function stopRequestStatus({ resetGeneration = false, message } = {}) {
@@ -219,81 +148,16 @@ function clearResults({ forgetGeometry = false } = {}) {
   statusPill.className = "pill pill-muted";
 }
 
-function safeCount(value) {
-  return Number.isInteger(value) && value >= 0 ? value.toLocaleString() : "Unavailable";
-}
-
-function makeMetric(label, value, wide = false) {
-  const metric = element("div", `metric${wide ? " metric-wide" : ""}`);
-  metric.append(element("dt", "", label), element("dd", "", value));
-  return metric;
-}
-
-function renderSummary(snapshot, { includeStoredSnapshotId = true } = {}) {
-  const provenance = element("details", "snapshot-provenance");
-  provenance.append(element("summary", "", "Snapshot status and provenance"));
-  const fields = element("div", "snapshot-provenance-fields");
-  fields.append(
-    makeMetric("Snapshot state", snapshot.status),
-    makeMetric("Mapped active cells", safeCount(snapshot.active_cell_count)),
-    makeMetric("Unknown-time observations", `${safeCount(snapshot.unknown_time_observation_count)} · outside the dated interval`),
-    makeMetric("Unassigned observations", safeCount(snapshot.unassigned_count)),
-    makeMetric("Timezone", snapshot.timezone_name || "Unavailable"),
-    makeMetric("Date window · half-open UTC", `${snapshot.start_utc || "Unavailable"} → ${snapshot.end_utc || "Unavailable"}`, true),
-  );
-  if (includeStoredSnapshotId && snapshot.stored_snapshot_id) fields.append(makeMetric("Stored snapshot ID", snapshot.stored_snapshot_id, true));
-  provenance.append(fields);
-  summaryRoot.replaceChildren(provenance);
-  summaryRoot.hidden = false;
-}
-
-function formatNumber(value, digits = 3) {
-  return typeof value === "number" && Number.isFinite(value) ? value.toFixed(digits) : "Unavailable";
-}
-
 function rememberSlotCoordinates(snapshot) {
-  if (currentGeometryVersion && currentGeometryVersion !== snapshot.geometry_version) knownSlots.clear();
-  currentGeometryVersion = snapshot.geometry_version;
-  for (const cell of snapshot.cell_states || []) {
-    if (
-      typeof cell.slot_id === "string"
-      && Array.isArray(cell.coordinates)
-      && cell.coordinates.length === 3
-      && cell.coordinates.every((coordinate) => typeof coordinate === "number" && Number.isFinite(coordinate))
-    ) {
-      knownSlots.set(cell.slot_id, [...cell.coordinates]);
-    }
-  }
-}
-
-function spherePosition(coordinates) {
-  const [x, y, z] = coordinates;
-  // A fixed orthographic view along the cube diagonal uses every API axis.
-  const horizontal = (x - y) / Math.SQRT2;
-  const vertical = (x + y - 2 * z) / Math.sqrt(6);
-  return { cx: 140 + horizontal * 120, cy: 140 - vertical * 120 };
-}
-
-function displaySlotLabel(slotId) {
-  const axis = axes.find(([id]) => slotId.startsWith(`pdm:slot:fixture:${id}:`));
-  return axis ? `${axis[1]} cell` : "Moonphase cell";
+  currentGeometryVersion = updateKnownSlotCoordinates(knownSlots, currentGeometryVersion, snapshot);
 }
 
 function renderSphere(activeCells, message) {
-  const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
-  const markers = [];
-  for (const [slotId, coordinates] of knownSlots) {
-    if (selectedAxis && !slotId.startsWith(`pdm:slot:fixture:${selectedAxis}:`)) continue;
-    const active = activeById.get(slotId);
-    const { cx, cy } = spherePosition(coordinates);
-    markers.push({ slotId, label: displaySlotLabel(slotId), cx, cy, radius: active ? 2.5 + 4 * active.brightness : 2.5,
-      brightness: active?.brightness ?? null, coordinates,
-      opacity: active ? 0.28 + 0.72 * active.brightness : 0.5 });
-  }
+  const { markers, activeCount } = buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis);
   sphereSlotsRoot.dispatchEvent(new CustomEvent("sphere:update", { detail: markers }));
   if (message) {
     sphereStatus.textContent = message;
-  } else if (activeById.size) {
+  } else if (activeCount) {
     sphereStatus.textContent = "Marker position uses fixed API coordinates. Marker size and opacity show brightness; muted slots have no observations in this range.";
   } else if (knownSlots.size) {
     sphereStatus.textContent = "No active cells in this range. Previously returned slots are shown muted at their fixed positions.";
@@ -310,107 +174,6 @@ function evidenceButton(cell) {
   button.dataset.slotId = cell.slot_id;
   button.addEventListener("click", () => openCurrentCellEvidence(cell.slot_id));
   return button;
-}
-
-function lineageValue(value) {
-  if (value === null || value === undefined || value === "") return "Not recorded";
-  if (Array.isArray(value)) return value.length ? value.map(lineageValue).join(", ") : "None";
-  return String(value);
-}
-
-function renderLineageSection(title, entries) {
-  const section = element("section", "lineage-section");
-  section.append(element("h4", "", title));
-  const fields = element("dl", "lineage-fields");
-  for (const [label, value] of entries) {
-    const field = element("div", "lineage-field");
-    field.append(element("dt", "", label), element("dd", "", lineageValue(value)));
-    fields.append(field);
-  }
-  section.append(fields);
-  return section;
-}
-
-function renderSnapshotLineage(result, slotId) {
-  lineageRoot.replaceChildren();
-  const panel = element("section", "lineage-panel");
-  panel.setAttribute("aria-label", `Snapshot lineage for ${slotId}`);
-  panel.setAttribute("role", "region");
-  panel.append(
-    element("h3", "", `Snapshot lineage · ${slotId}`),
-    element("p", "lineage-note", "Metadata only. Source text is not included."),
-    renderLineageSection("Request and import", [
-      ["Request ID", result.request?.request_id],
-      ["Item order", result.request?.item_order],
-      ["Request status", result.request?.status],
-      ["Import ID", result.imported?.import_id],
-      ["Import status", result.imported?.status],
-      ["Intent", result.imported?.intent],
-      ["Source kind", result.imported?.source_kind],
-      ["Source ID", result.imported?.source_id],
-      ["Source revision", result.imported?.source_revision],
-      ["Source SHA-256", result.imported?.source_sha256],
-      ["Contract version", result.imported?.contract_version],
-      ["Parser version", result.imported?.parser_version],
-    ]),
-    renderLineageSection("Source message and time", [
-      ["Message ID", result.message?.source_message_id],
-      ["Message order", result.message?.message_order],
-      ["Role", result.message?.role],
-      ["Locator", result.message?.locator],
-      ["Time state", result.message?.source_time_state],
-      ["Original source time", result.message?.source_time_original],
-      ["Source timezone", result.message?.source_time_zone],
-      ["Source time UTC", result.message?.source_time_utc],
-    ]),
-    renderLineageSection("Exact evidence identity", [
-      ["Evidence ID", result.evidence?.evidence_id],
-      ["Content part ID", result.evidence?.content_part_id],
-      ["Offsets · half-open", `[${result.evidence?.start_offset}, ${result.evidence?.end_offset})`],
-      ["Text SHA-256", result.evidence?.text_sha256],
-    ]),
-    renderLineageSection("HLM decision and versions", [
-      ["Resolution ID", result.hlm?.resolution_id],
-      ["Decision", result.hlm?.decision],
-      ["Concept ID", result.hlm?.concept_id],
-      ["Candidate IDs", result.hlm?.candidate_ids],
-      ["Reason code", result.hlm?.reason_code],
-      ["Catalog version", result.hlm?.catalog_version],
-      ["Resolver version", result.hlm?.resolver_version],
-    ]),
-    renderLineageSection("PDM observation, rules and membership", [
-      ["Observation ID", result.pdm?.observation_id],
-      ["Observation version", result.pdm?.observation_version],
-      ["Observation type", result.pdm?.observation_type],
-      ["Source ID", result.pdm?.observation_source_id],
-      ["Source revision", result.pdm?.observation_source_revision],
-      ["Message ID · locator", `${result.pdm?.observation_message_id || "Not recorded"} · ${result.pdm?.observation_message_locator || "Not recorded"}`],
-      ["Role · content part", `${result.pdm?.observation_role || "Not recorded"} · ${result.pdm?.observation_part_id || "Not recorded"}`],
-      ["Offsets · half-open", `[${result.pdm?.observation_start_offset}, ${result.pdm?.observation_end_offset})`],
-      ["Observation text SHA-256", result.pdm?.observation_text_sha256],
-      ["Observation time state", result.pdm?.observation_time_state],
-      ["Original observation time", result.pdm?.observation_time_original],
-      ["Observation timezone", result.pdm?.observation_time_zone],
-      ["Observation time UTC", result.pdm?.observation_time_utc],
-      ["Map version", result.pdm?.map_version],
-      ["Crosswalk version", result.pdm?.crosswalk_version],
-      ["Membership reason", result.pdm?.membership_reason],
-      ["Membership weight", result.pdm?.membership_weight],
-    ]),
-    renderLineageSection("Moonphase snapshot and selection", [
-      ["Stored snapshot ID", result.snapshot?.stored_snapshot_id],
-      ["Snapshot ID", result.snapshot?.snapshot_id],
-      ["Active selection generation", result.snapshot?.active_selection_generation],
-      ["Active aliases", result.snapshot?.active_aliases?.map((alias) => `${alias.request_id} · item ${alias.item_order} · import ${alias.import_id}`)],
-      ["Selection version", result.snapshot?.selection_version],
-      ["Observation rule versions", result.snapshot?.observation_rule_versions],
-      ["Map version", result.snapshot?.map_version],
-      ["Crosswalk version", result.snapshot?.crosswalk_version],
-      ["Formula version", result.snapshot?.formula_version],
-      ["Geometry version", result.snapshot?.geometry_version],
-    ]),
-  );
-  lineageRoot.append(panel);
 }
 
 function lineageButton(span, slotId, context, existingButton) {
@@ -446,14 +209,13 @@ function lineageButton(span, slotId, context, existingButton) {
         credentials: "same-origin",
         signal: controller.signal,
       });
-      if (!response.ok) throw Object.assign(new Error("lineage"), { status: response.status });
-      const result = await response.json();
+      const result = await readApiJson(response, "lineage");
       if (
         requestGeneration !== lineageGeneration
         || context.requestGeneration !== generation
         || currentSnapshot?.stored_snapshot_id !== context.snapshot.stored_snapshot_id
       ) return;
-      renderSnapshotLineage(result, slotId);
+      renderSnapshotLineage(lineageRoot, result, slotId);
       currentLineageKey = lineageKey;
       button.setAttribute("aria-expanded", "true");
       setStatus(`Metadata lineage loaded for evidence ${span.evidence_id}. No source text is included.`, "success");
@@ -486,54 +248,9 @@ function lineageButton(span, slotId, context, existingButton) {
   return button;
 }
 
-function renderCells(cells, snapshot) {
-  cellsRoot.replaceChildren();
-  const activeCells = Array.isArray(cells) ? cells : [];
-  if (activeCells.length === 0) {
-    const label = axes.find(([id]) => id === selectedAxis)?.[1];
-    cellsRoot.append(element("p", "empty-state", label ? `${label}: Unobserved in selected period.` : "This date range has no active cells."));
-  }
-  for (const cell of activeCells) {
-    const card = element("article", "cell-card");
-    const heading = element("div", "cell-top");
-    const label = element("div");
-    const displayLabel = displaySlotLabel(cell.slot_id);
-    label.append(element("h3", "", displayLabel), element("p", "slot-id", "Observed in selected period"));
-    heading.append(label, element("span", "pill", `${safeCount(cell.observation_count)} observations`));
-
-    const values = element("div", "cell-values");
-    const coordinates = Array.isArray(cell.coordinates) ? cell.coordinates : [];
-    for (const [name, value] of [
-      ["X coordinate", coordinates[0]], ["Y coordinate", coordinates[1]], ["Z coordinate", coordinates[2]],
-      ["Brightness", cell.brightness], ["Frequency", cell.frequency],
-    ]) {
-      const item = element("div", "cell-value");
-      item.append(element("span", "", name), element("strong", "", formatNumber(value, name === "Brightness" || name === "Frequency" ? 4 : 3)));
-      values.append(item);
-    }
-    const controls = element("div", "actions");
-    controls.append(evidenceButton(cell));
-    card.append(heading, values, controls);
-    cellsRoot.append(card);
-  }
-  const activeIds = new Set(activeCells.map((cell) => cell.slot_id));
-  for (const [slotId, coordinates] of knownSlots) {
-    if (selectedAxis && !slotId.startsWith(`pdm:slot:fixture:${selectedAxis}:`)) continue;
-    if (activeIds.has(slotId)) continue;
-    const card = element("article", "cell-card cell-card-inactive");
-    card.append(
-      element("h3", "", "Known slot · no active observations"),
-      element("p", "slot-id", displaySlotLabel(slotId)),
-      element("p", "inactive-note", `No observations in this date range. Fixed coordinates: ${coordinates.map((value) => formatNumber(value, 6)).join(", ")}.`),
-      evidenceButton({ slot_id: slotId }),
-    );
-    cellsRoot.append(card);
-  }
-}
-
 function renderAxisCells(snapshot) {
   const axisCells = selectedAxis
-    ? snapshot.cell_states.filter((cell) => cell.slot_id.startsWith(`pdm:slot:fixture:${selectedAxis}:`))
+    ? snapshot.cell_states.filter((cell) => isSlotOnAxis(cell.slot_id, selectedAxis))
     : snapshot.cell_states;
   const label = axes.find(([id]) => id === selectedAxis)?.[1];
   const message = label
@@ -543,7 +260,7 @@ function renderAxisCells(snapshot) {
     activeCount: snapshot.active_cell_count, unknownTimeCount: snapshot.unknown_time_observation_count,
     unassignedCount: snapshot.unassigned_count } }));
   renderSphere(axisCells, message);
-  renderCells(axisCells, snapshot);
+  renderCells(cellsRoot, axisCells, selectedAxis, knownSlots, evidenceButton);
 }
 
 document.addEventListener("eidos:visible-moonphase", (event) => {
@@ -560,7 +277,7 @@ document.addEventListener("eidos:visible-moonphase", (event) => {
   rememberSlotCoordinates(snapshot);
   statusPill.textContent = snapshot.status === "empty" ? "Current range is empty" : "Current Moonphase";
   statusPill.className = snapshot.status === "empty" ? "pill pill-muted" : "pill";
-  renderSummary(snapshot, { includeStoredSnapshotId: false });
+  renderSummary(summaryRoot, snapshot, { includeStoredSnapshotId: false });
   renderAxisCells(snapshot);
   setStatus(snapshot.status === "empty" ? "The current Moonphase has no active observations in this period." : "Current server-authorized Moonphase loaded.");
 });
@@ -589,94 +306,6 @@ function renderEvidence(result, slotId, context) {
   selectedEvidenceRoot.dispatchEvent(new CustomEvent("evidence:requested", { detail: { result, slotId, context } }));
 }
 
-function renderSearchSpan(span, unknownTime, requestGeneration) {
-  const item = element("article", "evidence-item");
-  const sourceTime = span.source_time_state === "unknown"
-    ? "Unknown · not assigned to a dated interval"
-    : `Known · ${span.source_time_utc || "UTC time unavailable"}`;
-  item.append(
-    element("h4", "", `${unknownTime ? "Unknown-time evidence" : "Evidence"} ${span.evidence_id}`),
-    element("p", "evidence-meta", `Source ${span.source_id}@${span.source_revision} · observation ${span.observation_id}`),
-    element("p", "evidence-meta", `Message ${span.source_message_id} · part ${span.content_part_id} · offsets [${span.start_offset}, ${span.end_offset})`),
-    element("p", "evidence-meta", `SHA-256 ${span.text_sha256} · source time ${sourceTime}`),
-  );
-  const reveal = element("button", "button button-secondary", "Reveal exact text");
-  reveal.type = "button";
-  reveal.setAttribute("aria-expanded", "false");
-  let quote;
-  reveal.addEventListener("click", () => {
-    if (requestGeneration !== searchGeneration) return;
-    if (quote) {
-      quote.remove();
-      quote = undefined;
-      reveal.textContent = "Reveal exact text";
-      reveal.setAttribute("aria-expanded", "false");
-      return;
-    }
-    quote = element("blockquote", "evidence-quote", span.exact_text);
-    reveal.after(quote);
-    reveal.textContent = "Hide exact text";
-    reveal.setAttribute("aria-expanded", "true");
-  });
-  item.append(reveal);
-  return item;
-}
-
-function renderEvidenceSearch(result, requestGeneration) {
-  evidenceRoot.replaceChildren();
-  const panel = element("section", "evidence-panel search-result-panel");
-  panel.setAttribute("aria-label", "Fixed evidence search result");
-  const supported = result.decision === "supported";
-  panel.append(element("h3", "", supported ? "Supported claim" : "No supported claim"));
-  if (supported && typeof result.claim === "string") {
-    panel.append(element("p", "search-claim", result.claim));
-  } else if (result.reason) {
-    panel.append(element("p", "search-reason", `Abstained · ${result.reason.replaceAll("_", " ")}.`));
-  }
-
-  const dated = Array.isArray(result.evidence) ? result.evidence : [];
-  const datedSection = element("section", "search-evidence-section");
-  datedSection.append(element("h4", "", "Dated evidence"));
-  if (dated.length) {
-    const list = element("div", "evidence-list");
-    for (const span of dated) list.append(renderSearchSpan(span, false, requestGeneration));
-    datedSection.append(list);
-  } else {
-    datedSection.append(element("p", "empty-state", "No dated evidence supports this result."));
-  }
-  panel.append(datedSection);
-
-  const unknown = Array.isArray(result.unknown_time_evidence) ? result.unknown_time_evidence : [];
-  const unknownSection = element("section", "search-evidence-section unknown-time-section");
-  unknownSection.append(
-    element("h4", "", "Unknown-time evidence"),
-    element("p", "evidence-meta", "Unknown-time evidence may support an unbounded claim; it is excluded from date-bounded matches."),
-  );
-  if (unknown.length) {
-    const list = element("div", "evidence-list");
-    for (const span of unknown) list.append(renderSearchSpan(span, true, requestGeneration));
-    unknownSection.append(list);
-  } else {
-    unknownSection.append(element("p", "empty-state", "No unknown-time evidence."));
-  }
-  panel.append(unknownSection);
-  evidenceRoot.append(panel);
-}
-
-function friendlyError(status) {
-  if (status === 401 || status === 403) return "Access was not authorized. Check the bearer token and try again.";
-  if (status === 404) return "The selected request or source is unavailable. Check the request ID and item order.";
-  if (status === 422) return "The date range or IANA timezone is invalid. Check both dates and the timezone name.";
-  if (status) return `The projection request failed (HTTP ${status}). Try again or check with the service owner.`;
-  return "The API could not be reached. Confirm that the local EIDOS service is running.";
-}
-
-function utcQueryBound(value) {
-  if (!value) return undefined;
-  const normalized = value.length === 16 ? `${value}:00` : value;
-  return `${normalized}Z`;
-}
-
 function renderVerifiedSnapshot(snapshot, requestId, itemOrder, token, requestGeneration, { syncDates = false } = {}) {
   clearVisibleMoonphase();
   currentSnapshot = snapshot;
@@ -690,7 +319,7 @@ function renderVerifiedSnapshot(snapshot, requestId, itemOrder, token, requestGe
   rememberSlotCoordinates(snapshot);
   statusPill.textContent = snapshot.status === "empty" ? "Empty range" : "Snapshot ready";
   statusPill.className = "pill";
-  renderSummary(snapshot);
+  renderSummary(summaryRoot, snapshot);
   renderAxisCells(snapshot);
 }
 
@@ -734,7 +363,7 @@ async function refreshRequestStatus(options = {}) {
     if (requestStatus.request_id !== requestId || requestStatus.item_order !== Number(itemOrder)) {
       throw Object.assign(new Error("request identity mismatch"), { status: 404 });
     }
-    renderRequestStatus(requestStatus);
+    renderRequestStatus(requestStatusRoot, requestStatus);
 
     const nextSelectionGeneration = requestStatus.selection_generation;
     if (requestStatus.selected !== true) {
@@ -857,10 +486,9 @@ evidenceSearchForm.addEventListener("submit", async (event) => {
       credentials: "same-origin",
       signal: controller.signal,
     });
-    if (!response.ok) throw Object.assign(new Error("evidence search"), { status: response.status });
-    const result = await response.json();
+    const result = await readApiJson(response, "evidence search");
     if (requestGeneration !== searchGeneration) return;
-    renderEvidenceSearch(result, requestGeneration);
+    renderEvidenceSearch(evidenceRoot, result, () => requestGeneration === searchGeneration);
     setStatus(result.decision === "supported"
       ? "Evidence search completed. Exact text stays hidden until you reveal a span."
       : "Evidence search abstained. Exact text stays hidden until you reveal a span.", "success");
@@ -902,19 +530,6 @@ evidenceSearchForm.addEventListener("input", () => {
   clearLineage();
   if (hadResults) setStatus("Search inputs changed. Search again to refresh evidence.");
 });
-
-function localDateInZone(instant, timezoneName) {
-  const date = new Date(instant);
-  if (!Number.isFinite(date.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezoneName,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return `${values.year}-${values.month}-${values.day}`;
-}
 
 snapshotLoadForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1035,8 +650,7 @@ form.addEventListener("submit", async (event) => {
       credentials: "same-origin",
       signal: controller.signal,
     });
-    if (!response.ok) throw Object.assign(new Error("projection"), { status: response.status });
-    const result = await response.json();
+    const result = await readApiJson(response, "projection");
     if (requestGeneration !== generation) return;
     await refreshRequestStatus({
       token,
@@ -1059,7 +673,7 @@ form.addEventListener("submit", async (event) => {
       stopRequestStatus({ resetGeneration: true, message: "The request or source is unavailable." });
       clearResults({ forgetGeometry: true });
     }
-    setStatus(friendlyError(error.status), "error");
+    setStatus(projectionErrorMessage(error.status), "error");
   } finally {
     if (requestGeneration === generation) {
       projectionPending = false;

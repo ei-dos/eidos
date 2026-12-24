@@ -16,7 +16,7 @@ from eidos.moonphase import aggregate_fixture, utc_bounds_for_local_dates
 from eidos.pdm import observation_from_evidence
 from eidos.pdm.crosswalk import CROSSWALK_VERSION, MAP_VERSION, OBSERVATION_RULE_VERSION, project_fixture_crosswalk
 from eidos.storage import PostgresRepository
-from eidos.storage import repository as repository_module
+from eidos.storage import _repository_common as repository_module
 
 
 ROOT = Path(__file__).resolve().parents[2]

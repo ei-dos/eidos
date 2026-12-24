@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from eidos.storage import PostgresRepository
-import eidos.storage.repository as repository_module
+import eidos.storage._repository_common as repository_module
 
 
 ROOT = Path(__file__).resolve().parents[2]

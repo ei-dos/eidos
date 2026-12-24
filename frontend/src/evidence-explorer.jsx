@@ -1,19 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { clearVisibleMoonphase, publishVisibleMoonphase } from "./current-evidence.js";
 import { presentFusionMatch } from "./evidence-search-result.js";
-
-async function readJson(response) {
-  if (!response.ok) {
-    const error = new Error(response.status === 404
-      ? "The current selection or evidence is no longer available. Choose the conversation and time again."
-      : response.status === 401 || response.status === 403
-        ? "Access to the current evidence is no longer available. Choose the conversation and time again."
-        : "The evidence service is unavailable.");
-    error.status = response.status;
-    throw error;
-  }
-  return response.json();
-}
+import { readEvidenceJson as readJson, scopeParams } from "./api-client.js";
 
 function EvidenceSpans({ spans }) {
   if (!spans?.length) return <p>No permitted source span is available.</p>;
@@ -23,18 +11,6 @@ function EvidenceSpans({ spans }) {
     <p><strong>Text span:</strong> [{span.start_offset}, {span.end_offset})</p>
     <blockquote>{span.exact_text}</blockquote>
   </article>)}</div>;
-}
-
-function scopeParams(scope) {
-  const params = new URLSearchParams({
-    conversation_choice: String(scope.choice),
-    selection_generation: String(scope.selectionGeneration),
-  });
-  if (scope.startUtc && scope.endUtc) {
-    params.set("start_utc", scope.startUtc);
-    params.set("end_utc", scope.endUtc);
-  }
-  return params;
 }
 
 function SearchMatches({ matches, onOpenCell }) {
