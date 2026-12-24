@@ -18,11 +18,8 @@ from sqlalchemy import text
 
 from eidos.hlm import CATALOG_VERSION, RESOLVER_VERSION
 from eidos.ingestion.parser import (
-    CONTRACT_VERSION,
-    PARSER_VERSION,
     IngestedConversation,
     QuarantineRecord,
-    parse_documents,
 )
 from eidos.moonphase import Snapshot
 from eidos.moonphase.domain import (
@@ -456,66 +453,6 @@ def _source_time_metadata(conversation: IngestedConversation) -> list[dict[str, 
     } for message in conversation.messages]
 
 
-def _prepare_items(payloads: Sequence[bytes], intents: Sequence[str] | None) -> list[_RequestItem]:
-    if intents is None:
-        intents = ["development"] * len(payloads)
-    if len(payloads) != len(intents):
-        raise ValueError("import_intents must have exactly one value per input")
-    conflicts: dict[str, set[tuple[str, str]]] = {}
-    grouped: dict[str, list[bytes]] = {}
-    for payload, intent in zip(payloads, intents, strict=True):
-        grouped.setdefault(intent, []).append(payload)
-    for intent, group in grouped.items():
-        _, group_quarantines = parse_documents(group, import_intent=intent)
-        conflicts[intent] = {
-            (record.source_id, record.source_revision)
-            for record in group_quarantines
-            if record.source_id is not None and record.source_revision is not None
-            and "conflicting payloads for same source ID and revision" in record.reason
-        }
-
-    prepared: list[_RequestItem] = []
-    for order, (payload, intent) in enumerate(zip(payloads, intents, strict=True)):
-        accepted, quarantined = parse_documents([payload], import_intent=intent)
-        conversation = accepted[0] if accepted else None
-        quarantine = quarantined[0] if quarantined else None
-        identity = ((conversation.provenance.source_id, conversation.provenance.source_revision)
-                    if conversation else ((quarantine.source_id, quarantine.source_revision) if quarantine else None))
-        if identity is not None and identity in conflicts[intent]:
-            digest = conversation.provenance.source_sha256_utf8 if conversation else quarantine.source_sha256_utf8
-            quarantine = QuarantineRecord(identity[0], identity[1],
-                "conflicting payloads for same source ID and revision", digest)
-            # Keep valid source-time/version metadata in the fingerprint, but
-            # classify the item as parser quarantine for persistence.
-            original_conversation = conversation
-            conversation = None
-        else:
-            original_conversation = conversation
-        if conversation is not None:
-            provenance = conversation.provenance
-            source_id, revision, digest = provenance.source_id, provenance.source_revision, provenance.source_sha256_utf8
-            contract, parser = provenance.contract_version, provenance.parser_version
-            metadata = _source_time_metadata(conversation)
-        else:
-            assert quarantine is not None
-            source_id, revision, digest = quarantine.source_id, quarantine.source_revision, quarantine.source_sha256_utf8
-            if original_conversation is not None:
-                contract = original_conversation.provenance.contract_version
-                parser = original_conversation.provenance.parser_version
-                metadata = _source_time_metadata(original_conversation)
-            else:
-                contract, parser = CONTRACT_VERSION, PARSER_VERSION
-                metadata = []
-        if not isinstance(intent, str) or not intent.strip():
-            raise ValueError("import_intent must be a non-empty string")
-        prepared.append(_RequestItem(
-            order, source_id, revision, digest, digest,
-            None,
-            intent, parser, contract, metadata, conversation, quarantine,
-        ))
-    if not prepared:
-        raise ValueError("an import request must contain at least one input")
-    return prepared
 
 
 def _prepare_native_request_items(

@@ -1,4 +1,4 @@
-"""Bounded fixture and local-context HLM resolution over the existing catalog."""
+"""Bounded native-language and local-context HLM resolution."""
 
 import re
 
@@ -123,22 +123,6 @@ def resolve_contextual_candidate(
         resolver_version=CONTEXTUAL_RESOLVER_VERSION,
     )
 
-_USER_FIXTURE_RESULTS: dict[
-    str, tuple[Decision, str | None, tuple[str, ...], str]
-] = {
-    "E1": ("mapped", MUSIC_PREFERENCE, (MUSIC_PREFERENCE,), "direct_support"),
-    "E2": (
-        "mapped",
-        CAREER_DATA_ENGINEERING,
-        (CAREER_DATA_ENGINEERING,),
-        "direct_support",
-    ),
-    "E3": ("mapped", MUSIC_PREFERENCE, (MUSIC_PREFERENCE,), "direct_support"),
-    "E4": ("abstain", None, (), "ambiguous"),
-    "E5": ("mapped", MUSIC_PREFERENCE, (MUSIC_PREFERENCE,), "direct_support"),
-}
-
-
 def _resolution(
     evidence_id: str,
     decision: Decision,
@@ -162,40 +146,6 @@ def _resolution(
     )
 
 
-def resolve_fixture_candidate(evidence_id: str, source_role: str) -> ResolverResult:
-    """Resolve only the fixed synthetic fixture; exclude non-user evidence first."""
-    if not isinstance(evidence_id, str) or not evidence_id:
-        raise ValueError("evidence_id must be a non-empty string")
-
-    if evidence_id == "E6":
-        reason_code = "assistant_authored" if source_role == "assistant" else "source_role_mismatch"
-        return HLMExclusion(
-            evidence_id=evidence_id,
-            catalog_version=CATALOG_VERSION,
-            resolver_version=RESOLVER_VERSION,
-            reason_code=reason_code,
-        )
-
-    if source_role != "user":
-        return HLMExclusion(
-            evidence_id=evidence_id,
-            catalog_version=CATALOG_VERSION,
-            resolver_version=RESOLVER_VERSION,
-            reason_code="non_user_authored",
-        )
-
-    fixture_result = _USER_FIXTURE_RESULTS.get(evidence_id)
-    if fixture_result is None:
-        return _resolution(evidence_id, "abstain", None, (), "unsupported")
-
-    decision, concept_id, candidate_ids, reason_code = fixture_result
-    return _resolution(
-        evidence_id,
-        decision,
-        concept_id,
-        candidate_ids,
-        reason_code,
-    )
 
 
 def resolve_native_catalog_utterance(

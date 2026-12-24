@@ -405,10 +405,11 @@ class DeletionRepository:
                 if outbox is not None and outbox["state"] == "pending":
                     results = [item for item in outbox["result_ids"] if item.get("item_order") not in orders]
                     connection.execute(text(
-                        "UPDATE eidos_import_outbox SET result_ids=:results "
+                        "UPDATE eidos_import_outbox SET result_ids=:results, "
+                        "state=CASE WHEN :empty THEN 'revoked' ELSE state END "
                         "WHERE tenant_id=:tenant AND request_id=:request AND state='pending'"
                     ).bindparams(bindparam("results", type_=JSON)), {
-                        "tenant": tenant_id, "request": request_id, "results": results,
+                        "tenant": tenant_id, "request": request_id, "results": results, "empty": not results,
                     })
 
             connection.execute(text(

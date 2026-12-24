@@ -32,12 +32,10 @@ class NativeImportResult:
     outcomes: tuple[NativeRequestItemOutcome, ...]
     native_outcomes: tuple[NativeItemOutcome, ...]
 
-def import_native_exports(
-    exports: Iterable[tuple[str, bytes]], *, export_namespace: str,
-    tenant_id: str, request_id: str, repository: PostgresRepository,
-    import_intent: str = "native-export",
-) -> NativeImportResult:
-    """Run native parsing through the durable request, job and outbox lifecycle."""
+def prepare_native_export_items(
+    exports: Iterable[tuple[str, bytes]], *, export_namespace: str, import_intent: str = "native-export",
+):
+    """Parse actual native exports into the same durable request item contract."""
     batch = parse_native_exports(
         exports, export_namespace=export_namespace, import_intent=import_intent
     )
@@ -68,6 +66,17 @@ def import_native_exports(
             quarantine_reason=(outcome.reason_code if outcome.status == "abstained" else None),
         ))
 
+    return batch, tuple(native_items)
+
+
+def import_native_exports(
+    exports: Iterable[tuple[str, bytes]], *, export_namespace: str,
+    tenant_id: str, request_id: str, repository: PostgresRepository,
+    import_intent: str = "native-export",
+) -> NativeImportResult:
+    """Run native parsing through the durable request, job and outbox lifecycle."""
+    batch, native_items = prepare_native_export_items(
+        exports, export_namespace=export_namespace, import_intent=import_intent)
     repository.prepare_native_request(tenant_id, request_id, native_items)
     request = repository.process_native_request(tenant_id, request_id, native_items)
     outcomes: list[NativeRequestItemOutcome] = []

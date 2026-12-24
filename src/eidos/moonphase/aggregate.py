@@ -15,11 +15,7 @@ from eidos.hlm.resolver import (
     CONTROL_PREFERENCE_RESOLVER_VERSION,
 )
 from eidos.moonphase.domain import (
-    ALTERNATE_GEOMETRY_VERSION,
-    ALTERNATE_SLOT_COORDINATES,
     FORMULA_VERSION,
-    GEOMETRY_VERSION,
-    SLOT_COORDINATES,
     CellState,
     Snapshot,
 )
@@ -34,13 +30,6 @@ from eidos.pdm.approved_bridge import (
     APPROVED_MEANING_ID,
     BRIDGE_CROSSWALK_VERSION,
     BRIDGE_OBSERVATION_VERSION,
-)
-from eidos.pdm.crosswalk import (
-    ALTERNATE_CROSSWALK_VERSION,
-    ALTERNATE_MAP_VERSION,
-    CROSSWALK_VERSION,
-    MAP_VERSION,
-    FixtureMode,
 )
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
 from eidos.pdm.meaning_catalog import load_approved_catalog
@@ -296,30 +285,6 @@ def _aggregate(
     )
 
 
-def aggregate_fixture(
-    observations: Iterable[Observation],
-    memberships: Iterable[Membership],
-    unassigned: Iterable[Unassigned],
-    *,
-    selection_version: str,
-    start_utc: datetime,
-    end_utc: datetime,
-    timezone_name: str = "UTC",
-    fixture_mode: FixtureMode = "v0.1.0",
-) -> Snapshot:
-    """Preserve the M2 fixture aggregation contract and snapshots."""
-    if fixture_mode not in ("v0.1.0", "v0.2.0"):
-        raise ValueError("unsupported fixture_mode")
-    alternate = fixture_mode == "v0.2.0"
-    return _aggregate(
-        observations, memberships, unassigned,
-        selection_version=selection_version, start_utc=start_utc, end_utc=end_utc,
-        timezone_name=timezone_name,
-        map_version=ALTERNATE_MAP_VERSION if alternate else MAP_VERSION,
-        crosswalk_version=ALTERNATE_CROSSWALK_VERSION if alternate else CROSSWALK_VERSION,
-        geometry_version=ALTERNATE_GEOMETRY_VERSION if alternate else GEOMETRY_VERSION,
-        coordinates=ALTERNATE_SLOT_COORDINATES if alternate else SLOT_COORDINATES,
-    )
 
 
 def aggregate_approved(

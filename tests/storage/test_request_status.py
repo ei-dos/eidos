@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 import eidos.storage.repositories.common as repository_module
+from native_data import native_payload, native_conversation, prepare, process, claim as claim_job, finalize
 from eidos.storage import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,12 +62,12 @@ def _tenant() -> str:
 
 
 def _payload() -> bytes:
-    return (ROOT / "tests/fixtures/m1_synthetic.json").read_bytes()
+    return native_payload()
 
 
 def test_received_claimed_expired_cancelled_and_deleted_status(repo: PostgresRepository, engine) -> None:
     tenant, request_id, payload = _tenant(), f"status-{uuid4()}", _payload()
-    repo.prepare_request(tenant, request_id, [payload])
+    prepare(repo, tenant, request_id, [payload])
     received = repo.get_request_item_status(tenant, request_id, 0)
     assert received is not None
     assert (received.request_phase, received.job_phase, received.item_outcome) == (
@@ -74,7 +75,7 @@ def test_received_claimed_expired_cancelled_and_deleted_status(repo: PostgresRep
     )
     assert received.import_id is None and received.selection_generation is None
 
-    claim = repo.claim_import_job(tenant, request_id, [payload])
+    claim = claim_job(repo, tenant, request_id, [payload])
     assert claim.state == "claimed"
     claimed = repo.get_request_item_status(tenant, request_id, 0)
     assert claimed is not None
@@ -107,11 +108,11 @@ def test_completed_status_exposes_only_current_selected_accepted_alias(repo: Pos
     tenant, request_a, request_b, payload = (
         _tenant(), f"status-complete-a-{uuid4()}", f"status-complete-b-{uuid4()}", _payload()
     )
-    repo.prepare_request(tenant, request_a, [payload], import_intents=["intent-a"])
-    repo.prepare_request(tenant, request_b, [payload], import_intents=["intent-b"])
-    assert repo.process_request(tenant, request_a, [payload], import_intents=["intent-a"]).status == "completed"
-    assert repo.process_request(tenant, request_b, [payload], import_intents=["intent-b"]).status == "completed"
-    replay = repo.process_request(tenant, request_a, [payload], import_intents=["intent-a"])
+    prepare(repo, tenant, request_a, [payload], import_intents=["intent-a"])
+    prepare(repo, tenant, request_b, [payload], import_intents=["intent-b"])
+    assert process(repo, tenant, request_a, [payload], import_intents=["intent-a"]).status == "completed"
+    assert process(repo, tenant, request_b, [payload], import_intents=["intent-b"]).status == "completed"
+    replay = process(repo, tenant, request_a, [payload], import_intents=["intent-a"])
     assert replay.replayed and replay.status == "completed"
     imported = repo.get_request_import(tenant, request_a, 0)
     assert imported is not None
@@ -152,8 +153,8 @@ def test_completed_status_exposes_only_current_selected_accepted_alias(repo: Pos
 
 def test_completed_with_errors_and_quarantine_use_only_fixed_reason_codes(repo: PostgresRepository) -> None:
     tenant, mixed_id, payload = _tenant(), f"status-mixed-{uuid4()}", _payload()
-    repo.prepare_request(tenant, mixed_id, [payload, b"\xff"])
-    assert repo.process_request(tenant, mixed_id, [payload, b"\xff"]).status == "completed_with_errors"
+    prepare(repo, tenant, mixed_id, [payload, b"\xff"])
+    assert process(repo, tenant, mixed_id, [payload, b"\xff"]).status == "completed_with_errors"
     accepted = repo.get_request_item_status(tenant, mixed_id, 0)
     rejected = repo.get_request_item_status(tenant, mixed_id, 1)
     assert accepted is not None and rejected is not None
@@ -164,8 +165,8 @@ def test_completed_with_errors_and_quarantine_use_only_fixed_reason_codes(repo: 
     assert "UTF-8" not in json.dumps(rejected.__dict__)
 
     quarantine_id = f"status-quarantine-{uuid4()}"
-    repo.prepare_request(tenant, quarantine_id, [b"\xff"])
-    assert repo.process_request(tenant, quarantine_id, [b"\xff"]).status == "quarantined"
+    prepare(repo, tenant, quarantine_id, [b"\xff"])
+    assert process(repo, tenant, quarantine_id, [b"\xff"]).status == "quarantined"
     quarantined = repo.get_request_item_status(tenant, quarantine_id, 0)
     assert quarantined is not None
     assert (quarantined.request_phase, quarantined.job_phase, quarantined.item_outcome) == (
@@ -177,15 +178,15 @@ def test_completed_with_errors_and_quarantine_use_only_fixed_reason_codes(repo: 
 
 def test_source_deleted_request_is_not_returned(repo: PostgresRepository) -> None:
     tenant, request_id, payload = _tenant(), f"status-source-delete-{uuid4()}", _payload()
-    repo.prepare_request(tenant, request_id, [payload])
-    assert repo.process_request(tenant, request_id, [payload]).status == "completed"
-    assert repo.delete_source(tenant, "synthetic:canonical-conversation", "1")
+    prepare(repo, tenant, request_id, [payload])
+    assert process(repo, tenant, request_id, [payload]).status == "completed"
+    assert repo.delete_source(tenant, native_conversation(payload).provenance.source_id, native_conversation(payload).provenance.source_revision)
     assert repo.get_request_item_status(tenant, request_id, 0) is None
 
 
 def test_status_read_is_consistent_with_concurrent_finalization(repo: PostgresRepository) -> None:
     tenant, request_id, payload = _tenant(), f"status-race-{uuid4()}", _payload()
-    repo.prepare_request(tenant, request_id, [payload])
+    prepare(repo, tenant, request_id, [payload])
     start = Event()
 
     def read_status():
@@ -194,7 +195,7 @@ def test_status_read_is_consistent_with_concurrent_finalization(repo: PostgresRe
 
     def finalize():
         start.wait(timeout=5)
-        return repo.process_request(tenant, request_id, [payload])
+        return process(repo, tenant, request_id, [payload])
 
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="status_reader") as pool:
         read_future = pool.submit(read_status)
@@ -215,7 +216,7 @@ def test_status_read_is_consistent_with_concurrent_finalization(repo: PostgresRe
 
 def test_status_read_serializes_with_request_deletion(repo: PostgresRepository, monkeypatch) -> None:
     tenant, request_id, payload = _tenant(), f"status-delete-race-{uuid4()}", _payload()
-    repo.prepare_request(tenant, request_id, [payload])
+    prepare(repo, tenant, request_id, [payload])
     identity_locked, finish_reader, deletion_started = Event(), Event(), Event()
     original_lock = repository_module._lock_identities
     pause_once = Lock()

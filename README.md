@@ -22,7 +22,7 @@ uv run --locked python tests/environment/db.py migrate
 uv run --locked --group embedding python tests/environment/native_demo.py
 ```
 
-Open `http://127.0.0.1:8000/ui/`, choose the approved synthetic conversation and January 6, 2026, project the period, and select the cell to inspect its evidence. The same-origin local demo session needs no manually entered token. The demo is bounded to one approved meaning, not proof of general semantic coverage. Ctrl-C stops the service; the guarded reset in the runbook removes only the disposable test database. Replays, source deletion, access controls and historical stored-state invariants are covered by the regression suite; there is no historical write/demo entry point.
+Open `http://127.0.0.1:8000/ui/`, choose the approved synthetic conversation and January 6, 2026, project the period, and select the cell to inspect its evidence. The same-origin local demo session needs no manually entered token. The demo is bounded to one approved meaning, not proof of general semantic coverage. Ctrl-C stops the service; the guarded reset in the runbook removes only the disposable test database. Replays, source deletion, access controls and Native stored-state invariants are covered by the regression suite; there is no historical write/demo entry point.
 
 For manual setup, API endpoints, cumulative replay scenarios, and the guarded test command, see the [local runbook](docs/local-runtime.md).
 
@@ -45,7 +45,7 @@ See the [code architecture and module responsibilities](docs/architecture.md) fo
 
 | Area | Where to start |
 | --- | --- |
-| Product workflow | [Application service](src/eidos/application) — native import, selected projection and local runtime configuration shared by API/CLI; [Tests](tests/) — synthetic and historical stored-state regression, separate from the runtime |
+| Product workflow | [Application service](src/eidos/application) — native import, selected projection and local runtime configuration shared by API/CLI; [Tests](tests/) — Native-format synthetic regression, separate from the runtime |
 | Evidence and search | [Stored evidence checks](src/eidos/storage/evidence.py), [pure search policy](src/eidos/search.py), [single PostgreSQL repository facade](src/eidos/storage/repository.py) ([import, deletion, selection, indexing and projection modules](src/eidos/storage/repositories)) |
 | Domain and UI | [HLM](src/eidos/hlm), [PDM](src/eidos/pdm), [Moonphase](src/eidos/moonphase), [API](src/eidos/api), [React source](frontend/src), [shared Moonphase view state](frontend/src/moonphase/view.js) and [API response handling](frontend/src/api/client.js) |
 | Batch publication and lineage | [Airflow runbook](airflow/README.md), [batch regression workflow](.github/workflows/batch-regression.yml) |

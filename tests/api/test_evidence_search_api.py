@@ -22,18 +22,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
-from eidos.hlm import resolve_fixture_candidate
-from eidos.api.schemas import EvidenceSearchResponse
 from eidos.api.search_metrics import SearchMetrics
-from eidos.ingestion import parse_document, parse_native_exports
-from eidos.pdm import observation_from_evidence
-from eidos.pdm.crosswalk import (
-    CROSSWALK_VERSION,
-    MAP_VERSION,
-    OBSERVATION_RULE_VERSION,
-    project_fixture_crosswalk,
-)
-from historical_rows import seed_historical_snapshot
+from eidos.ingestion import parse_native_exports
+from native_search_state import seed_native_search_snapshot
 from eidos.storage.repository import PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -136,31 +127,6 @@ def repo(engine):
                 connection.execute(text(f"DELETE FROM {table} WHERE tenant_id=:tenant"), {"tenant": tenant})
 
 
-def _seed(repo: PostgresRepository, tenant: str, request_id: str) -> None:
-    payload = (ROOT / "tests/fixtures/m1_synthetic.json").read_bytes()
-    conversation = parse_document(payload)
-    repo.prepare_request(tenant, request_id, [payload])
-    assert repo.process_request(tenant, request_id, [payload]).status == "completed"
-    imported = repo.get_request_import(tenant, request_id, 0)
-    assert imported is not None
-    messages = {message.source_message_id: message for message in conversation.messages}
-    observations = tuple(
-        observation for span in conversation.evidence_spans
-        if (observation := observation_from_evidence(
-            messages[span.source_message_id], span,
-            resolver=resolve_fixture_candidate, observation_id=f"pdm-observation:{span.evidence_id}", observation_type="direct_user",
-            observation_version=OBSERVATION_RULE_VERSION, source_id=conversation.provenance.source_id,
-            source_revision=conversation.provenance.source_revision,
-        )) is not None
-    )
-    projection = project_fixture_crosswalk(observations)
-    repo.persist_pdm_projection(
-        tenant, imported["import"]["import_id"], projection,
-        map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION,
-    )
-    repo.set_active_import_selection(tenant, [(request_id, 0)])
-
-
 def _seed_indexed_native_music(repo: PostgresRepository, tenant: str, request_id: str) -> dict[str, str]:
     rights_bytes = _NATIVE_RIGHTS_PATH.read_bytes()
     assert hashlib.sha256(rights_bytes).hexdigest() == _NATIVE_RIGHTS_SHA256
@@ -185,7 +151,7 @@ def _seed_indexed_native_music(repo: PostgresRepository, tenant: str, request_id
     assert imported is not None
     evidence = repo.get_request_evidence(tenant, request_id, 0)[0]
     assert evidence["evidence_id"] == _NATIVE_EVIDENCE_ID
-    seed_historical_snapshot(
+    seed_native_search_snapshot(
         repo, tenant_id=tenant, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
     )
@@ -311,41 +277,13 @@ def test_demo_session_loads_current_2d_cell_and_withdrawal_or_deletion_revokes_b
         status, headers, _ = _request_with_session(api_server, path, session_cookie.value)
         assert status == 404 and headers["cache-control"] == "no-store"
 
-    deleted_request = f"api-visible-moonphase-deleted-{uuid4()}"
-    _seed(repo, _TENANT_A, deleted_request)
-    deleted_import = repo.get_request_import(_TENANT_A, deleted_request, 0)
-    assert deleted_import is not None
-    deleted_source_id = deleted_import["import"]["source_id"]
-    deleted_source_revision = deleted_import["import"]["source_revision"]
-    projection = seed_historical_snapshot(
-        repo, tenant_id=_TENANT_A, request_id=deleted_request, item_order=0,
-        start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
-    )
-    assert projection.observation_count > 0
-    generation = repo.get_active_import_selection(_TENANT_A).generation
-    deleted_state_path = "/v1/moonphase/current?" + urlencode({
-        "conversation_choice": 1, "selection_generation": generation,
-    })
-    deleted_cell_path = "/v1/moonphase/current/cells/pdm:slot:fixture:preferences:music?" + urlencode({
-        "conversation_choice": 1, "selection_generation": generation,
-    })
-    for path in (deleted_state_path, deleted_cell_path):
-        status, headers, _ = _request_with_session(api_server, path, session_cookie.value)
-        assert status == 200 and headers["cache-control"] == "no-store"
-    assert repo.delete_source(
-        _TENANT_A, deleted_source_id, deleted_source_revision,
-    )
-    for path in (deleted_state_path, deleted_cell_path):
-        status, headers, _ = _request_with_session(api_server, path, session_cookie.value)
-        assert status == 404 and headers["cache-control"] == "no-store"
-
 
 def test_demo_current_snapshot_fails_closed_on_ambiguity_and_selection_change(repo, api_server):
     request_id = f"api-visible-moonphase-ambiguous-{uuid4()}"
     source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
     session_status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
     assert session_status == 204 and session_cookie is not None
-    seed_historical_snapshot(
+    seed_native_search_snapshot(
         repo, tenant_id=_TENANT_A, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 2), end_date=date(2026, 1, 3), timezone_name="UTC",
     )
@@ -1007,100 +945,6 @@ def test_demo_session_requires_loopback_peer_and_matching_synthetic_tenant(
     assert response.status_code == expected_status
 
 
-def test_any_time_option_means_unbounded_known_and_unknown_evidence(repo, api_server):
-    request_id = f"api-any-time-{uuid4()}"
-    _seed(repo, _TENANT_A, request_id)
-    session_status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
-    assert session_status == 204 and session_cookie is not None
-    _, _, scope = _request_with_session(api_server, "/v1/evidence/options", session_cookie.value)
-    visible = scope["conversations"][0]
-    any_time = next(option for option in visible["time_options"] if option["label"] == "Any time")
-    assert any_time["start_utc"] is None and any_time["end_utc"] is None
-    assert all(option["label"] != "Unknown time" for option in visible["time_options"])
-    query = urlencode({
-        "conversation_choice": visible["choice"],
-        "selection_generation": scope["selection_generation"],
-        "query_text": "Do I enjoy music?",
-    })
-    status, _, body = _request_with_session(
-        api_server, "/v1/evidence/music-preference?" + query, session_cookie.value,
-    )
-    assert status == 200 and body["decision"] == "supported"
-    assert [item["evidence_id"] for item in body["evidence"]] == ["E1", "E3"]
-    assert [item["evidence_id"] for item in body["unknown_time_evidence"]] == ["E5"]
-
-
-def test_loopback_search_preserves_e26_parity_replay_and_unknown_time(repo, api_server):
-    request_id = f"api-search-{uuid4()}"
-    _seed(repo, _TENANT_A, request_id)
-    expected = repo.search_music_preference_evidence(
-        _TENANT_A, request_id, 0, source_id=_SOURCE_ID, source_revision=_SOURCE_REVISION,
-        source_sha256=_SOURCE_SHA256,
-    )
-    path = _path(request_id)
-    status, headers, body = _request(api_server, path, api_server["token_a"])
-    replay_status, _, replay_body = _request(api_server, path, api_server["token_a"])
-    assert status == replay_status == 200
-    assert headers["cache-control"] == "no-store"
-    assert body == EvidenceSearchResponse(
-        result_id=expected.result_id,
-        decision=expected.decision,
-        claim=expected.claim,
-        evidence=tuple(expected.evidence),
-        unknown_time_evidence=tuple(expected.unknown_time_evidence),
-        reason=expected.reason,
-    ).model_dump(mode="json")
-    assert replay_body == body
-    assert [item["evidence_id"] for item in body["evidence"]] == ["E1", "E3"]
-    assert [item["evidence_id"] for item in body["unknown_time_evidence"]] == ["E5"]
-
-
-def test_loopback_dated_filter_and_unknown_only_abstention(repo, api_server):
-    request_id = f"api-dated-{uuid4()}"
-    _seed(repo, _TENANT_A, request_id)
-    status, headers, body = _request(
-        api_server,
-        _path(request_id, start_utc="2026-01-03T00:00:00Z", end_utc="2026-01-04T00:00:00Z"),
-        api_server["token_a"],
-    )
-    assert status == 200 and headers["cache-control"] == "no-store"
-    assert body["decision"] == "abstain" and body["reason"] == "unknown_time_only"
-    assert body["evidence"] == []
-    assert [item["evidence_id"] for item in body["unknown_time_evidence"]] == ["E5"]
-
-
-def test_loopback_auth_cross_tenant_stale_and_invalid_bounds_fail_closed(repo, api_server):
-    request_id = f"api-guard-{uuid4()}"
-    _seed(repo, _TENANT_A, request_id)
-    path = _path(request_id)
-    missing_status, missing_headers, _ = _request(api_server, path)
-    cross_status, cross_headers, _ = _request(api_server, path, api_server["token_b"])
-    wrong_source_status, wrong_source_headers, _ = _request(
-        api_server, _path(request_id, source_id="synthetic:other-source"), api_server["token_a"]
-    )
-    invalid_status, invalid_headers, _ = _request(
-        api_server, _path(request_id, start_utc="2026-01-01T00:00:00Z"), api_server["token_a"]
-    )
-    naive_status, naive_headers, _ = _request(
-        api_server,
-        _path(request_id, start_utc="2026-01-01T00:00:00", end_utc="2026-01-02T00:00:00Z"),
-        api_server["token_a"],
-    )
-    reversed_status, _, _ = _request(
-        api_server,
-        _path(request_id, start_utc="2026-01-02T00:00:00Z", end_utc="2026-01-01T00:00:00Z"),
-        api_server["token_a"],
-    )
-    assert missing_status == 401 and missing_headers["cache-control"] == "no-store"
-    assert cross_status == 404 and cross_headers["cache-control"] == "no-store"
-    assert wrong_source_status == 404 and wrong_source_headers["cache-control"] == "no-store"
-    assert invalid_status == naive_status == reversed_status == 422
-    assert invalid_headers["cache-control"] == naive_headers["cache-control"] == "no-store"
-    assert repo.delete_source(_TENANT_A, _SOURCE_ID, _SOURCE_REVISION)
-    stale_status, stale_headers, _ = _request(api_server, path, api_server["token_a"])
-    assert stale_status == 404 and stale_headers["cache-control"] == "no-store"
-
-
 def test_filtered_native_claim_abstains_without_cross_tenant_span_leak(repo, api_server):
     request_a = f"api-filtered-native-a-{uuid4()}"
     request_b = f"api-filtered-native-b-{uuid4()}"
@@ -1141,49 +985,6 @@ def test_filtered_native_claim_abstains_without_cross_tenant_span_leak(repo, api
         api_server["token_a"],
     )
     assert foreign_request == 404 and foreign_headers["cache-control"] == "no-store"
-
-
-def test_unselected_music_alias_cannot_support_claim_or_read_other_tenant(repo, api_server):
-    unselected_request = f"api-unselected-{uuid4()}"
-    selected_request = f"api-current-{uuid4()}"
-    foreign_request = f"api-foreign-{uuid4()}"
-    _seed(repo, _TENANT_A, unselected_request)
-    _seed(repo, _TENANT_A, selected_request)
-    _seed(repo, _TENANT_B, foreign_request)
-    repo.set_active_import_selection(_TENANT_A, [(selected_request, 0)])
-    repo.set_active_import_selection(_TENANT_B, [(foreign_request, 0)])
-
-    unselected, unselected_headers, _ = _request(
-        api_server, _path(unselected_request), api_server["token_a"]
-    )
-    foreign_owned, _, foreign_body = _request(
-        api_server, _path(foreign_request), api_server["token_b"]
-    )
-    cross_tenant, cross_tenant_headers, _ = _request(
-        api_server, _path(foreign_request), api_server["token_a"]
-    )
-
-    assert unselected == 404 and unselected_headers["cache-control"] == "no-store"
-    assert foreign_owned == 200 and foreign_body["decision"] == "supported"
-    assert cross_tenant == 404 and cross_tenant_headers["cache-control"] == "no-store"
-
-
-def test_loopback_ambiguous_candidate_abstains_with_reason(repo, api_server):
-    request_id = f"api-ambiguous-{uuid4()}"
-    _seed(repo, _TENANT_A, request_id)
-    with repo._engine.begin() as connection:
-        connection.execute(text("SELECT set_config('eidos.tenant_id', :tenant, true)"), {"tenant": _TENANT_A})
-        connection.execute(text(
-            "DELETE FROM eidos_pdm_memberships WHERE tenant_id=:tenant AND slot_id='pdm:slot:fixture:preferences:music' "
-            "AND observation_row_id IN (SELECT observation_row_id FROM eidos_pdm_import_observation_refs "
-            "WHERE tenant_id=:tenant AND import_id IN (SELECT import_id FROM eidos_import_request_items "
-            "WHERE tenant_id=:tenant AND request_id=:request))"
-        ), {"tenant": _TENANT_A, "request": request_id})
-
-    status, headers, body = _request(api_server, _path(request_id), api_server["token_a"])
-    assert status == 200 and headers["cache-control"] == "no-store"
-    assert body["decision"] == "abstain" and body["reason"] == "ambiguous"
-    assert body["evidence"] == [] and body["unknown_time_evidence"] == []
 
 
 def test_native_search_result_id_replay_and_invalidation(repo, api_server):

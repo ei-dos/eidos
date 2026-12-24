@@ -288,6 +288,33 @@ def test_current_native_rejects_altered_evidence_and_source_before_projection(re
         assert connection.execute(text("SELECT count(*) FROM eidos_moonphase_snapshots WHERE tenant_id=:tenant"),{"tenant":_TENANT_A}).scalar_one()==0
 
 
+def test_current_native_snapshot_evidence_read_delete_race(repo, api_server, monkeypatch):
+    from threading import Barrier
+    from eidos.application import delete_import_request_item
+    from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
+
+    req, payload, _ = _current_fixture(repo, api_server, monkeypatch)
+    status, _, projected = _post(api_server, payload, api_server.token_a)
+    assert status == 200
+    stored_id = projected["stored_snapshot_id"]
+    barrier = Barrier(2)
+    def read():
+        barrier.wait(timeout=5)
+        return repo.get_snapshot_cell_evidence(_TENANT_A, stored_id, req, 0, APPROVED_MEANING_ID)
+    def delete():
+        barrier.wait(timeout=5)
+        return delete_import_request_item(repo, tenant_id=_TENANT_A, request_id=req, item_order=0)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reading = pool.submit(read)
+        deleting = pool.submit(delete)
+        evidence = reading.result(timeout=10)
+        assert deleting.result(timeout=10)
+    if evidence is not None:
+        assert [row["exact_text"] for row in evidence] == ["저는 순서를 조절할 수 있어서 이 방식이 좋아요."]
+    assert repo.get_snapshot_cell_evidence(_TENANT_A, stored_id, req, 0, APPROVED_MEANING_ID) is None
+    assert repo.get_moonphase_snapshot(_TENANT_A, stored_id, req, 0) is None
+
+
 def test_selected_native_entry_and_shared_rights_policy_fail_closed_without_database():
     from eidos import application
 
@@ -480,6 +507,16 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         _TENANT_A, projected["stored_snapshot_id"], request_id, 0,
     )
     assert stored_snapshot is not None and stored_snapshot.cell_states[0].slot_id == APPROVED_MEANING_ID
+    evidence_id = stored_snapshot.cell_states[0].evidence_ids[0]
+    lineage = repo.get_snapshot_cell_lineage(_TENANT_A, projected["stored_snapshot_id"], request_id, 0,
+                                            APPROVED_MEANING_ID,evidence_id)
+    assert lineage is not None
+    assert lineage["pdm"]["membership_reason"] == "supported_hlm_with_similarity_candidate"
+    assert lineage["evidence"]["text_sha256"] == hashlib.sha256("저는 순서를 조절할 수 있어서 이 방식이 좋아요.".encode()).hexdigest()
+    assert repo.get_snapshot_cell_lineage(_TENANT_B, projected["stored_snapshot_id"], request_id, 0,
+                                           APPROVED_MEANING_ID,evidence_id) is None
+    assert repo.get_snapshot_cell_evidence(_TENANT_B, projected["stored_snapshot_id"], request_id, 0,
+                                           APPROVED_MEANING_ID) is None
     current_path = "/v1/moonphase/current?" + urlencode({
         "conversation_choice": 1, "selection_generation": selection.generation,
     })
@@ -503,6 +540,13 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         "저는 순서를 조절할 수 있어서 이 방식이 좋아요.".encode(),
     ).hexdigest()
     assert "evidence_id" not in cell_body["evidence"][0]
+    # Revocation of the active source policy denies the existing visible
+    # summary and exact evidence, not only a subsequent projection attempt.
+    monkeypatch.setitem(api_server.app.state._state,"synthetic_rights_manifest",b"revoked")
+    assert _demo_json(api_server,current_path,demo_cookie)[0]==404
+    assert _demo_json(api_server,"/v1/moonphase/current/cells/"+quote(APPROVED_MEANING_ID,safe="")
+        +"?"+urlencode({"conversation_choice":1,"selection_generation":selection.generation}),demo_cookie)[0]==404
+    monkeypatch.setitem(api_server.app.state._state,"synthetic_rights_manifest",rights_manifest)
     replay_status, replay_headers, replay = _post_json(
         api_server, "/v1/snapshots/project", visible_project, api_server.token_a,
     )

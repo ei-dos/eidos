@@ -20,10 +20,7 @@ from eidos.storage.repositories.common import (
     RequestResult,
     _canonical_sha256,
     _get_import,
-    _lock_identity,
-    _native_conversation_sha256,
     _parse_utc,
-    _prepare_items,
     _prepare_native_request_items,
     _request_fingerprint,
     _RequestItem,
@@ -38,16 +35,6 @@ from eidos.storage.repositories.common import (
 class ImportRepository:
     """Method group composed into PostgresRepository; not instantiated separately."""
 
-    def import_conversation(self, tenant_id: str, conversation: IngestedConversation) -> ImportResult:
-        tenant_id = _required_tenant(tenant_id)
-        provenance = conversation.provenance
-        identity_sha256 = _native_conversation_sha256(conversation) if provenance.source_id.startswith(
-            "chatgpt-native:"
-        ) else provenance.source_sha256_utf8
-        with self._engine.begin() as connection:
-            _set_tenant(connection, tenant_id)
-            _common._lock_identities(connection, [(tenant_id, provenance.source_id, provenance.source_revision)])
-            return self._import_conversation(connection, tenant_id, conversation, identity_sha256)
 
     def _import_conversation(self, connection: Any, tenant_id: str,
                              conversation: IngestedConversation, identity_sha256: str | None = None) -> ImportResult:
@@ -129,11 +116,6 @@ class ImportRepository:
                      for m in conversation.messages]
         return stored == candidate
 
-    def prepare_request(self, tenant_id: str, request_id: str, payloads: Sequence[bytes], *,
-                       import_intents: Sequence[str] | None = None) -> RequestResult:
-        """Create an idempotent received request without writing imports/evidence."""
-        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
-        return self._prepare_request_items(tenant_id, request_id, _prepare_items(payloads, import_intents))
 
     def _prepare_request_items(
         self, tenant_id: str, request_id: str, items: Sequence[_RequestItem],
@@ -169,15 +151,6 @@ class ImportRepository:
                 })
             return RequestResult(request_id, fingerprint, "received", False)
 
-    def claim_import_job(self, tenant_id: str, request_id: str, payloads: Sequence[bytes], *,
-                         import_intents: Sequence[str] | None = None,
-                         lease_seconds: int = 60) -> ImportJobClaim:
-        """Commit a bounded DB-clock lease without writing import outcomes."""
-        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
-        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 1 <= lease_seconds <= 300:
-            raise ValueError("lease_seconds must be between 1 and 300")
-        items = _prepare_items(payloads, import_intents)
-        return self._claim_import_job(tenant_id, request_id, items, _request_fingerprint(items), lease_seconds)
 
     def _claim_import_job(self, tenant_id: str, request_id: str, items: Sequence[_RequestItem],
                           fingerprint: str, lease_seconds: int) -> ImportJobClaim:
@@ -247,13 +220,6 @@ class ImportRepository:
             ), {"tenant": tenant_id, "request": request_id}).scalar_one()
             return ImportJobClaim(request_id, fingerprint, "claimed", token, expires)
 
-    def finalize_import_job(self, tenant_id: str, request_id: str, payloads: Sequence[bytes],
-                            lease_token: UUID, *, import_intents: Sequence[str] | None = None) -> RequestResult:
-        """Finalize only the exact payload whose durable lease token is still live."""
-        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
-        items = _prepare_items(payloads, import_intents)
-        fingerprint = _request_fingerprint(items)
-        return self._finalize_import_job(tenant_id, request_id, items, fingerprint, lease_token)
 
     def _finalize_import_job(self, tenant_id: str, request_id: str, items: Sequence[_RequestItem],
                              fingerprint: str, lease_token: UUID) -> RequestResult:
@@ -346,12 +312,6 @@ class ImportRepository:
             })
             return RequestResult(request_id, fingerprint, status, False)
 
-    def process_request(self, tenant_id: str, request_id: str, payloads: Sequence[bytes], *,
-                        import_intents: Sequence[str] | None = None) -> RequestResult:
-        """Synchronously claim and finalize one durable tenant-scoped import job."""
-        tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
-        items = _prepare_items(payloads, import_intents)
-        return self._execute_request_items(tenant_id, request_id, items)
 
     def prepare_native_request(
         self, tenant_id: str, request_id: str,
@@ -618,21 +578,6 @@ class ImportRepository:
                 "FROM eidos_evidence_spans WHERE tenant_id=:tenant AND import_id=:id ORDER BY evidence_id"
             ), {"tenant": tenant_id, "id": item["import_id"]}).mappings().all()]
 
-    def persist_parser_quarantines(
-        self, tenant_id: str, records: Sequence[QuarantineRecord]
-    ) -> tuple[QuarantineResult, ...]:
-        """Persist parser quarantine results without imports, preserving input order."""
-        tenant_id = _required_tenant(tenant_id)
-        with self._engine.begin() as connection:
-            _set_tenant(connection, tenant_id)
-            identities = sorted({(tenant_id, r.source_id, r.source_revision) for r in records
-                                 if r.source_id is not None and r.source_revision is not None})
-            for lock_tenant, source_id, revision in identities:
-                _lock_identity(connection, lock_tenant, source_id, revision)
-            for record in records:
-                self._observe_identity_digest(connection, tenant_id, record.source_id,
-                                              record.source_revision, record.source_sha256_utf8)
-            return tuple(self._record_quarantine(connection, tenant_id, record) for record in records)
 
     @staticmethod
     def _observe_identity_digest(connection: Any, tenant_id: str, source_id: str | None,

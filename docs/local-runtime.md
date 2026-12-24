@@ -53,7 +53,7 @@ uv run --locked --no-sync python tests/environment/db.py verify
 uv run --locked --no-sync python tests/environment/db.py migrate
 ```
 
-Use the current native demo described below or the native import CLI. Historical M1/M2 fixture bytes are retained under tests; they are not standalone CLI execution formats.
+Use the current native demo described below or the native import CLI. All conversation fixtures use the native export format. The normalized evidence schema is internal to the native parser.
 
 ## Authenticated read-only API
 
@@ -93,7 +93,7 @@ The CLI can project the same authorized selection via `--action project-native -
 
 ## Regression fixtures
 
-The immutable past synthetic data remains available to storage and parser regression tests; the test helper constructs historical database rows for access, replay, lineage, stale-handle and deletion assertions. Current end-to-end acceptance uses `tests/api/test_project_api.py` (native import, selected projection, readback, replay, context abstention and deletion). No separate historical smoke program, fixture import action or request-ID projection remains in the product runtime.
+Current Native exports and approved synthetic source files cover storage, request lifecycle, replay, lineage, stale-handle and deletion assertions. Earlier custom payload fixtures and their dedicated tests were removed. Current end-to-end acceptance uses `tests/api/test_project_api.py` (native import, selected projection, readback, replay, context abstention and deletion). No separate historical smoke program, fixture import action or request-ID projection remains in the product runtime.
 
 ## Tests and cleanup
 

@@ -1,4 +1,4 @@
-"""M1 source-preserving conversation ingestion."""
+"""Native source ingestion and its normalized internal evidence contract."""
 
 from .native import NativeExportBatch, NativeItemOutcome, parse_native_exports
 from .parser import (
@@ -9,7 +9,6 @@ from .parser import (
     QuarantinedEvidence,
     QuarantineRecord,
     parse_document,
-    parse_documents,
     validate_evidence_span,
 )
 
@@ -22,7 +21,6 @@ __all__ = [
     "QuarantineRecord",
     "NativeExportBatch",
     "NativeItemOutcome",
-    "parse_documents",
     "parse_document",
     "parse_native_exports",
     "validate_evidence_span",

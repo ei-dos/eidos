@@ -159,14 +159,14 @@ def _local_lexical_hash_vector(value: str, version: str = "local-lexical-hash-v1
 def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_similarity(repo, engine) -> None:
     from datetime import date, datetime, timezone
 
-    from historical_rows import seed_historical_snapshot
+    from native_search_state import seed_native_search_snapshot
 
     tenant, request_id, evidence, _generation, source_sha256 = _authorized_native_import(repo)
     stored = repo.get_request_import(tenant, request_id, 0)
     assert stored is not None
     source_id = stored["import"]["source_id"]
     source_revision = stored["import"]["source_revision"]
-    seed_historical_snapshot(
+    seed_native_search_snapshot(
         repo, tenant_id=tenant, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
     )
@@ -603,7 +603,7 @@ def test_rights_withdrawal_tombstone_blocks_old_manifest_and_never_regrants(repo
 def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, engine) -> None:
     from datetime import date
 
-    from historical_rows import seed_historical_snapshot
+    from native_search_state import seed_native_search_snapshot
 
     rights_bytes = UNICODE_RIGHTS_PATH.read_bytes()
     assert hashlib.sha256(rights_bytes).hexdigest() == UNICODE_RIGHTS_SHA256
@@ -629,7 +629,7 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
     assert (korean["start_offset"], korean["end_offset"]) == (0, len("음악을 좋아해."))
     assert korean["text_sha256"] == hashlib.sha256("음악을 좋아해.".encode("utf-8")).hexdigest()
 
-    projection = seed_historical_snapshot(
+    projection = seed_native_search_snapshot(
         repo, tenant_id=tenant, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
     )
@@ -795,14 +795,14 @@ def test_native_keyword_vector_unicode_lineage_rebuild_and_stale_fences(repo, en
 def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_projection(repo) -> None:
     from datetime import date
 
-    from historical_rows import seed_historical_snapshot
+    from native_search_state import seed_native_search_snapshot
 
     tenant, request_id, evidence, _generation, source_sha256 = _authorized_native_import(repo)
     stored = repo.get_request_import(tenant, request_id, 0)
     assert stored is not None
     source_id = stored["import"]["source_id"]
     source_revision = stored["import"]["source_revision"]
-    projection = seed_historical_snapshot(
+    projection = seed_native_search_snapshot(
         repo,
         tenant_id=tenant,
         request_id=request_id,
@@ -853,7 +853,7 @@ def test_fixed_music_search_returns_selected_indexed_native_music_after_pdm_proj
 def test_native_music_lookup_fences_identity_selection_reindex_withdrawal_and_delete(repo) -> None:
     from datetime import date
 
-    from historical_rows import seed_historical_snapshot
+    from native_search_state import seed_native_search_snapshot
 
     tenant, request_id, evidence, initial_generation, source_sha256 = _authorized_native_import(repo)
     stored = repo.get_request_import(tenant, request_id, 0)
@@ -861,7 +861,7 @@ def test_native_music_lookup_fences_identity_selection_reindex_withdrawal_and_de
     source_id = stored["import"]["source_id"]
     source_revision = stored["import"]["source_revision"]
     rights_bytes = RIGHTS_PATH.read_bytes()
-    seed_historical_snapshot(
+    seed_native_search_snapshot(
         repo, tenant_id=tenant, request_id=request_id, item_order=0,
         start_date=date(2026, 1, 1), end_date=date(2026, 1, 2), timezone_name="UTC",
     )

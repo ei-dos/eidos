@@ -1,4 +1,4 @@
-"""Deterministic HLM resolution for the approved M2 synthetic fixture."""
+"""HLM resolution models and persisted version identities."""
 
 from .resolver import (
     CATALOG_VERSION,
@@ -6,7 +6,6 @@ from .resolver import (
     HLMExclusion,
     HLMResolution,
     ResolverResult,
-    resolve_fixture_candidate,
 )
 
 __all__ = [
@@ -15,5 +14,4 @@ __all__ = [
     "HLMExclusion",
     "HLMResolution",
     "ResolverResult",
-    "resolve_fixture_candidate",
 ]

@@ -19,6 +19,12 @@ import uvicorn
 from sqlalchemy import create_engine, text
 
 from eidos.ingestion import parse_native_exports
+from native_data import (
+    native_payload,
+    prepare,
+    process,
+    claim as claim_job,
+)
 from eidos.storage import NativeRequestItem, PostgresRepository
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -99,7 +105,7 @@ def repo(engine):
 
 
 def _payload() -> bytes:
-    return (ROOT / "tests/fixtures/m1_synthetic.json").read_bytes()
+    return native_payload()
 
 
 def _get(server, request_id: str, item_order: int, token: str | None):
@@ -437,37 +443,9 @@ def test_api_native_import_rejects_duplicate_file_names(api_server):
     assert response.status == 422
 
 
-def test_legacy_source_with_native_prefix_keeps_item_delete_semantics(
-    api_server, repo: PostgresRepository, engine,
-) -> None:
-    request_id = f"e68-legacy-native-prefix-{uuid4()}"
-    repo.prepare_request(TENANT_A, request_id, [_payload()])
-    result = repo.process_request(TENANT_A, request_id, [_payload()])
-    assert result.status == "completed"
-    imported = repo.get_request_import(TENANT_A, request_id, 0)
-    assert imported is not None
-    legacy_source_id = f"chatgpt-native:legacy-{uuid4()}"
-    with engine.begin() as connection:
-        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": TENANT_A})
-        connection.execute(text(
-            "UPDATE eidos_import_request_items SET source_id=:source "
-            "WHERE tenant_id=:tenant AND request_id=:request AND item_order=0"
-        ), {"source": legacy_source_id, "tenant": TENANT_A, "request": request_id})
-        connection.execute(text(
-            "UPDATE eidos_imports SET source_id=:source WHERE tenant_id=:tenant AND import_id=:import_id"
-        ), {"source": legacy_source_id, "tenant": TENANT_A,
-            "import_id": imported["import"]["import_id"]})
-
-    status, _, body = _get(api_server, request_id, 0, api_server["token_a"])
-    assert status == 200 and body["item_outcome"] == "accepted"
-    deleted, headers = _delete_item(api_server, request_id, 0, api_server["token_a"])
-    assert deleted == 204 and headers["cache-control"] == "no-store"
-    assert _get(api_server, request_id, 0, api_server["token_a"])[0] == 404
-
-
 def test_real_loopback_status_auth_selection_deletion_and_privacy(api_server, repo: PostgresRepository, engine) -> None:
     request_id, request_b, payload = f"api-status-a-{uuid4()}", f"api-status-b-{uuid4()}", _payload()
-    repo.prepare_request(TENANT_A, request_id, [payload])
+    prepare(repo, TENANT_A, request_id, [payload])
 
     status, headers, body = _get(api_server, request_id, 0, api_server["token_a"])
     assert status == 200 and headers["cache-control"] == "no-store"
@@ -481,9 +459,9 @@ def test_real_loopback_status_auth_selection_deletion_and_privacy(api_server, re
         "selected", "selection_generation", "import_id", "contract_version", "parser_version",
     }
 
-    assert repo.process_request(TENANT_A, request_id, [payload]).status == "completed"
-    repo.prepare_request(TENANT_A, request_b, [payload], import_intents=["status-b"])
-    assert repo.process_request(
+    assert process(repo, TENANT_A, request_id, [payload]).status == "completed"
+    prepare(repo, TENANT_A, request_b, [payload], import_intents=["status-b"])
+    assert process(repo,
         TENANT_A, request_b, [payload], import_intents=["status-b"]
     ).status == "completed"
     status, headers, body = _get(api_server, request_id, 0, api_server["token_a"])
@@ -535,8 +513,8 @@ def test_real_loopback_status_auth_selection_deletion_and_privacy(api_server, re
 
 def test_loopback_claim_expiry_and_quarantine_are_sanitized(api_server, repo: PostgresRepository, engine) -> None:
     claimed_id, payload = f"api-claimed-{uuid4()}", _payload()
-    repo.prepare_request(TENANT_A, claimed_id, [payload])
-    assert repo.claim_import_job(TENANT_A, claimed_id, [payload]).state == "claimed"
+    prepare(repo, TENANT_A, claimed_id, [payload])
+    assert claim_job(repo, TENANT_A, claimed_id, [payload]).state == "claimed"
     status, headers, body = _get(api_server, claimed_id, 0, api_server["token_a"])
     assert status == 200 and headers["cache-control"] == "no-store"
     assert body["request_phase"] == "received" and body["job_phase"] == "claimed"
@@ -555,8 +533,8 @@ def test_loopback_claim_expiry_and_quarantine_are_sanitized(api_server, repo: Po
     assert body["request_phase"] == body["job_phase"] == body["item_outcome"] == "cancelled"
 
     quarantined_id = f"api-quarantine-{uuid4()}"
-    repo.prepare_request(TENANT_A, quarantined_id, [b"\xff"])
-    assert repo.process_request(TENANT_A, quarantined_id, [b"\xff"]).status == "quarantined"
+    prepare(repo, TENANT_A, quarantined_id, [b"\xff"])
+    assert process(repo, TENANT_A, quarantined_id, [b"\xff"]).status == "quarantined"
     status, headers, body = _get(api_server, quarantined_id, 0, api_server["token_a"])
     assert status == 200 and headers["cache-control"] == "no-store"
     assert body["request_phase"] == body["job_phase"] == "quarantined"

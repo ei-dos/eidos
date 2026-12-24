@@ -9,7 +9,10 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from hashlib import sha256
-from typing import Any, Iterable, Mapping
+from typing import (
+    Any,
+    Mapping,
+)
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ValidationError
@@ -393,77 +396,6 @@ def _parse_evidence_spans(
     return tuple(accepted), tuple(quarantined)
 
 
-def parse_documents(
-    documents: Iterable[bytes], *, import_intent: str = "development"
-) -> tuple[tuple[IngestedConversation, ...], tuple[QuarantineRecord, ...]]:
-    """Parse a batch and quarantine malformed or conflicting source identities.
-
-    Identical bytes for an identical source ID and revision are replayed once.
-    A changed payload for that same identity quarantines every copy in the
-    batch. Distinct source IDs are never deduplicated by message text.
-    """
-    # Each record participates in identity conflict detection, including a
-    # malformed payload whose source ID and revision can still be recovered.
-    records: list[tuple[str, tuple[str, str] | None, IngestedConversation | None, str | None]] = []
-    for payload in documents:
-        digest = sha256(payload).hexdigest() if isinstance(payload, bytes) else ""
-        try:
-            conversation = parse_document(payload, import_intent=import_intent)
-            identity = (conversation.provenance.source_id, conversation.provenance.source_revision)
-            records.append((digest, identity, conversation, None))
-        except (ContractError, TypeError) as exc:
-            records.append((digest, _recover_source_identity(payload), None, str(exc)))
-
-    # Collapse byte-identical replays before conflict detection. This applies
-    # to malformed payloads too: one bad replay should yield one quarantine.
-    unique_records: list[
-        tuple[str, tuple[str, str] | None, IngestedConversation | None, str | None]
-    ] = []
-    seen_input: set[tuple[tuple[str, str] | None, str]] = set()
-    for record in records:
-        digest, identity, _, _ = record
-        replay_key = (identity, digest)
-        if digest:
-            if replay_key in seen_input:
-                continue
-            seen_input.add(replay_key)
-        unique_records.append(record)
-    records = unique_records
-
-    by_identity: dict[tuple[str, str], list[tuple[str, IngestedConversation | None, str | None]]] = {}
-    for digest, identity, conversation, error in records:
-        if identity is not None:
-            by_identity.setdefault(identity, []).append((digest, conversation, error))
-
-    conflicts = {
-        identity
-        for identity, items in by_identity.items()
-        if len({digest for digest, _, _ in items}) > 1
-    }
-
-    accepted: list[IngestedConversation] = []
-    quarantined: list[QuarantineRecord] = []
-    seen: set[tuple[str, str, str]] = set()
-    for digest, identity, conversation, error in records:
-        if identity in conflicts:
-            quarantined.append(
-                QuarantineRecord(
-                    identity[0], identity[1], "conflicting payloads for same source ID and revision", digest
-                )
-            )
-            continue
-        if conversation is None:
-            source_id, revision = identity if identity is not None else (None, None)
-            quarantined.append(QuarantineRecord(source_id, revision, error or "invalid source payload", digest))
-            continue
-        provenance = conversation.provenance
-        key = (provenance.source_id, provenance.source_revision)
-        replay_key = (*key, digest)
-        if replay_key in seen:
-            continue
-        seen.add(replay_key)
-        accepted.append(conversation)
-    return tuple(accepted), tuple(quarantined)
 
 
 def validate_evidence_span(part_text: str, span: EvidenceSpan, *, role: str) -> bool:
