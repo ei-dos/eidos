@@ -208,6 +208,8 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .moon-dust { fill: #f8dfbf; filter: none; }
 .sphere-slot { fill: #f1d4b7; stroke: #fff3de; stroke-width: 1.2; filter: drop-shadow(0 0 3px #f6d9b6); }
 .sphere-slot-inactive { fill: #b6bed0; stroke: #526075; }
+.sphere-slot-axis-focused { stroke: #fff3de; }
+.sphere-slot-axis-muted > .sphere-slot { filter: none; stroke: #526075; }
 .sphere-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .axis-button { min-height: 82px; border-radius: 9px; font-weight: 400; }
 .axis-button:hover { background: #25304a; }

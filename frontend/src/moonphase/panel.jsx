@@ -74,13 +74,14 @@ function AxisDetail({ detail, profile }) {
 function MoonParticles({ markers }) {
   return <><g aria-hidden="true">{moonDust.map((point, index) => <circle className="moon-dust" key={index} cx={point.x} cy={point.y} r={point.r} opacity={point.opacity} />)}</g>{markers.map((point) => {
     const active = point.brightness != null;
-    return <g key={point.slotId} className={active ? "sphere-slot-target" : "sphere-slot-target sphere-slot-dim"}
+    const classes = ["sphere-slot-target", !active && "sphere-slot-dim", !point.emphasized && "sphere-slot-axis-muted"].filter(Boolean).join(" ");
+    return <g key={point.slotId} className={classes} data-axis-emphasized={point.emphasized ? "true" : "false"}
       role={active ? "button" : undefined} tabIndex={active ? 0 : undefined}
       aria-label={active ? `Request direct evidence for ${point.label}` : undefined}
       aria-hidden={active ? undefined : "true"}
       onClick={active ? () => openCurrentCellEvidence(point.slotId) : undefined}
       onKeyDown={active ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } } : undefined}>
-      <circle className={active ? "sphere-slot" : "sphere-slot sphere-slot-inactive"} cx={point.cx} cy={point.cy} r={point.radius} fillOpacity={point.opacity}
+      <circle className={`${active ? "sphere-slot" : "sphere-slot sphere-slot-inactive"}${point.emphasized ? " sphere-slot-axis-focused" : ""}`} cx={point.cx} cy={point.cy} r={point.radius} fillOpacity={point.opacity}
         data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}>
         <title>{active ? `${point.label}; brightness ${point.brightness}` : `${point.label}; no active observations`}</title>
       </circle>
@@ -173,7 +174,7 @@ export default function MoonphasePanel() {
     if (!matches) updateKnownSlotCoordinates(knownSlots, null, snapshot);
     const observed = snapshot.cell_states.filter((cell) => Number.isInteger(cell.observation_count) && cell.observation_count > 0);
     const cells = observed.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxis));
-    return { cells, markers: buildMoonphaseMarkers(knownSlots, cells, selectedAxis).markers, geometryMatches: matches };
+    return { cells, markers: buildMoonphaseMarkers(knownSlots, observed, selectedAxis).markers, geometryMatches: matches };
   }, [snapshot, selectedAxis, geometryState]);
   const detail = { id: selectedAxis, projected: Boolean(snapshot), cells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { buildMoonphaseMarkers, orderedProfileAxisIds, updateApprovedSlotCoordinates } from "../src/moonphase/view.js";
+import { axisIdForSlot, buildMoonphaseMarkers, orderedProfileAxisIds, updateApprovedSlotCoordinates } from "../src/moonphase/view.js";
 
 const axisIds = [
   "interest_topics", "inquiry_depth", "preferences", "aesthetics_expression", "core_values", "decision_criteria",
@@ -18,7 +18,7 @@ function approvedGeometry() {
         slots.push({
           axis_id, region_number, slot_number,
           slot_id: `pdm:v0.7-m4/${axis_id}/r${String(region_number).padStart(2, "0")}/m${String(slot_number).padStart(3, "0")}`,
-          coordinates: [0, 0, 1],
+        coordinates: [((slots.length % 11) / 5) - 1, ((slots.length % 13) / 6) - 1, ((slots.length % 17) / 8) - 1],
         });
       }
     }
@@ -53,6 +53,38 @@ test("E94 profile navigation preserves the API snapshot order", () => {
   assert.deepEqual(orderedProfileAxisIds(profiles), apiOrder);
 });
 
+test("E94 axis focus emphasizes one axis without removing any of the 10,800 positions", () => {
+  const geometry = approvedGeometry();
+  const knownSlots = new Map();
+  updateApprovedSlotCoordinates(knownSlots, null, geometry);
+  const selectedCell = geometry.slots.find((slot) => slot.axis_id === "preferences");
+  const otherCell = geometry.slots.find((slot) => slot.axis_id === "goals_aspirations");
+  const activeCells = [selectedCell, otherCell].map((slot) => ({
+    slot_id: slot.slot_id, coordinates: slot.coordinates, display_brightness: 67, brightness: 0.674, observation_count: 1,
+  }));
+
+  const focused = buildMoonphaseMarkers(knownSlots, activeCells, "preferences");
+  assert.equal(focused.markers.length, 10_800);
+  const selected = focused.markers.find((marker) => marker.slotId === selectedCell.slot_id);
+  const other = focused.markers.find((marker) => marker.slotId === otherCell.slot_id);
+  assert.equal(selected.brightness, 67);
+  assert.equal(other.brightness, 67);
+  assert.equal(selected.emphasized, true);
+  assert.equal(other.emphasized, false);
+  assert.ok(other.opacity < selected.opacity, "the selected axis is visually emphasized and other axes remain dim");
+  const differentBrightness = buildMoonphaseMarkers(knownSlots, activeCells.map((cell) => ({ ...cell, display_brightness: 20 })), "preferences");
+  const stableSelected = differentBrightness.markers.find((marker) => marker.slotId === selectedCell.slot_id);
+  const stableOther = differentBrightness.markers.find((marker) => marker.slotId === otherCell.slot_id);
+  assert.deepEqual([selected.cx, selected.cy, selected.radius], [stableSelected.cx, stableSelected.cy, stableSelected.radius]);
+  assert.deepEqual([other.cx, other.cy, other.radius], [stableOther.cx, stableOther.cy, stableOther.radius]);
+
+  const selectedAxisMarkers = focused.markers.filter((marker) => axisIdForSlot(marker.slotId) === "preferences");
+  const center = selectedAxisMarkers.reduce((sum, marker) => [sum[0] + marker.cx, sum[1] + marker.cy], [0, 0])
+    .map((sum) => sum / selectedAxisMarkers.length);
+  assert.ok(Math.abs(center[0] - 140) < 1e-8 && Math.abs(center[1] - 140) < 1e-8, "selected axis is centered in the moon view");
+  assert.ok(focused.markers.every((marker) => marker.cx >= 16 && marker.cx <= 264 && marker.cy >= 16 && marker.cy <= 264), "all fixed positions stay in view");
+});
+
 test("E94 loads approved geometry and API profiles without activating inactive-slot evidence", () => {
   assert.match(explorer, /fetch\(["']\/v1\/moonphase\/geometry/);
   assert.match(explorer, /geometry\.slots\.length !== 10_800/);
@@ -64,4 +96,6 @@ test("E94 loads approved geometry and API profiles without activating inactive-s
   assert.match(panel, /Aggregated brightness · raw/);
   assert.match(panel, /role=\{active \? "button" : undefined\}/);
   assert.match(panel, /tabIndex=\{active \? 0 : undefined\}/);
+  assert.match(panel, /data-axis-emphasized=/);
+  assert.match(panel, /buildMoonphaseMarkers\(knownSlots, observed, selectedAxis\)/);
 });

@@ -83,16 +83,35 @@ export function orderedProfileAxisIds(profiles) {
 
 export function buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis) {
   const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
+  const entries = [...knownSlots.entries()];
+  let focusCenter = null;
+  let focusScale = 1;
+  if (selectedAxis) {
+    const axisPositions = entries.filter(([slotId]) => isSlotOnAxis(slotId, selectedAxis)).map(([, coordinates]) => spherePosition(coordinates));
+    if (axisPositions.length) {
+      focusCenter = axisPositions.reduce((center, point) => ({ cx: center.cx + point.cx, cy: center.cy + point.cy }), { cx: 0, cy: 0 });
+      focusCenter.cx /= axisPositions.length;
+      focusCenter.cy /= axisPositions.length;
+      const maxDistance = entries.reduce((maximum, [, coordinates]) => {
+        const point = spherePosition(coordinates);
+        return Math.max(maximum, Math.hypot(point.cx - focusCenter.cx, point.cy - focusCenter.cy));
+      }, 0);
+      focusScale = maxDistance > 0 ? Math.min(1, 120 / maxDistance) : 1;
+    }
+  }
   const markers = [];
-  for (const [slotId, coordinates] of knownSlots) {
-    if (!isSlotOnAxis(slotId, selectedAxis)) continue;
+  for (const [slotId, coordinates] of entries) {
     const active = activeById.get(slotId);
-    const { cx, cy } = spherePosition(coordinates);
+    const emphasized = isSlotOnAxis(slotId, selectedAxis);
+    const projected = spherePosition(coordinates);
+    const cx = focusCenter ? 140 + (projected.cx - focusCenter.cx) * focusScale : projected.cx;
+    const cy = focusCenter ? 140 + (projected.cy - focusCenter.cy) * focusScale : projected.cy;
     const value = active?.display_brightness;
     const brightness = Number.isInteger(value) && value >= 0 && value <= 99 ? value : null;
+    const baseOpacity = brightness == null ? 0.18 : brightness / 100;
+    const opacity = emphasized ? baseOpacity : brightness == null ? 0.05 : baseOpacity * 0.2;
     markers.push({ slotId, label: displaySlotLabel(slotId), cx, cy,
-      radius: 2.5, brightness, coordinates,
-      opacity: brightness == null ? 0.18 : brightness / 100 });
+      radius: 2.5, brightness, coordinates, emphasized, opacity });
   }
   return { markers, activeCount: activeById.size };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates, spherePosition } from "../src/moonphase/view.js";
+import { axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
 import { readApiJson, readEvidenceJson, scopeParams } from "../src/api/client.js";
 
 test("approved and predecessor slot IDs use the same axis selection", () => {
@@ -15,13 +15,17 @@ test("approved and predecessor slot IDs use the same axis selection", () => {
   const cells = [{slot_id: approved, coordinates: [0, 0, 1], brightness: 0.5, display_brightness: 50},
     {slot_id: other, coordinates: [1, 0, 0], brightness: 0.2, display_brightness: 20}];
   const version = updateKnownSlotCoordinates(known, null, {geometry_version:"v1",cell_states:cells});
-  const selected = buildMoonphaseMarkers(known, cells.filter(cell => isSlotOnAxis(cell.slot_id, "preferences")), "preferences");
-  assert.equal(selected.markers.length, 1);
-  assert.equal(selected.markers[0].slotId, approved);
-  assert.equal(selected.markers[0].label, "Preferences cell");
-  assert.deepEqual({cx:selected.markers[0].cx, cy:selected.markers[0].cy}, spherePosition([0,0,1]));
-  assert.equal(selected.markers[0].brightness, 50);
-  assert.equal(selected.markers[0].radius, 2.5);
+  const selected = buildMoonphaseMarkers(known, cells, "preferences");
+  assert.equal(selected.markers.length, 2);
+  const selectedMarker = selected.markers.find(marker => marker.slotId === approved);
+  const otherMarker = selected.markers.find(marker => marker.slotId === other);
+  assert.equal(selectedMarker.label, "Preferences cell");
+  assert.equal(selectedMarker.emphasized, true);
+  assert.deepEqual({cx:selectedMarker.cx, cy:selectedMarker.cy}, {cx:140, cy:140});
+  assert.equal(selectedMarker.brightness, 50);
+  assert.equal(selectedMarker.radius, 2.5);
+  assert.equal(otherMarker.emphasized, false);
+  assert.ok(otherMarker.opacity < selectedMarker.opacity);
   updateKnownSlotCoordinates(known, version, {geometry_version:"v2",cell_states:[]});
   assert.equal(known.size, 0);
 });
