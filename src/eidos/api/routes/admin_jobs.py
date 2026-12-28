@@ -5,9 +5,9 @@ import base64
 import binascii
 from uuid import UUID
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Request, Response
 
-from eidos.api.auth import current_pilot_principal
+from eidos.api.auth import current_pilot_principal, is_same_origin_loopback_request
 from eidos.api.schemas import (
     PilotAdminJobCreateRequest,
     PilotAdminJobListResponse,
@@ -33,6 +33,11 @@ def _require_admin(principal: PilotPrincipal) -> None:
             or principal.tenant_id != PILOT_ADMIN_TENANT_ID
             or principal.profile_id != APPROVED_PILOT_PROFILE_ID):
         raise HTTPException(403, "developer Admin permission required")
+
+
+def _require_same_origin_mutation(request: Request) -> None:
+    if not is_same_origin_loopback_request(request):
+        raise HTTPException(403, "same-origin local Admin mutation required")
 
 
 def _response(target_user_id: str, job) -> PilotAdminJobResponse:
@@ -79,8 +84,10 @@ def register_admin_job_routes(app: FastAPI) -> None:
     def create_admin_job(
         body: PilotAdminJobCreateRequest,
         background_tasks: BackgroundTasks,
+        request: Request,
         principal: PilotPrincipal = Depends(current_pilot_principal),
     ) -> PilotAdminJobResponse:
+        _require_same_origin_mutation(request)
         _require_admin(principal)
         try:
             content = base64.b64decode(body.content_base64, validate=True)
@@ -138,10 +145,12 @@ def register_admin_job_routes(app: FastAPI) -> None:
         summary="Recover pending or expired jobs after service restart",
     )
     def recover_admin_jobs(
+        request: Request,
         background_tasks: BackgroundTasks,
         target_user_id: str = Path(min_length=1, max_length=200),
         principal: PilotPrincipal = Depends(current_pilot_principal),
     ) -> PilotAdminJobRecoveryResponse:
+        _require_same_origin_mutation(request)
         _require_admin(principal)
         try:
             target, jobs = admin_jobs.recoverable_target_jobs(
@@ -187,11 +196,13 @@ def register_admin_job_routes(app: FastAPI) -> None:
         response_model=PilotAdminJobResponse,
     )
     def retry_admin_job(
+        request: Request,
         target_user_id: str,
         job_id: UUID,
         background_tasks: BackgroundTasks,
         principal: PilotPrincipal = Depends(current_pilot_principal),
     ) -> PilotAdminJobResponse:
+        _require_same_origin_mutation(request)
         _require_admin(principal)
         try:
             target, job = admin_jobs.retry_target_job(
@@ -215,10 +226,12 @@ def register_admin_job_routes(app: FastAPI) -> None:
         response_model=PilotAdminJobResponse,
     )
     def cancel_admin_job(
+        request: Request,
         target_user_id: str,
         job_id: UUID,
         principal: PilotPrincipal = Depends(current_pilot_principal),
     ) -> PilotAdminJobResponse:
+        _require_same_origin_mutation(request)
         _require_admin(principal)
         try:
             target, job = admin_jobs.cancel_target_job(
@@ -231,10 +244,12 @@ def register_admin_job_routes(app: FastAPI) -> None:
 
     @app.delete("/v1/admin/jobs/{target_user_id}/{job_id}", status_code=204)
     def delete_admin_job(
+        request: Request,
         target_user_id: str,
         job_id: UUID,
         principal: PilotPrincipal = Depends(current_pilot_principal),
     ) -> Response:
+        _require_same_origin_mutation(request)
         _require_admin(principal)
         try:
             admin_jobs.delete_target_job(

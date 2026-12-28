@@ -151,10 +151,16 @@ def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypat
         "content_base64": encoded,
     }
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43121)) as client:
+        client.headers.update({"Origin": "http://127.0.0.1"})
         unauthenticated = client.post("/v1/admin/jobs", json=request)
         client.cookies.set("eidos_pilot_session", "synthetic-admin-session")
         created = client.post("/v1/admin/jobs", json=request)
+        foreign_origin = client.post(
+            "/v1/admin/jobs",
+            json={**request, "idempotency_key": f"e99-foreign-origin-{uuid4()}"},
+            headers={"Origin": "https://attacker.example"},
+        )
         tampered_upload = client.post(
             "/v1/admin/jobs",
             json={**request, "idempotency_key": f"e99-tampered-{uuid4()}",
@@ -191,6 +197,7 @@ def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypat
         user_denied = client.post("/v1/admin/jobs", json=request)
 
     assert unauthenticated.status_code == 401
+    assert foreign_origin.status_code == 403
     assert tampered_upload.status_code == 422
     assert forged_tenant.status_code == 422
     assert status.status_code == 200
@@ -230,7 +237,8 @@ def test_admin_can_trigger_recovery_of_persisted_pending_job_after_restart(monke
     from eidos.application import admin_jobs
     monkeypatch.setattr(admin_jobs, "run_import_job", lambda *args: calls.append(args))
 
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43122)) as client:
+        client.headers.update({"Origin": "http://127.0.0.1"})
         client.cookies.set("eidos_pilot_session", "synthetic-admin-session")
         response = client.post("/v1/admin/jobs/synthetic-user-a/recover")
         foreign = client.post("/v1/admin/jobs/synthetic-user-b/recover")
