@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock, RLock
 from typing import Any
@@ -109,6 +110,25 @@ def find_target_job(identity_store: Any, job_store: Any, target_user_id: str, jo
     if job is None or job.profile_id != target.profile_id:
         raise LookupError("pilot job not found")
     return target, job
+
+
+def recoverable_target_jobs(identity_store: Any, job_store: Any, target_user_id: str):
+    """Resolve one issued target and find pending or expired-lease jobs to recover."""
+    target = identity_store.resolve_issued_user(
+        target_user_id, profile_id=APPROVED_PILOT_PROFILE_ID,
+    )
+    if target is None:
+        raise LookupError("pilot user not found")
+    now = datetime.now(timezone.utc)
+    jobs = job_store.list_jobs(target.tenant_id, target.profile_id, limit=100)
+    recoverable = tuple(
+        job for job in jobs
+        if job.state == "pending"
+        or (job.state == "running" and job.lease_expires_at is not None
+            and job.lease_expires_at.tzinfo is not None
+            and job.lease_expires_at <= now)
+    )
+    return target, recoverable
 
 
 def retry_target_job(identity_store: Any, job_store: Any, target_user_id: str, job_id: UUID):

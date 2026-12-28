@@ -70,6 +70,7 @@ class _PilotAdminJobStore:
             attempt=0,
             failure_code=None,
             checkpoint={},
+            lease_expires_at=None,
         )
         self.jobs[job.job_id] = job
         return job
@@ -78,12 +79,12 @@ class _PilotAdminJobStore:
         job = self.jobs.get(job_id)
         return job if job is not None and job.tenant_id == tenant_id else None
 
-    def list_jobs(self, tenant_id: str, profile_id: str):
+    def list_jobs(self, tenant_id: str, profile_id: str, *, limit: int = 50):
         return tuple(
             job for job in self.jobs.values()
             if job.tenant_id == tenant_id and job.profile_id == profile_id
             and job.state != "deleted"
-        )
+        )[:limit]
 
     def retry_job(self, tenant_id: str, job_id: UUID):
         job = self.get_job(tenant_id, job_id)
@@ -215,3 +216,30 @@ def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypat
     assert job_store.registered[0]["profile_id"] == APPROVED_PILOT_PROFILE_ID
     assert job_store.registered[1]["tenant_id"] == "eidos-v08-user-synthetic-a"
     assert "tenant_id" not in created.json()
+
+
+def test_admin_can_trigger_recovery_of_persisted_pending_job_after_restart(monkeypatch) -> None:
+    app, _identity_store, job_store = _api_app(monkeypatch)
+    job = job_store.register_job(
+        tenant_id="eidos-v08-user-synthetic-a",
+        profile_id=APPROVED_PILOT_PROFILE_ID,
+        idempotency_key="e99-restart-pending",
+        intent={"kind": "native_import"},
+    )
+    calls = []
+    from eidos.application import admin_jobs
+    monkeypatch.setattr(admin_jobs, "run_import_job", lambda *args: calls.append(args))
+
+    with TestClient(app) as client:
+        client.cookies.set("eidos_pilot_session", "synthetic-admin-session")
+        response = client.post("/v1/admin/jobs/synthetic-user-a/recover")
+        foreign = client.post("/v1/admin/jobs/synthetic-user-b/recover")
+        client.cookies.set("eidos_pilot_session", "synthetic-user-a-session")
+        user_denied = client.post("/v1/admin/jobs/synthetic-user-a/recover")
+
+    assert response.status_code == 202
+    assert response.json() == {"scheduled_jobs": 1}
+    assert foreign.status_code == 404
+    assert user_denied.status_code == 403
+    assert len(calls) == 1
+    assert calls[0][3] == job.job_id

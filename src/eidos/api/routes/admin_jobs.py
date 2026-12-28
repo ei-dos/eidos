@@ -11,6 +11,7 @@ from eidos.api.auth import current_pilot_principal
 from eidos.api.schemas import (
     PilotAdminJobCreateRequest,
     PilotAdminJobListResponse,
+    PilotAdminJobRecoveryResponse,
     PilotAdminJobResponse,
 )
 from eidos.application import admin_jobs
@@ -129,6 +130,37 @@ def register_admin_job_routes(app: FastAPI) -> None:
         return PilotAdminJobListResponse(
             jobs=tuple(_response(target.user_id, job) for job in jobs),
         )
+
+    @app.post(
+        "/v1/admin/jobs/{target_user_id}/recover",
+        status_code=202,
+        response_model=PilotAdminJobRecoveryResponse,
+        summary="Recover pending or expired jobs after service restart",
+    )
+    def recover_admin_jobs(
+        background_tasks: BackgroundTasks,
+        target_user_id: str = Path(min_length=1, max_length=200),
+        principal: PilotPrincipal = Depends(current_pilot_principal),
+    ) -> PilotAdminJobRecoveryResponse:
+        _require_admin(principal)
+        try:
+            target, jobs = admin_jobs.recoverable_target_jobs(
+                app.state.pilot_identity_store, app.state.pilot_admin_job_store,
+                target_user_id,
+            )
+        except (PermissionError, LookupError, PilotAdminJobError) as exc:
+            raise _lookup_error(exc) from exc
+        rights = getattr(app.state, "synthetic_rights_manifest", None)
+        for job in jobs:
+            background_tasks.add_task(
+                admin_jobs.run_import_job,
+                app.state.pilot_admin_job_store,
+                app.state.repository,
+                target.tenant_id,
+                job.job_id,
+                rights,
+            )
+        return PilotAdminJobRecoveryResponse(scheduled_jobs=len(jobs))
 
     @app.get(
         "/v1/admin/jobs/{target_user_id}/{job_id}",

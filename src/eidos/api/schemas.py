@@ -157,6 +157,12 @@ class PilotAdminJobListResponse(BaseModel):
     jobs: tuple[PilotAdminJobResponse, ...]
 
 
+class PilotAdminJobRecoveryResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    scheduled_jobs: int
+
+
 class VisibleMoonphaseEvidenceSpan(BaseModel):
     model_config = ConfigDict(frozen=True)
 

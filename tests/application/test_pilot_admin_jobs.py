@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 
-from eidos.application.admin_jobs import register_import_job, run_import_job
+from eidos.application.admin_jobs import (
+    recoverable_target_jobs,
+    register_import_job,
+    run_import_job,
+)
 from eidos.storage.pilot_identity import (
     APPROVED_PILOT_PROFILE_ID,
     PILOT_ADMIN_TENANT_ID,
@@ -274,3 +279,28 @@ def test_admin_job_rechecks_persisted_bytes_before_native_retry() -> None:
     assert job.state == "failed" and job.failure_code == "rights_unavailable"
     assert len(repository.process_calls) == 1
     assert len(repository.records) == 1
+
+
+def test_restart_recovery_selects_only_pending_and_expired_lease_jobs() -> None:
+    now = datetime.now(timezone.utc)
+    pending = SimpleNamespace(job_id=UUID(int=201), state="pending", lease_expires_at=None)
+    expired = SimpleNamespace(
+        job_id=UUID(int=202), state="running", lease_expires_at=now - timedelta(seconds=1),
+    )
+    live = SimpleNamespace(
+        job_id=UUID(int=203), state="running", lease_expires_at=now + timedelta(seconds=30),
+    )
+    failed = SimpleNamespace(job_id=UUID(int=204), state="failed", lease_expires_at=None)
+
+    class RecoveryStore:
+        def list_jobs(self, tenant_id: str, profile_id: str, *, limit: int):
+            assert tenant_id == "eidos-v08-user-synthetic-a"
+            assert profile_id == APPROVED_PILOT_PROFILE_ID and limit == 100
+            return pending, expired, live, failed
+
+    target, jobs = recoverable_target_jobs(
+        _IdentityStore(), RecoveryStore(), "synthetic-user-a",
+    )
+
+    assert target.tenant_id == "eidos-v08-user-synthetic-a"
+    assert tuple(job.job_id for job in jobs) == (pending.job_id, expired.job_id)
