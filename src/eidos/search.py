@@ -11,12 +11,14 @@ from hashlib import sha256
 from typing import Any, Literal
 from uuid import UUID
 
+from eidos.hlm.embedding import EMBEDDING_VERSION as QWEN_EMBEDDING_VERSION
 from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
 from eidos.moonphase.display import display_brightness
 
 LOCAL_LEXICAL_HASH_VERSION = "local-lexical-hash-v1"
 LOCAL_LEXICAL_HASH_DIMENSIONS = 64
 KEYWORD_VECTOR_MIN_SIMILARITY = 0.35
+QWEN_FUSION_MIN_SIMILARITY = 0.50
 
 
 @dataclass(frozen=True)
@@ -164,8 +166,12 @@ def fuse_keyword_vector_evidence(
         similarity = 0.0 if vector_hit is None else 1.0 - vector_hit.distance
         finite_similarity = (vector_hit is not None and math.isfinite(similarity)
             and -1.0 <= similarity <= 1.0)
-        valid_similarity = finite_similarity and similarity >= KEYWORD_VECTOR_MIN_SIMILARITY
-        brightness = display_brightness(similarity) if valid_similarity else 0
+        minimum_similarity = (
+            QWEN_FUSION_MIN_SIMILARITY
+            if embedding_version == QWEN_EMBEDDING_VERSION
+            else KEYWORD_VECTOR_MIN_SIMILARITY
+        )
+        valid_similarity = finite_similarity and similarity >= minimum_similarity
         query_matches_span = bool(query_terms & set(re.findall(
             r"[^\W_]+", unicodedata.normalize("NFKC", span["exact_text"]).casefold(), flags=re.UNICODE,
         )))
@@ -174,6 +180,7 @@ def fuse_keyword_vector_evidence(
             and keyword_span is not None and has_music_term and query_matches_span
             and positive_context and not conflicting_context
         )
+        brightness = display_brightness(similarity) if finite_similarity and (valid_similarity or direct) else 0
         if (vector_hit is None and not direct) or (vector_hit is not None and not valid_similarity and not direct):
             continue
         import_id = vector_hit.import_id if vector_hit is not None else UUID(str(span["import_id"]))
