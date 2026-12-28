@@ -308,6 +308,14 @@ def _run_import_job_locked(
                 or accepted_items < 0 or not isinstance(quarantined_items, int)
                 or isinstance(quarantined_items, bool) or quarantined_items < 0):
             raise ValueError("stored Native batch progress is invalid")
+        for item_order in sorted(completed):
+            status = repository.get_request_item_status(
+                tenant_id, item_request_ids[item_order], 0,
+            )
+            if status is None or status.item_outcome not in {
+                "accepted", "duplicate", "quarantined",
+            }:
+                raise RuntimeError("checkpointed Native item is no longer available")
 
         def save_progress(phase: str) -> None:
             job_store.save_checkpoint(

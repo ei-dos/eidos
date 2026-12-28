@@ -414,3 +414,183 @@ def test_guarded_postgres_delete_revokes_native_results_and_fences_replay(monkey
                 request = repository.get_request(tenant_id, request_id)
         finally:
             cleanup_engine.dispose()
+
+
+def test_guarded_postgres_four_item_job_resumes_deletes_and_blocks_revoked_retry(monkeypatch) -> None:
+    from eidos.application.native_import import delete_import_request_item
+    from eidos.application.admin_jobs import delete_target_job
+    from eidos.storage.pilot_identity import PilotPrincipal, PilotUserTarget
+
+    values = read_env_file(ROOT / "tests/environment/.env.v08.example")
+    validate_values(values)
+    database_url = values["EIDOS_V08_DATABASE_URL"]
+    cleanup_engine = create_engine(database_url, pool_pre_ping=True)
+    tenant_id = f"eidos-v08-user-e100-{uuid4().hex}"
+    profile_id = APPROVED_PILOT_PROFILE_ID
+    source, rights = authored_control_export()
+    admin = PilotPrincipal(
+        session_id=uuid4(), tenant_id=PILOT_ADMIN_TENANT_ID,
+        user_id="synthetic-admin-e100", profile_id=profile_id,
+        role="developer_admin",
+    )
+
+    class IdentityStore:
+        def resolve_session(self, session_token: str):
+            return admin if session_token == "synthetic-e100-db-admin-session" else None
+
+        def resolve_issued_user(self, user_id: str, *, profile_id: str):
+            if user_id != "synthetic-user-e100" or profile_id != APPROVED_PILOT_PROFILE_ID:
+                return None
+            return PilotUserTarget(tenant_id, user_id, profile_id)
+
+    monkeypatch.setenv("EIDOS_DATABASE_URL", database_url)
+    monkeypatch.setenv(
+        "EIDOS_API_PRINCIPALS_JSON",
+        json.dumps({"synthetic-e100-unused-personal-token-123456": "unused-personal-tenant"}),
+    )
+    monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
+    monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
+    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
+    module = importlib.import_module("eidos.api.app")
+    monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, rights))
+    app = module.create_app()
+    app.state.pilot_identity_store = IdentityStore()
+    repository = app.state.repository
+    job_store = app.state.pilot_admin_job_store
+    original_process = repository.process_native_request
+    original_prepare = repository.prepare_native_request
+    process_calls: list[str] = []
+    prepare_calls: list[str] = []
+    fault = {"enabled": False, "calls": 0}
+
+    def record_process(tenant: str, request: str, native_items):
+        process_calls.append(request)
+        return original_process(tenant, request, native_items)
+
+    def fail_after_two(tenant: str, request: str, native_items):
+        prepare_calls.append(request)
+        if fault["enabled"]:
+            fault["calls"] += 1
+            if fault["calls"] == 3:
+                fault["enabled"] = False
+                raise RuntimeError("injected guarded failure after two Native commits")
+        return original_prepare(tenant, request, native_items)
+
+    monkeypatch.setattr(repository, "process_native_request", record_process)
+    monkeypatch.setattr(repository, "prepare_native_request", fail_after_two)
+    job_ids: list[UUID] = []
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43126)) as client:
+            client.headers.update({"Origin": "http://127.0.0.1"})
+            client.cookies.set("eidos_pilot_session", "synthetic-e100-db-admin-session")
+
+            def create_failed_four_item_job(key: str):
+                fault["enabled"] = True
+                fault["calls"] = 0
+                created = client.post("/v1/admin/jobs", json={
+                    "target_user_id": "synthetic-user-e100",
+                    "idempotency_key": key,
+                    "filename": "e92-control-preference.json",
+                    "content_base64": base64.b64encode(source).decode("ascii"),
+                })
+                assert created.status_code == 202
+                job_id = UUID(created.json()["job_id"])
+                job_ids.append(job_id)
+                job = job_store.get_job(tenant_id, job_id)
+                assert job is not None and job.state == "failed"
+                assert job.checkpoint["items_total"] == 4
+                assert job.checkpoint["items_completed"] == 2
+                assert job.checkpoint["completed_item_orders"] == [0, 1]
+                assert len(job.checkpoint["item_request_ids"]) == 4
+                return job
+
+            resumable = create_failed_four_item_job(f"e100-pg-resume-{uuid4()}")
+            resumable_ids = resumable.checkpoint["item_request_ids"]
+            assert all(
+                repository.get_request_item_status(tenant_id, child_id, 0).item_outcome
+                in {"accepted", "duplicate"}
+                for child_id in resumable_ids[:2]
+            )
+            retry = client.post(
+                f"/v1/admin/jobs/synthetic-user-e100/{resumable.job_id}/retry"
+            )
+            assert retry.status_code == 202
+            completed = client.get(
+                f"/v1/admin/jobs/synthetic-user-e100/{resumable.job_id}"
+            )
+            assert completed.status_code == 200
+            assert completed.json()["state"] == "completed"
+            assert completed.json()["items_completed"] == 4
+            source_ids = []
+            for child_id in resumable_ids:
+                request = repository.get_request(tenant_id, child_id)
+                assert request is not None and len(request["items"]) == 1
+                source_ids.append(request["items"][0]["source_id"])
+                assert repository.get_request_item_status(tenant_id, child_id, 0) is not None
+            assert len(set(source_ids)) == 4
+
+            deleted = client.delete(
+                f"/v1/admin/jobs/synthetic-user-e100/{resumable.job_id}"
+            )
+            delete_replay = client.delete(
+                f"/v1/admin/jobs/synthetic-user-e100/{resumable.job_id}"
+            )
+            assert deleted.status_code == 204 and delete_replay.status_code == 404
+            for child_id in resumable_ids:
+                request = repository.get_request(tenant_id, child_id)
+                assert request is None or request["items"] == []
+                assert repository.get_request_item_status(tenant_id, child_id, 0) is None
+
+            revoked = create_failed_four_item_job(f"e100-pg-revoked-{uuid4()}")
+            revoked_ids = revoked.checkpoint["item_request_ids"]
+            delete_import_request_item(
+                repository, tenant_id=tenant_id, request_id=revoked_ids[0], item_order=0,
+            )
+            assert repository.get_request_item_status(tenant_id, revoked_ids[0], 0) is None
+            call_counts_before_retry = (len(prepare_calls), len(process_calls))
+            retry_revoked = client.post(
+                f"/v1/admin/jobs/synthetic-user-e100/{revoked.job_id}/retry"
+            )
+            assert retry_revoked.status_code == 202
+            revoked_status = client.get(
+                f"/v1/admin/jobs/synthetic-user-e100/{revoked.job_id}"
+            )
+            assert revoked_status.status_code == 200
+            assert revoked_status.json()["state"] == "failed"
+            assert revoked_status.json()["failure_code"] == "native_import_failed"
+            assert revoked_status.json()["items_completed"] == 2
+            assert (len(prepare_calls), len(process_calls)) == call_counts_before_retry
+
+            cleanup_deleted = client.delete(
+                f"/v1/admin/jobs/synthetic-user-e100/{revoked.job_id}"
+            )
+            assert cleanup_deleted.status_code == 204
+            for child_id in revoked_ids:
+                request = repository.get_request(tenant_id, child_id)
+                assert request is None or request["items"] == []
+                assert repository.get_request_item_status(tenant_id, child_id, 0) is None
+    finally:
+        for job_id in job_ids:
+            current = job_store.get_job(tenant_id, job_id)
+            if current is not None and current.state not in {"deleted", "pending", "running"}:
+                try:
+                    delete_target_job(
+                        app.state.pilot_identity_store, job_store, repository,
+                        "synthetic-user-e100", job_id,
+                    )
+                except Exception:
+                    pass
+        try:
+            with cleanup_engine.begin() as connection:
+                connection.execute(
+                    text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
+                    {"tenant": tenant_id},
+                )
+                for job_id in job_ids:
+                    connection.execute(
+                        text("DELETE FROM eidos_pilot_admin_jobs "
+                             "WHERE tenant_id=:tenant AND job_id=:job"),
+                        {"tenant": tenant_id, "job": job_id},
+                    )
+        finally:
+            cleanup_engine.dispose()

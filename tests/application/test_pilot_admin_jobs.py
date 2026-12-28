@@ -339,6 +339,7 @@ class _FailAfterTwoNativeItemsRepository(_NativeRepository):
     def __init__(self) -> None:
         super().__init__()
         self.records: dict[str, tuple[str, str, str, str]] = {}
+        self.request_sources: dict[str, str] = {}
         self.fail_after_two = True
         self.process_calls: list[tuple[str, str]] = []
 
@@ -348,11 +349,19 @@ class _FailAfterTwoNativeItemsRepository(_NativeRepository):
             if self.fail_after_two and len(self.records) == 2 and item.source_id not in self.records:
                 self.fail_after_two = False
                 raise RuntimeError("injected failure after two committed Native items")
+            self.request_sources[request_id] = item.source_id
             self.records.setdefault(item.source_id, (
                 item.source_revision, item.source_sha256,
                 item.source_locator, item.import_intent,
             ))
         return SimpleNamespace(request_id=request_id, status="completed", replayed=True)
+
+    def get_request_item_status(self, tenant_id: str, request_id: str, item_order: int):
+        assert tenant_id == "eidos-v08-user-synthetic-a" and item_order == 0
+        source_id = self.request_sources.get(request_id)
+        if source_id is None or source_id not in self.records:
+            return None
+        return SimpleNamespace(item_outcome="accepted", reason_code=None)
 
 
 def test_four_item_admin_job_resumes_after_two_native_commits_with_lineage() -> None:
@@ -395,6 +404,33 @@ def test_four_item_admin_job_resumes_after_two_native_commits_with_lineage() -> 
     assert all(len(lineage[1]) == 64 and "#/" in lineage[2]
                for lineage in repository.records.values())
     assert len({lineage[2] for lineage in repository.records.values()}) == 4
+
+
+def test_retry_fails_closed_when_checkpointed_native_item_was_revoked() -> None:
+    identity_store = _IdentityStore()
+    job_store = _AdminJobStore()
+    repository = _FailAfterTwoNativeItemsRepository()
+    source, rights = authored_control_export()
+    target, job = register_import_job(
+        identity_store, job_store, _admin(), target_user_id="synthetic-user-a",
+        idempotency_key="e100-revoked-child", filename="e92-control-preference.json",
+        content=source, rights_manifest_bytes=rights,
+    )
+
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+    assert job.state == "failed" and job.checkpoint["items_completed"] == 2
+
+    first_source_id = repository.request_sources[
+        f"{job.intent['request_id']}-item-0000"
+    ]
+    del repository.records[first_source_id]
+    job_store.retry_job(target.tenant_id, job.job_id)
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+
+    assert job.state == "failed" and job.failure_code == "native_import_failed"
+    assert job.checkpoint["items_completed"] == 2
+    assert job.checkpoint["completed_item_orders"] == [0, 1]
+    assert len(repository.records) == 1
 
 
 def test_batch_job_delete_revokes_each_child_native_request_before_tombstone(monkeypatch) -> None:
