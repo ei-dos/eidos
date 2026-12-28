@@ -601,7 +601,7 @@ def test_guarded_admin_child_projects_exact_evidence_lineage_and_measures_runner
     from sqlalchemy import event
 
     from eidos.application import admin_jobs, projection
-    from eidos.hlm.embedding import MODEL_REVISION
+    from eidos.hlm.embedding import EMBEDDING_VERSION, MODEL_REVISION
     from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
     from eidos.pdm.meaning_catalog import load_approved_catalog
     from eidos.storage.meaning_vectors import MeaningVectorSearchHit
@@ -742,16 +742,25 @@ def test_guarded_admin_child_projects_exact_evidence_lineage_and_measures_runner
                 APPROVED_MEANING_ID, child_evidence_id,
             )
             assert lineage is not None
+            imported = repository.get_request_import(tenant_id, child_request_id, 0)
+            assert imported is not None
+            assert lineage["imported"]["source_id"] == imported["import"]["source_id"]
+            assert lineage["imported"]["source_revision"] == imported["import"]["source_revision"]
+            assert lineage["imported"]["source_id"].startswith("chatgpt-native:")
+            assert lineage["imported"]["source_revision"]
             assert lineage["evidence"]["evidence_id"] == child_evidence_id
             assert lineage["request_provenance"]["source_sha256"] == sha256(source).hexdigest()
             assert lineage["request_provenance"]["source_locator"] == "e92-control-preference.json#/0"
             assert lineage["pdm"]["cosine_similarity"] == 0.87
             assert lineage["pdm"]["model_revision"] == MODEL_REVISION
+            catalog = load_approved_catalog(ROOT / "docs/ontology/base-meanings")
+            assert lineage["pdm"]["embedding_version"] == EMBEDDING_VERSION
+            assert lineage["pdm"]["map_version"] == catalog.map_version
             assert lineage["pdm"]["membership_weight"] == 1.0
             assert lineage["pdm"]["rule_sha256"]
             persisted = repository.get_pdm_projection(
                 tenant_id, status.import_id,
-                map_version=load_approved_catalog(ROOT / "docs/ontology/base-meanings").map_version,
+                map_version=catalog.map_version,
                 crosswalk_version="pdm-crosswalk:approved-catalog-explicit:v1",
             )
             assert persisted is not None and len(persisted.memberships) == 1
