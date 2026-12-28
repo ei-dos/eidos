@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from functools import lru_cache
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from sqlalchemy import Engine
@@ -16,20 +17,31 @@ from eidos.api.schemas import (
     EvidenceSpanResponse,
     SnapshotCellLineageResponse,
     SnapshotSummary,
+    VisibleEgoProfile,
     VisibleMoonphaseCellEvidenceResponse,
     VisibleMoonphaseEvidenceSpan,
+    VisibleMoonphaseGeometryResponse,
     VisibleMoonphaseSnapshotResponse,
 )
 from eidos.moonphase import Snapshot
-from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION
+from eidos.moonphase.geometry import (
+    APPROVED_GEOMETRY_VERSION,
+    load_approved_geometry,
+)
+from eidos.moonphase.profiles import ordered_profiles
+from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
 from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION
-from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION
+from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
 
 
 def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_version: str) -> None:
+    @lru_cache(maxsize=1)
+    def approved_geometry():
+        return load_approved_geometry(load_approved_catalog(ONTOLOGY_CATALOG_ROOT))
+
     def resolve_visible_moonphase_snapshot(
         principal: Principal,
         repository: PostgresRepository,
@@ -180,6 +192,38 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 brightness=cell.brightness,
                 observation_count=cell.observation_count,
             ) for cell in snapshot.cell_states),
+            profiles=tuple(VisibleEgoProfile(
+                axis_id=state.profile.axis_id,
+                name=state.profile.name,
+                animal=state.profile.animal,
+                perspective=state.profile.perspective,
+                tone=state.profile.tone,
+                expansion_topic=state.profile.expansion_topic,
+                active=state.active,
+                active_cell_count=state.active_cell_count,
+                observation_count=state.observation_count,
+            ) for state in ordered_profiles(snapshot)),
+        )
+
+    @app.get("/v1/moonphase/geometry", response_model=VisibleMoonphaseGeometryResponse)
+    def read_approved_moonphase_geometry(
+        principal: Principal = Depends(current_principal),
+    ) -> VisibleMoonphaseGeometryResponse:
+        if not principal.synthetic_demo:
+            raise HTTPException(403, "synthetic demo session required")
+        geometry = approved_geometry()
+        return VisibleMoonphaseGeometryResponse(
+            status="approved",
+            map_version=geometry.source_map_version,
+            geometry_version=geometry.geometry_version,
+            table_sha256=geometry.table_sha256,
+            slots=tuple({
+                "slot_id": slot.production_id,
+                "axis_id": slot.axis_id,
+                "region_number": slot.region_number,
+                "slot_number": slot.slot_number,
+                "coordinates": slot.coordinates,
+            } for slot in geometry.slots),
         )
 
     @app.get(

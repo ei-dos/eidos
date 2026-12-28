@@ -63,6 +63,43 @@ class VisibleMoonphaseSnapshotResponse(BaseModel):
     unknown_time_observation_count: int
     unassigned_count: int
     cell_states: tuple[CellSummary, ...]
+    profiles: tuple["VisibleEgoProfile", ...]
+
+
+class VisibleEgoProfile(BaseModel):
+    """Approved profile descriptors in this snapshot's display order."""
+
+    model_config = ConfigDict(frozen=True)
+
+    axis_id: str
+    name: str
+    animal: str
+    perspective: str
+    tone: str
+    expansion_topic: str
+    active: bool
+    active_cell_count: int
+    observation_count: int
+
+
+class VisibleMoonphaseGeometrySlot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    slot_id: str
+    axis_id: str
+    region_number: int
+    slot_number: int
+    coordinates: tuple[float, float, float]
+
+
+class VisibleMoonphaseGeometryResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    status: Literal["approved"]
+    map_version: str
+    geometry_version: str
+    table_sha256: str
+    slots: tuple[VisibleMoonphaseGeometrySlot, ...]
 
 
 class VisibleMoonphaseEvidenceSpan(BaseModel):

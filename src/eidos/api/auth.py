@@ -90,6 +90,7 @@ def current_principal(
                             "/v1/evidence/options",
                             "/v1/evidence/music-preference",
                             "/v1/moonphase/current",
+                            "/v1/moonphase/geometry",
                         }
                         or re.fullmatch(r"/v1/requests/[^/]+/items/\d+", request.url.path)
                         or re.fullmatch(r"/v1/moonphase/current/cells/.+", request.url.path)

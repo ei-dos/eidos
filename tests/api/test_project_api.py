@@ -532,6 +532,26 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     assert current_status == 200 and current_headers["cache-control"] == "no-store", current_body
     assert current_body["active_cell_count"] == 1
     assert current_body["cell_states"][0]["slot_id"] == APPROVED_MEANING_ID
+    from eidos.pdm.meaning_catalog import EXPECTED_AXES
+    profiles = current_body["profiles"]
+    assert len(profiles) == 12
+    assert tuple(item["axis_id"] for item in profiles) == (
+        "preferences", *(axis for axis in EXPECTED_AXES if axis != "preferences"),
+    )
+    assert profiles[0]["active"] is True
+    assert all(item["active"] is False for item in profiles[1:])
+    geometry_status, geometry_headers, geometry = _demo_json(
+        api_server, "/v1/moonphase/geometry", demo_cookie,
+    )
+    assert geometry_status == 200 and geometry_headers["cache-control"] == "no-store", geometry
+    assert geometry["geometry_version"] == current_body["geometry_version"]
+    assert len(geometry["slots"]) == 10_800
+    assert len({item["slot_id"] for item in geometry["slots"]}) == 10_800
+    geometry_unauthenticated, geometry_unauth_headers, _ = _demo_json(
+        api_server, "/v1/moonphase/geometry", "",
+    )
+    assert geometry_unauthenticated == 401
+    assert geometry_unauth_headers["cache-control"] == "no-store"
     cell_status, cell_headers, cell_body = _demo_json(
         api_server,
         "/v1/moonphase/current/cells/" + quote(APPROVED_MEANING_ID, safe="")
