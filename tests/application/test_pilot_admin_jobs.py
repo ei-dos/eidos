@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -15,6 +16,9 @@ from eidos.storage.pilot_identity import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys
+sys.path.insert(0, str(ROOT / "tests/environment"))
+from e92_source import authored_control_export  # noqa: E402
 
 
 class _IdentityStore:
@@ -77,8 +81,19 @@ class _AdminJobStore:
         return self.job
 
     def fail_job(self, tenant_id: str, job_id: UUID, lease_token, failure_code: str):
-        raise AssertionError(f"unexpected failure {failure_code} for {tenant_id}/{job_id}/{lease_token}")
+        assert tenant_id == self.job.tenant_id and job_id == self.job.job_id
+        assert lease_token == self.job.lease_token
+        self.job.state = "failed"
+        self.job.failure_code = failure_code
+        self.job.lease_token = None
+        return self.job
 
+    def retry_job(self, tenant_id: str, job_id: UUID):
+        assert tenant_id == self.job.tenant_id and job_id == self.job.job_id
+        assert self.job.state == "failed"
+        self.job.state = "pending"
+        self.job.failure_code = None
+        return self.job
 
 class _NativeRepository:
     def __init__(self) -> None:
@@ -94,7 +109,7 @@ class _NativeRepository:
 
     def get_request_item_status(self, tenant_id: str, request_id: str, item_order: int):
         assert tenant_id == "eidos-v08-user-synthetic-a"
-        assert item_order == 0
+        assert 0 <= item_order < 4
         return SimpleNamespace(item_outcome="accepted", reason_code=None)
 
 
@@ -112,7 +127,7 @@ def test_admin_job_runs_the_native_import_for_the_server_resolved_user() -> None
     identity_store = _IdentityStore()
     job_store = _AdminJobStore()
     repository = _NativeRepository()
-    source = (ROOT / "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json").read_bytes()
+    source, rights = authored_control_export()
 
     target, job = register_import_job(
         identity_store,
@@ -120,20 +135,21 @@ def test_admin_job_runs_the_native_import_for_the_server_resolved_user() -> None
         _admin(),
         target_user_id="synthetic-user-a",
         idempotency_key="e99-native-job-a",
-        filename="eidos-authored-synthetic-export.json",
+        filename="e92-control-preference.json",
         content=source,
+        rights_manifest_bytes=rights,
     )
-    run_import_job(job_store, repository, target.tenant_id, job.job_id)
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
 
     assert target.tenant_id == "eidos-v08-user-synthetic-a"
     assert job.state == "completed"
     assert job.attempt == 1
     assert job.checkpoint == {
         "phase": "completed",
-        "items_total": 1,
-        "items_completed": 1,
+        "items_total": 4,
+        "items_completed": 4,
         "request_status": "completed",
-        "accepted_items": 1,
+        "accepted_items": 4,
         "quarantined_items": 0,
     }
     assert len(repository.prepared) == len(repository.processed) == 1
@@ -142,7 +158,7 @@ def test_admin_job_runs_the_native_import_for_the_server_resolved_user() -> None
     assert request_id == job.intent["request_id"]
     assert native_items[0].source_sha256
 
-    run_import_job(job_store, repository, target.tenant_id, job.job_id)
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
     assert len(repository.processed) == 1
 
 
@@ -162,10 +178,99 @@ def test_admin_job_registration_rejects_non_admin_and_unissued_target() -> None:
         register_import_job(
             identity_store, job_store, user, target_user_id="synthetic-user-a",
             idempotency_key="e99-user-denied", filename="synthetic.json", content=source,
+            rights_manifest_bytes=b"invalid",
         )
     with pytest.raises(LookupError):
         register_import_job(
             identity_store, job_store, _admin(), target_user_id="not-issued",
             idempotency_key="e99-unknown-target", filename="synthetic.json", content=source,
+            rights_manifest_bytes=b"invalid",
         )
     assert job_store.job is None
+
+
+class _CommitThenLoseCheckpointRepository(_NativeRepository):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: dict[tuple[str, str], set[int]] = {}
+        self.fail_after_commit = True
+        self.process_calls: list[tuple[str, str]] = []
+
+    def process_native_request(self, tenant_id: str, request_id: str, native_items):
+        key = (tenant_id, request_id)
+        self.process_calls.append(key)
+        records = self.records.setdefault(key, set())
+        records.update(item.item_order for item in native_items)
+        if self.fail_after_commit:
+            self.fail_after_commit = False
+            raise RuntimeError("injected crash after Native commit before checkpoint")
+        return SimpleNamespace(request_id=request_id, status="completed", replayed=True)
+
+
+def test_one_file_commit_before_checkpoint_retry_replays_one_native_record_set() -> None:
+    identity_store = _IdentityStore()
+    job_store = _AdminJobStore()
+    repository = _CommitThenLoseCheckpointRepository()
+    source, rights = authored_control_export()
+    target, job = register_import_job(
+        identity_store, job_store, _admin(), target_user_id="synthetic-user-a",
+        idempotency_key="e99-one-file-crash-retry", filename="e92-control-preference.json",
+        content=source, rights_manifest_bytes=rights,
+    )
+
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+    assert job.state == "failed" and job.failure_code == "native_import_failed"
+    assert job.checkpoint["phase"] == "native_import"
+    assert len(repository.records) == 1
+    request_id = job.intent["request_id"]
+    assert repository.process_calls == [(target.tenant_id, request_id)]
+
+    job_store.retry_job(target.tenant_id, job.job_id)
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+
+    assert job.state == "completed" and job.attempt == 2
+    assert job.checkpoint["phase"] == "completed"
+    assert repository.process_calls == [(target.tenant_id, request_id)] * 2
+    assert len(repository.records) == 1
+    assert repository.records[(target.tenant_id, request_id)] == {0, 1, 2, 3}
+
+
+def test_admin_job_rejects_unpinned_source_or_missing_rights_before_native_import() -> None:
+    identity_store = _IdentityStore()
+    job_store = _AdminJobStore()
+    source, rights = authored_control_export()
+
+    with pytest.raises(ValueError, match="approved synthetic source"):
+        register_import_job(
+            identity_store, job_store, _admin(), target_user_id="synthetic-user-a",
+            idempotency_key="e99-altered-bytes", filename="e92-control-preference.json",
+            content=source + b" ", rights_manifest_bytes=rights,
+        )
+    with pytest.raises(ValueError, match="approved synthetic source"):
+        register_import_job(
+            identity_store, job_store, _admin(), target_user_id="synthetic-user-a",
+            idempotency_key="e99-no-rights", filename="e92-control-preference.json",
+            content=source, rights_manifest_bytes=b"revoked",
+        )
+    assert job_store.job is None
+
+
+def test_admin_job_rechecks_persisted_bytes_before_native_retry() -> None:
+    identity_store = _IdentityStore()
+    job_store = _AdminJobStore()
+    repository = _CommitThenLoseCheckpointRepository()
+    source, rights = authored_control_export()
+    target, job = register_import_job(
+        identity_store, job_store, _admin(), target_user_id="synthetic-user-a",
+        idempotency_key="e99-persisted-byte-tamper", filename="e92-control-preference.json",
+        content=source, rights_manifest_bytes=rights,
+    )
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+    assert job.state == "failed" and job.failure_code == "native_import_failed"
+    job.intent["content_base64"] = base64.b64encode(source + b"tampered").decode("ascii")
+    job_store.retry_job(target.tenant_id, job.job_id)
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+
+    assert job.state == "failed" and job.failure_code == "rights_unavailable"
+    assert len(repository.process_calls) == 1
+    assert len(repository.records) == 1

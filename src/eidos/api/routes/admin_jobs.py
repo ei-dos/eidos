@@ -91,6 +91,7 @@ def register_admin_job_routes(app: FastAPI) -> None:
                 idempotency_key=body.idempotency_key,
                 filename=body.filename,
                 content=content,
+                rights_manifest_bytes=getattr(app.state, "synthetic_rights_manifest", None),
             )
         except (binascii.Error, ValueError, PermissionError, LookupError,
                 PilotAdminJobError) as exc:
@@ -104,6 +105,7 @@ def register_admin_job_routes(app: FastAPI) -> None:
                 app.state.repository,
                 target.tenant_id,
                 job.job_id,
+                getattr(app.state, "synthetic_rights_manifest", None),
             )
         return _response(target.user_id, job)
 
@@ -172,6 +174,7 @@ def register_admin_job_routes(app: FastAPI) -> None:
             app.state.repository,
             target.tenant_id,
             job.job_id,
+            getattr(app.state, "synthetic_rights_manifest", None),
         )
         return _response(target.user_id, job)
 

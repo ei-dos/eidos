@@ -9,6 +9,12 @@ from typing import Any
 from uuid import UUID
 
 from eidos.application.native_import import import_native_exports
+from eidos.application.source_policy import (
+    E92_RIGHTS_MANIFEST_SHA256,
+    E92_SOURCE_FILENAME,
+    E92_SOURCE_SHA256,
+    is_authorized_native_source,
+)
 from eidos.storage.admin_jobs import PilotAdminJobConflict, PilotAdminJobError
 from eidos.storage.pilot_identity import (
     APPROVED_PILOT_PROFILE_ID,
@@ -20,6 +26,10 @@ _MAX_SOURCE_BYTES = 12_000
 _IMPORT_INTENT = "eidos-v08-admin-job-v1"
 _job_locks_guard = Lock()
 _job_locks: dict[tuple[str, UUID], RLock] = {}
+
+
+class PilotAdminJobRightsError(ValueError):
+    """Pinned synthetic rights or bytes are unavailable for this job."""
 
 
 def _job_lock(tenant_id: str, job_id: UUID) -> RLock:
@@ -44,6 +54,7 @@ def register_import_job(
     idempotency_key: str,
     filename: str,
     content: bytes,
+    rights_manifest_bytes: bytes | None,
 ):
     """Resolve the issued target server-side and persist a replay-safe job."""
     _require_admin(principal)
@@ -58,6 +69,13 @@ def register_import_job(
         raise ValueError("filename must be a plain file name")
     if not isinstance(content, bytes) or not 1 <= len(content) <= _MAX_SOURCE_BYTES:
         raise ValueError("synthetic source size is outside the pilot job limit")
+    source_digest = hashlib.sha256(content).hexdigest()
+    if (filename != E92_SOURCE_FILENAME or source_digest != E92_SOURCE_SHA256
+            or not is_authorized_native_source(
+                rights_manifest_bytes,
+                {"source_sha256": source_digest, "source_locator": filename + "#/0"},
+            )):
+        raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
     request_digest = hashlib.sha256(
         f"{target.tenant_id}\0{target.profile_id}\0{idempotency_key}".encode("utf-8")
     ).hexdigest()[:32]
@@ -66,6 +84,8 @@ def register_import_job(
         "kind": "native_import",
         "filename": filename,
         "content_base64": base64.b64encode(content).decode("ascii"),
+        "source_sha256": source_digest,
+        "rights_manifest_sha256": E92_RIGHTS_MANIFEST_SHA256,
         "request_id": request_id,
         "export_namespace": request_id,
         "import_intent": _IMPORT_INTENT,
@@ -136,13 +156,19 @@ def delete_target_job(identity_store: Any, job_store: Any, target_user_id: str, 
             raise LookupError("pilot job not found")
 
 
-def run_import_job(job_store: Any, repository: Any, tenant_id: str, job_id: UUID) -> None:
+def run_import_job(
+    job_store: Any, repository: Any, tenant_id: str, job_id: UUID,
+    rights_manifest_bytes: bytes | None,
+) -> None:
     """Serialize local job execution against retry/cancel/delete operations."""
     with _job_lock(tenant_id, job_id):
-        _run_import_job_locked(job_store, repository, tenant_id, job_id)
+        _run_import_job_locked(job_store, repository, tenant_id, job_id, rights_manifest_bytes)
 
 
-def _run_import_job_locked(job_store: Any, repository: Any, tenant_id: str, job_id: UUID) -> None:
+def _run_import_job_locked(
+    job_store: Any, repository: Any, tenant_id: str, job_id: UUID,
+    rights_manifest_bytes: bytes | None,
+) -> None:
     """Run one durable Native import with a lease and resumable checkpoint."""
     try:
         job = job_store.claim_job(tenant_id, job_id)
@@ -168,6 +194,16 @@ def _run_import_job_locked(job_store: Any, repository: Any, tenant_id: str, job_
         content = base64.b64decode(encoded, validate=True)
         if not 1 <= len(content) <= _MAX_SOURCE_BYTES:
             raise ValueError("stored pilot source is outside the job limit")
+        source_digest = hashlib.sha256(content).hexdigest()
+        if (filename != E92_SOURCE_FILENAME
+                or source_digest != E92_SOURCE_SHA256
+                or intent.get("source_sha256") != E92_SOURCE_SHA256
+                or intent.get("rights_manifest_sha256") != E92_RIGHTS_MANIFEST_SHA256
+                or not is_authorized_native_source(
+                    rights_manifest_bytes,
+                    {"source_sha256": source_digest, "source_locator": filename + "#/0"},
+                )):
+            raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
         job_store.save_checkpoint(
             tenant_id, job_id, {"phase": "native_import", "items_total": 1,
                                 "items_completed": 0}, lease_token=lease_token,
@@ -198,6 +234,11 @@ def _run_import_job_locked(job_store: Any, repository: Any, tenant_id: str, job_
     except PilotAdminJobConflict:
         # A concurrent cancellation or lease replacement fences this worker.
         return
+    except PilotAdminJobRightsError:
+        try:
+            job_store.fail_job(tenant_id, job_id, lease_token, "rights_unavailable")
+        except PilotAdminJobConflict:
+            pass
     except Exception:
         try:
             job_store.fail_job(tenant_id, job_id, lease_token, "native_import_failed")

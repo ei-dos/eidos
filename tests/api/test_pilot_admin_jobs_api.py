@@ -16,6 +16,9 @@ from eidos.storage.pilot_identity import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+import sys
+sys.path.insert(0, str(ROOT / "tests/environment"))
+from e92_source import authored_control_export  # noqa: E402
 
 
 class _PilotIdentityStore:
@@ -125,7 +128,8 @@ def _api_app(monkeypatch):
     monkeypatch.setattr(module, "create_engine", lambda *_args, **_kwargs: fake_engine)
     monkeypatch.setattr(module, "PostgresRepository", lambda _engine: SimpleNamespace())
     monkeypatch.setattr(module, "PilotIdentityStore", lambda _engine: identity_store)
-    monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, None))
+    _source, rights = authored_control_export()
+    monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, rights))
 
     app = module.create_app()
     app.state.pilot_admin_job_store = job_store
@@ -137,12 +141,12 @@ def _api_app(monkeypatch):
 
 def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypatch) -> None:
     app, _identity_store, job_store = _api_app(monkeypatch)
-    fixture = ROOT / "tests/ingestion/fixtures/native_chatgpt/export-a/conversations.json"
-    encoded = base64.b64encode(fixture.read_bytes()).decode("ascii")
+    source, _rights = authored_control_export()
+    encoded = base64.b64encode(source).decode("ascii")
     request = {
         "target_user_id": "synthetic-user-a",
         "idempotency_key": f"e99-synthetic-{uuid4()}",
-        "filename": "eidos-authored-synthetic-export.json",
+        "filename": "e92-control-preference.json",
         "content_base64": encoded,
     }
 
@@ -150,6 +154,11 @@ def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypat
         unauthenticated = client.post("/v1/admin/jobs", json=request)
         client.cookies.set("eidos_pilot_session", "synthetic-admin-session")
         created = client.post("/v1/admin/jobs", json=request)
+        tampered_upload = client.post(
+            "/v1/admin/jobs",
+            json={**request, "idempotency_key": f"e99-tampered-{uuid4()}",
+                  "content_base64": base64.b64encode(source + b"tampered").decode("ascii")},
+        )
         assert created.status_code == 202
 
         forged_tenant = client.post(
@@ -181,6 +190,7 @@ def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypat
         user_denied = client.post("/v1/admin/jobs", json=request)
 
     assert unauthenticated.status_code == 401
+    assert tampered_upload.status_code == 422
     assert forged_tenant.status_code == 422
     assert status.status_code == 200
     assert status.json()["state"] == "completed"
