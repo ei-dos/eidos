@@ -238,6 +238,11 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .e83-heading { display: flex; align-items: start; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
 .e83-heading h2 { font-size: 1.2rem; }
 .e83-help, .e83-semantic-note { max-width: 78ch; color: var(--muted); font-size: .88rem; }
+.e98-login-wrap { display: grid; justify-items: start; gap: 12px; max-width: 680px; margin-top: 18px; }
+.e98-login { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
+.e98-login .button { min-height: 44px; }
+.e98-session { display: flex; align-items: center; gap: 10px; }
+.e98-session .button { min-height: 40px; }
 .e83-semantic-note { padding: 9px 12px; border-left: 2px solid var(--warning); background: var(--surface-soft); }
 .e83-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end; }
 .e83-field { min-width: 0; }
@@ -267,6 +272,8 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 @media (max-width: 680px) {
   .e83-explorer { padding: 16px; }
   .e83-heading { flex-direction: column; }
+  .e98-login { grid-template-columns: minmax(0, 1fr); }
+  .e98-session { flex-wrap: wrap; }
   .e83-form { grid-template-columns: minmax(0, 1fr); }
   .e83-query { grid-column: auto; }
   .e83-form > button { width: 100%; }

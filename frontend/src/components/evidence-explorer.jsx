@@ -88,7 +88,11 @@ function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
 }
 
 export default function EvidenceExplorer() {
-  const [phase, setPhase] = useState("loading");
+  const [phase, setPhase] = useState("signed-out");
+  const [identity, setIdentity] = useState(null);
+  const [logoutUnconfirmed, setLogoutUnconfirmed] = useState(false);
+  const [userId, setUserId] = useState("");
+  const [password, setPassword] = useState("");
   const [conversations, setConversations] = useState([]);
   const [selectionGeneration, setSelectionGeneration] = useState(null);
   const [conversationChoice, setConversationChoice] = useState("");
@@ -105,62 +109,162 @@ export default function EvidenceExplorer() {
   const [error, setError] = useState("");
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
   const [searching, setSearching] = useState(false);
-  const [retryVersion, setRetryVersion] = useState(0);
   const requestGeneration = useRef(0);
+  const identityGeneration = useRef(0);
   const optionsController = useRef(null);
   const snapshotController = useRef(null);
   const evidenceController = useRef(null);
   const currentConversation = useMemo(() => conversations.find((item) => String(item.choice) === conversationChoice), [conversations, conversationChoice]);
   const timeOptions = currentConversation?.time_options || [];
 
-  useEffect(() => {
+  useEffect(() => () => {
+    optionsController.current?.abort();
+    snapshotController.current?.abort();
+    evidenceController.current?.abort();
+  }, []);
+
+  function clearIdentityState(message = "Sign in to choose an available conversation.") {
+    identityGeneration.current += 1;
+    requestGeneration.current += 1;
+    optionsController.current?.abort();
+    snapshotController.current?.abort();
+    evidenceController.current?.abort();
+    optionsController.current = null;
+    snapshotController.current = null;
+    evidenceController.current = null;
+    setIdentity(null);
+    setConversations([]);
+    setSelectionGeneration(null);
+    setConversationChoice("");
+    setTimeIndex("");
+    setQuery("");
+    setProjectStartDate("");
+    setProjectEndDate("");
+    setMode("direct");
+    setCurrentScope(null);
+    setCurrentSnapshot(null);
+    setResult(null);
+    setError("");
+    setSearching(false);
+    setLoadingSnapshot(false);
+    setProjecting(false);
+    setMoonphaseState(message);
+    clearVisibleMoonphase(message, false);
+  }
+
+  async function loadIdentityOptions(generation) {
+    optionsController.current?.abort();
     const controller = new AbortController();
     optionsController.current = controller;
-    const load = async () => {
-      setPhase("loading");
-      setError("");
+    try {
       try {
-        const session = await fetch("/v1/session", {
-          method: "POST", credentials: "same-origin", headers: { Accept: "application/json" }, signal: controller.signal,
-        });
-        if (!session.ok) throw new Error("A local synthetic session is unavailable.");
-        try {
-          const geometryResponse = await fetch("/v1/moonphase/geometry", {
-            credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
-          });
-          const geometry = await readApiJson(geometryResponse, "Approved Moonphase geometry is unavailable.");
-          if (geometry.status !== "approved" || !Array.isArray(geometry.slots) || geometry.slots.length !== 10_800) {
-            throw new Error("Approved Moonphase geometry is incomplete.");
-          }
-          publishApprovedMoonphaseGeometry(geometry);
-        } catch (geometryError) {
-          if (geometryError.name === "AbortError") throw geometryError;
-          publishApprovedMoonphaseGeometry(null, "Approved fixed-slot geometry is unavailable.");
-        }
-        const options = await readJson(await fetch("/v1/evidence/options", {
+        const geometryResponse = await fetch("/v1/moonphase/geometry", {
           credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
-        }));
-        setSelectionGeneration(options.selection_generation);
-        setConversations(options.conversations || []);
-        setConversationChoice("");
-        setTimeIndex("");
-        setCurrentScope(null);
-        setCurrentSnapshot(null);
-        setResult(null);
-        clearVisibleMoonphase();
-        setMoonphaseState("Choose a conversation and time to load the current Moonphase.");
-        setPhase(options.conversations?.length ? "ready" : "empty");
-      } catch (loadError) {
-        if (loadError.name === "AbortError") return;
-        setError(loadError.message || "The evidence service is unavailable.");
-        setPhase("error");
+        });
+        const geometry = await readApiJson(geometryResponse, "Approved Moonphase geometry is unavailable.");
+        if (geometry.status !== "approved" || !Array.isArray(geometry.slots) || geometry.slots.length !== 10_800) {
+          throw new Error("Approved Moonphase geometry is incomplete.");
+        }
+        publishApprovedMoonphaseGeometry(geometry);
+      } catch (geometryError) {
+        if (geometryError.name === "AbortError") throw geometryError;
+        publishApprovedMoonphaseGeometry(null, "Approved fixed-slot geometry is unavailable.");
       }
-    };
-    load();
-    return () => {
-      controller.abort(); snapshotController.current?.abort(); evidenceController.current?.abort();
-    };
-  }, [retryVersion]);
+      const options = await readJson(await fetch("/v1/evidence/options", {
+        credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
+      }));
+      if (generation !== identityGeneration.current) return;
+      setSelectionGeneration(options.selection_generation);
+      setConversations(options.conversations || []);
+      setConversationChoice("");
+      setTimeIndex("");
+      setCurrentScope(null);
+      setCurrentSnapshot(null);
+      setResult(null);
+      clearVisibleMoonphase();
+      setMoonphaseState("Choose a conversation and time to load the current Moonphase.");
+      setPhase(options.conversations?.length ? "ready" : "empty");
+    } catch (loadError) {
+      if (loadError.name === "AbortError" || generation !== identityGeneration.current) return;
+      setError(loadError.message || "The evidence service is unavailable.");
+      setPhase("error");
+    } finally {
+      if (optionsController.current === controller) optionsController.current = null;
+    }
+  }
+
+  async function beginSession(kind, credentials = null) {
+    if (logoutUnconfirmed) return;
+    clearIdentityState();
+    const generation = identityGeneration.current;
+    setPhase("loading");
+    setError("");
+    const controller = new AbortController();
+    optionsController.current = controller;
+    try {
+      const response = kind === "pilot"
+        ? await fetch("/v1/session/login", {
+          method: "POST", credentials: "same-origin",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id: credentials.user_id, password: credentials.password }),
+          cache: "no-store", signal: controller.signal,
+        })
+        : await fetch("/v1/session", {
+          method: "POST", credentials: "same-origin", headers: { Accept: "application/json" },
+          cache: "no-store", signal: controller.signal,
+        });
+      if (!response.ok) throw new Error(kind === "pilot" ? "Pilot sign-in failed. Check the account details and try again." : "A local synthetic session is unavailable.");
+      if (generation !== identityGeneration.current) return;
+      setIdentity({ kind, userId: kind === "pilot" ? credentials.user_id : null });
+      setPassword("");
+      await loadIdentityOptions(generation);
+    } catch (sessionError) {
+      if (sessionError.name === "AbortError" || generation !== identityGeneration.current) return;
+      setIdentity(null);
+      setConversations([]);
+      setError(sessionError.message || "Sign-in is unavailable.");
+      setPhase("signed-out");
+    } finally {
+      if (optionsController.current === controller) optionsController.current = null;
+    }
+  }
+
+  async function signIn(event) {
+    event.preventDefault();
+    if (!userId.trim() || !password) return;
+    await beginSession("pilot", { user_id: userId.trim(), password });
+  }
+
+  async function signOut() {
+    const wasPilot = identity?.kind === "pilot";
+    clearIdentityState();
+    setPhase(wasPilot ? "loading" : "signed-out");
+    if (!wasPilot) return;
+    setLogoutUnconfirmed(true);
+    try {
+      const response = await fetch("/v1/session/logout", {
+        method: "POST", credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("logout not confirmed");
+      setLogoutUnconfirmed(false);
+    } catch {
+      setError("Local evidence was cleared, but server sign-out could not be confirmed. Retry sign-out before another user signs in.");
+    }
+    setPhase("signed-out");
+  }
+
+  async function retryServerLogout() {
+    try {
+      const response = await fetch("/v1/session/logout", {
+        method: "POST", credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("logout not confirmed");
+      setLogoutUnconfirmed(false);
+      setError("");
+    } catch {
+      setError("Server sign-out remains unconfirmed. Try again before another user signs in.");
+    }
+  }
 
   function clearEvidence() {
     requestGeneration.current += 1;
@@ -407,18 +511,29 @@ export default function EvidenceExplorer() {
   return <section className="panel e83-explorer" aria-labelledby="e83-heading">
     <div className="e83-heading">
       <div><p className="eyebrow">Authenticated evidence</p><h2 id="e83-heading">Explore source evidence</h2></div>
-      <span className="pill pill-muted">Visible choices</span>
+      {identity ? <div className="e98-session"><span className="pill pill-muted">{identity.kind === "pilot" ? `Pilot account · ${identity.userId}` : "Synthetic demo"}</span>
+        <button className="button button-secondary" type="button" onClick={signOut}>Log out</button></div> : <span className="pill pill-muted">Pilot access</span>}
     </div>
     <p className="e83-help">Choose an available conversation and time. Moonphase and evidence use the same current server selection; no developer token or internal request/snapshot ID is needed.</p>
-    <div className="e83-mode" role="group" aria-label="Evidence mode">
+    {!identity && phase !== "loading" && <div className="e98-login-wrap">
+      <form className="e98-login" onSubmit={signIn}>
+        <div className="e83-field"><label htmlFor="e98-user-id">Pilot user ID</label><input id="e98-user-id" name="user_id" value={userId} onChange={(event) => setUserId(event.target.value)} autoComplete="username" required /></div>
+        <div className="e83-field"><label htmlFor="e98-password">Password</label><input id="e98-password" name="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></div>
+        <button className="button button-primary" type="submit" disabled={logoutUnconfirmed || !userId.trim() || !password}>Sign in</button>
+      </form>
+      {error && <p className="e83-state e83-error" role="alert">{error}</p>}
+      {logoutUnconfirmed && <button className="button button-secondary" type="button" onClick={() => void retryServerLogout()}>Retry server sign-out</button>}
+      <button className="button button-secondary" type="button" disabled={logoutUnconfirmed} onClick={() => void beginSession("demo")}>Continue with synthetic demo</button>
+    </div>}
+    {identity && <div className="e83-mode" role="group" aria-label="Evidence mode">
       <button type="button" aria-pressed={mode === "direct"} onClick={() => { setMode("direct"); setResult(null); setError(""); }}>Direct evidence</button>
       <button type="button" aria-pressed={mode === "semantic"} onClick={() => { setMode("semantic"); setResult({ kind: "semantic-unavailable" }); setError(""); }}>Semantic · unavailable</button>
       <span>Semantic search is unavailable in M5. Mode changes never change observations.</span>
-    </div>
+    </div>}
     {phase === "loading" && <p className="e83-state" role="status">Loading available conversations…</p>}
-    {phase === "empty" && <p className="e83-state" role="status">No eligible conversations are available.</p>}
-    {phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{error}</p><button className="button button-secondary" type="button" onClick={() => setRetryVersion((version) => version + 1)}>Retry loading conversations</button></div>}
-    {phase === "ready" && <div className="e83-form">
+    {identity && phase === "empty" && <p className="e83-state" role="status">No eligible conversations are available.</p>}
+    {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{error}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>Retry loading conversations</button></div>}
+    {identity && phase === "ready" && <div className="e83-form">
       <div className="e83-field"><label htmlFor="e83-conversation">Conversation</label><select id="e83-conversation" value={conversationChoice} onChange={(event) => onChoiceChange(event.target.value)}>
         <option value="">Choose an available conversation</option>
         {conversations.map((item) => <option key={item.choice} value={item.choice}>{item.label}</option>)}

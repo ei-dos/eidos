@@ -26,7 +26,7 @@ test("E83 exposes visible evidence choices without developer identifiers", () =>
   assert.match(app, /\/v1\/moonphase\/current\/cells/);
   assert.match(app, /index === "" \? null : timeOptions\[Number\(index\)\]/);
   assert.match(app, /requestGeneration\.current\s*(?:\+\+|\+=\s*1)/);
-  assert.match(app, /controller\.abort\(\)/);
+  assert.match(app, /(?:controller|controllerRef\.current)\??\.abort\(\)/);
   assert.match(shared, /openCurrentCellEvidence\(slotId\)/);
   assert.match(panel, /openCurrentCellEvidence\(cell\.slot_id\)/);
   assert.match(react, /openCurrentCellEvidence\(point\.slotId\)/);
