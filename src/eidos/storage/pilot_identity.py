@@ -144,7 +144,9 @@ class PilotIdentityStore:
         tenant_id = _required(tenant_id, "tenant_id")
         profile_id = _required(profile_id, "profile_id")
         user_id = _required(user_id, "user_id")
-        if issuer_tenant_id != PILOT_ADMIN_TENANT_ID or profile_id != APPROVED_PILOT_PROFILE_ID:
+        if (issuer_tenant_id != PILOT_ADMIN_TENANT_ID
+                or profile_id != APPROVED_PILOT_PROFILE_ID
+                or tenant_id == PILOT_ADMIN_TENANT_ID):
             raise PilotIdentityError("account issuance is limited to the approved local pilot profile")
         with self.engine.begin() as connection:
             issuer = _resolve(
@@ -153,6 +155,10 @@ class PilotIdentityStore:
             )
             if issuer is None or issuer.role != "developer_admin":
                 raise PilotIdentityError("an active developer Admin session for this profile is required")
+            if connection.execute(text(
+                "SELECT 1 FROM eidos_pilot_login_index WHERE user_id=:user"
+            ), {"user": user_id}).first() is not None:
+                raise PilotIdentityConflict("pilot user ID is already assigned to a tenant")
             password_hash = _password_hash(password)
             _tenant(connection, tenant_id)
             connection.execute(text(
@@ -161,51 +167,90 @@ class PilotIdentityStore:
                 "VALUES (:tenant,:user,:profile,'user',:password_hash)"
             ), {"tenant": tenant_id, "user": user_id, "profile": profile_id,
                 "password_hash": password_hash})
+            connection.execute(text(
+                "INSERT INTO eidos_pilot_login_index (user_id,tenant_id,profile_id) "
+                "VALUES (:user,:tenant,:profile)"
+            ), {"user": user_id, "tenant": tenant_id, "profile": profile_id})
 
     def authenticate(
-        self, *, tenant_id: str, profile_id: str, user_id: str,
-        password: str, lifetime_seconds: float = 3600,
+        self, *, user_id: str, password: str, lifetime_seconds: float = 3600,
     ) -> str | None:
-        tenant_id = _required(tenant_id, "tenant_id")
-        profile_id = _required(profile_id, "profile_id")
-        if profile_id != APPROVED_PILOT_PROFILE_ID:
-            return None
         user_id = _required(user_id, "user_id")
         if not isinstance(password, str) or not 0 < lifetime_seconds <= _MAX_SESSION_SECONDS:
             raise PilotIdentityError("session lifetime must be positive and at most one day")
         with self.engine.begin() as connection:
+            route = connection.execute(text(
+                "SELECT tenant_id,profile_id FROM eidos_pilot_login_index WHERE user_id=:user"
+            ), {"user": user_id}).mappings().first()
+            if route is None:
+                tenant_id, profile_id, expected_role = (
+                    PILOT_ADMIN_TENANT_ID, APPROVED_PILOT_PROFILE_ID, "developer_admin"
+                )
+            else:
+                tenant_id, profile_id, expected_role = route["tenant_id"], route["profile_id"], "user"
             _tenant(connection, tenant_id)
             row = connection.execute(text(
-                "SELECT password_hash,is_active FROM eidos_pilot_users "
+                "SELECT password_hash,is_active,role FROM eidos_pilot_users "
                 "WHERE tenant_id=:tenant AND user_id=:user AND profile_id=:profile"
             ), {"tenant": tenant_id, "user": user_id, "profile": profile_id}).mappings().first()
-            if row is None or not row["is_active"] or not _password_matches(password, row["password_hash"]):
+            if (row is None or row["role"] != expected_role or not row["is_active"]
+                    or profile_id != APPROVED_PILOT_PROFILE_ID
+                    or not _password_matches(password, row["password_hash"])):
                 return None
             token = secrets.token_urlsafe(32)
+            token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
             connection.execute(text(
                 "INSERT INTO eidos_pilot_sessions "
                 "(session_id,tenant_id,user_id,profile_id,token_sha256,expires_at) "
                 "VALUES (:session,:tenant,:user,:profile,:token,"
                 "clock_timestamp()+make_interval(secs=>:lifetime))"
             ), {"session": uuid4(), "tenant": tenant_id, "user": user_id,
-                "profile": profile_id, "token": hashlib.sha256(token.encode("utf-8")).hexdigest(),
+                "profile": profile_id, "token": token_hash,
                 "lifetime": lifetime_seconds})
+            connection.execute(text(
+                "INSERT INTO eidos_pilot_session_routes (token_sha256,tenant_id,profile_id) "
+                "VALUES (:token,:tenant,:profile)"
+            ), {"token": token_hash, "tenant": tenant_id, "profile": profile_id})
             return token
 
     def resolve_session(
-        self, token: str, *, tenant_id: str, profile_id: str,
+        self, token: str, *, tenant_id: str | None = None, profile_id: str | None = None,
     ) -> PilotPrincipal | None:
+        if (tenant_id is None) != (profile_id is None):
+            raise PilotIdentityError("tenant and profile fences must be supplied together")
+        token_hash = _token_hash(token)
+        if tenant_id is None:
+            with self.engine.connect() as connection:
+                route = connection.execute(text(
+                    "SELECT tenant_id,profile_id FROM eidos_pilot_session_routes WHERE token_sha256=:token"
+                ), {"token": token_hash}).mappings().first()
+            if route is None:
+                return None
+            tenant_id, profile_id = route["tenant_id"], route["profile_id"]
         tenant_id = _required(tenant_id, "tenant_id")
         profile_id = _required(profile_id, "profile_id")
         if profile_id != APPROVED_PILOT_PROFILE_ID:
             return None
         with self.engine.begin() as connection:
             return _resolve(
-                connection, token_hash=_token_hash(token),
+                connection, token_hash=token_hash,
                 tenant_id=tenant_id, profile_id=profile_id,
             )
 
-    def revoke_session(self, token: str, *, tenant_id: str, profile_id: str) -> bool:
+    def revoke_session(
+        self, token: str, *, tenant_id: str | None = None, profile_id: str | None = None,
+    ) -> bool:
+        if (tenant_id is None) != (profile_id is None):
+            raise PilotIdentityError("tenant and profile fences must be supplied together")
+        token_hash = _token_hash(token)
+        if tenant_id is None:
+            with self.engine.connect() as connection:
+                route = connection.execute(text(
+                    "SELECT tenant_id,profile_id FROM eidos_pilot_session_routes WHERE token_sha256=:token"
+                ), {"token": token_hash}).mappings().first()
+            if route is None:
+                return False
+            tenant_id, profile_id = route["tenant_id"], route["profile_id"]
         tenant_id = _required(tenant_id, "tenant_id")
         profile_id = _required(profile_id, "profile_id")
         if profile_id != APPROVED_PILOT_PROFILE_ID:
@@ -216,5 +261,5 @@ class PilotIdentityStore:
                 "UPDATE eidos_pilot_sessions SET revoked_at=clock_timestamp() "
                 "WHERE token_sha256=:token AND tenant_id=:tenant AND profile_id=:profile "
                 "AND revoked_at IS NULL"
-            ), {"token": _token_hash(token), "tenant": tenant_id, "profile": profile_id})
+            ), {"token": token_hash, "tenant": tenant_id, "profile": profile_id})
             return result.rowcount == 1

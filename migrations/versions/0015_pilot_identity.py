@@ -26,12 +26,30 @@ def upgrade() -> None:
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
         sa.PrimaryKeyConstraint("tenant_id", "user_id", name="pk_eidos_pilot_users"),
+        sa.UniqueConstraint("user_id", name="uq_eidos_pilot_users_user_id"),
         sa.UniqueConstraint("tenant_id", "user_id", "profile_id", name="uq_eidos_pilot_users_profile"),
         sa.CheckConstraint("tenant_id <> ''", name="ck_eidos_pilot_users_tenant_nonempty"),
         sa.CheckConstraint("user_id <> ''", name="ck_eidos_pilot_users_user_nonempty"),
         sa.CheckConstraint("profile_id <> ''", name="ck_eidos_pilot_users_profile_nonempty"),
-        sa.CheckConstraint("role IN ('developer_admin', 'user')", name="ck_eidos_pilot_users_role"),
+        sa.CheckConstraint(
+            "(role = 'developer_admin' AND tenant_id = 'eidos-v08-admin') OR "
+            "(role = 'user' AND tenant_id <> 'eidos-v08-admin')",
+            name="ck_eidos_pilot_users_role_tenant",
+        ),
         sa.CheckConstraint("password_hash LIKE 'scrypt$%'", name="ck_eidos_pilot_users_password_hash"),
+    )
+    op.create_table(
+        "eidos_pilot_login_index",
+        sa.Column("user_id", sa.Text(), nullable=False),
+        sa.Column("tenant_id", sa.Text(), nullable=False),
+        sa.Column("profile_id", sa.Text(), nullable=False),
+        sa.PrimaryKeyConstraint("user_id", name="pk_eidos_pilot_login_index"),
+        sa.ForeignKeyConstraint(
+            ["tenant_id", "user_id", "profile_id"],
+            ["eidos_pilot_users.tenant_id", "eidos_pilot_users.user_id", "eidos_pilot_users.profile_id"],
+            name="fk_eidos_pilot_login_index_user", ondelete="CASCADE",
+        ),
+        sa.CheckConstraint("tenant_id <> 'eidos-v08-admin'", name="ck_eidos_pilot_login_not_admin_tenant"),
     )
     op.create_table(
         "eidos_pilot_sessions",
@@ -62,6 +80,14 @@ def upgrade() -> None:
         ["tenant_id", "user_id", "profile_id", "expires_at"],
         postgresql_where=sa.text("revoked_at IS NULL"),
     )
+    op.create_table(
+        "eidos_pilot_session_routes",
+        sa.Column("token_sha256", sa.String(64), nullable=False),
+        sa.Column("tenant_id", sa.Text(), nullable=False),
+        sa.Column("profile_id", sa.Text(), nullable=False),
+        sa.PrimaryKeyConstraint("token_sha256", name="pk_eidos_pilot_session_routes"),
+        sa.CheckConstraint("token_sha256 ~ '^[0-9a-f]{64}$'", name="ck_eidos_pilot_session_routes_token_sha256"),
+    )
     for table in ("eidos_pilot_users", "eidos_pilot_sessions"):
         op.execute(sa.text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
         op.execute(sa.text(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
@@ -80,8 +106,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_table("eidos_pilot_session_routes")
     op.drop_index("ix_eidos_pilot_sessions_active_user", table_name="eidos_pilot_sessions")
     op.drop_table("eidos_pilot_sessions")
+    op.drop_table("eidos_pilot_login_index")
     op.drop_table("eidos_pilot_users")
     op.execute(sa.text(
         "DELETE FROM eidos_migration_checksums WHERE revision=:revision"

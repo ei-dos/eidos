@@ -62,12 +62,11 @@ def test_pilot_sessions_are_tenant_profile_bound_and_revoke_or_expire(engine) ->
             password=f"synthetic-admin-{suffix}",
         )
         admin_token = store.authenticate(
-            tenant_id=PILOT_ADMIN_TENANT_ID, profile_id=profile, user_id=f"admin-{suffix}",
-            password=f"synthetic-admin-{suffix}",
+            user_id=f"admin-{suffix}", password=f"synthetic-admin-{suffix}",
         )
         assert admin_token
         assert store.resolve_session(
-            admin_token, tenant_id=PILOT_ADMIN_TENANT_ID, profile_id=profile,
+            admin_token,
         ).role == "developer_admin"
         with pytest.raises(PilotIdentityConflict, match="bootstrap is already closed"):
             store.bootstrap_developer_admin(
@@ -82,16 +81,25 @@ def test_pilot_sessions_are_tenant_profile_bound_and_revoke_or_expire(engine) ->
             issuer_token=admin_token, issuer_tenant_id=PILOT_ADMIN_TENANT_ID,
             user_id=user_b, tenant_id=tenant_b, profile_id=profile, password=password_b,
         )
-        token_a = store.authenticate(
-            tenant_id=tenant_a, profile_id=profile, user_id=user_a, password=password_a,
-        )
-        token_b = store.authenticate(
-            tenant_id=tenant_b, profile_id=profile, user_id=user_b, password=password_b,
-        )
+        token_a = store.authenticate(user_id=user_a, password=password_a)
+        token_b = store.authenticate(user_id=user_b, password=password_b)
         assert token_a and token_b
+        assert store.authenticate(user_id=user_a, password=password_b) is None
+
+        with pytest.raises(PilotIdentityConflict, match="already assigned"):
+            store.issue_user(
+                issuer_token=admin_token, issuer_tenant_id=PILOT_ADMIN_TENANT_ID,
+                user_id=user_a, tenant_id=tenant_b, profile_id=profile,
+                password=f"synthetic-collision-{suffix}",
+            )
+        with pytest.raises(PilotIdentityError, match="approved local pilot profile"):
+            store.issue_user(
+                issuer_token=admin_token, issuer_tenant_id=PILOT_ADMIN_TENANT_ID,
+                user_id=f"admin-tenant-user-{suffix}", tenant_id=PILOT_ADMIN_TENANT_ID,
+                profile_id=profile, password=f"synthetic-admin-tenant-user-{suffix}",
+            )
         assert store.authenticate(
-            tenant_id=tenant_a, profile_id=profile, user_id=user_a,
-            password=f"wrong-synthetic-password-{suffix}",
+            user_id=user_a, password=f"wrong-synthetic-password-{suffix}",
         ) is None
 
         with pytest.raises(PilotIdentityError, match="developer Admin"):
@@ -100,28 +108,37 @@ def test_pilot_sessions_are_tenant_profile_bound_and_revoke_or_expire(engine) ->
                 user_id=f"unauthorized-{suffix}", tenant_id=tenant_b,
                 profile_id=profile, password=f"synthetic-unauthorized-{suffix}",
             )
-        own_a = store.resolve_session(token_a, tenant_id=tenant_a, profile_id=profile)
-        own_b = store.resolve_session(token_b, tenant_id=tenant_b, profile_id=profile)
+        own_a = store.resolve_session(token_a)
+        own_b = store.resolve_session(token_b)
         assert own_a is not None and own_a.user_id == user_a
         assert own_b is not None and own_b.user_id == user_b
+        assert own_a.tenant_id == tenant_a and own_b.tenant_id == tenant_b
         assert store.resolve_session(token_a, tenant_id=tenant_b, profile_id=profile) is None
         assert store.resolve_session(token_a, tenant_id=tenant_a, profile_id="unapproved-profile") is None
+        assert store.resolve_session(token_a, tenant_id=PILOT_ADMIN_TENANT_ID, profile_id=profile) is None
         with engine.begin() as connection:
             connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant_a})
             assert connection.execute(text(
                 "SELECT 1 FROM eidos_pilot_users WHERE tenant_id=:tenant AND user_id=:user"
             ), {"tenant": tenant_b, "user": user_b}).first() is None
+            assert connection.execute(text(
+                "SELECT 1 FROM eidos_pilot_login_index WHERE tenant_id=:tenant"
+            ), {"tenant": PILOT_ADMIN_TENANT_ID}).first() is None
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
+                               {"tenant": PILOT_ADMIN_TENANT_ID})
+            assert connection.execute(text(
+                "SELECT role FROM eidos_pilot_users WHERE tenant_id=:tenant"
+            ), {"tenant": PILOT_ADMIN_TENANT_ID}).scalars().all() == ["developer_admin"]
 
-        assert store.revoke_session(token_a, tenant_id=tenant_a, profile_id=profile)
-        assert store.resolve_session(token_a, tenant_id=tenant_a, profile_id=profile) is None
+        assert store.revoke_session(token_a)
+        assert store.resolve_session(token_a) is None
 
         token_expiring = store.authenticate(
-            tenant_id=tenant_b, profile_id=profile, user_id=user_b,
-            password=password_b, lifetime_seconds=0.02,
+            user_id=user_b, password=password_b, lifetime_seconds=0.02,
         )
         assert token_expiring
         time.sleep(0.06)
-        assert store.resolve_session(token_expiring, tenant_id=tenant_b, profile_id=profile) is None
+        assert store.resolve_session(token_expiring) is None
 
         token_hash = hashlib.sha256(token_b.encode("utf-8")).hexdigest()
         with engine.begin() as connection:
