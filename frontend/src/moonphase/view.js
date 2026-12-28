@@ -81,6 +81,15 @@ export function orderedProfileAxisIds(profiles) {
   return ids.every((id) => fallback.includes(id)) && new Set(ids).size === fallback.length ? ids : fallback;
 }
 
+export function partitionMoonphaseMarkers(markers) {
+  const inactiveCanvasPoints = [];
+  const activeSvgTargets = [];
+  for (const marker of Array.isArray(markers) ? markers : []) {
+    (marker.brightness == null ? inactiveCanvasPoints : activeSvgTargets).push(marker);
+  }
+  return { inactiveCanvasPoints, activeSvgTargets };
+}
+
 export function buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis) {
   const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
   const entries = [...knownSlots.entries()];

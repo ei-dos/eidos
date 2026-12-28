@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
-import { buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, orderedProfileAxisIds, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
+import { buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 const axes = [
   ["interest_topics", "Collector", "Raven", "M7 41 L18 38 Q24 27 39 27 L45 20 Q52 16 58 20 L63 17 L64 23 L77 27 L64 29 Q61 41 48 43 L44 55 L39 55 L39 44 L31 45 L26 55 L21 55 L23 44 L12 48Z"],
@@ -72,7 +72,29 @@ function AxisDetail({ detail, profile }) {
 }
 
 function MoonParticles({ markers }) {
-  return <><g aria-hidden="true">{moonDust.map((point, index) => <circle className="moon-dust" key={index} cx={point.x} cy={point.y} r={point.r} opacity={point.opacity} />)}</g>{markers.map((point) => {
+  const canvasRef = useRef(null);
+  const { inactiveCanvasPoints, activeSvgTargets } = useMemo(() => partitionMoonphaseMarkers(markers), [markers]);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!context) return;
+    const scale = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+    canvas.width = Math.round(280 * scale);
+    canvas.height = Math.round(280 * scale);
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    context.clearRect(0, 0, 280, 280);
+    for (const point of inactiveCanvasPoints) {
+      context.globalAlpha = point.opacity;
+      context.fillStyle = point.emphasized ? "#b6bed0" : "#77849a";
+      context.beginPath();
+      context.arc(point.cx, point.cy, point.radius, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.globalAlpha = 1;
+  }, [inactiveCanvasPoints]);
+  return <><g aria-hidden="true">{moonDust.map((point, index) => <circle className="moon-dust" key={index} cx={point.x} cy={point.y} r={point.r} opacity={point.opacity} />)}</g>
+  <foreignObject x="0" y="0" width="280" height="280" aria-hidden="true" pointerEvents="none"><canvas ref={canvasRef} className="moonphase-inactive-canvas" width="560" height="560" /></foreignObject>
+  {activeSvgTargets.map((point) => {
     const active = point.brightness != null;
     const classes = ["sphere-slot-target", !active && "sphere-slot-dim", !point.emphasized && "sphere-slot-axis-muted"].filter(Boolean).join(" ");
     return <g key={point.slotId} className={classes} data-axis-emphasized={point.emphasized ? "true" : "false"}

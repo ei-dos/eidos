@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { axisIdForSlot, buildMoonphaseMarkers, orderedProfileAxisIds, updateApprovedSlotCoordinates } from "../src/moonphase/view.js";
+import { axisIdForSlot, buildMoonphaseMarkers, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates } from "../src/moonphase/view.js";
 
 const axisIds = [
   "interest_topics", "inquiry_depth", "preferences", "aesthetics_expression", "core_values", "decision_criteria",
@@ -83,6 +83,23 @@ test("E94 axis focus emphasizes one axis without removing any of the 10,800 posi
     .map((sum) => sum / selectedAxisMarkers.length);
   assert.ok(Math.abs(center[0] - 140) < 1e-8 && Math.abs(center[1] - 140) < 1e-8, "selected axis is centered in the moon view");
   assert.ok(focused.markers.every((marker) => marker.cx >= 16 && marker.cx <= 264 && marker.cy >= 16 && marker.cy <= 264), "all fixed positions stay in view");
+});
+
+test("E94 keeps inactive positions on canvas and exposes only active SVG targets", () => {
+  const geometry = approvedGeometry();
+  const knownSlots = new Map();
+  updateApprovedSlotCoordinates(knownSlots, null, geometry);
+  const activeId = geometry.slots[0].slot_id;
+  const markers = buildMoonphaseMarkers(knownSlots, [{
+    slot_id: activeId, coordinates: geometry.slots[0].coordinates, display_brightness: 67, brightness: 0.674, observation_count: 1,
+  }]).markers;
+  const { inactiveCanvasPoints, activeSvgTargets } = partitionMoonphaseMarkers(markers);
+  assert.equal(inactiveCanvasPoints.length, 10_799);
+  assert.equal(activeSvgTargets.length, 1);
+  assert.equal(activeSvgTargets[0].slotId, activeId);
+  assert.match(panel, /<foreignObject/);
+  assert.match(panel, /activeSvgTargets\.map/);
+  assert.doesNotMatch(panel, /inactiveCanvasPoints\.map/);
 });
 
 test("E94 loads approved geometry and API profiles without activating inactive-slot evidence", () => {
