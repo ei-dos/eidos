@@ -508,6 +508,7 @@ def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
     request_id = f"api-visible-fusion-{uuid4()}"
     source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
     evidence = repo.get_request_evidence(_TENANT_A, request_id, 0)[0]
+    rights_bytes = _NATIVE_RIGHTS_PATH.read_bytes()
     version = EMBEDDING_VERSION
     status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
     assert status == 204 and session_cookie is not None
