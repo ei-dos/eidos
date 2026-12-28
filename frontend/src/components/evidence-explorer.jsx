@@ -87,6 +87,228 @@ function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
   </details>;
 }
 
+function AdminJobConsole() {
+  const [targetUserId, setTargetUserId] = useState("");
+  const [loadedTarget, setLoadedTarget] = useState("");
+  const [jobs, setJobs] = useState([]);
+  const [allowed, setAllowed] = useState(false);
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [message, setMessage] = useState("Enter an issued pilot user ID to verify Admin access and load jobs.");
+  const [error, setError] = useState("");
+  const controllerRef = useRef(null);
+  const generationRef = useRef(0);
+  const fileInputRef = useRef(null);
+
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
+  function beginRequest() {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const generation = ++generationRef.current;
+    return { controller, generation };
+  }
+
+  function clearAdminAccess(message) {
+    setAllowed(false);
+    setLoadedTarget("");
+    setJobs([]);
+    setMessage(message);
+  }
+
+  async function send(path, { method = "GET", body, signal } = {}) {
+    const response = await fetch(path, {
+      method, credentials: "same-origin", cache: "no-store", signal,
+      headers: body === undefined
+        ? { Accept: "application/json" }
+        : { Accept: "application/json", "Content-Type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (response.status === 204) return null;
+    return readApiJson(response, (status) => status === 403
+      ? "Admin access is required for pilot job management."
+      : status === 404
+        ? "The issued pilot account or job is no longer available."
+        : status === 409
+          ? "This job state does not allow that action. Refresh the job list."
+          : "The Admin job service is unavailable.");
+  }
+
+  async function loadJobs(event, targetOverride) {
+    event?.preventDefault();
+    const target = (targetOverride || targetUserId).trim();
+    if (!target || target.length > 200) {
+      setError("Enter an issued pilot user ID (1 to 200 characters).");
+      return;
+    }
+    const { controller, generation } = beginRequest();
+    setBusy("load");
+    setError("");
+    setAllowed(false);
+    setJobs([]);
+    setLoadedTarget("");
+    setMessage("Checking Admin access and loading durable job status…");
+    try {
+      const result = await send(`/v1/admin/jobs/${encodeURIComponent(target)}`, { signal: controller.signal });
+      if (generation !== generationRef.current) return;
+      setAllowed(true);
+      setLoadedTarget(target);
+      setJobs(Array.isArray(result.jobs) ? result.jobs : []);
+      setMessage(result.jobs?.length ? `${result.jobs.length} job${result.jobs.length === 1 ? "" : "s"} loaded.` : "No jobs are registered for this issued pilot account.");
+    } catch (loadError) {
+      if (loadError.name === "AbortError" || generation !== generationRef.current) return;
+      setError(loadError.message || "Admin access could not be verified.");
+      setMessage("Job controls remain hidden until the server confirms Admin access.");
+    } finally {
+      if (generation === generationRef.current) setBusy("");
+      if (controllerRef.current === controller) controllerRef.current = null;
+    }
+  }
+
+  async function refresh() {
+    await loadJobs(null, loadedTarget);
+  }
+
+  async function recoverJobs() {
+    if (!allowed || !loadedTarget) return;
+    const { controller, generation } = beginRequest();
+    setBusy("recover");
+    setError("");
+    try {
+      const result = await send(`/v1/admin/jobs/${encodeURIComponent(loadedTarget)}/recover`, { method: "POST", signal: controller.signal });
+      if (generation !== generationRef.current) return;
+      setMessage(`Recovery scheduled for ${result.scheduled_jobs} job${result.scheduled_jobs === 1 ? "" : "s"}.`);
+      await loadJobs(null, loadedTarget);
+    } catch (actionError) {
+      if (actionError.name !== "AbortError" && generation === generationRef.current) {
+        setError(actionError.message || "Recovery could not be scheduled.");
+        if ([401, 403, 404].includes(actionError.status)) clearAdminAccess("Admin access or the issued account is no longer available.");
+      }
+    } finally {
+      if (generation === generationRef.current) setBusy("");
+      if (controllerRef.current === controller) controllerRef.current = null;
+    }
+  }
+
+  async function updateJob(job, action) {
+    if (!allowed || loadedTarget !== targetUserId.trim()) return;
+    if (action === "delete" && !window.confirm("Delete this job and revoke its imported results?")) return;
+    const { controller, generation } = beginRequest();
+    setBusy(`${action}:${job.job_id}`);
+    setError("");
+    try {
+      const path = `/v1/admin/jobs/${encodeURIComponent(loadedTarget)}/${encodeURIComponent(job.job_id)}${action === "delete" ? "" : `/${action}`}`;
+      await send(path, { method: action === "delete" ? "DELETE" : "POST", signal: controller.signal });
+      if (generation !== generationRef.current) return;
+      setMessage(action === "delete" ? "Job and its imported results were deleted." : `Job ${action} requested.`);
+      await loadJobs(null, loadedTarget);
+    } catch (actionError) {
+      if (actionError.name !== "AbortError" && generation === generationRef.current) {
+        setError(actionError.message || `Job ${action} failed.`);
+        if ([401, 403, 404].includes(actionError.status)) clearAdminAccess("Admin access or this job is no longer available.");
+      }
+    } finally {
+      if (generation === generationRef.current) setBusy("");
+      if (controllerRef.current === controller) controllerRef.current = null;
+    }
+  }
+
+  async function registerFile(event) {
+    event.preventDefault();
+    if (!allowed || loadedTarget !== targetUserId.trim() || !file) return;
+    if (file.size > 12_000) {
+      setError("The approved synthetic JSON file must be 12 KB or smaller.");
+      return;
+    }
+    const { controller, generation } = beginRequest();
+    setBusy("register");
+    setError("");
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+      }
+      const keyMaterial = new TextEncoder().encode(`${loadedTarget}\0${file.name}\0`);
+      const keyedFile = new Uint8Array(keyMaterial.length + bytes.length);
+      keyedFile.set(keyMaterial);
+      keyedFile.set(bytes, keyMaterial.length);
+      const digest = await crypto.subtle.digest("SHA-256", keyedFile);
+      const idempotencyKey = `e99-${Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("")}`;
+      const result = await send("/v1/admin/jobs", {
+        method: "POST", signal: controller.signal,
+        body: {
+          target_user_id: loadedTarget,
+          idempotency_key: idempotencyKey,
+          filename: file.name,
+          content_base64: btoa(binary),
+        },
+      });
+      if (generation !== generationRef.current) return;
+      setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      setMessage(`File job registered · ${result.state}.`);
+      await loadJobs(null, loadedTarget);
+    } catch (registerError) {
+      if (registerError.name !== "AbortError" && generation === generationRef.current) {
+        setError(registerError.message || "The file job could not be registered.");
+        if ([401, 403, 404].includes(registerError.status)) clearAdminAccess("Admin access or the issued account is no longer available.");
+      }
+    } finally {
+      if (generation === generationRef.current) setBusy("");
+      if (controllerRef.current === controller) controllerRef.current = null;
+    }
+  }
+
+  function onTargetChange(value) {
+    controllerRef.current?.abort();
+    generationRef.current += 1;
+    setTargetUserId(value);
+    setLoadedTarget("");
+    setAllowed(false);
+    setJobs([]);
+    setError("");
+    setBusy("");
+    setMessage("Verify an issued pilot account before viewing job status or actions.");
+  }
+
+  return <details className="e99-admin-jobs">
+    <summary>Admin job management · approved local files</summary>
+    <p className="support-note">Admin-only status and actions. The server resolves the issued pilot account and validates the synthetic rights manifest.</p>
+    <form className="e99-target-form" onSubmit={(event) => void loadJobs(event)}>
+      <div className="e83-field"><label htmlFor="e99-target-user">Issued pilot user ID</label><input id="e99-target-user" value={targetUserId} maxLength={200} autoComplete="off" onChange={(event) => onTargetChange(event.target.value)} required /></div>
+      <button className="button button-secondary" type="submit" disabled={busy !== "" || !targetUserId.trim()}>Load job status</button>
+    </form>
+    <p className={error ? "e99-error" : "e99-status"} role={error ? "alert" : "status"}>{error || message}</p>
+    {allowed && loadedTarget === targetUserId.trim() && <div className="e99-admin-actions">
+      <button className="button button-secondary" type="button" onClick={() => void refresh()} disabled={busy !== ""}>Refresh jobs</button>
+      <button className="button button-secondary" type="button" onClick={() => void recoverJobs()} disabled={busy !== ""}>Recover pending jobs</button>
+      <form className="e99-register-form" onSubmit={(event) => void registerFile(event)}>
+        <div className="e83-field"><label htmlFor="e99-approved-file">Approved synthetic JSON file</label><input ref={fileInputRef} id="e99-approved-file" type="file" accept=".json,application/json" onChange={(event) => { setFile(event.target.files?.[0] || null); setError(""); }} /></div>
+        <button className="button button-primary" type="submit" disabled={busy !== "" || !file}>Register file job</button>
+      </form>
+      {jobs.length === 0 ? <p className="e99-empty">No durable jobs for this account.</p> : <div className="e99-job-list">{jobs.map((job) => <article className="e99-job-card" key={job.job_id}>
+        <h3>{job.state === "failed" ? "Job failed" : `Job ${job.state}`}</h3>
+        <dl className="e99-job-fields">
+          <div><dt>Attempt</dt><dd>{job.attempt}</dd></div>
+          <div><dt>Phase</dt><dd>{job.phase || "Unknown"}</dd></div>
+          <div><dt>Progress</dt><dd>{job.items_completed == null ? "Unknown" : `${job.items_completed}${job.items_total == null ? "" : ` of ${job.items_total}`}`}</dd></div>
+          <div><dt>Result</dt><dd>{job.result_status || "Not available"}</dd></div>
+          <div><dt>Accepted items</dt><dd>{job.accepted_items ?? "Unknown"}</dd></div>
+          <div><dt>Quarantined items</dt><dd>{job.quarantined_items ?? "Unknown"}</dd></div>
+          {job.failure_code && <div className="e99-job-wide"><dt>Failure reason</dt><dd>{job.failure_code.replaceAll("_", " ")}</dd></div>}
+        </dl>
+        <div className="e99-job-actions">
+          {job.state === "failed" && <button className="button button-secondary" type="button" onClick={() => void updateJob(job, "retry")} disabled={busy !== ""}>Retry</button>}
+          {["pending", "failed"].includes(job.state) && <button className="button button-secondary" type="button" onClick={() => void updateJob(job, "cancel")} disabled={busy !== ""}>Cancel</button>}
+          {["completed", "failed", "cancelled"].includes(job.state) && <button className="button button-secondary" type="button" onClick={() => void updateJob(job, "delete")} disabled={busy !== ""}>Delete</button>}
+        </div>
+      </article>)}</div>}
+    </div>}
+  </details>;
+}
+
 export default function EvidenceExplorer() {
   const [phase, setPhase] = useState("signed-out");
   const [identity, setIdentity] = useState(null);
@@ -533,6 +755,7 @@ export default function EvidenceExplorer() {
     {phase === "loading" && <p className="e83-state" role="status">Loading available conversations…</p>}
     {identity && phase === "empty" && <p className="e83-state" role="status">No eligible conversations are available.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{error}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>Retry loading conversations</button></div>}
+    {identity?.kind === "pilot" && <AdminJobConsole />}
     {identity && phase === "ready" && <div className="e83-form">
       <div className="e83-field"><label htmlFor="e83-conversation">Conversation</label><select id="e83-conversation" value={conversationChoice} onChange={(event) => onChoiceChange(event.target.value)}>
         <option value="">Choose an available conversation</option>
