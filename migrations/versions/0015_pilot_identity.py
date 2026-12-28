@@ -26,6 +26,7 @@ def upgrade() -> None:
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
         sa.PrimaryKeyConstraint("tenant_id", "user_id", name="pk_eidos_pilot_users"),
+        sa.UniqueConstraint("tenant_id", name="uq_eidos_pilot_users_tenant_id"),
         sa.UniqueConstraint("user_id", name="uq_eidos_pilot_users_user_id"),
         sa.UniqueConstraint("tenant_id", "user_id", "profile_id", name="uq_eidos_pilot_users_profile"),
         sa.CheckConstraint("tenant_id <> ''", name="ck_eidos_pilot_users_tenant_nonempty"),

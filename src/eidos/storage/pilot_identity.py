@@ -155,12 +155,19 @@ class PilotIdentityStore:
             )
             if issuer is None or issuer.role != "developer_admin":
                 raise PilotIdentityError("an active developer Admin session for this profile is required")
+            _tenant(connection, tenant_id)
+            connection.execute(text(
+                "SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"
+            ), {"key": f"pilot-user-tenant:{tenant_id}"})
             if connection.execute(text(
                 "SELECT 1 FROM eidos_pilot_login_index WHERE user_id=:user"
             ), {"user": user_id}).first() is not None:
                 raise PilotIdentityConflict("pilot user ID is already assigned to a tenant")
+            if connection.execute(text(
+                "SELECT 1 FROM eidos_pilot_users WHERE tenant_id=:tenant LIMIT 1"
+            ), {"tenant": tenant_id}).first() is not None:
+                raise PilotIdentityConflict("pilot tenant already has an account")
             password_hash = _password_hash(password)
-            _tenant(connection, tenant_id)
             connection.execute(text(
                 "INSERT INTO eidos_pilot_users "
                 "(tenant_id,user_id,profile_id,role,password_hash) "

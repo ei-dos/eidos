@@ -77,6 +77,17 @@ def test_pilot_sessions_are_tenant_profile_bound_and_revoke_or_expire(engine) ->
             issuer_token=admin_token, issuer_tenant_id=PILOT_ADMIN_TENANT_ID,
             user_id=user_a, tenant_id=tenant_a, profile_id=profile, password=password_a,
         )
+        second_user_a = f"user-a-second-{suffix}"
+        with pytest.raises(PilotIdentityConflict, match="already has an account"):
+            store.issue_user(
+                issuer_token=admin_token, issuer_tenant_id=PILOT_ADMIN_TENANT_ID,
+                user_id=second_user_a, tenant_id=tenant_a, profile_id=profile,
+                password=f"synthetic-second-user-a-{suffix}",
+            )
+        with engine.begin() as connection:
+            assert connection.execute(text(
+                "SELECT 1 FROM eidos_pilot_login_index WHERE user_id=:user"
+            ), {"user": second_user_a}).first() is None
         store.issue_user(
             issuer_token=admin_token, issuer_tenant_id=PILOT_ADMIN_TENANT_ID,
             user_id=user_b, tenant_id=tenant_b, profile_id=profile, password=password_b,
