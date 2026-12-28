@@ -39,16 +39,42 @@ class PilotRefused(ValueError):
 
 
 def validate_rights_config(config: Mapping[str, Any], source_id: str) -> None:
+    if set(config) != {
+        "config_version", "dataset_kind", "scope", "actual_source_scope",
+        "synthetic_lifecycle", "sources",
+    }:
+        raise PilotRefused("rights config fields are not the approved set")
     if config.get("config_version") != "eidos-v08-metadata-rights-v1":
         raise PilotRefused("rights config version is unknown")
     if config.get("dataset_kind") != "authored_synthetic_nonpersonal":
         raise PilotRefused("rights config does not identify approved synthetic input")
     if config.get("scope") != "local_tests_only":
         raise PilotRefused("rights scope is not local-only")
+    if config.get("actual_source_scope") != {
+        "approval": "pending_separate_M5_owner_approval",
+        "allowed_source_ids": [],
+        "allowed_paths": [],
+        "rights_manifest_sha256": None,
+        "retention_until": None,
+        "deletion_policy": "deny_until_approved",
+        "withdrawal_policy": "deny_until_approved",
+        "exclusions": ["all_actual_source_bytes"],
+    }:
+        raise PilotRefused("actual source scope remains closed until separate M5 approval")
+    if config.get("synthetic_lifecycle") != {
+        "retention": "task_owned_volume_until_exact_reset",
+        "deletion": "exact_owned_volume_reset",
+        "withdrawal": "deny_when_metadata_invalid_or_withdrawn",
+    }:
+        raise PilotRefused("synthetic retention or withdrawal policy is invalid")
     sources = config.get("sources")
+    if not isinstance(sources, Mapping) or set(sources) != {SOURCE_ID}:
+        raise PilotRefused("source allowlist contains an unapproved identity")
     entry = sources.get(source_id) if isinstance(sources, Mapping) else None
     if not isinstance(entry, Mapping):
         raise PilotRefused("source has no approved rights entry")
+    if set(entry) != {"source_sha256", "manifest_sha256", "operations"}:
+        raise PilotRefused("source rights fields are not the approved set")
     for key in ("source_sha256", "manifest_sha256"):
         if not isinstance(entry.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", entry[key]):
             raise PilotRefused("source rights metadata has an invalid digest")
@@ -65,7 +91,7 @@ def load_rights_config(path: Path = RIGHTS_CONFIG) -> dict[str, Any]:
         raise PilotRefused("metadata-only rights config is unavailable or invalid") from exc
     if not isinstance(config, dict):
         raise PilotRefused("metadata-only rights config must be an object")
-    expected = "a31d6e5832077c2b4495e47938c0f208a3fdd1614473f3e55bae7b88dd3d2d2e"
+    expected = "817cc6fba3b6c3b45aefa06c2a6c06cffe82518d82cc1f4cd8b231a56e793083"
     if hashlib.sha256(raw).hexdigest() != expected:
         raise PilotRefused("metadata-only rights config digest is not the approved version")
     validate_rights_config(config, SOURCE_ID)
@@ -208,7 +234,9 @@ def main() -> int:
     parser.add_argument("action", choices=("up", "migrate", "verify", "native-smoke", "reset"))
     args = parser.parse_args()
     try:
-        rights = load_rights_config()
+        # Cleanup must remain possible when rights metadata is missing or withdrawn.
+        # Only exact owned Docker resources may be removed by the reset branch.
+        rights = load_rights_config() if args.action != "reset" else None
         values = read_env_file(ROOT / "tests" / "environment" / ".env.v08.example")
         validate_values(values)
         env = local_environment(values)

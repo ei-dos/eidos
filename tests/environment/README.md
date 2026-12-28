@@ -100,6 +100,11 @@ pgvector PostgreSQL image as the Native runtime.
 Before each action, `v08_pilot.py` validates the checked-in metadata-only rights
 configuration. It names only the EIDOS-authored synthetic E92 control export and
 pins both its source and rights-manifest digests; it contains no source content.
+The configuration explicitly denies every actual source path and ID, leaves
+actual retention/rights terms unset pending separate M5 owner approval, and
+records the synthetic task-volume retention, exact deletion and withdrawal
+behavior. A changed or missing rights file blocks startup and processing, while
+exact owned-resource reset remains available for cleanup.
 Unknown source rights fail before Docker inspection, payload construction, or a
 Compose action. `up` refuses any existing v0.8 project container, named volume,
 or listener on the dedicated port before starting the database. `reset` verifies

@@ -2,6 +2,21 @@
   "config_version": "eidos-v08-metadata-rights-v1",
   "dataset_kind": "authored_synthetic_nonpersonal",
   "scope": "local_tests_only",
+  "actual_source_scope": {
+    "approval": "pending_separate_M5_owner_approval",
+    "allowed_source_ids": [],
+    "allowed_paths": [],
+    "rights_manifest_sha256": null,
+    "retention_until": null,
+    "deletion_policy": "deny_until_approved",
+    "withdrawal_policy": "deny_until_approved",
+    "exclusions": ["all_actual_source_bytes"]
+  },
+  "synthetic_lifecycle": {
+    "retention": "task_owned_volume_until_exact_reset",
+    "deletion": "exact_owned_volume_reset",
+    "withdrawal": "deny_when_metadata_invalid_or_withdrawn"
+  },
   "sources": {
     "eidos-authored-e92-control-v1": {
       "source_sha256": "76b11d8b7d1c60ff60b754c504e0ad868febcbf0445a606cabe3f92b18cb1279",

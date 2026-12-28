@@ -28,6 +28,52 @@ def test_unknown_rights_refuse_before_payload_open_or_docker_action() -> None:
     assert calls == []
 
 
+def test_actual_scope_must_remain_closed_before_payload_or_docker() -> None:
+    calls: list[str] = []
+    config = load_rights_config()
+    config["actual_source_scope"]["allowed_paths"] = ["/some-source"]
+
+    with pytest.raises(PilotRefused, match="actual source scope"):
+        launch_local_pilot(
+            rights_config=config,
+            source_id=SOURCE_ID,
+            payload_opener=lambda: calls.append("payload-open"),
+            resource_inspector=lambda: calls.append("docker-inspect") or set(),
+            docker_action=lambda _: calls.append("docker-action"),
+        )
+    assert calls == []
+
+
+def test_owned_reset_remains_available_if_rights_file_is_withdrawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
+    import sys
+    import v08_pilot
+
+    def unavailable_rights():
+        raise PilotRefused("rights file withdrawn")
+
+    def absent_resources(command, **_kwargs):
+        if "rm" in command:
+            raise AssertionError("no resources were owned for removal")
+        if "ps" in command:
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if "container" in command:
+            reason = "No such object"
+        elif "volume" in command:
+            reason = "No such volume"
+        else:
+            reason = "No such network"
+        return subprocess.CompletedProcess(command, 1, "", reason)
+
+    monkeypatch.setattr(v08_pilot, "load_rights_config", unavailable_rights)
+    monkeypatch.setattr(v08_pilot, "local_environment", lambda _values: {})
+    monkeypatch.setattr(v08_pilot.subprocess, "run", absent_resources)
+    monkeypatch.setattr(sys, "argv", ["v08_pilot.py", "reset"])
+    assert v08_pilot.main() == 0
+
+
 def test_resource_collision_refuses_before_payload_open_or_docker_action() -> None:
     calls: list[str] = []
 
