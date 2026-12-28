@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 import sys
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from e92_source import authored_control_export  # noqa: E402
+from e101_source import authored_two_file_export  # noqa: E402
 
 
 class _IdentityStore:
@@ -189,6 +190,88 @@ def test_admin_job_runs_the_native_import_for_the_server_resolved_user() -> None
 
     run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
     assert len(repository.processed) == 4
+
+
+def test_two_synthetic_files_register_and_replay_without_duplicate_evidence() -> None:
+    from eidos.application.admin_jobs import register_import_job_files
+
+    identity_store = _IdentityStore()
+    job_store = _AdminJobStore()
+    repository = _NativeRepository()
+    files, rights = authored_two_file_export()
+    target, job = register_import_job_files(
+        identity_store, job_store, _admin(), target_user_id="synthetic-user-a",
+        idempotency_key="e101-two-file", files=files, rights_manifest_bytes=rights,
+    )
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+    assert job.state == "completed"
+    assert job.checkpoint["items_total"] == 4
+    assert job.checkpoint["items_completed"] == 4
+    assert len(repository.processed) == 4
+    assert len({request_id for _, request_id, _ in repository.processed}) == 4
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+    assert len(repository.processed) == 4
+
+
+def test_two_file_job_rechecks_rights_and_resumes_after_native_commit() -> None:
+    from eidos.application.admin_jobs import register_import_job_files
+
+    identity_store = _IdentityStore()
+    job_store = _AdminJobStore()
+    repository = _CommitThenLoseCheckpointRepository()
+    files, rights = authored_two_file_export()
+    target, job = register_import_job_files(
+        identity_store, job_store, _admin(), target_user_id="synthetic-user-a",
+        idempotency_key="e101-two-file-retry", files=files, rights_manifest_bytes=rights,
+    )
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, None)
+    assert job.state == "failed" and job.failure_code == "rights_unavailable"
+    assert repository.process_calls == []
+
+    job_store.retry_job(target.tenant_id, job.job_id)
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+    assert job.state == "failed"
+    assert len(repository.process_calls) == 1
+    assert job.checkpoint["items_completed"] == 0
+
+    job_store.retry_job(target.tenant_id, job.job_id)
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+    assert job.state == "completed"
+    assert job.checkpoint["items_completed"] == 4
+    assert len(repository.process_calls) == 5
+    assert len(repository.records) == 4
+
+
+def test_two_file_readback_authorization_is_exact_and_synthetic_only() -> None:
+    from hashlib import sha256
+    from eidos.application.source_policy import is_authorized_native_source
+
+    files, rights = authored_two_file_export()
+    for filename, content in files:
+        provenance = {
+            "source_sha256": sha256(content).hexdigest(),
+            "source_locator": filename + "#/0",
+        }
+        assert is_authorized_native_source(rights, provenance)
+        assert not is_authorized_native_source(rights + b" ", provenance)
+        assert not is_authorized_native_source(
+            rights, {**provenance, "source_locator": "owner-file.json#/0"},
+        )
+
+
+def test_two_file_rights_load_only_from_the_pinned_local_manifest(tmp_path, monkeypatch) -> None:
+    from eidos.application.runtime_config import load_projection_runtime
+
+    _files, rights = authored_two_file_export()
+    rights_path = tmp_path / "synthetic-rights.json"
+    rights_path.write_bytes(rights)
+    monkeypatch.delenv("EIDOS_QWEN_SNAPSHOT", raising=False)
+    monkeypatch.setenv("EIDOS_SYNTHETIC_RIGHTS_MANIFEST", str(rights_path))
+    _embedding, loaded = load_projection_runtime()
+    assert loaded == rights
+    rights_path.write_bytes(rights + b" ")
+    with pytest.raises(RuntimeError, match="not approved"):
+        load_projection_runtime()
 
 
 def test_admin_job_registration_rejects_non_admin_and_unissued_target() -> None:

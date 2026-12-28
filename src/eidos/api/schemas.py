@@ -132,6 +132,21 @@ class PilotAdminJobCreateRequest(BaseModel):
     content_base64: str = Field(min_length=4, max_length=16_000)
 
 
+class PilotAdminJobFile(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    filename: str = Field(min_length=1, max_length=512)
+    content_base64: str = Field(min_length=4, max_length=16_000)
+
+
+class PilotAdminJobBatchCreateRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    target_user_id: str = Field(min_length=1, max_length=200)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    files: tuple[PilotAdminJobFile, PilotAdminJobFile]
+
+
 class PilotAdminJobResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 

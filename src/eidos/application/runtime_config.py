@@ -5,7 +5,10 @@ import hashlib
 import os
 from pathlib import Path
 
-from eidos.application.source_policy import E92_RIGHTS_MANIFEST_SHA256
+from eidos.application.source_policy import (
+    E92_RIGHTS_MANIFEST_SHA256,
+    E101_RIGHTS_MANIFEST_SHA256,
+)
 from eidos.hlm.embedding import LocalQwenEmbedding
 
 
@@ -25,6 +28,7 @@ def load_projection_runtime():
         if hashlib.sha256(rights_bytes).hexdigest() not in {
             "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8ca",
             E92_RIGHTS_MANIFEST_SHA256,
+            E101_RIGHTS_MANIFEST_SHA256,
         }:
             raise RuntimeError("synthetic rights manifest is not approved")
     return embedding, rights_bytes

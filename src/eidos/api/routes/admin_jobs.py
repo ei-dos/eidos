@@ -9,6 +9,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Path, Requ
 
 from eidos.api.auth import current_pilot_principal, is_same_origin_loopback_request
 from eidos.api.schemas import (
+    PilotAdminJobBatchCreateRequest,
     PilotAdminJobCreateRequest,
     PilotAdminJobListResponse,
     PilotAdminJobRecoveryResponse,
@@ -76,6 +77,47 @@ def _lookup_error(exc: Exception) -> HTTPException:
 
 
 def register_admin_job_routes(app: FastAPI) -> None:
+    @app.post(
+        "/v1/admin/jobs/batch",
+        status_code=202,
+        response_model=PilotAdminJobResponse,
+    )
+    def create_synthetic_batch_job(
+        body: PilotAdminJobBatchCreateRequest,
+        background_tasks: BackgroundTasks,
+        request: Request,
+        principal: PilotPrincipal = Depends(current_pilot_principal),
+    ) -> PilotAdminJobResponse:
+        _require_same_origin_mutation(request)
+        _require_admin(principal)
+        try:
+            files = tuple(
+                (entry.filename, base64.b64decode(entry.content_base64, validate=True))
+                for entry in body.files
+            )
+            target, job = admin_jobs.register_import_job_files(
+                app.state.pilot_identity_store,
+                app.state.pilot_admin_job_store,
+                principal,
+                target_user_id=body.target_user_id,
+                idempotency_key=body.idempotency_key,
+                files=files,
+                rights_manifest_bytes=getattr(app.state, "synthetic_rights_manifest", None),
+            )
+        except (binascii.Error, ValueError, PermissionError, LookupError,
+                PilotAdminJobError) as exc:
+            raise _lookup_error(exc) from exc
+        if job.state in {"pending", "running"}:
+            background_tasks.add_task(
+                admin_jobs.run_import_job,
+                app.state.pilot_admin_job_store,
+                app.state.repository,
+                target.tenant_id,
+                job.job_id,
+                getattr(app.state, "synthetic_rights_manifest", None),
+            )
+        return _response(target.user_id, job)
+
     @app.post(
         "/v1/admin/jobs",
         status_code=202,

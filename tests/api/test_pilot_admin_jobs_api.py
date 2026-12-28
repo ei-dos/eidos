@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/environment"))
 from db_guard import read_env_file  # noqa: E402
 from e92_source import authored_control_export  # noqa: E402
+from e101_source import authored_two_file_export  # noqa: E402
 from v08_pilot import validate_values  # noqa: E402
 
 
@@ -142,6 +143,47 @@ def _api_app(monkeypatch):
 
     monkeypatch.setattr(admin_jobs, "run_import_job", lambda *_args: None)
     return app, identity_store, job_store
+
+
+def test_batch_route_uses_issued_target_and_pinned_two_file_rights(monkeypatch) -> None:
+    app, _identity_store, job_store = _api_app(monkeypatch)
+    files, rights = authored_two_file_export()
+    app.state.synthetic_rights_manifest = rights
+    body = {
+        "target_user_id": "synthetic-user-a", "idempotency_key": "e101-two-file-api",
+        "files": [
+            {"filename": name, "content_base64": base64.b64encode(content).decode("ascii")}
+            for name, content in files
+        ],
+    }
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43121)) as client:
+        client.headers.update({"Origin": "http://127.0.0.1"})
+        client.cookies.set("eidos_pilot_session", "synthetic-admin-session")
+        created = client.post("/v1/admin/jobs/batch", json=body)
+        assert created.status_code == 202
+        assert job_store.registered[-1]["tenant_id"] == "eidos-v08-user-synthetic-a"
+        assert len(job_store.registered[-1]["intent"]["files"]) == 2
+        tampered = client.post(
+            "/v1/admin/jobs/batch",
+            json={**body, "idempotency_key": "e101-tampered", "files": [
+                body["files"][0],
+                {**body["files"][1], "content_base64": base64.b64encode(files[1][1] + b"x").decode("ascii")},
+            ]},
+        )
+        assert tampered.status_code == 422
+        assert len(job_store.registered) == 1
+        forbidden = client.post("/v1/admin/jobs/batch", json={**body, "tenant_id": "other"})
+        assert forbidden.status_code == 422
+        _legacy_source, legacy_rights = authored_control_export()
+        app.state.synthetic_rights_manifest = legacy_rights
+        unavailable = client.post(
+            "/v1/admin/jobs/batch", json={**body, "idempotency_key": "e101-wrong-rights"},
+        )
+        assert unavailable.status_code == 422
+        client.cookies.set("eidos_pilot_session", "synthetic-user-a-session")
+        non_admin = client.post("/v1/admin/jobs/batch", json=body)
+        assert non_admin.status_code == 403
+        assert len(job_store.registered) == 1
 
 
 def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypatch) -> None:
@@ -594,6 +636,82 @@ def test_guarded_postgres_four_item_job_resumes_deletes_and_blocks_revoked_retry
                     )
         finally:
             cleanup_engine.dispose()
+
+
+def test_guarded_two_file_batch_import_and_delete_preserve_native_lineage(monkeypatch) -> None:
+    from hashlib import sha256
+    from eidos.storage.pilot_identity import PilotUserTarget
+
+    values = read_env_file(ROOT / "tests/environment/.env.v08.example")
+    validate_values(values)
+    database_url = values["EIDOS_V08_DATABASE_URL"]
+    tenant_id = f"eidos-v08-user-e101-{uuid4().hex}"
+    admin = _PilotIdentityStore().admin
+    files, rights = authored_two_file_export()
+
+    class IdentityStore:
+        def resolve_session(self, token: str):
+            return admin if token == "synthetic-e101-db-admin-session" else None
+
+        def resolve_issued_user(self, user_id: str, *, profile_id: str):
+            if user_id == "synthetic-user-e101" and profile_id == APPROVED_PILOT_PROFILE_ID:
+                return PilotUserTarget(tenant_id, user_id, profile_id)
+            return None
+
+    monkeypatch.setenv("EIDOS_DATABASE_URL", database_url)
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({
+        "synthetic-e101-unused-personal-token-123456": "unused-personal-tenant",
+    }))
+    monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
+    monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
+    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
+    module = importlib.import_module("eidos.api.app")
+    monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, rights))
+    app = module.create_app()
+    app.state.pilot_identity_store = IdentityStore()
+    job_id = None
+    cleanup_engine = create_engine(database_url, pool_pre_ping=True)
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43127)) as client:
+            client.headers.update({"Origin": "http://127.0.0.1"})
+            client.cookies.set("eidos_pilot_session", "synthetic-e101-db-admin-session")
+            body = {
+                "target_user_id": "synthetic-user-e101",
+                "idempotency_key": f"e101-pg-two-file-{uuid4()}",
+                "files": [{"filename": name, "content_base64": base64.b64encode(content).decode("ascii")}
+                          for name, content in files],
+            }
+            created = client.post("/v1/admin/jobs/batch", json=body)
+            assert created.status_code == 202
+            job_id = UUID(created.json()["job_id"])
+            job = app.state.pilot_admin_job_store.get_job(tenant_id, job_id)
+            assert job is not None and job.state == "completed"
+            assert job.checkpoint["items_completed"] == 4
+            request_ids = job.checkpoint["item_request_ids"]
+            assert len(set(request_ids)) == 4
+            observed_hashes = {
+                app.state.repository.get_request(tenant_id, request_id)["items"][0]["source_sha256"]
+                for request_id in request_ids
+            }
+            assert observed_hashes == {sha256(content).hexdigest() for _, content in files}
+            replay = client.post("/v1/admin/jobs/batch", json=body)
+            assert replay.status_code == 202 and replay.json()["job_id"] == str(job_id)
+            deleted = client.delete(f"/v1/admin/jobs/synthetic-user-e101/{job_id}")
+            assert deleted.status_code == 204
+            for request_id in request_ids:
+                request = app.state.repository.get_request(tenant_id, request_id)
+                assert request is None or request["items"] == []
+                assert app.state.repository.get_request_item_status(tenant_id, request_id, 0) is None
+    finally:
+        if job_id is not None:
+            with cleanup_engine.begin() as connection:
+                connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
+                                   {"tenant": tenant_id})
+                connection.execute(
+                    text("DELETE FROM eidos_pilot_admin_jobs WHERE tenant_id=:tenant AND job_id=:job"),
+                    {"tenant": tenant_id, "job": job_id},
+                )
+        cleanup_engine.dispose()
 
 
 def test_guarded_admin_child_projects_exact_evidence_lineage_and_measures_runner(monkeypatch) -> None:

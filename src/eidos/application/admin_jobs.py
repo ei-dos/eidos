@@ -15,6 +15,8 @@ from eidos.application.native_import import (
     prepare_native_export_items,
 )
 from eidos.application.source_policy import (
+    E101_RIGHTS_MANIFEST_SHA256,
+    E101_SOURCES,
     E92_RIGHTS_MANIFEST_SHA256,
     E92_SOURCE_FILENAME,
     E92_SOURCE_SHA256,
@@ -65,25 +67,60 @@ def register_import_job(
     content: bytes,
     rights_manifest_bytes: bytes | None,
 ):
-    """Resolve the issued target server-side and persist a replay-safe job."""
+    """Preserve the accepted single-file Admin contract."""
+    return register_import_job_files(
+        identity_store, job_store, principal, target_user_id=target_user_id,
+        idempotency_key=idempotency_key, files=((filename, content),),
+        rights_manifest_bytes=rights_manifest_bytes,
+    )
+
+
+def register_import_job_files(
+    identity_store: Any, job_store: Any, principal: PilotPrincipal, *,
+    target_user_id: str, idempotency_key: str,
+    files: tuple[tuple[str, bytes], ...], rights_manifest_bytes: bytes | None,
+):
+    """Register only pinned synthetic files through one resumable Native job."""
     _require_admin(principal)
     target = identity_store.resolve_issued_user(
         target_user_id, profile_id=APPROVED_PILOT_PROFILE_ID,
     )
     if target is None:
         raise LookupError("pilot user not found")
-    if (not isinstance(filename, str) or filename in {".", ".."}
-            or not filename or Path(filename).name != filename
-            or "/" in filename or "\\" in filename):
-        raise ValueError("filename must be a plain file name")
-    if not isinstance(content, bytes) or not 1 <= len(content) <= _MAX_SOURCE_BYTES:
-        raise ValueError("synthetic source size is outside the pilot job limit")
-    source_digest = hashlib.sha256(content).hexdigest()
-    if (filename != E92_SOURCE_FILENAME or source_digest != E92_SOURCE_SHA256
-            or not is_authorized_native_source(
-                rights_manifest_bytes,
-                {"source_sha256": source_digest, "source_locator": filename + "#/0"},
-            )):
+    if not isinstance(files, tuple) or len(files) not in {1, 2}:
+        raise ValueError("only pinned synthetic file sets are available")
+    records = []
+    for filename, content in files:
+        if (not isinstance(filename, str) or filename in {".", ".."}
+                or not filename or Path(filename).name != filename
+                or "/" in filename or "\\" in filename):
+            raise ValueError("filename must be a plain file name")
+        if not isinstance(content, bytes) or not 1 <= len(content) <= _MAX_SOURCE_BYTES:
+            raise ValueError("synthetic source size is outside the pilot job limit")
+        records.append({
+            "filename": filename,
+            "content_base64": base64.b64encode(content).decode("ascii"),
+            "source_sha256": hashlib.sha256(content).hexdigest(),
+        })
+    rights_digest = (
+        hashlib.sha256(rights_manifest_bytes).hexdigest()
+        if isinstance(rights_manifest_bytes, bytes) else None
+    )
+    approved = (
+        len(records) == 1
+        and records[0]["filename"] == E92_SOURCE_FILENAME
+        and records[0]["source_sha256"] == E92_SOURCE_SHA256
+        and rights_digest == E92_RIGHTS_MANIFEST_SHA256
+    ) or (
+        len(records) == len(E101_SOURCES)
+        and {row["filename"]: row["source_sha256"] for row in records} == E101_SOURCES
+        and rights_digest == E101_RIGHTS_MANIFEST_SHA256
+    )
+    if not approved or any(not is_authorized_native_source(
+        rights_manifest_bytes,
+        {"source_sha256": row["source_sha256"],
+         "source_locator": row["filename"] + "#/0"},
+    ) for row in records):
         raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
     request_digest = hashlib.sha256(
         f"{target.tenant_id}\0{target.profile_id}\0{idempotency_key}".encode("utf-8")
@@ -91,14 +128,17 @@ def register_import_job(
     request_id = f"eidos-v08-admin-{request_digest}"
     intent = {
         "kind": "native_import",
-        "filename": filename,
-        "content_base64": base64.b64encode(content).decode("ascii"),
-        "source_sha256": source_digest,
-        "rights_manifest_sha256": E92_RIGHTS_MANIFEST_SHA256,
         "request_id": request_id,
         "export_namespace": request_id,
         "import_intent": _IMPORT_INTENT,
     }
+    if len(records) == 1:
+        intent.update(records[0])
+        intent["rights_manifest_sha256"] = E92_RIGHTS_MANIFEST_SHA256
+    else:
+        intent["kind"] = "native_import_batch"
+        intent["files"] = records
+        intent["rights_manifest_sha256"] = E101_RIGHTS_MANIFEST_SHA256
     job = job_store.register_job(
         tenant_id=target.tenant_id,
         profile_id=target.profile_id,
@@ -258,33 +298,49 @@ def _run_import_job_locked(
         return
     try:
         intent = job.intent
-        if intent.get("kind") != "native_import":
+        if intent.get("kind") not in {"native_import", "native_import_batch"}:
             raise ValueError("unsupported pilot job kind")
-        filename = intent.get("filename")
-        encoded = intent.get("content_base64")
         request_id = intent.get("request_id")
         export_namespace = intent.get("export_namespace")
-        if (not isinstance(filename, str) or filename in {".", ".."}
-                or Path(filename).name != filename
-                or not isinstance(encoded, str) or not isinstance(request_id, str)
+        if (not isinstance(request_id, str)
                 or not isinstance(export_namespace, str)
                 or intent.get("import_intent") != _IMPORT_INTENT):
             raise ValueError("stored pilot job intent is invalid")
-        content = base64.b64decode(encoded, validate=True)
-        if not 1 <= len(content) <= _MAX_SOURCE_BYTES:
-            raise ValueError("stored pilot source is outside the job limit")
-        source_digest = hashlib.sha256(content).hexdigest()
-        if (filename != E92_SOURCE_FILENAME
-                or source_digest != E92_SOURCE_SHA256
-                or intent.get("source_sha256") != E92_SOURCE_SHA256
-                or intent.get("rights_manifest_sha256") != E92_RIGHTS_MANIFEST_SHA256
-                or not is_authorized_native_source(
-                    rights_manifest_bytes,
-                    {"source_sha256": source_digest, "source_locator": filename + "#/0"},
-                )):
+        is_batch = intent["kind"] == "native_import_batch"
+        records = intent.get("files") if is_batch else [intent]
+        approved_sources = E101_SOURCES if is_batch else {E92_SOURCE_FILENAME: E92_SOURCE_SHA256}
+        expected_rights = E101_RIGHTS_MANIFEST_SHA256 if is_batch else E92_RIGHTS_MANIFEST_SHA256
+        rights_digest = (
+            hashlib.sha256(rights_manifest_bytes).hexdigest()
+            if isinstance(rights_manifest_bytes, bytes) else None
+        )
+        if (not isinstance(records, list) or len(records) != len(approved_sources)
+                or intent.get("rights_manifest_sha256") != expected_rights
+                or rights_digest != expected_rights):
+            raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
+        exports = []
+        for record in records:
+            if not isinstance(record, dict):
+                raise ValueError("stored pilot source record is invalid")
+            filename, encoded = record.get("filename"), record.get("content_base64")
+            if (not isinstance(filename, str) or filename not in approved_sources
+                    or not isinstance(encoded, str)):
+                raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
+            content = base64.b64decode(encoded, validate=True)
+            source_digest = hashlib.sha256(content).hexdigest()
+            if (not 1 <= len(content) <= _MAX_SOURCE_BYTES
+                    or source_digest != approved_sources[filename]
+                    or record.get("source_sha256") != source_digest
+                    or not is_authorized_native_source(
+                        rights_manifest_bytes,
+                        {"source_sha256": source_digest, "source_locator": filename + "#/0"},
+                    )):
+                raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
+            exports.append((filename, content))
+        if len({filename for filename, _ in exports}) != len(approved_sources):
             raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
         batch, native_items = prepare_native_export_items(
-            [(filename, content)], export_namespace=export_namespace,
+            exports, export_namespace=export_namespace,
             import_intent=_IMPORT_INTENT,
         )
         item_request_ids = [
