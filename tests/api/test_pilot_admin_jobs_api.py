@@ -594,3 +594,206 @@ def test_guarded_postgres_four_item_job_resumes_deletes_and_blocks_revoked_retry
                     )
         finally:
             cleanup_engine.dispose()
+
+
+def test_guarded_admin_child_projects_exact_evidence_lineage_and_measures_runner(monkeypatch) -> None:
+    from hashlib import sha256
+    from sqlalchemy import event
+
+    from eidos.application import admin_jobs, projection
+    from eidos.hlm.embedding import MODEL_REVISION
+    from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
+    from eidos.pdm.meaning_catalog import load_approved_catalog
+    from eidos.storage.meaning_vectors import MeaningVectorSearchHit
+    from eidos.storage.pilot_identity import PilotUserTarget
+
+    values = read_env_file(ROOT / "tests/environment/.env.v08.example")
+    validate_values(values)
+    database_url = values["EIDOS_V08_DATABASE_URL"]
+    cleanup_engine = create_engine(database_url, pool_pre_ping=True)
+    tenant_id = f"eidos-v08-user-e100-lineage-{uuid4().hex}"
+    admin_session = "synthetic-e100-lineage-admin-session"
+    user_token = "synthetic-e100-lineage-user-token-123456789"
+    source, rights = authored_control_export()
+
+    class IdentityStore:
+        def resolve_session(self, session_token: str):
+            if session_token != admin_session:
+                return None
+            return PilotPrincipal(
+                session_id=uuid4(), tenant_id=PILOT_ADMIN_TENANT_ID,
+                user_id="synthetic-admin-e100-lineage",
+                profile_id=APPROVED_PILOT_PROFILE_ID, role="developer_admin",
+            )
+
+        def resolve_issued_user(self, user_id: str, *, profile_id: str):
+            if user_id != "synthetic-user-e100-lineage" or profile_id != APPROVED_PILOT_PROFILE_ID:
+                return None
+            return PilotUserTarget(tenant_id, user_id, profile_id)
+
+    class StructuralEmbedding:
+        def embed(self, _text: str) -> tuple[float, ...]:
+            return (1.0,) + (0.0,) * 1023
+
+    monkeypatch.setenv("EIDOS_DATABASE_URL", database_url)
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({user_token: tenant_id}))
+    monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
+    monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
+    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
+    module = importlib.import_module("eidos.api.app")
+    monkeypatch.setattr(
+        module, "load_projection_runtime", lambda: (StructuralEmbedding(), rights),
+    )
+    monkeypatch.setattr(
+        projection, "_search_approved_meanings",
+        lambda *_args: (MeaningVectorSearchHit(APPROVED_MEANING_ID, 0.87),),
+    )
+    app = module.create_app()
+    app.state.pilot_identity_store = IdentityStore()
+    repository = app.state.repository
+    job_store = app.state.pilot_admin_job_store
+    engine = repository._engine
+    pool = engine.pool
+    scheduled: list[tuple[object, ...]] = []
+    real_runner = admin_jobs.run_import_job
+    monkeypatch.setattr(admin_jobs, "run_import_job", lambda *args: scheduled.append(args))
+    counts = {"enabled": False, "sql": 0, "checkout": 0}
+
+    def count_sql(*_args) -> None:
+        if counts["enabled"]:
+            counts["sql"] += 1
+
+    def count_checkout(*_args) -> None:
+        if counts["enabled"]:
+            counts["checkout"] += 1
+
+    event.listen(engine, "before_cursor_execute", count_sql)
+    event.listen(pool, "checkout", count_checkout)
+    job_id = None
+    try:
+        with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43127)) as client:
+            client.cookies.set("eidos_pilot_session", admin_session)
+            client.headers.update({"Origin": "http://127.0.0.1"})
+            job_request = {
+                "target_user_id": "synthetic-user-e100-lineage",
+                "idempotency_key": f"e100-lineage-{uuid4()}",
+                "filename": "e92-control-preference.json",
+                "content_base64": base64.b64encode(source).decode("ascii"),
+            }
+            created = client.post("/v1/admin/jobs", json=job_request)
+            assert created.status_code == 202, created.text
+            job_id = UUID(created.json()["job_id"])
+            assert len(scheduled) == 1
+
+            monkeypatch.setattr(admin_jobs, "run_import_job", real_runner)
+            counts["enabled"] = True
+            real_runner(*scheduled[0])
+            counts["enabled"] = False
+            job = job_store.get_job(tenant_id, job_id)
+            assert job is not None and job.state == "completed"
+            assert job.checkpoint["items_completed"] == 4
+            assert 0 < counts["sql"] <= 220
+            assert 0 < counts["checkout"] <= 24
+            print(f"e100_four_item_admin_runner_sql={counts['sql']} "
+                  f"pool_checkouts={counts['checkout']}")
+
+            replayed_job = client.post("/v1/admin/jobs", json=job_request)
+            assert replayed_job.status_code == 202
+            assert replayed_job.json()["job_id"] == str(job_id)
+            changed_upload = client.post("/v1/admin/jobs", json={
+                **job_request,
+                "content_base64": base64.b64encode(source + b" ").decode("ascii"),
+            })
+            assert changed_upload.status_code == 422
+
+            child_request_id = job.checkpoint["item_request_ids"][0]
+            selection = repository.set_active_import_selection(
+                tenant_id, [(child_request_id, 0)],
+            )
+            status = repository.get_request_item_status(tenant_id, child_request_id, 0)
+            request_evidence = repository.get_request_evidence(tenant_id, child_request_id, 0)
+            assert status is not None and status.import_id is not None
+            assert request_evidence is not None and len(request_evidence) == 1
+            child_evidence_id = request_evidence[0]["evidence_id"]
+            assert child_evidence_id.startswith("native-evidence:")
+            assert request_evidence[0]["text_sha256"] == sha256(
+                "저는 순서를 조절할 수 있어서 이 방식이 좋아요.".encode("utf-8"),
+            ).hexdigest()
+
+            payload = {
+                "conversation_choice": 1,
+                "selection_generation": selection.generation,
+                "start_date": "2026-01-06",
+                "end_date": "2026-01-06",
+                "timezone_name": "UTC",
+            }
+            headers = {"Authorization": f"Bearer {user_token}"}
+            projected = client.post("/v1/snapshots/project", json=payload, headers=headers)
+            assert projected.status_code == 200
+            projected_body = projected.json()
+            assert projected_body["summary"]["active_cell_count"] == 1
+            stored_snapshot = repository.get_moonphase_snapshot(
+                tenant_id, projected_body["stored_snapshot_id"], child_request_id, 0,
+            )
+            assert stored_snapshot is not None
+            assert stored_snapshot.cell_states[0].evidence_ids == (child_evidence_id,)
+            lineage = repository.get_snapshot_cell_lineage(
+                tenant_id, projected_body["stored_snapshot_id"], child_request_id, 0,
+                APPROVED_MEANING_ID, child_evidence_id,
+            )
+            assert lineage is not None
+            assert lineage["evidence"]["evidence_id"] == child_evidence_id
+            assert lineage["request_provenance"]["source_sha256"] == sha256(source).hexdigest()
+            assert lineage["request_provenance"]["source_locator"] == "e92-control-preference.json#/0"
+            assert lineage["pdm"]["cosine_similarity"] == 0.87
+            assert lineage["pdm"]["model_revision"] == MODEL_REVISION
+            assert lineage["pdm"]["membership_weight"] == 1.0
+            assert lineage["pdm"]["rule_sha256"]
+            persisted = repository.get_pdm_projection(
+                tenant_id, status.import_id,
+                map_version=load_approved_catalog(ROOT / "docs/ontology/base-meanings").map_version,
+                crosswalk_version="pdm-crosswalk:approved-catalog-explicit:v1",
+            )
+            assert persisted is not None and len(persisted.memberships) == 1
+            assert lineage["pdm"]["membership_weight"] == persisted.memberships[0].weight
+            assert lineage["pdm"]["cosine_similarity"] == persisted.memberships[0].cosine_similarity
+            replayed_projection = client.post("/v1/snapshots/project", json=payload, headers=headers)
+            assert replayed_projection.status_code == 200
+            assert replayed_projection.json()["replayed"] is True
+            assert replayed_projection.json()["stored_snapshot_id"] == projected_body["stored_snapshot_id"]
+
+            client.cookies.set("eidos_pilot_session", admin_session)
+            deleted = client.delete(f"/v1/admin/jobs/synthetic-user-e100-lineage/{job_id}")
+            assert deleted.status_code == 204
+            assert repository.get_snapshot_cell_lineage(
+                tenant_id, projected_body["stored_snapshot_id"], child_request_id, 0,
+                APPROVED_MEANING_ID, child_evidence_id,
+            ) is None
+    finally:
+        counts["enabled"] = False
+        event.remove(engine, "before_cursor_execute", count_sql)
+        event.remove(pool, "checkout", count_checkout)
+        if job_id is not None:
+            current = job_store.get_job(tenant_id, job_id)
+            if current is not None and current.state not in {"deleted", "pending", "running"}:
+                try:
+                    admin_jobs.delete_target_job(
+                        app.state.pilot_identity_store, job_store, repository,
+                        "synthetic-user-e100-lineage", job_id,
+                    )
+                except Exception:
+                    pass
+        try:
+            with cleanup_engine.begin() as connection:
+                connection.execute(
+                    text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
+                    {"tenant": tenant_id},
+                )
+                if job_id is not None:
+                    connection.execute(
+                        text("DELETE FROM eidos_pilot_admin_jobs "
+                             "WHERE tenant_id=:tenant AND job_id=:job"),
+                        {"tenant": tenant_id, "job": job_id},
+                    )
+        finally:
+            cleanup_engine.dispose()
