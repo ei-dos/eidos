@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { clearVisibleMoonphase, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
+import { clearVisibleMoonphase, publishApprovedMoonphaseGeometry, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
 import { presentFusionMatch } from "./evidence-search-result.js";
-import { readEvidenceJson as readJson, scopeParams } from "../api/client.js";
+import { readApiJson, readEvidenceJson as readJson, scopeParams } from "../api/client.js";
 
 function EvidenceSpans({ spans }) {
   if (!spans?.length) return <p>No permitted source span is available.</p>;
@@ -84,6 +84,19 @@ export default function EvidenceExplorer() {
           method: "POST", credentials: "same-origin", headers: { Accept: "application/json" }, signal: controller.signal,
         });
         if (!session.ok) throw new Error("A local synthetic session is unavailable.");
+        try {
+          const geometryResponse = await fetch("/v1/moonphase/geometry", {
+            credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
+          });
+          const geometry = await readApiJson(geometryResponse, "Approved Moonphase geometry is unavailable.");
+          if (geometry.status !== "approved" || !Array.isArray(geometry.slots) || geometry.slots.length !== 10_800) {
+            throw new Error("Approved Moonphase geometry is incomplete.");
+          }
+          publishApprovedMoonphaseGeometry(geometry);
+        } catch (geometryError) {
+          if (geometryError.name === "AbortError") throw geometryError;
+          publishApprovedMoonphaseGeometry(null, "Approved fixed-slot geometry is unavailable.");
+        }
         const options = await readJson(await fetch("/v1/evidence/options", {
           credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
         }));

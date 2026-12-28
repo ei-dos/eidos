@@ -47,6 +47,40 @@ export function updateKnownSlotCoordinates(knownSlots, previousGeometryVersion, 
   return snapshot.geometry_version;
 }
 
+export function updateApprovedSlotCoordinates(knownSlots, previousGeometryVersion, geometry) {
+  if (previousGeometryVersion && previousGeometryVersion !== geometry?.geometry_version) knownSlots.clear();
+  if (geometry?.status !== "approved" || !Array.isArray(geometry.slots)
+      || geometry.slots.length !== 10_800 || typeof geometry.geometry_version !== "string") {
+    knownSlots.clear();
+    return null;
+  }
+  const next = new Map();
+  for (const slot of geometry.slots) {
+    const axisId = axisIdForSlot(slot?.slot_id);
+    if (axisId === null || slot.axis_id !== axisId || next.has(slot.slot_id)
+        || !Array.isArray(slot.coordinates) || slot.coordinates.length !== 3
+        || !slot.coordinates.every((coordinate) => typeof coordinate === "number" && Number.isFinite(coordinate))) {
+      knownSlots.clear();
+      return null;
+    }
+    next.set(slot.slot_id, [...slot.coordinates]);
+  }
+  if (next.size !== 10_800) {
+    knownSlots.clear();
+    return null;
+  }
+  knownSlots.clear();
+  for (const [slotId, coordinates] of next) knownSlots.set(slotId, coordinates);
+  return geometry.geometry_version;
+}
+
+export function orderedProfileAxisIds(profiles) {
+  const fallback = axes.map(([id]) => id);
+  if (!Array.isArray(profiles) || profiles.length !== fallback.length) return fallback;
+  const ids = profiles.map((profile) => profile?.axis_id);
+  return ids.every((id) => fallback.includes(id)) && new Set(ids).size === fallback.length ? ids : fallback;
+}
+
 export function buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis) {
   const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
   const markers = [];

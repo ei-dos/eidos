@@ -1,6 +1,17 @@
+let approvedGeometryState = null;
+
 export function openCurrentCellEvidence(slotId) {
   if (typeof slotId !== "string" || !slotId) return;
   document.dispatchEvent(new CustomEvent("eidos:open-current-cell", { detail: { slotId } }));
+}
+
+export function publishApprovedMoonphaseGeometry(geometry, error = "") {
+  approvedGeometryState = { geometry, error };
+  document.dispatchEvent(new CustomEvent("eidos:approved-moonphase-geometry", { detail: approvedGeometryState }));
+}
+
+export function getApprovedMoonphaseGeometry() {
+  return approvedGeometryState;
 }
 
 export function publishVisibleMoonphase(snapshot) {

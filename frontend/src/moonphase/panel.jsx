@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { openCurrentCellEvidence } from "./current-evidence.js";
-import { buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, updateKnownSlotCoordinates } from "./view.js";
+import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
+import { buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, orderedProfileAxisIds, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 const axes = [
   ["interest_topics", "Collector", "Raven", "M7 41 L18 38 Q24 27 39 27 L45 20 Q52 16 58 20 L63 17 L64 23 L77 27 L64 29 Q61 41 48 43 L44 55 L39 55 L39 44 L31 45 L26 55 L21 55 L23 44 L12 48Z"],
@@ -49,25 +49,55 @@ function AxisGlyph({ id, shape }) {
   </svg>;
 }
 
-function AxisDetail({ detail }) {
+function AxisDetail({ detail, profile }) {
   const axis = axes.find(([id]) => id === detail.id);
   return <>
     <p className="eyebrow">Selected archetype</p>
-    <h3>{axis ? `${axis[2]} · ${axis[1]}` : "Choose an archetype"}</h3>
+    <h3>{axis ? `${profile?.animal || axis[2]} · ${profile?.name || axis[1]}` : "Choose an archetype"}</h3>
     {axis && <div className="detail-animal"><AxisGlyph id={axis[0]} shape={axis[3]} /></div>}
-    <p className="detail-state">{!detail.projected ? "Unknown until a date range is projected." : detail.cells.length ? `${detail.cells.length} observed cell${detail.cells.length === 1 ? "" : "s"} in the selected period.` : "Unobserved in the selected period."}</p>
-    {detail.projected && <p className="detail-counts">{detail.activeCount} mapped · {detail.unknownTimeCount} unknown-time · {detail.unassignedCount} unassigned</p>}
+    {!detail.projected
+      ? <p className="detail-state">Unknown until a date range is projected.</p>
+      : <><p className="detail-state">{detail.cells.length ? `${detail.cells.length} observed cell${detail.cells.length === 1 ? "" : "s"} in the selected period.` : "Unobserved in the selected period."}</p>
+        {profile && <div className="profile-summary">
+          <p>{profile.perspective}</p>
+          <p><strong>Tone:</strong> {profile.tone}</p>
+          <p><strong>Expansion topic:</strong> {profile.expansion_topic}</p>
+          <p className="detail-counts">{profile.active_cell_count} mapped cells · {profile.observation_count} observations in this snapshot.</p>
+        </div>}
+        <p className="detail-counts">{detail.activeCount} mapped overall · {detail.unknownTimeCount} unknown-time · {detail.unassignedCount} unassigned</p>
+      </>}
     {axis && detail.cells.length === 1 && <button className="button button-secondary detail-evidence-button" type="button" onClick={() => openCurrentCellEvidence(detail.cells[0].slot_id)}>Request evidence</button>}
     <p className="detail-note">Exact source evidence appears only after an explicit request.</p>
   </>;
 }
 
 function MoonParticles({ markers }) {
-  return <><g aria-hidden="true">{moonDust.map((point, index) => <circle className="moon-dust" key={index} cx={point.x} cy={point.y} r={point.r} opacity={point.opacity} />)}</g>{markers.map((point) => <g key={point.slotId} className="sphere-slot-target" role="button" tabIndex={0} aria-label={`Request direct evidence for ${point.label}`} onClick={() => openCurrentCellEvidence(point.slotId)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } }}><circle className={point.brightness == null ? "sphere-slot sphere-slot-inactive" : "sphere-slot"} cx={point.cx} cy={point.cy} r={point.radius} fillOpacity={point.opacity} data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}><title>{point.brightness == null ? `${point.label}; no active observations` : `${point.label}; brightness ${point.brightness}`}</title></circle></g>)}</>;
+  return <><g aria-hidden="true">{moonDust.map((point, index) => <circle className="moon-dust" key={index} cx={point.x} cy={point.y} r={point.r} opacity={point.opacity} />)}</g>{markers.map((point) => {
+    const active = point.brightness != null;
+    return <g key={point.slotId} className={active ? "sphere-slot-target" : "sphere-slot-target sphere-slot-dim"}
+      role={active ? "button" : undefined} tabIndex={active ? 0 : undefined}
+      aria-label={active ? `Request direct evidence for ${point.label}` : undefined}
+      aria-hidden={active ? undefined : "true"}
+      onClick={active ? () => openCurrentCellEvidence(point.slotId) : undefined}
+      onKeyDown={active ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } } : undefined}>
+      <circle className={active ? "sphere-slot" : "sphere-slot sphere-slot-inactive"} cx={point.cx} cy={point.cy} r={point.radius} fillOpacity={point.opacity}
+        data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}>
+        <title>{active ? `${point.label}; brightness ${point.brightness}` : `${point.label}; no active observations`}</title>
+      </circle>
+    </g>;
+  })}</>;
 }
 
-function AxisNavigation({ selected, setSelected }) {
-  return <>{axes.map(([id, name, animal, shape]) => <button className="axis-button" key={id} type="button" data-axis-id={id} aria-pressed={selected === id} onClick={() => setSelected(id)}><AxisGlyph id={id} shape={shape} /><span className="axis-animal">{animal}</span><span>{name}</span></button>)}</>;
+function AxisNavigation({ selected, setSelected, profiles }) {
+  return <>{profiles.map((profile) => {
+    const [id, fallbackName, fallbackAnimal, shape] = axes.find(([axisId]) => axisId === profile.axis_id);
+    return <button className="axis-button" key={id} type="button" data-axis-id={id} aria-pressed={selected === id} onClick={() => {
+      setSelected(id);
+      document.getElementById("sphere-heading")?.scrollIntoView({ block: "nearest" });
+    }}><AxisGlyph id={id} shape={shape} /><span className="axis-animal">{profile.animal || fallbackAnimal}</span><span>{profile.name || fallbackName}</span>
+      {Number.isInteger(profile.active_cell_count) && <span className="axis-profile-count">{profile.active_cell_count} active</span>}
+    </button>;
+  })}</>;
 }
 
 const count = (value) => Number.isInteger(value) && value >= 0 ? value.toLocaleString() : "Unavailable";
@@ -95,17 +125,19 @@ function CellList({ cells, selectedAxis, projected }) {
   return <>{cells.map((cell) => <article className="cell-card" key={cell.slot_id}>
     <div className="cell-top"><div><h3>{displaySlotLabel(cell.slot_id)}</h3><p className="slot-id">Observed in selected period</p></div>
       <span className="pill">{count(cell.observation_count)} observations</span></div>
-    <div className="cell-values">{[["X coordinate", cell.coordinates?.[0]], ["Y coordinate", cell.coordinates?.[1]], ["Z coordinate", cell.coordinates?.[2]], ["Brightness", cell.display_brightness], ["Frequency", cell.frequency]].map(([name, value]) =>
-      <div className="cell-value" key={name}><span>{name}</span><strong>{name === "Brightness" ? (Number.isInteger(value) && value >= 0 && value <= 99 ? `${value} / 99` : "Unavailable") : decimal(value, name.endsWith("coordinate") ? 3 : 4)}</strong></div>)}</div>
+    <div className="cell-values">{[["X coordinate", cell.coordinates?.[0]], ["Y coordinate", cell.coordinates?.[1]], ["Z coordinate", cell.coordinates?.[2]], ["Display brightness", cell.display_brightness], ["Aggregated brightness · raw", cell.brightness], ["Frequency", cell.frequency]].map(([name, value]) =>
+      <div className="cell-value" key={name}><span>{name}</span><strong>{name === "Display brightness" ? (Number.isInteger(value) && value >= 0 && value <= 99 ? `${value} / 99` : "Unavailable") : decimal(value, name.endsWith("coordinate") ? 3 : 4)}</strong></div>)}</div>
     <div className="actions"><button type="button" className="button button-secondary" data-slot-id={cell.slot_id} aria-label={`Request direct evidence for ${displaySlotLabel(cell.slot_id)}`} onClick={() => openCurrentCellEvidence(cell.slot_id)}>Request evidence</button></div>
   </article>)}</>;
 }
 
 export default function MoonphasePanel() {
   const [snapshot, setSnapshot] = useState(null);
+  const [geometryState, setGeometryState] = useState(() => getApprovedMoonphaseGeometry());
   const [selectedAxis, setSelectedAxis] = useState(null);
   const [message, setMessage] = useState("Choose a conversation and time to load the current Moonphase.");
   useEffect(() => {
+    const geometry = (event) => setGeometryState(event.detail);
     const publish = (event) => {
       if (!event.detail || !Array.isArray(event.detail.cell_states)) return;
       setSnapshot(event.detail);
@@ -115,41 +147,55 @@ export default function MoonphasePanel() {
       setSnapshot(null);
       setMessage(event.detail?.message || "Choose a conversation and time to load the current Moonphase.");
     };
+    document.addEventListener("eidos:approved-moonphase-geometry", geometry);
     document.addEventListener("eidos:visible-moonphase", publish);
     document.addEventListener("eidos:clear-visible-moonphase", clear);
     return () => {
+      document.removeEventListener("eidos:approved-moonphase-geometry", geometry);
       document.removeEventListener("eidos:visible-moonphase", publish);
       document.removeEventListener("eidos:clear-visible-moonphase", clear);
     };
   }, []);
-  const { cells, markers } = useMemo(() => {
-    if (!snapshot) return { cells: [], markers: [] };
+  const profileAxisIds = orderedProfileAxisIds(snapshot?.profiles);
+  const profiles = useMemo(() => profileAxisIds.map((axisId) => snapshot?.profiles?.find((profile) => profile.axis_id === axisId) || { axis_id: axisId }), [snapshot, profileAxisIds]);
+  const selectedProfile = profiles.find((profile) => profile.axis_id === selectedAxis);
+  const { cells, markers, geometryMatches } = useMemo(() => {
     const knownSlots = new Map();
-    updateKnownSlotCoordinates(knownSlots, null, snapshot);
-    const cells = snapshot.cell_states.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxis));
-    return { cells, markers: buildMoonphaseMarkers(knownSlots, cells, selectedAxis).markers };
-  }, [snapshot, selectedAxis]);
+    const geometry = geometryState?.geometry;
+    if (!snapshot) {
+      const geometryVersion = updateApprovedSlotCoordinates(knownSlots, null, geometry);
+      const geometryMatches = geometryVersion === geometry?.geometry_version;
+      return { cells: [], markers: geometryMatches ? buildMoonphaseMarkers(knownSlots, [], selectedAxis).markers : [], geometryMatches };
+    }
+    const sameGeometry = geometry?.geometry_version === snapshot.geometry_version && geometry?.map_version === snapshot.map_version;
+    const geometryVersion = sameGeometry ? updateApprovedSlotCoordinates(knownSlots, null, geometry) : null;
+    const matches = geometryVersion === snapshot.geometry_version;
+    if (!matches) updateKnownSlotCoordinates(knownSlots, null, snapshot);
+    const observed = snapshot.cell_states.filter((cell) => Number.isInteger(cell.observation_count) && cell.observation_count > 0);
+    const cells = observed.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxis));
+    return { cells, markers: buildMoonphaseMarkers(knownSlots, cells, selectedAxis).markers, geometryMatches: matches };
+  }, [snapshot, selectedAxis, geometryState]);
   const detail = { id: selectedAxis, projected: Boolean(snapshot), cells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
   return <section className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">Snapshot detail</p><h2 id="results-heading">Cells and evidence</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "Not projected" : snapshot.status === "empty" ? "Current range is empty" : "Current Moonphase"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{message}</p>
-    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail}/></section>
+    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile}/></section>
     <div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
-    <nav className="axis-nav" id="axis-nav" aria-label="12 PDM axes"><AxisNavigation selected={selectedAxis} setSelected={setSelectedAxis}/></nav>
+    <nav className="axis-nav" id="axis-nav" aria-label="12 PDM axes"><AxisNavigation selected={selectedAxis} setSelected={setSelectedAxis} profiles={profiles}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading">Fixed-slot Moonphase sphere</h3><div className="sphere-layout">
         <svg id="moonphase-sphere" className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">Moonphase fixed-slot sphere</title>
-          <desc id="sphere-description">The sphere shows the current server-authorized slots with API-provided coordinates. Brightness changes active marker size and opacity.</desc>
+          <desc id="sphere-description">The sphere shows the approved API positions. Inactive slots remain dim. Active opacity shows period display brightness; positions and base marker size stay fixed.</desc>
           <circle className="sphere-body" cx="140" cy="140" r="124"/>
           <ellipse className="sphere-latitude" cx="140" cy="140" rx="124" ry="43"/>
           <ellipse className="sphere-latitude sphere-latitude-inner" cx="140" cy="140" rx="124" ry="86"/>
           <path className="sphere-longitude" d="M140 16 C71 51 71 229 140 264 C209 229 209 51 140 16Z"/>
           <g id="sphere-slots"><MoonParticles markers={markers}/></g>
         </svg>
-        <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? "Project a date range to show its fixed slots." : `${cells.length} observed cells in the selected period.`}</p>
+        <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error || (geometryMatches ? "10,800 approved fixed positions loaded. Project a date range to show period brightness." : "Project a date range to show its fixed slots.") : geometryState?.error ? geometryState.error : !geometryMatches ? "Approved fixed-slot geometry is unavailable or does not match this snapshot; only API-reported active positions are shown." : `${cells.length} observed cells in the selected period.`}</p>
       </div>
     </section>
     <details className="cell-details"><summary>Observed cell details and evidence controls</summary><div id="cells" className="cells" aria-live="polite"><CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/></div></details>
