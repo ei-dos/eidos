@@ -9,7 +9,7 @@ from threading import Lock, RLock
 from typing import Any
 from uuid import UUID
 
-from eidos.application.native_import import import_native_exports
+from eidos.application.native_import import delete_import_request_item, import_native_exports
 from eidos.application.source_policy import (
     E92_RIGHTS_MANIFEST_SHA256,
     E92_SOURCE_FILENAME,
@@ -162,7 +162,10 @@ def cancel_target_job(identity_store: Any, job_store: Any, target_user_id: str, 
         return target, cancelled
 
 
-def delete_target_job(identity_store: Any, job_store: Any, target_user_id: str, job_id: UUID):
+def delete_target_job(
+    identity_store: Any, job_store: Any, repository: Any,
+    target_user_id: str, job_id: UUID,
+):
     target = identity_store.resolve_issued_user(
         target_user_id, profile_id=APPROVED_PILOT_PROFILE_ID,
     )
@@ -170,10 +173,46 @@ def delete_target_job(identity_store: Any, job_store: Any, target_user_id: str, 
         raise LookupError("pilot user not found")
     with _job_lock(target.tenant_id, job_id):
         _target, job = find_target_job(identity_store, job_store, target_user_id, job_id)
+        if job.state == "deleted":
+            raise LookupError("pilot job not found")
         if job.state in {"pending", "running"}:
             raise PilotAdminJobConflict("pending or running jobs cannot be deleted")
+        request_id = job.intent.get("request_id") if isinstance(job.intent, dict) else None
+        if not isinstance(request_id, str) or not request_id:
+            raise PilotAdminJobConflict("job request identity is unavailable for safe deletion")
+        try:
+            while True:
+                request = repository.get_request(target.tenant_id, request_id)
+                items = request.get("items") if isinstance(request, dict) else None
+                if not items:
+                    break
+                item_order = items[0].get("item_order") if isinstance(items[0], dict) else None
+                if not isinstance(item_order, int) or isinstance(item_order, bool) or item_order < 0:
+                    raise PilotAdminJobConflict("Native request item identity is invalid")
+                try:
+                    delete_import_request_item(
+                        repository, tenant_id=target.tenant_id,
+                        request_id=request_id, item_order=item_order,
+                    )
+                except LookupError:
+                    # A prior idempotent lifecycle pass may have removed this alias.
+                    if _request_item_exists(repository, target.tenant_id, request_id, item_order):
+                        raise
+                    continue
+                if _request_item_exists(repository, target.tenant_id, request_id, item_order):
+                    raise PilotAdminJobConflict("Native result revocation did not remove the item")
+        except PilotAdminJobConflict:
+            raise
+        except (RuntimeError, ValueError) as exc:
+            raise PilotAdminJobConflict("Native result revocation must be retried") from exc
         if not job_store.delete_job(target.tenant_id, job_id):
             raise LookupError("pilot job not found")
+
+
+def _request_item_exists(repository: Any, tenant_id: str, request_id: str, item_order: int) -> bool:
+    latest = repository.get_request(tenant_id, request_id)
+    items = latest.get("items", []) if isinstance(latest, dict) else []
+    return any(item.get("item_order") == item_order for item in items if isinstance(item, dict))
 
 
 def run_import_job(

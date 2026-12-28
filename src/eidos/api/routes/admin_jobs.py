@@ -254,6 +254,7 @@ def register_admin_job_routes(app: FastAPI) -> None:
         try:
             admin_jobs.delete_target_job(
                 app.state.pilot_identity_store, app.state.pilot_admin_job_store,
+                app.state.repository,
                 target_user_id, job_id,
             )
         except (PermissionError, LookupError, PilotAdminJobError) as exc:

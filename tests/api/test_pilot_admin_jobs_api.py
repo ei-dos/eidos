@@ -4,10 +4,12 @@ import base64
 import importlib
 import json
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
 from eidos.storage.pilot_identity import (
     APPROVED_PILOT_PROFILE_ID,
@@ -16,9 +18,10 @@ from eidos.storage.pilot_identity import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-import sys
 sys.path.insert(0, str(ROOT / "tests/environment"))
+from db_guard import read_env_file  # noqa: E402
 from e92_source import authored_control_export  # noqa: E402
+from v08_pilot import validate_values  # noqa: E402
 
 
 class _PilotIdentityStore:
@@ -103,7 +106,7 @@ class _PilotAdminJobStore:
 
     def delete_job(self, tenant_id: str, job_id: UUID):
         job = self.get_job(tenant_id, job_id)
-        if job is None or job.state in {"pending", "running"}:
+        if job is None or job.state in {"pending", "running", "deleted"}:
             return False
         job.state = "deleted"
         job.intent = {}
@@ -124,10 +127,11 @@ def _api_app(monkeypatch):
 
     module = importlib.import_module("eidos.api.app")
     fake_engine = SimpleNamespace(dispose=lambda: None)
+    empty_repository = SimpleNamespace(get_request=lambda *_args: None)
     identity_store = _PilotIdentityStore()
     job_store = _PilotAdminJobStore()
     monkeypatch.setattr(module, "create_engine", lambda *_args, **_kwargs: fake_engine)
-    monkeypatch.setattr(module, "PostgresRepository", lambda _engine: SimpleNamespace())
+    monkeypatch.setattr(module, "PostgresRepository", lambda _engine: empty_repository)
     monkeypatch.setattr(module, "PilotIdentityStore", lambda _engine: identity_store)
     _source, rights = authored_control_export()
     monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, rights))
@@ -251,3 +255,162 @@ def test_admin_can_trigger_recovery_of_persisted_pending_job_after_restart(monke
     assert user_denied.status_code == 403
     assert len(calls) == 1
     assert calls[0][3] == job.job_id
+
+
+def test_authorized_processed_job_delete_revokes_native_items_before_tombstone(monkeypatch) -> None:
+    app, _identity_store, job_store = _api_app(monkeypatch)
+    job = job_store.register_job(
+        tenant_id="eidos-v08-user-synthetic-a",
+        profile_id=APPROVED_PILOT_PROFILE_ID,
+        idempotency_key="e99-delete-processed-file",
+        intent={"kind": "native_import", "request_id": "e99-native-processed"},
+    )
+    job.state = "completed"
+    repository = SimpleNamespace(items=[
+        {"item_order": item_order} for item_order in range(4)
+    ])
+    app.state.repository = repository
+    deleted_orders = []
+
+    def delete_native_item(repo, *, tenant_id: str, request_id: str, item_order: int):
+        assert repo is repository
+        assert tenant_id == "eidos-v08-user-synthetic-a"
+        assert request_id == "e99-native-processed"
+        repo.items = [item for item in repo.items if item["item_order"] != item_order]
+        deleted_orders.append(item_order)
+        return True
+
+    from eidos.application import admin_jobs
+    monkeypatch.setattr(admin_jobs, "delete_import_request_item", delete_native_item, raising=False)
+    repository.get_request = lambda _tenant, _request: {"items": repository.items}
+    delete_job = job_store.delete_job
+
+    def tombstone_after_native_delete(tenant_id: str, job_id: UUID):
+        assert repository.items == []
+        return delete_job(tenant_id, job_id)
+
+    monkeypatch.setattr(job_store, "delete_job", tombstone_after_native_delete)
+
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43123)) as client:
+        client.headers.update({"Origin": "http://127.0.0.1"})
+        client.cookies.set("eidos_pilot_session", "synthetic-admin-session")
+        deleted = client.delete(f"/v1/admin/jobs/synthetic-user-a/{job.job_id}")
+        replay = client.delete(f"/v1/admin/jobs/synthetic-user-a/{job.job_id}")
+
+    assert deleted.status_code == 204
+    assert replay.status_code == 404
+    assert deleted_orders == [0, 1, 2, 3]
+    assert repository.items == []
+    assert job.state == "deleted"
+
+    cancel_job = job_store.register_job(
+        tenant_id="eidos-v08-user-synthetic-a",
+        profile_id=APPROVED_PILOT_PROFILE_ID,
+        idempotency_key="e99-cancel-job-only",
+        intent={"kind": "native_import", "request_id": "e99-native-cancel"},
+    )
+    cancel_job.state = "failed"
+    repository.items = [{"item_order": item_order} for item_order in range(4)]
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43124)) as client:
+        client.headers.update({"Origin": "http://127.0.0.1"})
+        client.cookies.set("eidos_pilot_session", "synthetic-admin-session")
+        cancelled = client.post(
+            f"/v1/admin/jobs/synthetic-user-a/{cancel_job.job_id}/cancel"
+        )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["state"] == "cancelled"
+    assert [item["item_order"] for item in repository.items] == [0, 1, 2, 3]
+    assert deleted_orders == [0, 1, 2, 3]
+
+
+def test_guarded_postgres_delete_revokes_native_results_and_fences_replay(monkeypatch) -> None:
+    from eidos.application.native_import import delete_import_request_item, import_native_exports
+    from eidos.storage.pilot_identity import PilotUserTarget
+
+    values = read_env_file(ROOT / "tests/environment/.env.v08.example")
+    validate_values(values)
+    database_url = values["EIDOS_V08_DATABASE_URL"]
+    cleanup_engine = create_engine(database_url, pool_pre_ping=True)
+    tenant_id = f"eidos-v08-user-e99-{uuid4().hex}"
+    request_id = f"e99-native-delete-{uuid4().hex}"
+    profile_id = APPROVED_PILOT_PROFILE_ID
+    source, rights = authored_control_export()
+    token = "synthetic-e99-db-admin-cookie-token-123456789"
+    admin = _PilotIdentityStore().admin
+
+    class IdentityStore:
+        def resolve_session(self, session_token: str):
+            return admin if session_token == "synthetic-e99-db-admin-session" else None
+
+        def resolve_issued_user(self, user_id: str, *, profile_id: str):
+            if user_id != "synthetic-user-e99" or profile_id != APPROVED_PILOT_PROFILE_ID:
+                return None
+            return PilotUserTarget(tenant_id, user_id, profile_id)
+
+    monkeypatch.setenv("EIDOS_DATABASE_URL", database_url)
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: "unused-personal-tenant"}))
+    monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
+    monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
+    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
+    module = importlib.import_module("eidos.api.app")
+    monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, rights))
+    app = module.create_app()
+    app.state.pilot_identity_store = IdentityStore()
+    repository = app.state.repository
+    job_store = app.state.pilot_admin_job_store
+    job = None
+
+    try:
+        imported = import_native_exports(
+            [("e92-control-preference.json", source)],
+            export_namespace=request_id,
+            tenant_id=tenant_id,
+            request_id=request_id,
+            repository=repository,
+            import_intent="eidos-v08-admin-job-v1",
+        )
+        assert len(imported.outcomes) == 4
+        assert all(repository.get_request_item_status(tenant_id, request_id, order) is not None
+                   for order in range(4))
+        job = job_store.register_job(
+            tenant_id=tenant_id,
+            profile_id=profile_id,
+            idempotency_key=request_id,
+            intent={"kind": "native_import", "request_id": request_id},
+        )
+        claimed = job_store.claim_job(tenant_id, job.job_id)
+        job_store.complete_job(tenant_id, job.job_id, claimed.lease_token)
+
+        with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43125)) as client:
+            client.headers.update({"Origin": "http://127.0.0.1"})
+            client.cookies.set("eidos_pilot_session", "synthetic-e99-db-admin-session")
+            deleted = client.delete(f"/v1/admin/jobs/synthetic-user-e99/{job.job_id}")
+            replay = client.delete(f"/v1/admin/jobs/synthetic-user-e99/{job.job_id}")
+            request = repository.get_request(tenant_id, request_id)
+            statuses = [repository.get_request_item_status(tenant_id, request_id, order)
+                        for order in range(4)]
+
+        assert deleted.status_code == 204
+        assert replay.status_code == 404
+        assert request is not None
+        assert request["items"] == []
+        assert statuses == [None, None, None, None]
+    finally:
+        try:
+            if job is not None:
+                with cleanup_engine.begin() as connection:
+                    connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
+                                       {"tenant": tenant_id})
+                    connection.execute(text(
+                        "DELETE FROM eidos_pilot_admin_jobs WHERE tenant_id=:tenant AND job_id=:job"
+                    ), {"tenant": tenant_id, "job": job.job_id})
+            request = repository.get_request(tenant_id, request_id)
+            while request is not None and request.get("items"):
+                item_order = request["items"][0]["item_order"]
+                delete_import_request_item(
+                    repository, tenant_id=tenant_id, request_id=request_id,
+                    item_order=item_order,
+                )
+                request = repository.get_request(tenant_id, request_id)
+        finally:
+            cleanup_engine.dispose()
