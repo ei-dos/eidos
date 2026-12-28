@@ -4,6 +4,7 @@ import test from "node:test";
 
 const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
+const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
 
 test("E98 pilot login loads only server-scoped choices and logout clears the view", () => {
   assert.match(explorer, /\/v1\/session\/login/);
@@ -49,4 +50,17 @@ test("logout invalidates requests and clears account-scoped selection and eviden
   ]) assert.ok(clear.includes(state), `clearIdentityState must include ${state}`);
   assert.match(explorer, /setLogoutUnconfirmed\(true\)/);
   assert.match(explorer, /disabled=\{logoutUnconfirmed\}/);
+});
+
+test("pilot mode hides denied project/search actions while demo retains them", () => {
+  assert.match(explorer, /identity\?\.kind !== "demo"/);
+  assert.match(explorer, /identity\.kind === "demo" \? <form className="e83-project-form"/);
+  assert.match(explorer, /identity\.kind === "demo" && <form className="e83-query-form"/);
+  assert.match(explorer, /Pilot access is read-only\. Projection and free-text search are unavailable/);
+});
+
+test("narrow layout lets navigation and account labels wrap within the viewport", () => {
+  assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.top-nav \{ flex-wrap: wrap; \}/);
+  assert.match(styles, /\.e98-session \.pill \{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
+  assert.match(styles, /\.e83-form, \.e83-field, \.e83-project-form, \.e83-query-form \{ min-width: 0; max-width: 100%; \}/);
 });

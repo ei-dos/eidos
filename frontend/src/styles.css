@@ -243,6 +243,8 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .e98-login .button { min-height: 44px; }
 .e98-session { display: flex; align-items: center; gap: 10px; }
 .e98-session .button { min-height: 40px; }
+.e98-session .pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.e98-readonly-note { grid-column: 1 / -1; margin: 14px 0 0; padding: 11px 13px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: var(--surface-soft); font-size: .85rem; }
 .e83-semantic-note { padding: 9px 12px; border-left: 2px solid var(--warning); background: var(--surface-soft); }
 .e83-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end; }
 .e83-field { min-width: 0; }
@@ -250,6 +252,7 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .e83-query { grid-column: 1 / -1; }
 .e83-form > button { justify-self: start; min-height: 44px; }
 .e83-project-form { grid-column: 1 / -1; display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.e83-form, .e83-field, .e83-project-form, .e83-query-form { min-width: 0; max-width: 100%; }
 .e83-project-form .form-row { margin: 0; }
 .e83-project-form > button { justify-self: start; min-height: 44px; }
 .e83-state { margin: 12px 0 0; color: var(--muted); }
@@ -274,6 +277,7 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .e83-heading { flex-direction: column; }
   .e98-login { grid-template-columns: minmax(0, 1fr); }
   .e98-session { flex-wrap: wrap; }
+  .top-nav { flex-wrap: wrap; }
   .e83-form { grid-template-columns: minmax(0, 1fr); }
   .e83-query { grid-column: auto; }
   .e83-form > button { width: 100%; }

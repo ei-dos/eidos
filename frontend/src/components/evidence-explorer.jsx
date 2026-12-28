@@ -337,7 +337,7 @@ export default function EvidenceExplorer() {
 
   async function projectVisibleSelection(event) {
     event.preventDefault();
-    if (!currentConversation || selectionGeneration == null || !projectStartDate || !projectEndDate) return;
+    if (identity?.kind !== "demo" || !currentConversation || selectionGeneration == null || !projectStartDate || !projectEndDate) return;
     if (projectEndDate < projectStartDate) {
       setError("End date must be the same as or later than start date.");
       return;
@@ -454,7 +454,7 @@ export default function EvidenceExplorer() {
 
   async function submit(event) {
     event.preventDefault();
-    if (!currentScope || mode !== "direct" || !query.trim()) return;
+    if (identity?.kind !== "demo" || !currentScope || mode !== "direct" || !query.trim()) return;
     evidenceController.current?.abort();
     const controller = new AbortController();
     evidenceController.current = controller;
@@ -542,19 +542,19 @@ export default function EvidenceExplorer() {
         <option value="">Choose a time range</option>
         {timeOptions.map((item, index) => <option key={`${item.label}-${index}`} value={index}>{item.label}</option>)}
       </select></div>
-      <form className="e83-project-form" onSubmit={projectVisibleSelection}>
+      {identity.kind === "demo" ? <form className="e83-project-form" onSubmit={projectVisibleSelection}>
         <p className="support-note">Project this visible synthetic conversation into the approved 2D Moonphase map.</p>
         <div className="form-row">
           <div className="e83-field"><label htmlFor="e92-start-date">Start date · inclusive UTC</label><input id="e92-start-date" type="date" value={projectStartDate} onChange={(event) => { setProjectStartDate(event.target.value); clearSelection("Projection period changed. Project again to view the current Moonphase."); }} required /></div>
           <div className="e83-field"><label htmlFor="e92-end-date">End date · inclusive UTC</label><input id="e92-end-date" type="date" value={projectEndDate} onChange={(event) => { setProjectEndDate(event.target.value); clearSelection("Projection period changed. Project again to view the current Moonphase."); }} required /></div>
         </div>
         <button className="button button-primary" type="submit" disabled={!currentConversation || selectionGeneration == null || projecting || loadingSnapshot}>{projecting ? "Projecting…" : "Project selected conversation"}</button>
-      </form>
+      </form> : <p className="e98-readonly-note">Pilot access is read-only. Projection and free-text search are unavailable for pilot accounts.</p>}
       <p className={`e83-moonphase-state${error ? " e83-error" : ""}`} role={error ? "alert" : "status"}>{loadingSnapshot ? "Loading the current Moonphase…" : error || moonphaseState}</p>
-      <form className="e83-query-form" onSubmit={submit}>
+      {identity.kind === "demo" && <form className="e83-query-form" onSubmit={submit}>
         <label htmlFor="e83-query">Evidence question</label><input id="e83-query" value={query} onChange={(event) => { clearEvidence(); setQuery(event.target.value); }} maxLength={512} autoComplete="off" />
         <button className="button button-primary" type="submit" disabled={searching || mode !== "direct" || !currentScope || !query.trim()}>{searching ? "Checking…" : "Request direct evidence"}</button>
-      </form>
+      </form>}
     </div>}
     {searching && <p className="e83-state" role="status">Checking current authorized evidence…</p>}
     {error && phase === "ready" && <p className="e83-state e83-error" role="alert">{error}</p>}
