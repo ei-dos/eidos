@@ -274,6 +274,45 @@ def test_two_file_rights_load_only_from_the_pinned_local_manifest(tmp_path, monk
         load_projection_runtime()
 
 
+def test_local_job_binds_issued_account_and_reopens_only_after_runtime_gate() -> None:
+    from hashlib import sha256
+    from eidos.application.admin_jobs import register_local_import_job, run_local_import_job
+
+    identity_store = _IdentityStore()
+    job_store = _AdminJobStore()
+    repository = _NativeRepository()
+    files, _rights = authored_two_file_export()
+    sources = tuple((name, sha256(content).hexdigest()) for name, content in files)
+    target, job = register_local_import_job(
+        identity_store, job_store, _admin(), target_user_id="synthetic-user-a",
+        idempotency_key="e101-local-run", approved_sources=sources,
+        rights_manifest_sha256="a" * 64,
+    )
+    assert target.tenant_id == "eidos-v08-user-synthetic-a"
+    assert "content_base64" not in str(job.intent)
+    assert "path" not in str(job.intent)
+    calls = []
+
+    def source_loader():
+        calls.append("preflight_then_open")
+        return "a" * 64, files
+
+    run_local_import_job(job_store, repository, target.tenant_id, job.job_id, None)
+    assert job.state == "failed" and job.failure_code == "rights_unavailable"
+    assert calls == [] and repository.processed == []
+    job_store.retry_job(target.tenant_id, job.job_id)
+    run_local_import_job(
+        job_store, repository, target.tenant_id, job.job_id,
+        lambda: ("b" * 64, files),
+    )
+    assert job.state == "failed" and repository.processed == []
+    job_store.retry_job(target.tenant_id, job.job_id)
+    run_local_import_job(job_store, repository, target.tenant_id, job.job_id, source_loader)
+    assert calls == ["preflight_then_open"]
+    assert job.state == "completed" and job.checkpoint["items_completed"] == 4
+    assert len(repository.processed) == 4
+
+
 def test_admin_job_registration_rejects_non_admin_and_unissued_target() -> None:
     identity_store = _IdentityStore()
     job_store = _AdminJobStore()

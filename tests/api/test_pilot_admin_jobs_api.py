@@ -640,6 +640,9 @@ def test_guarded_postgres_four_item_job_resumes_deletes_and_blocks_revoked_retry
 
 def test_guarded_two_file_batch_import_and_delete_preserve_native_lineage(monkeypatch) -> None:
     from hashlib import sha256
+    from eidos.application.admin_jobs import (
+        delete_target_job, register_local_import_job, run_local_import_job,
+    )
     from eidos.storage.pilot_identity import PilotUserTarget
 
     values = read_env_file(ROOT / "tests/environment/.env.v08.example")
@@ -670,6 +673,7 @@ def test_guarded_two_file_batch_import_and_delete_preserve_native_lineage(monkey
     app = module.create_app()
     app.state.pilot_identity_store = IdentityStore()
     job_id = None
+    local_job_id = None
     cleanup_engine = create_engine(database_url, pool_pre_ping=True)
     try:
         with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43127)) as client:
@@ -702,15 +706,40 @@ def test_guarded_two_file_batch_import_and_delete_preserve_native_lineage(monkey
                 request = app.state.repository.get_request(tenant_id, request_id)
                 assert request is None or request["items"] == []
                 assert app.state.repository.get_request_item_status(tenant_id, request_id, 0) is None
+            target, local_job = register_local_import_job(
+                app.state.pilot_identity_store,
+                app.state.pilot_admin_job_store,
+                admin,
+                target_user_id="synthetic-user-e101",
+                idempotency_key=f"e101-pg-local-{uuid4()}",
+                approved_sources=tuple((name, sha256(content).hexdigest())
+                                       for name, content in files),
+                rights_manifest_sha256="a" * 64,
+            )
+            local_job_id = local_job.job_id
+            assert "content_base64" not in str(local_job.intent)
+            run_local_import_job(
+                app.state.pilot_admin_job_store, app.state.repository,
+                target.tenant_id, local_job_id, lambda: ("a" * 64, files),
+            )
+            local_job = app.state.pilot_admin_job_store.get_job(tenant_id, local_job_id)
+            assert local_job is not None and local_job.state == "completed"
+            assert local_job.checkpoint["items_completed"] == 4
+            delete_target_job(
+                app.state.pilot_identity_store, app.state.pilot_admin_job_store,
+                app.state.repository, "synthetic-user-e101", local_job_id,
+            )
     finally:
-        if job_id is not None:
+        if job_id is not None or local_job_id is not None:
             with cleanup_engine.begin() as connection:
                 connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
                                    {"tenant": tenant_id})
-                connection.execute(
-                    text("DELETE FROM eidos_pilot_admin_jobs WHERE tenant_id=:tenant AND job_id=:job"),
-                    {"tenant": tenant_id, "job": job_id},
-                )
+                for owned_job_id in (job_id, local_job_id):
+                    if owned_job_id is not None:
+                        connection.execute(
+                            text("DELETE FROM eidos_pilot_admin_jobs WHERE tenant_id=:tenant AND job_id=:job"),
+                            {"tenant": tenant_id, "job": owned_job_id},
+                        )
         cleanup_engine.dispose()
 
 

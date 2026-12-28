@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock, RLock
@@ -30,6 +31,7 @@ from eidos.storage.pilot_identity import (
 )
 
 _MAX_SOURCE_BYTES = 12_000
+_MAX_LOCAL_SOURCE_BYTES = 16_000_000
 _IMPORT_INTENT = "eidos-v08-admin-job-v1"
 _job_locks_guard = Lock()
 _job_locks: dict[tuple[str, UUID], RLock] = {}
@@ -47,6 +49,13 @@ def _job_lock(tenant_id: str, job_id: UUID) -> RLock:
 
 def _item_request_id(request_id: str, item_order: int) -> str:
     return f"{request_id}-item-{item_order:04d}"
+
+
+def _request_id(target: Any, idempotency_key: str) -> str:
+    digest = hashlib.sha256(
+        f"{target.tenant_id}\0{target.profile_id}\0{idempotency_key}".encode("utf-8")
+    ).hexdigest()[:32]
+    return f"eidos-v08-admin-{digest}"
 
 
 def _require_admin(principal: PilotPrincipal) -> None:
@@ -122,10 +131,7 @@ def register_import_job_files(
          "source_locator": row["filename"] + "#/0"},
     ) for row in records):
         raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
-    request_digest = hashlib.sha256(
-        f"{target.tenant_id}\0{target.profile_id}\0{idempotency_key}".encode("utf-8")
-    ).hexdigest()[:32]
-    request_id = f"eidos-v08-admin-{request_digest}"
+    request_id = _request_id(target, idempotency_key)
     intent = {
         "kind": "native_import",
         "request_id": request_id,
@@ -144,6 +150,52 @@ def register_import_job_files(
         profile_id=target.profile_id,
         idempotency_key=idempotency_key,
         intent=intent,
+    )
+    return target, job
+
+
+def register_local_import_job(
+    identity_store: Any, job_store: Any, principal: PilotPrincipal, *,
+    target_user_id: str, idempotency_key: str,
+    approved_sources: tuple[tuple[str, str], tuple[str, str]],
+    rights_manifest_sha256: str,
+):
+    """Register metadata only; the private runner must recheck rights before opening files.
+
+    This entry point is intentionally absent from the HTTP API. No path or source
+    bytes are placed in the durable intent.
+    """
+    _require_admin(principal)
+    target = identity_store.resolve_issued_user(
+        target_user_id, profile_id=APPROVED_PILOT_PROFILE_ID,
+    )
+    if target is None:
+        raise LookupError("pilot user not found")
+    if (not isinstance(approved_sources, tuple) or len(approved_sources) != 2
+            or not isinstance(rights_manifest_sha256, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", rights_manifest_sha256)):
+        raise PilotAdminJobRightsError("approved local source metadata is unavailable")
+    records = []
+    for source_id, digest in approved_sources:
+        if (not isinstance(source_id, str) or not source_id.strip()
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise PilotAdminJobRightsError("approved local source metadata is invalid")
+        records.append({"source_id": source_id, "source_sha256": digest})
+    if len({row["source_id"] for row in records}) != 2:
+        raise PilotAdminJobRightsError("approved local source IDs are not distinct")
+    request_id = _request_id(target, idempotency_key)
+    job = job_store.register_job(
+        tenant_id=target.tenant_id,
+        profile_id=target.profile_id,
+        idempotency_key=idempotency_key,
+        intent={
+            "kind": "native_local_import",
+            "files": records,
+            "rights_manifest_sha256": rights_manifest_sha256,
+            "request_id": request_id,
+            "export_namespace": request_id,
+            "import_intent": _IMPORT_INTENT,
+        },
     )
     return target, job
 
@@ -284,9 +336,22 @@ def run_import_job(
         _run_import_job_locked(job_store, repository, tenant_id, job_id, rights_manifest_bytes)
 
 
+def run_local_import_job(
+    job_store: Any, repository: Any, tenant_id: str, job_id: UUID,
+    source_loader: Any | None,
+) -> None:
+    """Run a local job only through a callback that rechecks private rights first."""
+    with _job_lock(tenant_id, job_id):
+        _run_import_job_locked(
+            job_store, repository, tenant_id, job_id, None,
+            local_source_loader=source_loader,
+        )
+
+
 def _run_import_job_locked(
     job_store: Any, repository: Any, tenant_id: str, job_id: UUID,
     rights_manifest_bytes: bytes | None,
+    *, local_source_loader: Any | None = None,
 ) -> None:
     """Run one durable Native import with a lease and resumable checkpoint."""
     try:
@@ -298,7 +363,7 @@ def _run_import_job_locked(
         return
     try:
         intent = job.intent
-        if intent.get("kind") not in {"native_import", "native_import_batch"}:
+        if intent.get("kind") not in {"native_import", "native_import_batch", "native_local_import"}:
             raise ValueError("unsupported pilot job kind")
         request_id = intent.get("request_id")
         export_namespace = intent.get("export_namespace")
@@ -306,39 +371,63 @@ def _run_import_job_locked(
                 or not isinstance(export_namespace, str)
                 or intent.get("import_intent") != _IMPORT_INTENT):
             raise ValueError("stored pilot job intent is invalid")
-        is_batch = intent["kind"] == "native_import_batch"
-        records = intent.get("files") if is_batch else [intent]
-        approved_sources = E101_SOURCES if is_batch else {E92_SOURCE_FILENAME: E92_SOURCE_SHA256}
-        expected_rights = E101_RIGHTS_MANIFEST_SHA256 if is_batch else E92_RIGHTS_MANIFEST_SHA256
-        rights_digest = (
-            hashlib.sha256(rights_manifest_bytes).hexdigest()
-            if isinstance(rights_manifest_bytes, bytes) else None
-        )
-        if (not isinstance(records, list) or len(records) != len(approved_sources)
-                or intent.get("rights_manifest_sha256") != expected_rights
-                or rights_digest != expected_rights):
-            raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
-        exports = []
-        for record in records:
-            if not isinstance(record, dict):
-                raise ValueError("stored pilot source record is invalid")
-            filename, encoded = record.get("filename"), record.get("content_base64")
-            if (not isinstance(filename, str) or filename not in approved_sources
-                    or not isinstance(encoded, str)):
+        if intent["kind"] == "native_local_import":
+            records = intent.get("files")
+            if (local_source_loader is None or not callable(local_source_loader)
+                    or not isinstance(records, list) or len(records) != 2):
+                raise PilotAdminJobRightsError("approved local source loader is unavailable")
+            current_rights_digest, loaded = local_source_loader()
+            if current_rights_digest != intent.get("rights_manifest_sha256"):
+                raise PilotAdminJobRightsError("approved local rights changed")
+            if not isinstance(loaded, tuple) or len(loaded) != 2:
+                raise PilotAdminJobRightsError("approved local source set changed")
+            exports = []
+            for record, loaded_file in zip(records, loaded, strict=True):
+                if (not isinstance(record, dict) or not isinstance(loaded_file, tuple)
+                        or len(loaded_file) != 2):
+                    raise PilotAdminJobRightsError("approved local source set changed")
+                source_id, content = loaded_file
+                if (source_id != record.get("source_id") or not isinstance(content, bytes)
+                        or not 1 <= len(content) <= _MAX_LOCAL_SOURCE_BYTES
+                        or hashlib.sha256(content).hexdigest() != record.get("source_sha256")):
+                    raise PilotAdminJobRightsError("approved local source bytes changed")
+                exports.append((source_id, content))
+            if not isinstance(intent.get("rights_manifest_sha256"), str):
+                raise PilotAdminJobRightsError("approved local rights are unavailable")
+        else:
+            is_batch = intent["kind"] == "native_import_batch"
+            records = intent.get("files") if is_batch else [intent]
+            approved_sources = E101_SOURCES if is_batch else {E92_SOURCE_FILENAME: E92_SOURCE_SHA256}
+            expected_rights = E101_RIGHTS_MANIFEST_SHA256 if is_batch else E92_RIGHTS_MANIFEST_SHA256
+            rights_digest = (
+                hashlib.sha256(rights_manifest_bytes).hexdigest()
+                if isinstance(rights_manifest_bytes, bytes) else None
+            )
+            if (not isinstance(records, list) or len(records) != len(approved_sources)
+                    or intent.get("rights_manifest_sha256") != expected_rights
+                    or rights_digest != expected_rights):
                 raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
-            content = base64.b64decode(encoded, validate=True)
-            source_digest = hashlib.sha256(content).hexdigest()
-            if (not 1 <= len(content) <= _MAX_SOURCE_BYTES
-                    or source_digest != approved_sources[filename]
-                    or record.get("source_sha256") != source_digest
-                    or not is_authorized_native_source(
-                        rights_manifest_bytes,
-                        {"source_sha256": source_digest, "source_locator": filename + "#/0"},
-                    )):
+            exports = []
+            for record in records:
+                if not isinstance(record, dict):
+                    raise ValueError("stored pilot source record is invalid")
+                filename, encoded = record.get("filename"), record.get("content_base64")
+                if (not isinstance(filename, str) or filename not in approved_sources
+                        or not isinstance(encoded, str)):
+                    raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
+                content = base64.b64decode(encoded, validate=True)
+                source_digest = hashlib.sha256(content).hexdigest()
+                if (not 1 <= len(content) <= _MAX_SOURCE_BYTES
+                        or source_digest != approved_sources[filename]
+                        or record.get("source_sha256") != source_digest
+                        or not is_authorized_native_source(
+                            rights_manifest_bytes,
+                            {"source_sha256": source_digest, "source_locator": filename + "#/0"},
+                        )):
+                    raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
+                exports.append((filename, content))
+            if len({filename for filename, _ in exports}) != len(approved_sources):
                 raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
-            exports.append((filename, content))
-        if len({filename for filename, _ in exports}) != len(approved_sources):
-            raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
         batch, native_items = prepare_native_export_items(
             exports, export_namespace=export_namespace,
             import_intent=_IMPORT_INTENT,
