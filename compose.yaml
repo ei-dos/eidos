@@ -117,6 +117,29 @@ services:
       - ./tests/environment/batch_artifact.py:/opt/airflow/check_artifact.py:ro
     command: ["airflow", "dags", "test", "eidos_synthetic_batch_v1", "2026-12-12T00:00:00+00:00"]
 
+  v08-db:
+    profiles: [local-pilot]
+    image: pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    container_name: eidos_v08_local_db
+    environment:
+      POSTGRES_DB: ${EIDOS_V08_DB_NAME:?use tests/environment/.env.v08.example}
+      POSTGRES_USER: ${EIDOS_V08_DB_ADMIN_USER:?use tests/environment/.env.v08.example}
+      POSTGRES_PASSWORD: ${EIDOS_V08_DB_ADMIN_PASSWORD:?use tests/environment/.env.v08.example}
+      EIDOS_V08_DB_NAME: ${EIDOS_V08_DB_NAME:?use tests/environment/.env.v08.example}
+      EIDOS_V08_DB_USER: ${EIDOS_V08_DB_USER:?use tests/environment/.env.v08.example}
+      EIDOS_V08_DB_PASSWORD: ${EIDOS_V08_DB_PASSWORD:?use tests/environment/.env.v08.example}
+    ports:
+      - "127.0.0.1:${EIDOS_V08_DB_PORT:?use tests/environment/.env.v08.example}:5432"
+    volumes:
+      - eidos_v08_local_pgdata:/var/lib/postgresql
+      - ./tests/environment/init_v08_role.sh:/docker-entrypoint-initdb.d/10-create-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+
 volumes:
   eidos_m1_pgdata:
     name: eidos_m1_pgdata
@@ -136,3 +159,9 @@ volumes:
       io.eidos.owner: EIDOS
       io.eidos.project: eidos_m7_batch
       io.eidos.volume: eidos_m7_batch_artifacts
+  eidos_v08_local_pgdata:
+    name: eidos_v08_local_pgdata
+    labels:
+      io.eidos.owner: EIDOS
+      io.eidos.project: eidos_v08_local
+      io.eidos.volume: eidos_v08_local_pgdata

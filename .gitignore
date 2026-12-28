@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!tests/environment/.env.v08.example
 
 # Python environments and generated files
 .venv/

@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import pytest
+
+from e92_source import authored_control_export
+from v08_pilot import (
+    PilotRefused,
+    SOURCE_ID,
+    load_rights_config,
+    launch_local_pilot,
+    validate_values,
+)
+
+
+def test_unknown_rights_refuse_before_payload_open_or_docker_action() -> None:
+    calls: list[str] = []
+    config = load_rights_config()
+
+    with pytest.raises(PilotRefused, match="rights"):
+        launch_local_pilot(
+            rights_config=config,
+            source_id="unregistered-source",
+            payload_opener=lambda: calls.append("payload-open"),
+            resource_inspector=lambda: calls.append("docker-inspect") or set(),
+            docker_action=lambda: calls.append("docker-action"),
+        )
+
+    assert calls == []
+
+
+def test_resource_collision_refuses_before_payload_open_or_docker_action() -> None:
+    calls: list[str] = []
+
+    with pytest.raises(PilotRefused, match="collision"):
+        launch_local_pilot(
+            rights_config=load_rights_config(),
+            source_id=SOURCE_ID,
+            payload_opener=lambda: calls.append("payload-open"),
+            resource_inspector=lambda: calls.append("docker-inspect") or {"eidos_v08_pgdata"},
+            docker_action=lambda _: calls.append("docker-action"),
+        )
+
+    assert calls == ["docker-inspect"]
+
+
+def test_checked_in_metadata_matches_only_the_approved_synthetic_source() -> None:
+    import hashlib
+
+    payload, manifest = authored_control_export()
+    config = load_rights_config()
+    entry = config["sources"][SOURCE_ID]
+    assert entry["source_sha256"] == hashlib.sha256(payload).hexdigest()
+    assert entry["manifest_sha256"] == hashlib.sha256(manifest).hexdigest()
+
+
+def test_v08_database_identity_is_separate_and_loopback_only() -> None:
+    from db_guard import read_env_file
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent / ".env.v08.example"
+    values = read_env_file(path)
+    validate_values(values)
+    values["EIDOS_V08_DATABASE_URL"] = values["EIDOS_V08_DATABASE_URL"].replace("127.0.0.1", "db")
+    with pytest.raises(PilotRefused, match="loopback"):
+        validate_values(values)
+
+
+def test_local_profile_is_optional_and_pins_isolated_vector_database() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    compose = (root / "compose.yaml").read_text(encoding="utf-8")
+    assert "name: eidos_m1" in compose
+    assert "v08-db:\n    profiles: [local-pilot]" in compose
+    assert "container_name: eidos_v08_local_db" in compose
+    assert '"127.0.0.1:${EIDOS_V08_DB_PORT:?use tests/environment/.env.v08.example}:5432"' in compose
+    assert "eidos_v08_local_pgdata" in compose
+    assert "pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782" in compose
+    service_db = compose.split("  db:\n", 1)[1].split("  batch-db:\n", 1)[0]
+    assert "profiles:" not in service_db
+
+
+def test_reset_removes_only_exact_owned_resources() -> None:
+    from pathlib import Path
+
+    helper = (Path(__file__).resolve().parent / "v08_pilot.py").read_text(encoding="utf-8")
+    assert '"docker", "container", "rm", "--force", container_id' in helper
+    assert '["docker", "volume", "rm", VOLUME]' in helper
+    assert '["docker", "network", "rm", NETWORK]' in helper
+    assert '"down", "--volumes"' not in helper

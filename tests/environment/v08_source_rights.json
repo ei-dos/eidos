@@ -1,0 +1,12 @@
+{
+  "config_version": "eidos-v08-metadata-rights-v1",
+  "dataset_kind": "authored_synthetic_nonpersonal",
+  "scope": "local_tests_only",
+  "sources": {
+    "eidos-authored-e92-control-v1": {
+      "source_sha256": "76b11d8b7d1c60ff60b754c504e0ad868febcbf0445a606cabe3f92b18cb1279",
+      "manifest_sha256": "de6580d5e21e5ec4ace365f98a50b46f3b25a5c4db775b3ebeccd8694aefd703",
+      "operations": ["local_read", "transform", "embed", "index", "query", "rebuild", "delete"]
+    }
+  }
+}

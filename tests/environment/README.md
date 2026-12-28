@@ -88,3 +88,37 @@ Airflow metadata is stored in its separate database inside the PostgreSQL
 volume; the one-shot Airflow task container and its logs are disposable. To
 start with fresh state, run `cleanup` before `up`; `up` refuses to reuse any
 existing M7 container or volume, even one with valid EIDOS ownership labels.
+
+## v0.8 local Native pilot
+
+The optional `local-pilot` profile adds one isolated PostgreSQL/pgvector database
+on loopback port `55441`, with its own non-superuser application role and labeled
+`eidos_v08_local_pgdata` volume. The default `eidos_m1` product profile remains
+the default and does not start this service. The image uses the same pinned
+pgvector PostgreSQL image as the Native runtime.
+
+Before each action, `v08_pilot.py` validates the checked-in metadata-only rights
+configuration. It names only the EIDOS-authored synthetic E92 control export and
+pins both its source and rights-manifest digests; it contains no source content.
+Unknown source rights fail before Docker inspection, payload construction, or a
+Compose action. `up` refuses any existing v0.8 project container, named volume,
+or listener on the dedicated port before starting the database. `reset` verifies
+the exact project and volume ownership labels and removes only the verified
+container ID, exact volume, and exact network; it never runs broad Compose
+volume cleanup. Startup uses `--pull never`; if the pinned image is not
+already cached locally, it refuses before Compose runs.
+
+From the repository root, with the locked Python 3.14 environment:
+
+```sh
+uv run --locked --no-sync python tests/environment/v08_pilot.py up
+uv run --locked --no-sync python tests/environment/v08_pilot.py migrate
+uv run --locked --no-sync python tests/environment/v08_pilot.py verify
+uv run --locked --no-sync python tests/environment/v08_pilot.py native-smoke
+uv run --locked --no-sync python tests/environment/v08_pilot.py reset
+```
+
+`native-smoke` constructs the frozen synthetic export in memory only after the
+metadata gate, verifies both exact digests, and imports it through the existing
+Native `import_native_exports` lifecycle. No personal source path is configured
+or read. Reset the task-owned volume when the exercise is complete.
