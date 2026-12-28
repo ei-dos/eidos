@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 
-revision = "0016_pilot_admin_jobs"
+revision = "0016_pilot_jobs"
 down_revision = "0015_pilot_identity"
 branch_labels = None
 depends_on = None
