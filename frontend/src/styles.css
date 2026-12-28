@@ -299,7 +299,12 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .results-panel { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heading" "status" "moon" "axes" "detail" "summary" "cells"; }
   .results-panel > .sphere-section { min-height: 0; padding: 0 4px 12px; }
   .results-panel > .axis-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .results-panel > .sphere-section .moonphase-sphere { width: min(100%, 280px); }
+  .results-panel > .axis-nav { scroll-margin-bottom: calc(110px + env(safe-area-inset-bottom)); }
+  .axis-button { min-height: 68px; }
+  .axis-glyph { height: 35px; }
   .mobile-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: space-around; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #111a2df7; }
   .mobile-nav a { color: var(--ink); min-height: 42px; display: inline-flex; align-items: center; padding: 6px 10px; font-weight: 700; }
-  body { padding-bottom: 78px; }
+  html { scroll-padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+  body { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 }

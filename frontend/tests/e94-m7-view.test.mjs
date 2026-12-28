@@ -9,6 +9,7 @@ const axisIds = [
 ];
 const panel = await readFile(new URL("../src/moonphase/panel.jsx", import.meta.url), "utf8");
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
+const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
 
 function approvedGeometry() {
   const slots = [];
@@ -115,4 +116,11 @@ test("E94 loads approved geometry and API profiles without activating inactive-s
   assert.match(panel, /tabIndex=\{active \? 0 : undefined\}/);
   assert.match(panel, /data-axis-emphasized=/);
   assert.match(panel, /buildMoonphaseMarkers\(knownSlots, observed, selectedAxis\)/);
+});
+
+test("E94 mobile profile rows clear the fixed bottom navigation and safe area", () => {
+  assert.match(styles, /\.results-panel > \.sphere-section \.moonphase-sphere \{ width: min\(100%, 280px\); \}/);
+  assert.match(styles, /\.axis-button \{ min-height: 68px; \}/);
+  assert.match(styles, /scroll-padding-bottom: calc\(110px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(styles, /body \{ padding-bottom: calc\(110px \+ env\(safe-area-inset-bottom\)\); \}/);
 });
