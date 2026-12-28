@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from eidos.storage.pilot_identity import PilotPrincipal
+
 
 @dataclass(frozen=True, slots=True)
 class Principal:
@@ -58,31 +60,66 @@ def load_principals(raw: str | None) -> dict[str, Principal]:
 _bearer = HTTPBearer(auto_error=False)
 
 
+def is_same_origin_loopback_request(request: Request) -> bool:
+    host = request.url.hostname or ""
+    peer = request.client.host if request.client is not None else ""
+    try:
+        host_loopback = host.lower() == "localhost" or ipaddress.ip_address(host).is_loopback
+        peer_loopback = peer.lower() == "localhost" or ipaddress.ip_address(peer).is_loopback
+    except ValueError:
+        return False
+    expected_origin = f"{request.url.scheme}://{request.url.netloc}"
+    return host_loopback and peer_loopback and request.headers.get("origin") == expected_origin
+
+
+def current_pilot_principal(request: Request) -> PilotPrincipal:
+    token = request.cookies.get("eidos_pilot_session")
+    store = getattr(request.app.state, "pilot_identity_store", None)
+    if not token or store is None:
+        raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    principal = store.resolve_session(token)
+    if principal is None:
+        raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    return principal
+
+
 def current_principal(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> Principal:
     """Authenticate without accepting tenant identity from request data."""
     if credentials is None:
+        pilot_token = request.cookies.get("eidos_pilot_session")
+        store = getattr(request.app.state, "pilot_identity_store", None)
+        pilot = store.resolve_session(pilot_token) if pilot_token and store is not None else None
+        if pilot is not None:
+            pilot_safe_reads = (
+                (request.method == "GET" and (
+                    request.url.path in {
+                        "/v1/evidence/options",
+                        "/v1/evidence/music-preference",
+                        "/v1/moonphase/current",
+                        "/v1/moonphase/geometry",
+                    }
+                    or re.fullmatch(r"/v1/moonphase/current/cells/.+", request.url.path)
+                    or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
+                    or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)
+                ))
+            )
+            if not pilot_safe_reads:
+                raise HTTPException(403, "pilot session cannot access this operation")
+            return Principal(tenant_id=pilot.tenant_id, synthetic_demo=True)
         session_id = request.cookies.get("eidos_demo_session")
         sessions = getattr(request.app.state, "demo_sessions", {})
         session = sessions.get(session_id) if session_id else None
         if session is not None:
             principal, expires_at = session
             if expires_at > time.monotonic():
-                host = request.url.hostname or ""
-                peer = request.client.host if request.client is not None else ""
-                try:
-                    host_loopback = host.lower() == "localhost" or ipaddress.ip_address(host).is_loopback
-                    peer_loopback = peer.lower() == "localhost" or ipaddress.ip_address(peer).is_loopback
-                except ValueError:
-                    host_loopback = peer_loopback = False
                 same_origin_projection = (
                     request.method == "POST"
                     and request.url.path == "/v1/snapshots/project"
                     and principal.synthetic_demo
-                    and host_loopback and peer_loopback
-                    and request.headers.get("origin") == f"{request.url.scheme}://{request.url.netloc}"
+                    and is_same_origin_loopback_request(request)
                 )
                 safe_reads = (
                     (request.method == "GET" and (

@@ -23,6 +23,7 @@ from eidos.api.search_metrics import SearchMetrics
 from eidos.application.runtime_config import load_projection_runtime
 from eidos.paths import UI_ASSET_DIRECTORY
 from eidos.storage import PostgresRepository
+from eidos.storage.pilot_identity import PilotIdentityStore
 
 _UI_ASSET_DIRECTORY = UI_ASSET_DIRECTORY
 
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="EIDOS Read API", version="0.1.0", lifespan=lifespan)
     app.state.principals = principals
     app.state.repository = repository
+    app.state.pilot_identity_store = PilotIdentityStore(engine)
     app.state.qwen_embedder, app.state.synthetic_rights_manifest = load_projection_runtime()
     metrics_setting = os.environ.get("EIDOS_SEARCH_METRICS_ENABLED", "true").strip().casefold()
     if metrics_setting not in {"true", "false"}:

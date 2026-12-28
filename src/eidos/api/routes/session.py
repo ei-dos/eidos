@@ -1,31 +1,35 @@
 """Local synthetic session creation (not production login)."""
 from __future__ import annotations
 
-import ipaddress
 import secrets
 import time
+from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from starlette.responses import Response
 
-from eidos.api.auth import Principal
+from eidos.api.auth import (
+    Principal,
+    current_pilot_principal,
+    is_same_origin_loopback_request,
+)
+from eidos.api.schemas import PilotLoginRequest, PilotUserIssueRequest, PilotUserIssueResponse
+from eidos.storage.pilot_identity import (
+    APPROVED_PILOT_PROFILE_ID,
+    PILOT_ADMIN_TENANT_ID,
+    PilotIdentityConflict,
+    PilotIdentityError,
+    PilotPrincipal,
+)
+
+_PILOT_SESSION_COOKIE = "eidos_pilot_session"
+_PILOT_SESSION_LIFETIME_SECONDS = 3600
 
 
 def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> None:
     @app.post("/v1/session", status_code=204)
     def create_demo_session(request: Request) -> Response:
-        host = request.url.hostname or ""
-        peer = request.client.host if request.client is not None else ""
-        try:
-            loopback = host.lower() == "localhost" or ipaddress.ip_address(host).is_loopback
-        except ValueError:
-            loopback = False
-        try:
-            peer_loopback = peer.lower() == "localhost" or ipaddress.ip_address(peer).is_loopback
-        except ValueError:
-            peer_loopback = False
-        expected_origin = f"{request.url.scheme}://{request.url.netloc}"
-        if not loopback or not peer_loopback or request.headers.get("origin") != expected_origin:
+        if not is_same_origin_loopback_request(request):
             raise HTTPException(403, "same-origin local session required")
         if demo_principal is None:
             raise HTTPException(503, "synthetic demo session is not configured")
@@ -43,3 +47,84 @@ def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> N
             httponly=True, secure=request.url.scheme == "https", samesite="strict",
         )
         return response
+
+    @app.post("/v1/session/login", status_code=204)
+    def login_pilot_user(body: PilotLoginRequest, request: Request) -> Response:
+        if not is_same_origin_loopback_request(request):
+            raise HTTPException(403, "same-origin local session required")
+        store = getattr(app.state, "pilot_identity_store", None)
+        if store is None:
+            raise HTTPException(503, "local pilot login is unavailable")
+        try:
+            token = store.authenticate(
+                user_id=body.user_id,
+                password=body.password,
+            )
+        except PilotIdentityError as exc:
+            raise HTTPException(401, "invalid pilot credentials") from exc
+        if token is None:
+            raise HTTPException(401, "invalid pilot credentials")
+        response = Response(status_code=204)
+        response.set_cookie(
+            _PILOT_SESSION_COOKIE,
+            token,
+            max_age=_PILOT_SESSION_LIFETIME_SECONDS,
+            path="/v1",
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="strict",
+        )
+        return response
+
+    @app.post("/v1/session/logout", status_code=204)
+    def logout_pilot_user(request: Request) -> Response:
+        if not is_same_origin_loopback_request(request):
+            raise HTTPException(403, "same-origin local session required")
+        token = request.cookies.get(_PILOT_SESSION_COOKIE)
+        principal: PilotPrincipal = current_pilot_principal(request)
+        store = app.state.pilot_identity_store
+        if not token or not store.revoke_session(
+            token, tenant_id=principal.tenant_id, profile_id=principal.profile_id,
+        ):
+            raise HTTPException(401, "unauthorized")
+        response = Response(status_code=204)
+        response.delete_cookie(
+            _PILOT_SESSION_COOKIE, path="/v1", httponly=True,
+            secure=request.url.scheme == "https", samesite="strict",
+        )
+        return response
+
+    @app.post(
+        "/v1/admin/pilot-users",
+        status_code=201,
+        response_model=PilotUserIssueResponse,
+    )
+    def issue_pilot_user(
+        body: PilotUserIssueRequest,
+        request: Request,
+        principal: PilotPrincipal = Depends(current_pilot_principal),
+    ) -> PilotUserIssueResponse:
+        if not is_same_origin_loopback_request(request):
+            raise HTTPException(403, "same-origin local session required")
+        if (principal.role != "developer_admin"
+                or principal.tenant_id != PILOT_ADMIN_TENANT_ID
+                or principal.profile_id != APPROVED_PILOT_PROFILE_ID):
+            raise HTTPException(403, "developer Admin permission required")
+        token = request.cookies.get(_PILOT_SESSION_COOKIE)
+        if not token:
+            raise HTTPException(401, "unauthorized")
+        target_tenant_id = f"eidos-v08-user-{uuid4().hex}"
+        try:
+            app.state.pilot_identity_store.issue_user(
+                issuer_token=token,
+                issuer_tenant_id=principal.tenant_id,
+                tenant_id=target_tenant_id,
+                profile_id=APPROVED_PILOT_PROFILE_ID,
+                user_id=body.user_id,
+                password=body.password,
+            )
+        except PilotIdentityConflict as exc:
+            raise HTTPException(409, "pilot account cannot be issued") from exc
+        except PilotIdentityError as exc:
+            raise HTTPException(403, "developer Admin permission required") from exc
+        return PilotUserIssueResponse(user_id=body.user_id)

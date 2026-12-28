@@ -102,6 +102,26 @@ class VisibleMoonphaseGeometryResponse(BaseModel):
     slots: tuple[VisibleMoonphaseGeometrySlot, ...]
 
 
+class PilotLoginRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    user_id: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=12, max_length=1024)
+
+
+class PilotUserIssueRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    user_id: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=12, max_length=1024)
+
+
+class PilotUserIssueResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    user_id: str
+
+
 class VisibleMoonphaseEvidenceSpan(BaseModel):
     model_config = ConfigDict(frozen=True)
 
