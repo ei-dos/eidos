@@ -66,7 +66,7 @@ def test_fusion_keeps_direct_and_semantic_candidates_scoped_to_the_same_evidence
         "vector_hits": (qwen_hit,),
     })
     assert qwen_low_direct.decision == "direct"
-    assert qwen_low_direct.matches[0].brightness == 39
+    assert qwen_low_direct.matches[0].brightness == 0
     qwen_songs = fuse_keyword_vector_evidence(**{
         **args,
         "query_text": "I like listening to songs",

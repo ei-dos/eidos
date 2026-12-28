@@ -180,7 +180,7 @@ def fuse_keyword_vector_evidence(
             and keyword_span is not None and has_music_term and query_matches_span
             and positive_context and not conflicting_context
         )
-        brightness = display_brightness(similarity) if finite_similarity and (valid_similarity or direct) else 0
+        brightness = display_brightness(similarity) if valid_similarity else 0
         if (vector_hit is None and not direct) or (vector_hit is not None and not valid_similarity and not direct):
             continue
         import_id = vector_hit.import_id if vector_hit is not None else UUID(str(span["import_id"]))
