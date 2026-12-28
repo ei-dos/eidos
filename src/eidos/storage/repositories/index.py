@@ -179,6 +179,7 @@ class EvidenceIndexRepository:
         self, tenant_id: str, query_vector: Sequence[float], *, embedding_version: str,
         rights_manifest_bytes: bytes, span_transform_version: str = SPAN_TO_INDEX_TRANSFORM_VERSION,
         limit: int = 10, request_id: str | None = None, item_order: int | None = None,
+        start_utc: datetime | None = None, end_utc: datetime | None = None,
     ) -> list[SpanIndexMatch]:
         """Return nearest currently valid selected spans with exact reverse provenance."""
         tenant_id = _required_tenant(tenant_id)
@@ -192,6 +193,15 @@ class EvidenceIndexRepository:
             raise ValueError("limit must be between 1 and 100")
         if (request_id is None) != (item_order is None):
             raise ValueError("request_id and item_order must be provided together")
+        if (start_utc is None) != (end_utc is None):
+            raise ValueError("start_utc and end_utc must be provided together")
+        if start_utc is not None:
+            if (start_utc.tzinfo is None or start_utc.utcoffset() is None
+                    or end_utc is None or end_utc.tzinfo is None or end_utc.utcoffset() is None):
+                raise ValueError("UTC bounds must be timezone-aware")
+            start_utc, end_utc = start_utc.astimezone(timezone.utc), end_utc.astimezone(timezone.utc)
+            if end_utc <= start_utc:
+                raise ValueError("end_utc must be later than start_utc")
         if request_id is not None:
             request_id = _required_request_id(request_id)
             if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
@@ -217,6 +227,7 @@ class EvidenceIndexRepository:
                 "transform_version": span_transform_version, "rights": [rights_sha],
                 "generation": selection["generation"], "sources": list(allowed_source_hashes),
                 "vector": vector_literal, "limit": limit,
+                "start_utc": start_utc, "end_utc": end_utc,
             }
             if request_id is not None:
                 request_filter = "AND x.request_id=:request_id AND x.item_order=:item_order "
@@ -248,6 +259,9 @@ class EvidenceIndexRepository:
                 + request_filter +
                 "AND e.source_role='user' AND q.status IN ('completed','completed_with_errors') AND i.status='accepted' "
                 "AND e.start_offset>=0 AND e.end_offset>e.start_offset AND e.end_offset<=char_length(p.text_content) "
+                "AND (CAST(:start_utc AS TIMESTAMPTZ) IS NULL OR "
+                "(m.source_time_state='known' AND m.source_time_utc>=CAST(:start_utc AS TIMESTAMPTZ) "
+                "AND m.source_time_utc<CAST(:end_utc AS TIMESTAMPTZ))) "
                 "AND substring(p.text_content FROM e.start_offset+1 FOR e.end_offset-e.start_offset)=e.exact_text "
                 "ORDER BY distance,x.request_id,x.item_order,x.evidence_id LIMIT :limit"
             ), query_params).mappings().all()
@@ -269,13 +283,18 @@ class EvidenceIndexRepository:
     def search_keyword_vector_fusion(
         self, tenant_id: str, request_id: str, item_order: int, *,
         source_id: str, source_revision: str, source_sha256: str, query_text: str,
-        embedding_version: str, rights_manifest_bytes: bytes,
+        embedding_version: str, rights_manifest_bytes: bytes, query_vector: Sequence[float] | None = None,
         start_utc: datetime | None = None, end_utc: datetime | None = None,
     ) -> KeywordVectorFusionResult:
         """Union current supported keyword evidence with valid vector candidates."""
-        if embedding_version != LOCAL_LEXICAL_HASH_VERSION:
+        if not isinstance(embedding_version, str) or not embedding_version.strip():
+            raise ValueError("embedding_version is required")
+        if query_vector is None and embedding_version != LOCAL_LEXICAL_HASH_VERSION:
             raise ValueError("keyword/vector fusion requires local-lexical-hash-v1")
-        query_vector = _local_lexical_hash_vector(query_text, embedding_version)
+        if query_vector is None:
+            query_vector = _local_lexical_hash_vector(query_text, embedding_version)
+        else:
+            query_vector, _ = _validated_span_vector(query_vector)
         if query_vector is None:
             return KeywordVectorFusionResult("abstain", ())
 
@@ -292,6 +311,7 @@ class EvidenceIndexRepository:
             tenant_id, query_vector, embedding_version=embedding_version,
             rights_manifest_bytes=rights_manifest_bytes, limit=100,
             request_id=request_id, item_order=item_order,
+            start_utc=start_utc, end_utc=end_utc,
         )
         request_evidence = self.get_request_evidence(tenant_id, request_id, item_order) or []
         stored_import = self.get_request_import(tenant_id, request_id, item_order)

@@ -408,6 +408,42 @@ def test_keyword_vector_fusion_deduplicates_approved_native_evidence_with_simila
     assert deleted.decision == "abstain" and deleted.matches == ()
 
 
+def test_period_bounds_reach_vector_query_before_top_k(repo, monkeypatch) -> None:
+    from datetime import datetime, timezone
+
+    tenant, request_id, evidence, _generation, source_sha256 = _authorized_native_import(repo)
+    stored = repo.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    source_id = stored["import"]["source_id"]
+    source_revision = stored["import"]["source_revision"]
+    version = "local-lexical-hash-v1"
+    rights = RIGHTS_PATH.read_bytes()
+    repo.index_evidence_span(
+        tenant, request_id, 0, evidence["evidence_id"], embedding_version=version,
+        vector=_local_lexical_hash_vector("zterm11", version), rights_manifest_bytes=rights,
+    )
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    original_search = repo.search_indexed_spans
+    observed: dict[str, object] = {}
+
+    def require_bounds(*args, **kwargs):
+        observed.update(kwargs)
+        return original_search(*args, **kwargs)
+
+    monkeypatch.setattr(repo, "search_indexed_spans", require_bounds)
+    result = repo.search_keyword_vector_fusion(
+        tenant, request_id, 0, source_id=source_id, source_revision=source_revision,
+        source_sha256=source_sha256, query_text="zterm11", embedding_version=version,
+        rights_manifest_bytes=rights, start_utc=start, end_utc=end,
+    )
+
+    assert observed.get("start_utc") == start
+    assert observed.get("end_utc") == end
+    assert result.decision == "candidate"
+    assert [match.evidence_id for match in result.matches] == [evidence["evidence_id"]]
+
+
 def test_indexed_span_request_filter_precedes_distance_limit(repo) -> None:
     tenant, request_id, evidence, _generation, _source_sha256 = _authorized_native_import(repo)
     rights_bytes = RIGHTS_PATH.read_bytes()

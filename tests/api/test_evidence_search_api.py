@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
 from eidos.api.search_metrics import SearchMetrics
+from eidos.hlm.embedding import EMBEDDING_VERSION, LocalQwenEmbedding
 from eidos.ingestion import parse_native_exports
 from native_search_state import seed_native_search_snapshot
 from eidos.storage.repository import PostgresRepository
@@ -498,19 +499,21 @@ def _post_json_with_session(api_server, path: str, session_cookie: str, body: di
     return response.status, {key.lower(): value for key, value in response.headers.items()}, json.loads(response.read())
 
 
-def test_authenticated_visible_lexical_search_fuses_and_fails_closed(
+def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
     repo, api_server, database_url, monkeypatch,
 ):
+    snapshot = os.environ.get("EIDOS_QWEN_SNAPSHOT")
+    if not snapshot:
+        pytest.skip("pinned M2 Qwen snapshot is not configured for API search")
     request_id = f"api-visible-fusion-{uuid4()}"
     source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
     evidence = repo.get_request_evidence(_TENANT_A, request_id, 0)[0]
     rights_bytes = _NATIVE_RIGHTS_PATH.read_bytes()
-    version = "local-lexical-hash-v1"
-    from eidos.storage.repository import _local_lexical_hash_vector
-
+    version = EMBEDDING_VERSION
+    embedder = LocalQwenEmbedding(snapshot)
     repo.index_evidence_span(
         _TENANT_A, request_id, 0, evidence["evidence_id"], embedding_version=version,
-        vector=_local_lexical_hash_vector(evidence["exact_text"], version),
+        vector=embedder.embed(evidence["exact_text"]),
         rights_manifest_bytes=rights_bytes,
     )
     status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
@@ -546,7 +549,7 @@ def test_authenticated_visible_lexical_search_fuses_and_fails_closed(
 
     vector_status, vector_headers, vector_only = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,
-        {**body, "query_text": "zterm11"},
+        {**body, "query_text": "I like listening to songs"},
     )
     assert vector_status == 200 and vector_only["decision"] == "candidate"
     assert len(vector_only["matches"]) == 1

@@ -20,6 +20,7 @@ from eidos.api.schemas import (
     VisibleFusionSearchResponse,
 )
 from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
+from eidos.hlm.embedding import EMBEDDING_VERSION
 from eidos.storage import PostgresRepository
 
 
@@ -256,10 +257,18 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
         if (not isinstance(source_id, str) or not source_id.startswith("chatgpt-native:")
                 or not isinstance(source_revision, str) or not isinstance(source_sha256, str)):
             raise HTTPException(404, "visible synthetic source is unavailable")
+        embedding = getattr(app.state, "qwen_embedder", None)
+        if embedding is None:
+            raise HTTPException(503, "local synthetic search is not configured")
+        try:
+            query_vector = embedding.embed(request_body.query_text)
+        except ValueError as error:
+            raise HTTPException(422, "query cannot be embedded") from error
         result = repository.search_keyword_vector_fusion(
             principal.tenant_id, request_id, item_order,
             source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
-            query_text=request_body.query_text, embedding_version="local-lexical-hash-v1",
+            query_text=request_body.query_text, query_vector=query_vector,
+            embedding_version=EMBEDDING_VERSION,
             rights_manifest_bytes=rights_bytes, start_utc=start_utc, end_utc=end_utc,
         )
         if not result.matches:
