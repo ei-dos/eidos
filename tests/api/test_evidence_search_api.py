@@ -255,6 +255,7 @@ def test_demo_session_loads_current_2d_cell_and_withdrawal_or_deletion_revokes_b
     )
     assert state_status == 200 and state_headers["cache-control"] == "no-store"
     assert state["active_cell_count"] == 1
+    assert state["profiles"] == []
     assert not ({"request_id", "item_order", "stored_snapshot_id", "active_aliases"} & set(state))
     cell_status, cell_headers, cell = _request_with_session(
         api_server, cell_path, session_cookie.value,

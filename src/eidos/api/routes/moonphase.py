@@ -170,6 +170,12 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         _, _, _, snapshot = resolve_visible_moonphase_snapshot(
             principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
         )
+        profile_states = (
+            ordered_profiles(snapshot)
+            if (snapshot.map_version == APPROVED_MAP_VERSION
+                and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION)
+            else ()
+        )
         return VisibleMoonphaseSnapshotResponse(
             selection_generation=selection_generation,
             status=snapshot.status,
@@ -202,7 +208,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 active=state.active,
                 active_cell_count=state.active_cell_count,
                 observation_count=state.observation_count,
-            ) for state in ordered_profiles(snapshot)),
+            ) for state in profile_states),
         )
 
     @app.get("/v1/moonphase/geometry", response_model=VisibleMoonphaseGeometryResponse)
