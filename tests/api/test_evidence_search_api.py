@@ -663,7 +663,9 @@ def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
     withdrawn_status, _, withdrawn = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value, body,
     )
-    assert withdrawn_status == 200 and withdrawn["matches"] == []
+    assert withdrawn_status == 404
+    assert "matches" not in withdrawn
+    assert "I enjoy listening to music." not in json.dumps(withdrawn)
 
 
 def test_visible_lexical_search_denies_deleted_selection(repo, api_server):
