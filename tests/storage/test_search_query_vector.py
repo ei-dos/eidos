@@ -151,4 +151,3 @@ def test_period_predicate_is_in_sql_before_distance_limit():
     assert predicate < distance_order < row_limit
     assert params["start_utc"] == start_utc
     assert params["end_utc"] == end_utc
-

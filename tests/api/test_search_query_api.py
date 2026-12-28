@@ -104,4 +104,3 @@ def test_visible_fusion_api_wires_local_query_embedding_and_index():
     assert calls["start_utc"] == start_utc and calls["end_utc"] == end_utc
     serialized = response.text
     assert request_id not in serialized and str(import_id) not in serialized
-
