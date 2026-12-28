@@ -13,7 +13,7 @@ from eidos.api.routes.search import register_search_routes
 from eidos.hlm.embedding import EMBEDDING_VERSION
 
 
-def test_visible_fusion_api_uses_pinned_model_query_and_forwards_period_bounds():
+def test_visible_fusion_api_wires_local_query_embedding_and_index():
     request_id = "private-storage-request-id"
     import_id = uuid4()
     source_sha256 = "a" * 64
@@ -24,7 +24,11 @@ def test_visible_fusion_api_uses_pinned_model_query_and_forwards_period_bounds()
     class LocalQueryEmbedder:
         def embed(self, text: str):
             calls["query_text"] = text
-            return (0.6, 0.8)
+            return (1 / 32,) * 1024
+
+        def index_evidence(self, _repository, _tenant_id, _request_id, _item_order,
+                           evidence_id, exact_text, *, rights_manifest_bytes):
+            calls["indexed_evidence"] = (evidence_id, exact_text, rights_manifest_bytes)
 
     class SyntheticRepository:
         def get_active_import_selection(self, _tenant_id):
@@ -39,6 +43,13 @@ def test_visible_fusion_api_uses_pinned_model_query_and_forwards_period_bounds()
                 },
                 "request_provenance": {"source_sha256": source_sha256},
             }
+
+        def get_request_evidence(self, _tenant_id, _request_id, _item_order):
+            return [{
+                "evidence_id": "private-evidence-id",
+                "source_role": "user",
+                "exact_text": "synthetic selected evidence",
+            }]
 
         def search_keyword_vector_fusion(self, *_args, **kwargs):
             calls.update(kwargs)
@@ -85,7 +96,10 @@ def test_visible_fusion_api_uses_pinned_model_query_and_forwards_period_bounds()
     assert response.status_code == 200
     assert response.json()["decision"] == "candidate"
     assert calls["query_text"] == "songs are pleasant"
-    assert calls["query_vector"] == (0.6, 0.8)
+    assert calls["indexed_evidence"] == (
+        "private-evidence-id", "synthetic selected evidence", b"approved local synthetic manifest",
+    )
+    assert len(calls["query_vector"]) == 1024
     assert calls["embedding_version"] == EMBEDDING_VERSION
     assert calls["start_utc"] == start_utc and calls["end_utc"] == end_utc
     serialized = response.text

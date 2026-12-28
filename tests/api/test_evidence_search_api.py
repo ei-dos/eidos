@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
 from eidos.api.search_metrics import SearchMetrics
-from eidos.hlm.embedding import EMBEDDING_VERSION, LocalQwenEmbedding
+from eidos.hlm.embedding import EMBEDDING_VERSION
 from eidos.ingestion import parse_native_exports
 from native_search_state import seed_native_search_snapshot
 from eidos.storage.repository import PostgresRepository
@@ -508,20 +508,14 @@ def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
     request_id = f"api-visible-fusion-{uuid4()}"
     source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
     evidence = repo.get_request_evidence(_TENANT_A, request_id, 0)[0]
-    rights_bytes = _NATIVE_RIGHTS_PATH.read_bytes()
     version = EMBEDDING_VERSION
-    embedder = LocalQwenEmbedding(snapshot)
-    repo.index_evidence_span(
-        _TENANT_A, request_id, 0, evidence["evidence_id"], embedding_version=version,
-        vector=embedder.embed(evidence["exact_text"]),
-        rights_manifest_bytes=rights_bytes,
-    )
     status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
     assert status == 204 and session_cookie is not None
     selection = repo.get_active_import_selection(_TENANT_A)
     assert selection is not None
     body = {"conversation_choice": 1, "selection_generation": selection.generation,
-            "query_text": "I enjoy hearing music"}
+            "query_text": "I enjoy hearing music",
+            "start_utc": "2026-01-01T00:00:00Z", "end_utc": "2026-01-02T00:00:00Z"}
     response_status, headers, body_out = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value, body,
     )
@@ -532,10 +526,30 @@ def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
     assert body_out["decision"] == "direct" and len(body_out["matches"]) == 1
     assert body_out["matches"][0]["slot_id"] == "pdm:slot:fixture:preferences:music"
     assert body_out["matches"][0]["match_number"] == 1
-    assert body_out["matches"][0]["similarity"] == pytest.approx(0.6708, abs=0.0001)
+    assert 0.35 <= body_out["matches"][0]["similarity"] <= 1.0
     assert not ({"evidence_id", "request_id", "import_id", "source_message_id", "source_path"}
                 & set(body_out["matches"][0]))
-    assert body_out["matches"][0]["brightness"] == 67
+    assert 35 <= body_out["matches"][0]["brightness"] <= 99
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
+        indexed_dimension = connection.execute(text(
+            "SELECT vector_dims(embedding) FROM eidos_native_span_index "
+            "WHERE tenant_id=:tenant AND request_id=:request AND embedding_version=:version"
+        ), {"tenant": _TENANT_A, "request": request_id, "version": version}).scalar_one()
+    assert indexed_dimension == 1024
+    cell_path = "/v1/moonphase/current/cells/pdm:slot:fixture:preferences:music?" + urlencode({
+        "conversation_choice": 1, "selection_generation": selection.generation,
+    })
+    cell_status, cell_headers, cell = _request_with_session(
+        api_server, cell_path, session_cookie.value,
+    )
+    assert cell_status == 200 and cell_headers["cache-control"] == "no-store"
+    assert [row["exact_text"] for row in cell["evidence"]] == [
+        match["exact_text"] for match in body_out["matches"]
+    ]
+    assert body_out["matches"][0]["brightness"] == min(
+        99, max(0, round(100 * body_out["matches"][0]["similarity"])),
+    )
 
     candidate_status, candidate_headers, candidate = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,

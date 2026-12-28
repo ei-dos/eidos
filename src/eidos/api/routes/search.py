@@ -264,6 +264,20 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
             query_vector = embedding.embed(request_body.query_text)
         except ValueError as error:
             raise HTTPException(422, "query cannot be embedded") from error
+        evidence_rows = repository.get_request_evidence(principal.tenant_id, request_id, item_order)
+        if evidence_rows is None:
+            raise HTTPException(404, "visible evidence is stale or unavailable")
+        try:
+            for evidence_row in evidence_rows:
+                if evidence_row.get("source_role") != "user":
+                    continue
+                embedding.index_evidence(
+                    repository, principal.tenant_id, request_id, item_order,
+                    evidence_row["evidence_id"], evidence_row["exact_text"],
+                    rights_manifest_bytes=rights_bytes,
+                )
+        except ValueError as error:
+            raise HTTPException(404, "visible evidence is stale or unavailable") from error
         result = repository.search_keyword_vector_fusion(
             principal.tenant_id, request_id, item_order,
             source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
