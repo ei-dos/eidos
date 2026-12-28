@@ -40,6 +40,15 @@ class PilotPrincipal:
     role: str
 
 
+@dataclass(frozen=True)
+class PilotUserTarget:
+    """Server-resolved scope for an active issued pilot user."""
+
+    tenant_id: str
+    user_id: str
+    profile_id: str
+
+
 def _required(value: str, name: str) -> str:
     if not isinstance(value, str) or not value or value != value.strip() or len(value) > 200:
         raise PilotIdentityError(f"{name} must be a non-empty bounded string")
@@ -178,6 +187,34 @@ class PilotIdentityStore:
                 "INSERT INTO eidos_pilot_login_index (user_id,tenant_id,profile_id) "
                 "VALUES (:user,:tenant,:profile)"
             ), {"user": user_id, "tenant": tenant_id, "profile": profile_id})
+
+    def resolve_issued_user(
+        self, user_id: str, *, profile_id: str = APPROVED_PILOT_PROFILE_ID,
+    ) -> PilotUserTarget | None:
+        """Resolve an active issued user without accepting a caller tenant ID."""
+        user_id = _required(user_id, "user_id")
+        profile_id = _required(profile_id, "profile_id")
+        if profile_id != APPROVED_PILOT_PROFILE_ID:
+            return None
+        with self.engine.connect() as connection:
+            route = connection.execute(text(
+                "SELECT tenant_id,profile_id FROM eidos_pilot_login_index WHERE user_id=:user"
+            ), {"user": user_id}).mappings().first()
+        if route is None or route["profile_id"] != profile_id:
+            return None
+        tenant_id = route["tenant_id"]
+        with self.engine.begin() as connection:
+            _tenant(connection, tenant_id)
+            row = connection.execute(text(
+                "SELECT user_id,profile_id,role,is_active FROM eidos_pilot_users "
+                "WHERE tenant_id=:tenant AND user_id=:user AND profile_id=:profile"
+            ), {"tenant": tenant_id, "user": user_id, "profile": profile_id}).mappings().first()
+        if (row is None or not row["is_active"] or row["role"] != "user"
+                or row["profile_id"] != APPROVED_PILOT_PROFILE_ID):
+            return None
+        return PilotUserTarget(
+            tenant_id=tenant_id, user_id=user_id, profile_id=profile_id,
+        )
 
     def authenticate(
         self, *, user_id: str, password: str, lifetime_seconds: float = 3600,

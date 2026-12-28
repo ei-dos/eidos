@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 from eidos.moonphase.display import display_brightness
@@ -120,6 +121,40 @@ class PilotUserIssueResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     user_id: str
+
+
+class PilotAdminJobCreateRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    target_user_id: str = Field(min_length=1, max_length=200)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    filename: str = Field(min_length=1, max_length=512)
+    content_base64: str = Field(min_length=4, max_length=16_000)
+
+
+class PilotAdminJobResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    job_id: UUID
+    target_user_id: str
+    state: Literal["pending", "running", "failed", "completed", "cancelled", "deleted"]
+    attempt: int
+    failure_code: str | None
+    phase: str | None
+    items_total: int | None
+    items_completed: int | None
+    result_status: Literal[
+        "received", "completed", "completed_with_errors", "quarantined",
+        "cancelled", "deleted", "source_deleted",
+    ] | None
+    accepted_items: int | None
+    quarantined_items: int | None
+
+
+class PilotAdminJobListResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    jobs: tuple[PilotAdminJobResponse, ...]
 
 
 class VisibleMoonphaseEvidenceSpan(BaseModel):
