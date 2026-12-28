@@ -27,23 +27,63 @@ function SearchMatches({ matches, onOpenCell }) {
   })}</div>;
 }
 
-function SearchEvidenceDisclosure({ search }) {
-  const matches = search?.matches || [];
-  return <details className="e83-disclosure">
+function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
+  const [fresh, setFresh] = useState(null);
+  const [state, setState] = useState("closed");
+  const controllerRef = useRef(null);
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
+  async function onToggle(event) {
+    controllerRef.current?.abort();
+    setFresh(null);
+    if (!event.currentTarget.open) {
+      setState("closed");
+      return;
+    }
+    if (!scope || !["cell", "search"].includes(result.kind)) return;
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setState("checking");
+    try {
+      const response = result.kind === "cell"
+        ? await fetch(`/v1/moonphase/current/cells/${encodeURIComponent(result.slotId)}?${scopeParams(scope)}`, {
+          credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
+        })
+        : await fetch("/v1/evidence/search", {
+          method: "POST", credentials: "same-origin",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify(result.searchRequest), cache: "no-store", signal: controller.signal,
+        });
+      const current = await readJson(response);
+      if (controller.signal.aborted) return;
+      setFresh(current);
+      setState("ready");
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setState("error");
+      if ([401, 403, 404].includes(error.status)) onAccessLost(error);
+    }
+  }
+
+  const matches = result.kind === "search" ? fresh?.matches || [] : [];
+  return <details className="e83-disclosure" onToggle={onToggle}>
     <summary>Reveal reason and exact approved source spans</summary>
-    <p><strong>Source:</strong> Approved synthetic evidence</p>
-    {search?.reason && <p><strong>Search reason:</strong> {search.reason.replaceAll("_", " ")}</p>}
-    {matches.map((match, index) => <section className="e84-source-result" key={`${match.match_number || index}`}>
-      <h4>{match.direct_match ? "Direct match" : "Candidate"} · approved span</h4>
-      <p><strong>Reason:</strong> {String(match.reason || "No reason supplied.").replaceAll("_", " ")}</p>
-      <EvidenceSpans spans={[{
-        source_role: match.source_role,
-        start_offset: match.start_offset,
-        end_offset: match.end_offset,
-        exact_text: match.exact_text,
-      }]} />
-    </section>)}
-    {search?.decision === "abstain" && matches.length === 0 && <p>No matching source span was returned.</p>}
+    {state === "checking" && <p role="status">Checking current access to source evidence…</p>}
+    {state === "error" && <p role="alert">Source evidence is unavailable. Request it again.</p>}
+    {state === "ready" && result.kind === "cell" && <>
+      <p><strong>Reason:</strong> {(fresh.reason || "No abstention reason supplied.").replaceAll("_", " ")}</p>
+      <EvidenceSpans spans={fresh.evidence || []} />
+    </>}
+    {state === "ready" && result.kind === "search" && <>
+      <p><strong>Source:</strong> Approved synthetic evidence</p>
+      {fresh.reason && <p><strong>Search reason:</strong> {fresh.reason.replaceAll("_", " ")}</p>}
+      {matches.map((match, index) => <section className="e84-source-result" key={`${match.match_number || index}`}>
+        <h4>{match.direct_match ? "Direct match" : "Candidate"} · approved span</h4>
+        <p><strong>Reason:</strong> {String(match.reason || "No reason supplied.").replaceAll("_", " ")}</p>
+        <EvidenceSpans spans={[match]} />
+      </section>)}
+      {fresh.decision === "abstain" && matches.length === 0 && <p>No matching source span was returned.</p>}
+    </>}
   </details>;
 }
 
@@ -270,7 +310,7 @@ export default function EvidenceExplorer() {
         `/v1/moonphase/current/cells/${encodeURIComponent(slotId)}?${scopeParams(scope)}`,
         { credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal },
       ));
-      if (localGeneration === requestGeneration.current) setResult({ kind: "cell", evidence });
+      if (localGeneration === requestGeneration.current) setResult({ kind: "cell", evidence, slotId });
     } catch (requestError) {
       if (requestError.name === "AbortError" || localGeneration !== requestGeneration.current) return;
       setResult(null);
@@ -333,7 +373,7 @@ export default function EvidenceExplorer() {
         headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify(body), cache: "no-store", signal: controller.signal,
       }));
-      if (localGeneration === requestGeneration.current) setResult({ kind: "search", search });
+      if (localGeneration === requestGeneration.current) setResult({ kind: "search", search, searchRequest: body });
     } catch (searchError) {
       if (searchError.name !== "AbortError" && localGeneration === requestGeneration.current) {
         setError(searchError.message || "The evidence service is unavailable.");
@@ -364,7 +404,6 @@ export default function EvidenceExplorer() {
 
   const cellResult = result?.kind === "cell" ? result.evidence : null;
   const searchResult = result?.kind === "search" ? result.search : null;
-  const spans = cellResult?.evidence || [];
   return <section className="panel e83-explorer" aria-labelledby="e83-heading">
     <div className="e83-heading">
       <div><p className="eyebrow">Authenticated evidence</p><h2 id="e83-heading">Explore source evidence</h2></div>
@@ -414,13 +453,8 @@ export default function EvidenceExplorer() {
         <SearchMatches matches={searchResult.matches} onOpenCell={openCell} />
         <p className="e84-no-mutation">Search results do not create or update Moonphase cells or PDM observations.</p>
       </>}
-      {searchResult
-        ? <SearchEvidenceDisclosure search={searchResult} />
-        : <details className="e83-disclosure">
-          <summary>Reveal reason and exact approved source spans</summary>
-          {cellResult && <p><strong>Reason:</strong> {(cellResult.reason || "No abstention reason supplied.").replaceAll("_", " ")}</p>}
-          <EvidenceSpans spans={spans} />
-        </details>}
+      {(cellResult || searchResult) && <CurrentEvidenceDisclosure key={requestGeneration.current} result={result} scope={currentScope}
+        onAccessLost={(accessError) => clearSelection(accessError.message)} />}
     </section>}
   </section>;
 }
