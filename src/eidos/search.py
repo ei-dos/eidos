@@ -181,7 +181,7 @@ def fuse_keyword_vector_evidence(
         deduplicated.setdefault(key, FusedSpanMatch(
             tenant_id=tenant_id, request_id=request_id, item_order=item_order,
             import_id=import_id,
-            slot_id=MUSIC_PREFERENCE_SLOT if keyword_span is not None and query_matches_span else None,
+            slot_id=MUSIC_PREFERENCE_SLOT if direct else None,
             evidence_id=evidence_id, source_message_id=span["source_message_id"],
             content_part_id=span["content_part_id"], start_offset=span["start_offset"],
             end_offset=span["end_offset"], text_sha256=span["text_sha256"],

@@ -40,7 +40,15 @@ def test_fusion_keeps_direct_and_semantic_candidates_scoped_to_the_same_evidence
     direct = fuse_keyword_vector_evidence(**args)
     assert direct.decision == "direct"
     assert len(direct.matches) == 1 and direct.matches[0].evidence_id == "E1"
+    assert direct.matches[0].slot_id == "pdm:slot:fixture:preferences:music"
     assert direct.matches[0].brightness == 80
+    paraphrase = fuse_keyword_vector_evidence(**{
+        **args,
+        "query_text": "I like listening to songs",
+    })
+    assert paraphrase.decision == "candidate"
+    assert len(paraphrase.matches) == 1 and not paraphrase.matches[0].direct_match
+    assert paraphrase.matches[0].slot_id is None
     candidate = fuse_keyword_vector_evidence(**{**args, "keyword": None, "keyword_rows": ()})
     assert candidate.decision == "candidate" and not candidate.matches[0].direct_match
     assert fuse_keyword_vector_evidence(**{**args, "keyword": None, "keyword_rows": (),
