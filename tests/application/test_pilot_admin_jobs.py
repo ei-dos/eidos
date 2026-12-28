@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from eidos.application.admin_jobs import (
+    delete_target_job,
     recoverable_target_jobs,
     register_import_job,
     run_import_job,
@@ -57,6 +58,11 @@ class _AdminJobStore:
         )
         return self.job
 
+    def get_job(self, tenant_id: str, job_id: UUID):
+        if self.job is None or tenant_id != self.job.tenant_id or job_id != self.job.job_id:
+            return None
+        return self.job
+
     def claim_job(self, tenant_id: str, job_id: UUID):
         from eidos.storage.admin_jobs import PilotAdminJobConflict
 
@@ -99,6 +105,14 @@ class _AdminJobStore:
         self.job.state = "pending"
         self.job.failure_code = None
         return self.job
+
+    def delete_job(self, tenant_id: str, job_id: UUID):
+        assert tenant_id == self.job.tenant_id and job_id == self.job.job_id
+        if self.job.state in {"pending", "running", "deleted"}:
+            return False
+        self.job.state = "deleted"
+        self.job.intent = {}
+        return True
 
 class _NativeRepository:
     def __init__(self) -> None:
@@ -149,7 +163,8 @@ def test_admin_job_runs_the_native_import_for_the_server_resolved_user() -> None
     assert target.tenant_id == "eidos-v08-user-synthetic-a"
     assert job.state == "completed"
     assert job.attempt == 1
-    assert job.checkpoint == {
+    assert {key: value for key, value in job.checkpoint.items()
+            if key not in {"completed_item_orders", "item_request_ids"}} == {
         "phase": "completed",
         "items_total": 4,
         "items_completed": 4,
@@ -157,14 +172,23 @@ def test_admin_job_runs_the_native_import_for_the_server_resolved_user() -> None
         "accepted_items": 4,
         "quarantined_items": 0,
     }
-    assert len(repository.prepared) == len(repository.processed) == 1
-    tenant_id, request_id, native_items = repository.processed[0]
-    assert tenant_id == target.tenant_id
-    assert request_id == job.intent["request_id"]
-    assert native_items[0].source_sha256
+    assert job.checkpoint["completed_item_orders"] == [0, 1, 2, 3]
+    assert job.checkpoint["item_request_ids"] == [
+        f"{job.intent['request_id']}-item-{item_order:04d}" for item_order in range(4)
+    ]
+    assert len(repository.prepared) == len(repository.processed) == 4
+    item_request_ids = [request_id for _tenant, request_id, _items in repository.processed]
+    assert item_request_ids == [
+        f"{job.intent['request_id']}-item-{item_order:04d}" for item_order in range(4)
+    ]
+    assert all(tenant_id == target.tenant_id for tenant_id, _request_id, _items in repository.processed)
+    source_ids = [native_items[0].source_id for _tenant, _request_id, native_items in repository.processed]
+    assert len(set(source_ids)) == 4
+    assert all(native_items[0].source_sha256
+               for _tenant, _request_id, native_items in repository.processed)
 
     run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
-    assert len(repository.processed) == 1
+    assert len(repository.processed) == 4
 
 
 def test_admin_job_registration_rejects_non_admin_and_unissued_target() -> None:
@@ -212,7 +236,7 @@ class _CommitThenLoseCheckpointRepository(_NativeRepository):
         return SimpleNamespace(request_id=request_id, status="completed", replayed=True)
 
 
-def test_one_file_commit_before_checkpoint_retry_replays_one_native_record_set() -> None:
+def test_one_file_commit_before_checkpoint_retry_replays_item_then_resumes_batch() -> None:
     identity_store = _IdentityStore()
     job_store = _AdminJobStore()
     repository = _CommitThenLoseCheckpointRepository()
@@ -228,16 +252,21 @@ def test_one_file_commit_before_checkpoint_retry_replays_one_native_record_set()
     assert job.checkpoint["phase"] == "native_import"
     assert len(repository.records) == 1
     request_id = job.intent["request_id"]
-    assert repository.process_calls == [(target.tenant_id, request_id)]
+    item_request_id = f"{request_id}-item-0000"
+    assert repository.process_calls == [(target.tenant_id, item_request_id)]
 
     job_store.retry_job(target.tenant_id, job.job_id)
     run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
 
     assert job.state == "completed" and job.attempt == 2
     assert job.checkpoint["phase"] == "completed"
-    assert repository.process_calls == [(target.tenant_id, request_id)] * 2
-    assert len(repository.records) == 1
-    assert repository.records[(target.tenant_id, request_id)] == {0, 1, 2, 3}
+    assert repository.process_calls == [
+        (target.tenant_id, item_request_id),
+        (target.tenant_id, item_request_id),
+        *((target.tenant_id, f"{request_id}-item-{order:04d}") for order in range(1, 4)),
+    ]
+    assert len(repository.records) == 4
+    assert all(record_orders == {0} for record_orders in repository.records.values())
 
 
 def test_admin_job_rejects_unpinned_source_or_missing_rights_before_native_import() -> None:
@@ -304,3 +333,109 @@ def test_restart_recovery_selects_only_pending_and_expired_lease_jobs() -> None:
 
     assert target.tenant_id == "eidos-v08-user-synthetic-a"
     assert tuple(job.job_id for job in jobs) == (pending.job_id, expired.job_id)
+
+
+class _FailAfterTwoNativeItemsRepository(_NativeRepository):
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: dict[str, tuple[str, str, str, str]] = {}
+        self.fail_after_two = True
+        self.process_calls: list[tuple[str, str]] = []
+
+    def process_native_request(self, tenant_id: str, request_id: str, native_items):
+        self.process_calls.append((tenant_id, request_id))
+        for item in native_items:
+            if self.fail_after_two and len(self.records) == 2 and item.source_id not in self.records:
+                self.fail_after_two = False
+                raise RuntimeError("injected failure after two committed Native items")
+            self.records.setdefault(item.source_id, (
+                item.source_revision, item.source_sha256,
+                item.source_locator, item.import_intent,
+            ))
+        return SimpleNamespace(request_id=request_id, status="completed", replayed=True)
+
+
+def test_four_item_admin_job_resumes_after_two_native_commits_with_lineage() -> None:
+    identity_store = _IdentityStore()
+    job_store = _AdminJobStore()
+    repository = _FailAfterTwoNativeItemsRepository()
+    source, rights = authored_control_export()
+    target, job = register_import_job(
+        identity_store, job_store, _admin(), target_user_id="synthetic-user-a",
+        idempotency_key="e100-four-item-resume", filename="e92-control-preference.json",
+        content=source, rights_manifest_bytes=rights,
+    )
+
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+
+    assert job.state == "failed" and job.failure_code == "native_import_failed"
+    assert len(repository.records) == 2
+    assert job.checkpoint["items_completed"] == 2
+    assert job.checkpoint["completed_item_orders"] == [0, 1]
+    assert job.checkpoint["item_request_ids"] == [
+        f"{job.intent['request_id']}-item-{item_order:04d}" for item_order in range(4)
+    ]
+
+    job_store.retry_job(target.tenant_id, job.job_id)
+    run_import_job(job_store, repository, target.tenant_id, job.job_id, rights)
+
+    assert job.state == "completed" and job.attempt == 2
+    assert job.checkpoint["items_total"] == job.checkpoint["items_completed"] == 4
+    assert job.checkpoint["completed_item_orders"] == [0, 1, 2, 3]
+    assert len(repository.records) == 4
+    assert len(set(repository.records)) == 4
+    request_ids = [request_id for _tenant, request_id in repository.process_calls]
+    assert request_ids == [
+        f"{job.intent['request_id']}-item-0000",
+        f"{job.intent['request_id']}-item-0001",
+        f"{job.intent['request_id']}-item-0002",
+        f"{job.intent['request_id']}-item-0002",
+        f"{job.intent['request_id']}-item-0003",
+    ]
+    assert all(len(lineage[1]) == 64 and "#/" in lineage[2]
+               for lineage in repository.records.values())
+    assert len({lineage[2] for lineage in repository.records.values()}) == 4
+
+
+def test_batch_job_delete_revokes_each_child_native_request_before_tombstone(monkeypatch) -> None:
+    import eidos.application.admin_jobs as admin_jobs
+
+    identity_store = _IdentityStore()
+    job_store = _AdminJobStore()
+    base_request_id = "eidos-v08-admin-e100-delete"
+    item_request_ids = [f"{base_request_id}-item-{order:04d}" for order in range(4)]
+    job_store.register_job(
+        tenant_id="eidos-v08-user-synthetic-a",
+        profile_id=APPROVED_PILOT_PROFILE_ID,
+        intent={"kind": "native_import", "request_id": base_request_id},
+    )
+    job_store.job.state = "completed"
+    job_store.job.checkpoint = {"item_request_ids": item_request_ids}
+
+    class DeleteRepository:
+        def __init__(self) -> None:
+            self.requests = {
+                request_id: [{"item_order": 0}] for request_id in item_request_ids
+            }
+            self.deleted: list[tuple[str, int]] = []
+
+        def get_request(self, tenant_id: str, request_id: str):
+            assert tenant_id == "eidos-v08-user-synthetic-a"
+            return {"items": self.requests.get(request_id, [])}
+
+    repository = DeleteRepository()
+
+    def delete_item(repo, *, tenant_id: str, request_id: str, item_order: int):
+        assert repo is repository and tenant_id == "eidos-v08-user-synthetic-a"
+        repo.deleted.append((request_id, item_order))
+        repo.requests[request_id] = []
+        return True
+
+    monkeypatch.setattr(admin_jobs, "delete_import_request_item", delete_item)
+
+    delete_target_job(
+        identity_store, job_store, repository, "synthetic-user-a", job_store.job.job_id,
+    )
+
+    assert repository.deleted == [(request_id, 0) for request_id in item_request_ids]
+    assert job_store.job.state == "deleted"

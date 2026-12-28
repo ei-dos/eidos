@@ -9,7 +9,11 @@ from threading import Lock, RLock
 from typing import Any
 from uuid import UUID
 
-from eidos.application.native_import import delete_import_request_item, import_native_exports
+from eidos.application.native_import import (
+    delete_import_request_item,
+    import_native_prepared_item,
+    prepare_native_export_items,
+)
 from eidos.application.source_policy import (
     E92_RIGHTS_MANIFEST_SHA256,
     E92_SOURCE_FILENAME,
@@ -37,6 +41,10 @@ def _job_lock(tenant_id: str, job_id: UUID) -> RLock:
     key = (tenant_id, job_id)
     with _job_locks_guard:
         return _job_locks.setdefault(key, RLock())
+
+
+def _item_request_id(request_id: str, item_order: int) -> str:
+    return f"{request_id}-item-{item_order:04d}"
 
 
 def _require_admin(principal: PilotPrincipal) -> None:
@@ -180,27 +188,39 @@ def delete_target_job(
         request_id = job.intent.get("request_id") if isinstance(job.intent, dict) else None
         if not isinstance(request_id, str) or not request_id:
             raise PilotAdminJobConflict("job request identity is unavailable for safe deletion")
+        request_ids = job.checkpoint.get("item_request_ids") if isinstance(job.checkpoint, dict) else None
+        if request_ids is None:
+            request_ids = [request_id]
+        if (not isinstance(request_ids, list)
+                or any(not isinstance(value, str) or not value for value in request_ids)
+                or len(set(request_ids)) != len(request_ids)):
+            raise PilotAdminJobConflict("Native batch request identities are invalid")
         try:
-            while True:
-                request = repository.get_request(target.tenant_id, request_id)
-                items = request.get("items") if isinstance(request, dict) else None
-                if not items:
-                    break
-                item_order = items[0].get("item_order") if isinstance(items[0], dict) else None
-                if not isinstance(item_order, int) or isinstance(item_order, bool) or item_order < 0:
-                    raise PilotAdminJobConflict("Native request item identity is invalid")
-                try:
-                    delete_import_request_item(
-                        repository, tenant_id=target.tenant_id,
-                        request_id=request_id, item_order=item_order,
-                    )
-                except LookupError:
-                    # A prior idempotent lifecycle pass may have removed this alias.
-                    if _request_item_exists(repository, target.tenant_id, request_id, item_order):
-                        raise
-                    continue
-                if _request_item_exists(repository, target.tenant_id, request_id, item_order):
-                    raise PilotAdminJobConflict("Native result revocation did not remove the item")
+            for native_request_id in request_ids:
+                while True:
+                    request = repository.get_request(target.tenant_id, native_request_id)
+                    items = request.get("items") if isinstance(request, dict) else None
+                    if not items:
+                        break
+                    item_order = items[0].get("item_order") if isinstance(items[0], dict) else None
+                    if not isinstance(item_order, int) or isinstance(item_order, bool) or item_order < 0:
+                        raise PilotAdminJobConflict("Native request item identity is invalid")
+                    try:
+                        delete_import_request_item(
+                            repository, tenant_id=target.tenant_id,
+                            request_id=native_request_id, item_order=item_order,
+                        )
+                    except LookupError:
+                        # A prior idempotent lifecycle pass may have removed this alias.
+                        if _request_item_exists(
+                            repository, target.tenant_id, native_request_id, item_order,
+                        ):
+                            raise
+                        continue
+                    if _request_item_exists(
+                        repository, target.tenant_id, native_request_id, item_order,
+                    ):
+                        raise PilotAdminJobConflict("Native result revocation did not remove the item")
         except PilotAdminJobConflict:
             raise
         except (RuntimeError, ValueError) as exc:
@@ -263,31 +283,87 @@ def _run_import_job_locked(
                     {"source_sha256": source_digest, "source_locator": filename + "#/0"},
                 )):
             raise PilotAdminJobRightsError("approved synthetic source or rights are unavailable")
-        job_store.save_checkpoint(
-            tenant_id, job_id, {"phase": "native_import", "items_total": 1,
-                                "items_completed": 0}, lease_token=lease_token,
-        )
-        result = import_native_exports(
-            [(filename, content)],
-            export_namespace=export_namespace,
-            tenant_id=tenant_id,
-            request_id=request_id,
-            repository=repository,
+        batch, native_items = prepare_native_export_items(
+            [(filename, content)], export_namespace=export_namespace,
             import_intent=_IMPORT_INTENT,
         )
+        item_request_ids = [
+            _item_request_id(request_id, item_order) for item_order in range(len(native_items))
+        ]
+        checkpoint = job.checkpoint if isinstance(job.checkpoint, dict) else {}
+        saved_request_ids = checkpoint.get("item_request_ids")
+        if saved_request_ids is not None and saved_request_ids != item_request_ids:
+            raise ValueError("stored Native batch request identities do not match the source")
+        completed_item_orders = checkpoint.get("completed_item_orders", [])
+        if (not isinstance(completed_item_orders, list)
+                or any(not isinstance(order, int) or isinstance(order, bool)
+                       or order < 0 or order >= len(native_items)
+                       for order in completed_item_orders)
+                or len(set(completed_item_orders)) != len(completed_item_orders)):
+            raise ValueError("stored Native batch checkpoint is invalid")
+        completed = set(completed_item_orders)
+        accepted_items = checkpoint.get("accepted_items", 0)
+        quarantined_items = checkpoint.get("quarantined_items", 0)
+        if (not isinstance(accepted_items, int) or isinstance(accepted_items, bool)
+                or accepted_items < 0 or not isinstance(quarantined_items, int)
+                or isinstance(quarantined_items, bool) or quarantined_items < 0):
+            raise ValueError("stored Native batch progress is invalid")
+
+        def save_progress(phase: str) -> None:
+            job_store.save_checkpoint(
+                tenant_id, job_id,
+                {
+                    "phase": phase,
+                    "items_total": len(native_items),
+                    "items_completed": len(completed),
+                    "completed_item_orders": sorted(completed),
+                    "item_request_ids": item_request_ids,
+                    "request_status": (
+                        "completed_with_errors" if accepted_items and quarantined_items
+                        else "completed" if accepted_items else "quarantined"
+                    ) if completed else None,
+                    "accepted_items": accepted_items,
+                    "quarantined_items": quarantined_items,
+                },
+                lease_token=lease_token,
+            )
+
+        save_progress("native_import")
+        for item_order, (native_item, parser_outcome) in enumerate(
+            zip(native_items, batch.outcomes, strict=True)
+        ):
+            if item_order in completed:
+                continue
+            result = import_native_prepared_item(
+                native_item, parser_outcome,
+                tenant_id=tenant_id,
+                request_id=item_request_ids[item_order],
+                repository=repository,
+            )
+            item_outcome = result.outcomes[0].item_outcome
+            if item_outcome in {"accepted", "duplicate"}:
+                accepted_items += 1
+            elif item_outcome == "quarantined":
+                quarantined_items += 1
+            else:
+                raise RuntimeError("Native batch item returned an unknown status")
+            completed.add(item_order)
+            save_progress("native_import")
         job_store.save_checkpoint(
-            tenant_id, job_id,
-            {"phase": "completed", "items_total": len(result.outcomes),
-             "items_completed": len(result.outcomes),
-             "request_status": result.request.status,
-             "accepted_items": sum(
-                 outcome.item_outcome in {"accepted", "duplicate"}
-                 for outcome in result.outcomes
-             ),
-             "quarantined_items": sum(
-                 outcome.item_outcome == "quarantined" for outcome in result.outcomes
-             )},
-            lease_token=lease_token,
+            tenant_id, job_id, {
+                **job.checkpoint,
+                "phase": "completed",
+                "items_total": len(native_items),
+                "items_completed": len(completed),
+                "completed_item_orders": sorted(completed),
+                "item_request_ids": item_request_ids,
+                "request_status": (
+                    "completed_with_errors" if accepted_items and quarantined_items
+                    else "completed" if accepted_items else "quarantined"
+                ),
+                "accepted_items": accepted_items,
+                "quarantined_items": quarantined_items,
+            }, lease_token=lease_token,
         )
         job_store.complete_job(tenant_id, job_id, lease_token)
     except PilotAdminJobConflict:

@@ -99,6 +99,45 @@ def import_native_exports(
     return NativeImportResult(request=request, outcomes=tuple(outcomes),
                               native_outcomes=batch.outcomes)
 
+
+def import_native_prepared_item(
+    item: NativeRequestItem, parser_outcome: NativeItemOutcome, *,
+    tenant_id: str, request_id: str, repository: PostgresRepository,
+) -> NativeImportResult:
+    """Persist one already-parsed conversation through the same Native lifecycle."""
+    if not isinstance(item, NativeRequestItem):
+        raise TypeError("prepared Native item is required")
+    single_item = NativeRequestItem(
+        item_order=0,
+        disposition=item.disposition,
+        source_id=item.source_id,
+        source_revision=item.source_revision,
+        source_sha256=item.source_sha256,
+        source_locator=item.source_locator,
+        import_intent=item.import_intent,
+        parser_version=item.parser_version,
+        contract_version=item.contract_version,
+        conversation=item.conversation,
+        quarantine_reason=item.quarantine_reason,
+    )
+    repository.prepare_native_request(tenant_id, request_id, (single_item,))
+    request = repository.process_native_request(tenant_id, request_id, (single_item,))
+    status = repository.get_request_item_status(tenant_id, request_id, 0)
+    if status is None:
+        raise RuntimeError("processed Native item is missing")
+    outcome = NativeRequestItemOutcome(
+        item_order=item.item_order,
+        conversation_id=(item.conversation.conversation_id if item.conversation else None),
+        source_id=item.source_id,
+        source_revision=item.source_revision,
+        source_sha256=item.source_sha256,
+        source_locator=item.source_locator,
+        disposition=item.disposition,
+        item_outcome=status.item_outcome,
+        reason_code=(item.quarantine_reason or status.reason_code or parser_outcome.reason_code),
+    )
+    return NativeImportResult(request, (outcome,), (parser_outcome,))
+
 def delete_import_request_item(
     repository: PostgresRepository, *, tenant_id: str, request_id: str, item_order: int,
 ) -> bool:
