@@ -740,3 +740,7 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-detail .guide-question-heading{font:400 clamp(1.12rem,1.65vw,1.45rem)/1.65 "AppleMyungjo","Noto Serif KR","Batang",Georgia,serif;letter-spacing:-.01em;color:#e8dec8;margin:0 0 24px;word-break:keep-all;overflow-wrap:break-word;}
 .guide-perspective-name{font:500 .76rem/1.55 system-ui,sans-serif;letter-spacing:.015em;color:#c0ad87;margin:0 0 8px;}
 .guide-perspective-copy{font:400 .83rem/1.7 system-ui,sans-serif;color:#aeb7c4;margin:0 0 20px;word-break:keep-all;overflow-wrap:break-word;}
+
+/* Reflection changes only the decorative substrate, never evidence brightness. */
+html[data-auth="signed-out"][data-screen="moon"] .guide-moon-surface{opacity:.8;}
+html[data-auth="signed-in"][data-screen="moon"] .moonphase-sphere .sphere-body{fill-opacity:.8;}
