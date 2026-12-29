@@ -568,7 +568,7 @@ def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
 
     lexical_status, _, lexical = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,
-        {**body, "query_text": "hearing"},
+        {**body, "query_text": "listening"},
     )
     assert lexical_status == 200 and lexical["decision"] == "direct"
     assert len(lexical["matches"]) == 1

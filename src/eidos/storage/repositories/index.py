@@ -46,6 +46,15 @@ from eidos.storage.repositories.common import (
 class EvidenceIndexRepository:
     """Method group composed into PostgresRepository; not instantiated separately."""
 
+    def native_span_source_withdrawn(self, tenant_id: str, source_sha256: str) -> bool:
+        """Fail closed for a selected source whose span rights were withdrawn."""
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            return connection.execute(text(
+                "SELECT 1 FROM eidos_native_span_rights "
+                "WHERE tenant_id=:tenant AND source_sha256=:source AND state='withdrawn' LIMIT 1"
+            ), {"tenant": tenant_id, "source": source_sha256}).first() is not None
+
     def current_owner_local_selection_read_allowed(
         self, tenant_id, request_id, item_order, *, selection_generation,
         owner_local_rights_provider,

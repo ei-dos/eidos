@@ -357,6 +357,10 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
                 is_demo and native_span_source_allowed(rights_bytes, "index", source_sha256)
                 and native_span_source_allowed(rights_bytes, "query", source_sha256)
             )
+            if synthetic_allowed and repository.native_span_source_withdrawn(tenant_id, source_sha256):
+                if request_body.conversation_choice is not None:
+                    raise HTTPException(404, "visible evidence is unavailable")
+                continue
             owner_allowed = (
                 is_pilot and current_owner_local_operation_allowed(
                     owner_provider, tenant_id=tenant_id, source_id=source_id,
@@ -430,6 +434,8 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
             raise HTTPException(404, "visible selection is stale or unavailable")
         for (request_id, item_order, source_id, _source_revision, source_sha256,
              source_locator, synthetic_allowed) in authorized_items:
+            if synthetic_allowed and repository.native_span_source_withdrawn(tenant_id, source_sha256):
+                raise HTTPException(404, "visible evidence is stale or unavailable")
             if not synthetic_allowed and (
                 not current_owner_local_operation_allowed(
                     owner_provider, tenant_id=tenant_id, source_id=source_id,
