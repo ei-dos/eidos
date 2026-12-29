@@ -52,6 +52,18 @@ function fallbackMask(shape){
  return (x,y)=>[context.isPointInPath(path,x,y)?255:0,110];
 }
 const dotPath=points=>points.map(([x,y])=>"M"+x.toFixed(2)+" "+y.toFixed(2)+"h.01").join(" ");
+// Trace the actual alpha edge with short contour segments, not a colored raster.
+function contourPath(mask){
+ const segments=[],step=1.2;
+ for(let y=2;y<62;y+=step)for(let x=2;x<82;x+=step){
+  const corners=[[x,y],[x+step,y],[x+step,y+step],[x,y+step]];
+  const inside=corners.map(([a,b])=>mask(a,b)[0]>110);
+  const hits=[];
+  for(let n=0;n<4;n++){const k=(n+1)%4;if(inside[n]!==inside[k])hits.push([(corners[n][0]+corners[k][0])/2,(corners[n][1]+corners[k][1])/2]);}
+  for(let n=0;n+1<hits.length;n+=2){const [a,b]=hits[n],[c,d]=hits[n+1];segments.push("M"+a.toFixed(2)+" "+b.toFixed(2)+"L"+c.toFixed(2)+" "+d.toFixed(2));}
+ }
+ return segments.join(" ");
+}
 function constellation(id,shape){
  if(glyphCache.has(id))return glyphCache.get(id);
  let mask=null;
@@ -70,16 +82,16 @@ function constellation(id,shape){
    if((Math.round(x/2.15)*7+Math.round(y/2.15)*11)%17===0)stars.push([px,py]);
   }
  }
- const paths={apple,outer:dotPath(outer),interior:dotPath(interior),stars:dotPath(stars)};
+ const paths={apple,outline:apple&&mask?contourPath(mask):shape,outer:dotPath(outer),interior:dotPath(interior),stars:dotPath(stars)};
  glyphCache.set(id,paths);return paths;
 }
 
 export const AxisGlyph=React.memo(function AxisGlyph({id,shape}){
  const glyph=constellation(id,shape);
  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"}>
-   {!glyph.apple&&<path d={shape} fill="none" stroke="currentColor" strokeWidth=".65" opacity=".66"/>}
-   <path d={glyph.interior} fill="none" stroke="currentColor" strokeWidth="1.08" strokeLinecap="round" opacity=".7"/>
-   <path d={glyph.outer} fill="none" stroke="currentColor" strokeWidth="1.32" strokeLinecap="round" opacity=".94"/>
-   <path d={glyph.stars} fill="none" stroke="currentColor" strokeWidth="1.95" strokeLinecap="round"/>
+   <path d={glyph.outline} fill="none" stroke="currentColor" strokeWidth=".9" strokeLinecap="round" opacity=".70"/>
+   <path d={glyph.interior} fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" opacity=".78"/>
+   <path d={glyph.outer} fill="none" stroke="currentColor" strokeWidth="1.72" strokeLinecap="round" opacity=".94"/>
+   <path d={glyph.stars} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/>
  </svg>;
 });
