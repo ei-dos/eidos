@@ -566,6 +566,16 @@ def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
         99, max(0, round(100 * body_out["matches"][0]["similarity"])),
     )
 
+    lexical_status, _, lexical = _post_json_with_session(
+        api_server, "/v1/evidence/search", session_cookie.value,
+        {**body, "query_text": "hearing"},
+    )
+    assert lexical_status == 200 and lexical["decision"] == "direct"
+    assert len(lexical["matches"]) == 1
+    assert lexical["matches"][0]["direct_match"] is True
+    assert lexical["matches"][0]["slot_id"] is None
+    assert lexical["matches"][0]["exact_text"] == evidence["exact_text"]
+
     candidate_status, candidate_headers, candidate = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,
         {**body, "query_text": "music"},

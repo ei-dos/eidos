@@ -19,6 +19,14 @@ LOCAL_LEXICAL_HASH_VERSION = "local-lexical-hash-v1"
 LOCAL_LEXICAL_HASH_DIMENSIONS = 64
 KEYWORD_VECTOR_MIN_SIMILARITY = 0.35
 QWEN_FUSION_MIN_SIMILARITY = 0.50
+_LEXICAL_STOP_WORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can",
+    "could", "did", "do", "does", "for", "from", "he", "her", "how", "i",
+    "if", "in", "is", "it", "me", "my", "of", "on", "or", "our", "please",
+    "she", "should", "tell", "that", "the", "their", "them", "they", "this",
+    "those", "to", "us", "was", "we", "were", "what", "when", "where", "which",
+    "who", "why", "will", "with", "would", "you", "your",
+})
 
 
 @dataclass(frozen=True)
@@ -103,6 +111,15 @@ def _local_lexical_hash_vector(value: str, version: str) -> tuple[float, ...] | 
     return tuple(count / norm for count in counts)
 
 
+def _query_lexical_terms(value: str) -> tuple[str, ...]:
+    """Return exact content tokens used to prioritize already-indexed spans."""
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    return tuple(dict.fromkeys(
+        token for token in re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+        if token not in _LEXICAL_STOP_WORDS
+    ))
+
+
 def fuse_keyword_vector_evidence(
     *, tenant_id: str, request_id: str, item_order: int, source_id: str,
     source_revision: str, source_sha256: str, query_text: str,
@@ -123,7 +140,7 @@ def fuse_keyword_vector_evidence(
         for row in stored_import["messages"]
     }
     normalized_query = unicodedata.normalize("NFKC", query_text).casefold()
-    query_terms = set(re.findall(r"[^\W_]+", normalized_query, flags=re.UNICODE))
+    query_terms = set(_query_lexical_terms(query_text))
     has_music_term = bool(query_terms & {"music", "musical", "음악"})
     positive_context = bool(query_terms & {"enjoy", "like", "love", "prefer", "즐기", "좋아"})
     conflicting_context = bool(
@@ -172,14 +189,16 @@ def fuse_keyword_vector_evidence(
             else KEYWORD_VECTOR_MIN_SIMILARITY
         )
         valid_similarity = finite_similarity and similarity >= minimum_similarity
-        query_matches_span = bool(query_terms & set(re.findall(
-            r"[^\W_]+", unicodedata.normalize("NFKC", span["exact_text"]).casefold(), flags=re.UNICODE,
-        )))
-        direct = bool(
+        span_terms = set(_query_lexical_terms(span["exact_text"]))
+        exact_lexical_match = bool(
+            query_terms and not has_music_term and query_terms.issubset(span_terms)
+        )
+        music_direct = bool(
             keyword is not None and keyword.decision == "supported"
-            and keyword_span is not None and has_music_term and query_matches_span
+            and keyword_span is not None and has_music_term and bool(query_terms & span_terms)
             and positive_context and not conflicting_context
         )
+        direct = music_direct or exact_lexical_match
         brightness = display_brightness(similarity) if valid_similarity else 0
         if (vector_hit is None and not direct) or (vector_hit is not None and not valid_similarity and not direct):
             continue
@@ -188,7 +207,7 @@ def fuse_keyword_vector_evidence(
         deduplicated.setdefault(key, FusedSpanMatch(
             tenant_id=tenant_id, request_id=request_id, item_order=item_order,
             import_id=import_id,
-            slot_id=MUSIC_PREFERENCE_SLOT if direct else None,
+            slot_id=MUSIC_PREFERENCE_SLOT if music_direct else None,
             evidence_id=evidence_id, source_message_id=span["source_message_id"],
             content_part_id=span["content_part_id"], start_offset=span["start_offset"],
             end_offset=span["end_offset"], text_sha256=span["text_sha256"],

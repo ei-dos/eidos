@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 import json
+import re
 from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any
@@ -22,6 +23,7 @@ from eidos.search import (
     EvidenceSearchResult,
     KeywordVectorFusionResult,
     SpanIndexMatch,
+    _query_lexical_terms,
     _local_lexical_hash_vector,
     fuse_keyword_vector_evidence,
 )
@@ -286,6 +288,8 @@ class EvidenceIndexRepository:
         rights_manifest_bytes: bytes | None, span_transform_version: str = SPAN_TO_INDEX_TRANSFORM_VERSION,
         limit: int = 10, request_id: str | None = None, item_order: int | None = None,
         start_utc: datetime | None = None, end_utc: datetime | None = None,
+        lexical_terms: Sequence[str] = (),
+        lexical_only: bool = False,
         owner_local_rights_provider: Callable[[], Any | None] | None = None,
     ) -> list[SpanIndexMatch]:
         """Return nearest currently valid selected spans with exact reverse provenance."""
@@ -302,6 +306,14 @@ class EvidenceIndexRepository:
             raise ValueError("request_id and item_order must be provided together")
         if (start_utc is None) != (end_utc is None):
             raise ValueError("start_utc and end_utc must be provided together")
+        if (isinstance(lexical_terms, (str, bytes))
+                or not isinstance(lexical_terms, Sequence)
+                or any(not isinstance(term, str) or not re.fullmatch(r"[^\W_]+", term, flags=re.UNICODE)
+                       for term in lexical_terms)):
+            raise ValueError("lexical_terms must be normalized Unicode word tokens")
+        lexical_terms = tuple(dict.fromkeys(lexical_terms))
+        if not isinstance(lexical_only, bool) or (lexical_only and not lexical_terms):
+            raise ValueError("lexical_only requires lexical terms")
         if start_utc is not None:
             if (start_utc.tzinfo is None or start_utc.utcoffset() is None
                     or end_utc is None or end_utc.tzinfo is None or end_utc.utcoffset() is None):
@@ -375,6 +387,17 @@ class EvidenceIndexRepository:
                 "vector": vector_literal, "limit": limit,
                 "start_utc": start_utc, "end_utc": end_utc,
             }
+            if lexical_terms:
+                lexical_predicate = (
+                    "(SELECT bool_and(e.exact_text ~* ('(^|[^[:alnum:]_])' || lexical.term "
+                    "|| '([^[:alnum:]_]|$)')) FROM unnest(CAST(:lexical_terms AS TEXT[])) "
+                    "AS lexical(term))"
+                )
+                lexical_select = lexical_predicate + " AS exact_lexical_match"
+                query_params["lexical_terms"] = list(lexical_terms)
+            else:
+                lexical_predicate = "FALSE"
+                lexical_select = "FALSE AS exact_lexical_match"
             if request_id is not None:
                 request_filter = "AND x.request_id=:request_id AND x.item_order=:item_order "
                 query_params.update({"request_id": request_id, "item_order": item_order})
@@ -383,6 +406,7 @@ class EvidenceIndexRepository:
                 "x.source_message_id,x.source_sha256,x.source_locator,x.rights_manifest_sha256,"
                 "x.embedding_version,x.span_transform_version,x.selection_generation,"
                 "x.embedding <=> CAST(:vector AS vector) AS distance,"
+                + lexical_select + ","
                 "e.content_part_id,e.start_offset,e.end_offset,e.exact_text,e.text_sha256,p.text_content "
                 "FROM eidos_native_span_index x "
                 "JOIN eidos_active_import_selection_refs r ON r.tenant_id=x.tenant_id "
@@ -408,6 +432,7 @@ class EvidenceIndexRepository:
                 "AND (CAST(:start_utc AS TIMESTAMPTZ) IS NULL OR "
                 "(m.source_time_state='known' AND m.source_time_utc>=CAST(:start_utc AS TIMESTAMPTZ) "
                 "AND m.source_time_utc<CAST(:end_utc AS TIMESTAMPTZ))) "
+                + ("AND " + lexical_predicate + " " if lexical_only else "") +
                 "AND substring(p.text_content FROM e.start_offset+1 FOR e.end_offset-e.start_offset)=e.exact_text "
                 "ORDER BY distance,x.request_id,x.item_order,x.evidence_id LIMIT :limit"
             ), query_params).mappings().all()
@@ -472,6 +497,18 @@ class EvidenceIndexRepository:
             start_utc=start_utc, end_utc=end_utc,
             owner_local_rights_provider=owner_local_rights_provider,
         )
+        lexical_terms = _query_lexical_terms(query_text)
+        if lexical_terms:
+            lexical_hits = self.search_indexed_spans(
+                tenant_id, query_vector, embedding_version=embedding_version,
+                rights_manifest_bytes=rights_manifest_bytes, limit=100,
+                request_id=request_id, item_order=item_order,
+                start_utc=start_utc, end_utc=end_utc,
+                lexical_terms=lexical_terms, lexical_only=True,
+                owner_local_rights_provider=owner_local_rights_provider,
+            )
+            by_evidence_id = {hit.evidence_id: hit for hit in (*vector_hits, *lexical_hits)}
+            vector_hits = list(by_evidence_id.values())
         request_evidence = self.get_request_evidence(tenant_id, request_id, item_order) or []
         stored_import = self.get_request_import(tenant_id, request_id, item_order)
         if stored_import is None:
