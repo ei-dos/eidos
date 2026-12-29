@@ -34,6 +34,12 @@ class DeletionImpactPreview:
     confirmation_generation: str
 
 
+@dataclass(frozen=True)
+class DeletionFileTarget:
+    source_sha256: str
+    source_locator: str | None
+
+
 def _lock_tenant_deletion_scope(connection: Any, tenant_id: str) -> None:
     connection.execute(text(
         "SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"
@@ -49,6 +55,30 @@ def _lock_selection_generation(connection: Any, tenant_id: str) -> int | None:
 
 class PilotDeletionRepository:
     """Methods composed into the single PostgreSQL repository facade."""
+
+    def list_pilot_deletion_files(self, tenant_id: str) -> tuple[DeletionFileTarget, ...]:
+        """List live file identities for one authenticated tenant, without payload text."""
+        tenant_id = _required_tenant(tenant_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            rows = connection.execute(text(
+                "WITH source_files AS ("
+                "SELECT ri.source_sha256 AS digest,ri.source_locator FROM eidos_import_request_items ri "
+                "JOIN eidos_import_requests r USING(tenant_id,request_id) "
+                "WHERE ri.tenant_id=:tenant AND r.status NOT IN ('deleted','source_deleted') "
+                "UNION ALL SELECT i.source_sha256 AS digest,i.source_locator FROM eidos_imports i "
+                "WHERE i.tenant_id=:tenant "
+                "UNION ALL SELECT q.source_sha256_utf8 AS digest,NULL::text AS source_locator "
+                "FROM eidos_parser_quarantine_records q WHERE q.tenant_id=:tenant) "
+                "SELECT f.digest AS source_sha256,min(f.source_locator) AS source_locator "
+                "FROM source_files f WHERE f.digest ~ '^[0-9a-f]{64}$' "
+                "AND NOT EXISTS (SELECT 1 FROM eidos_deletion_ledger d WHERE d.tenant_id=:tenant "
+                "AND d.scope='file' AND d.source_sha256=f.digest) "
+                "GROUP BY f.digest ORDER BY f.digest"
+            ), {"tenant": tenant_id}).mappings().all()
+        return tuple(DeletionFileTarget(
+            source_sha256=row["source_sha256"], source_locator=row["source_locator"],
+        ) for row in rows)
 
     def preview_file_deletion(
         self, tenant_id: str, *, source_sha256: str,

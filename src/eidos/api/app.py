@@ -17,6 +17,7 @@ from eidos.api.auth import Principal, load_principals
 from eidos.api.routes.ingestion import register_import_routes
 from eidos.api.routes.moonphase import register_moonphase_routes
 from eidos.api.routes.operations import register_operations_routes
+from eidos.api.routes.pilot_deletion import register_pilot_deletion_routes
 from eidos.api.routes.search import register_search_routes
 from eidos.api.routes.session import register_session_routes
 from eidos.api.routes.admin_jobs import register_admin_job_routes
@@ -123,6 +124,7 @@ def create_app() -> FastAPI:
         return response
 
     register_session_routes(app, demo_principal)
+    register_pilot_deletion_routes(app)
     register_admin_job_routes(app, engine)
     register_operations_routes(app, engine, principals, analytics_tokens, batch_metadata_url,
                                batch_output_root, batch_manifest, batch_payload)
