@@ -313,18 +313,19 @@ def register_admin_job_routes(app: FastAPI, engine: Engine) -> None:
             embedder = getattr(app.state, "qwen_embedder", None)
             if embedder is None:
                 raise HTTPException(503, "approved native projection is not configured")
-            selection = app.state.repository.set_active_import_selection(target.tenant_id, aliases)
+            selection = app.state.repository.get_active_import_selection(target.tenant_id)
             result = native_projection.project_selected_native_batch(
                 app.state.repository,
                 tenant_id=target.tenant_id,
-                selection_generation=selection.generation,
+                selection_generation=selection.generation if selection else None,
+                replacement_aliases=tuple(aliases),
                 start_utc=start_utc,
                 end_utc=end_utc,
                 timezone_name=body.timezone_name,
                 embedding=embedder,
                 meaning_vector_engine=engine,
                 rights_manifest_bytes=getattr(app.state, "synthetic_rights_manifest", None),
-                owner_local_rights_provider=lambda: owner_local_grant_provider(
+                owner_local_rights_provider=owner_local_grant_provider(
                     getattr(app.state, "owner_local_rights_config", None),
                 ),
             )

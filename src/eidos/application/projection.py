@@ -65,6 +65,7 @@ def _project_verified_native_import(
     embedding: EmbeddingModel,
     meaning_vector_engine: Engine,
     rights_are_current: Callable[[], bool],
+    require_selected: bool = True,
 ):
     """Rebuild one verified import's HLM/PDM projection using stored evidence."""
     if not rights_are_current():
@@ -77,6 +78,7 @@ def _project_verified_native_import(
         imported = _validate_native_selection(
             repository, tenant_id=tenant_id, request_id=request_id,
             item_order=item_order, selected_item=selected_item, stored_import=stored,
+            require_selected=require_selected,
         )
     except StoredProjectionUnavailable as error:
         raise LookupError("approved current native selection is unavailable") from error
@@ -92,6 +94,7 @@ def _project_verified_native_import(
     observations = []
     candidates: dict[str, tuple[ApprovedMeaningHit, ...]] = {}
     evidence_texts: dict[str, str] = {}
+    eligible_vectors = []
     for evidence_id, span in sorted(spans.items()):
         message = messages[span.source_message_id]
         if message.role != "user" or not evidence_id.startswith("native-evidence:"):
@@ -114,7 +117,18 @@ def _project_verified_native_import(
         evidence_texts[evidence_id] = span.text
         if resolution.decision not in {"mapped", "broader"}:
             continue
-        hits = _search_approved_meanings(meaning_vector_engine, embedding.embed(span.text))
+        # Match only the bounded text length supported by the shared model.
+        # Retain the full original span for evidence; never alter its hash.
+        eligible_vectors.append((observation, evidence_id, span.text[:4096]))
+    if not rights_are_current():
+        raise LookupError("approved current native selection is unavailable")
+    texts = tuple(item[2] for item in eligible_vectors)
+    batch_embed = getattr(embedding, "embed_many", None)
+    vectors = batch_embed(texts) if callable(batch_embed) and texts else tuple(embedding.embed(t) for t in texts)
+    if len(vectors) != len(eligible_vectors) or not rights_are_current():
+        raise LookupError("approved current native selection is unavailable")
+    for (observation, evidence_id, _), vector in zip(eligible_vectors, vectors, strict=True):
+        hits = _search_approved_meanings(meaning_vector_engine, vector)
         candidates[observation.observation_id] = tuple(
             ApprovedMeaningHit(
                 observation.observation_id, evidence_id, hit.meaning_id,
@@ -283,7 +297,7 @@ def project_selected_native_batch(
     repository: PostgresRepository,
     *,
     tenant_id: str,
-    selection_generation: int,
+    selection_generation: int | None,
     start_utc: datetime,
     end_utc: datetime,
     timezone_name: str,
@@ -291,10 +305,12 @@ def project_selected_native_batch(
     meaning_vector_engine: Engine,
     rights_manifest_bytes: bytes | None,
     owner_local_rights_provider: Callable[[], OwnerLocalGrant | None] | None = None,
+    replacement_aliases: tuple[tuple[str, int], ...] | None = None,
 ) -> NativeProjectionResult:
     """Project every alias in the current import selection into one snapshot."""
-    if (isinstance(selection_generation, bool) or not isinstance(selection_generation, int)
-            or selection_generation < 1):
+    if (selection_generation is not None and (isinstance(selection_generation, bool)
+            or not isinstance(selection_generation, int) or selection_generation < 1)) or (
+            selection_generation is None and replacement_aliases is None):
         raise ValueError("visible selection is invalid")
     if start_utc.utcoffset() is None or end_utc.utcoffset() is None or end_utc <= start_utc:
         raise ValueError("UTC bounds are invalid")
@@ -310,12 +326,28 @@ def project_selected_native_batch(
         raise LookupError("approved local rights are unavailable")
 
     selection = repository.get_active_import_selection(tenant_id)
-    if selection is None or selection.generation != selection_generation or not selection.aliases:
+    observed_generation = selection.generation if selection is not None else None
+    if observed_generation != selection_generation:
         raise LookupError("current visible selection is unavailable")
-
+    staged = replacement_aliases is not None
+    if staged:
+        wanted = tuple(sorted(replacement_aliases))
+        if not wanted or len(set(wanted)) != len(wanted):
+            raise ValueError("replacement aliases must be nonempty and distinct")
+        selected_aliases = []
+        for request_id, order in wanted:
+            request = repository.get_request(tenant_id, request_id)
+            item = next((r for r in request["items"] if r["item_order"] == order), None) if request else None
+            if not item or item.get("item_status") != "accepted" or not item.get("import_id"):
+                raise LookupError("replacement alias unavailable")
+            selected_aliases.append((request_id, order, item["import_id"]))
+    else:
+        if selection is None or not selection.aliases:
+            raise LookupError("current visible selection is unavailable")
+        selected_aliases = selection.aliases
     # Verify every source identity and grant before reading any stored payload.
-    authorized: list[tuple[str, int, str, str, str, str, str, str | None]] = []
-    for request_id, item_order, import_id in selection.aliases:
+    authorized = []
+    for request_id, item_order, import_id in selected_aliases:
         request = repository.get_request(tenant_id, request_id)
         item = next((row for row in request["items"] if row["item_order"] == item_order), None) \
             if request is not None else None
@@ -344,30 +376,35 @@ def project_selected_native_batch(
         authorized.append((request_id, item_order, str(import_id), source_id, revision,
                            digest, locator, grant_digest))
 
-    def rights_are_current() -> bool:
+    def selection_is_current() -> bool:
         current = repository.get_active_import_selection(tenant_id)
-        if current is None or current.generation != selection_generation or current.aliases != selection.aliases:
+        return (current is None and selection is None) or (current is not None and selection is not None and current.generation == selection_generation and current.aliases == selection.aliases)
+
+    def alias_rights_are_current(alias, *, check_selection=True) -> bool:
+        if check_selection and not selection_is_current():
             return False
-        for (request_id, item_order, import_id, source_id, revision, digest,
-             locator, grant_digest) in authorized:
-            request = repository.get_request(tenant_id, request_id)
-            item = next((row for row in request["items"] if row["item_order"] == item_order), None) \
-                if request is not None else None
-            if (item is None or str(item.get("import_id")) != import_id
-                    or (item.get("source_id"), item.get("source_revision")) != (source_id, revision)
-                    or item.get("source_sha256") != digest or item.get("source_locator") != locator):
-                return False
-            if is_authorized_native_source(
-                rights_manifest_bytes, {"source_sha256": digest, "source_locator": locator},
-            ):
-                continue
-            if owner_local_rights_provider is None or not owner_local_operation_allowed(
-                owner_local_rights_provider(), tenant_id=tenant_id, source_id=source_id,
-                source_sha256=digest, operation="project", request_id=request_id,
-                source_locator=locator, current_grant_sha256=grant_digest,
-            ):
-                return False
-        return True
+        request_id, item_order, import_id, source_id, revision, digest, locator, grant_digest = alias
+        request = repository.get_request(tenant_id, request_id)
+        item = next((row for row in request["items"] if row["item_order"] == item_order), None) \
+            if request is not None else None
+        if (item is None or str(item.get("import_id")) != import_id
+                or (item.get("source_id"), item.get("source_revision")) != (source_id, revision)
+                or item.get("source_sha256") != digest or item.get("source_locator") != locator):
+            return False
+        if is_authorized_native_source(
+            rights_manifest_bytes, {"source_sha256": digest, "source_locator": locator},
+        ):
+            return True
+        return owner_local_rights_provider is not None and owner_local_operation_allowed(
+            owner_local_rights_provider(), tenant_id=tenant_id, source_id=source_id,
+            source_sha256=digest, operation="project", request_id=request_id,
+            source_locator=locator, current_grant_sha256=grant_digest,
+        )
+
+    def rights_are_current() -> bool:
+        # Check all aliases before and after final publication. During per-item
+        # processing recheck only that exact alias plus current selection.
+        return selection_is_current() and all(alias_rights_are_current(alias) for alias in authorized)
 
     if not rights_are_current():
         raise LookupError("approved current native selection is unavailable")
@@ -376,25 +413,32 @@ def project_selected_native_batch(
     all_observations = []
     all_memberships = []
     all_unassigned = []
-    for (request_id, item_order, import_id_text, source_id, revision, digest,
-         _locator, _grant_digest) in authorized:
+    staged_projections = []
+    for alias in authorized:
+        request_id, item_order, import_id_text, source_id, revision, digest, _locator, _grant_digest = alias
         import_id = UUID(import_id_text)
         request = repository.get_request(tenant_id, request_id)
         item = next((row for row in request["items"] if row["item_order"] == item_order), None) \
             if request is not None else None
-        if item is None or not rights_are_current():
+        if item is None or not alias_rights_are_current(alias):
             raise LookupError("approved current native selection is unavailable")
         _imported, projected = _project_verified_native_import(
             repository, tenant_id=tenant_id, request_id=request_id, item_order=item_order,
             selected_import_id=import_id_text, selected_item=item,
             source_id=source_id, source_revision=revision, source_sha256=digest,
             catalog=catalog, meanings_by_id=meanings_by_id, embedding=embedding,
-            meaning_vector_engine=meaning_vector_engine, rights_are_current=rights_are_current,
+            meaning_vector_engine=meaning_vector_engine, rights_are_current=lambda: alias_rights_are_current(alias),
+            require_selected=not staged,
         )
-        repository.persist_pdm_projection(
-            tenant_id, import_id, projected, map_version=catalog.map_version,
-            crosswalk_version=CATALOG_CROSSWALK_VERSION,
-        )
+        if not alias_rights_are_current(alias):
+            raise LookupError("approved current native selection is unavailable")
+        if staged:
+            staged_projections.append((import_id, projected))
+        else:
+            repository.persist_pdm_projection(
+                tenant_id, import_id, projected, map_version=catalog.map_version,
+                crosswalk_version=CATALOG_CROSSWALK_VERSION,
+            )
         all_observations.extend(projected.observations)
         all_memberships.extend(projected.memberships)
         all_unassigned.extend(projected.unassigned)
@@ -408,11 +452,14 @@ def project_selected_native_batch(
         start_utc=start_utc, end_utc=end_utc, timezone_name=timezone_name,
     )
     aliases = [(request_id, item_order) for request_id, item_order, *_ in authorized]
-    saved = repository.persist_moonphase_snapshot(tenant_id, snapshot, aliases)
+    saved = (repository.publish_native_batch_snapshot(tenant_id, snapshot, aliases, staged_projections, expected_generation=selection_generation)
+             if staged else repository.persist_moonphase_snapshot(tenant_id, snapshot, aliases))
     first_request, first_order = aliases[0]
     readback = repository.get_moonphase_snapshot(
         tenant_id, saved.stored_snapshot_id, first_request, first_order,
     )
-    if readback is None or readback != snapshot or not rights_are_current():
+    published_rights_current = (all(alias_rights_are_current(alias, check_selection=False) for alias in authorized)
+                                if staged else rights_are_current())
+    if readback is None or readback != snapshot or not published_rights_current:
         raise LookupError("persisted current snapshot is unavailable")
     return NativeProjectionResult(saved.stored_snapshot_id, saved.replayed, readback)

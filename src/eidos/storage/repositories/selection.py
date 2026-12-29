@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import nullcontext
 from typing import Any
 from uuid import UUID
 
@@ -14,6 +15,9 @@ from eidos.storage.repositories.common import (
     _required_tenant,
     _set_tenant,
 )
+
+
+_ANY_GENERATION = object()
 
 
 class SelectionRepository:
@@ -36,7 +40,8 @@ class SelectionRepository:
             return ActiveImportSelection(selection["generation"], aliases)
 
     def set_active_import_selection(
-        self, tenant_id: str, request_items: Sequence[tuple[str, int]]
+        self, tenant_id: str, request_items: Sequence[tuple[str, int]], *,
+        _connection=None, _expected_generation=_ANY_GENERATION,
     ) -> ActiveImportSelection:
         """Atomically replace the tenant selection with validated completed aliases."""
         tenant_id = _required_tenant(tenant_id)
@@ -49,7 +54,7 @@ class SelectionRepository:
             raise ValueError("selection requires distinct valid request item aliases")
         if len(set(aliases)) != len(aliases):
             raise ValueError("selection requires distinct valid request item aliases")
-        with self._engine.begin() as connection:
+        with (self._engine.begin() if _connection is None else nullcontext(_connection)) as connection:
             _set_tenant(connection, tenant_id)
             identities: list[tuple[str | None, str | None]] = []
             for request_id, order in aliases:
@@ -125,6 +130,10 @@ class SelectionRepository:
             current = connection.execute(text(
                 "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR UPDATE"
             ), {"tenant": tenant_id}).mappings().one()
+            if _expected_generation is not _ANY_GENERATION:
+                observed_generation = None if initialized else current["generation"]
+                if observed_generation != _expected_generation:
+                    raise ValueError("active selection changed during batch projection")
             previous = tuple((row["request_id"], row["item_order"], row["import_id"])
                              for row in connection.execute(text(
                                  "SELECT request_id,item_order,import_id FROM eidos_active_import_selection_refs "

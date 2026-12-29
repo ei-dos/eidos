@@ -18,7 +18,7 @@ from typing import Callable
 _GRANT_VERSION = "eidos-owner-local-rights-v1"
 _ALLOWED_OPERATIONS = frozenset({"project", "index", "read"})
 _MAX_GRANT_BYTES = 64 * 1024
-_REQUEST_ID = re.compile(r"^eidos-v08-admin-[0-9a-f]{32}(?:-item-[0-9]{4})?$")
+_REQUEST_ID = re.compile(r"^eidos-v08-admin-[0-9a-f]{32}(?:-item-[0-9]{4}(?:-repair-v1)?)?$")
 _REQUEST_NAMESPACE = re.compile(r"^eidos-v08-admin-[0-9a-f]{32}$")
 _FILE_LOCATOR = re.compile(r"^(.+)#/(0|[1-9][0-9]*)$")
 

@@ -110,6 +110,7 @@ def _validate_native_selection(
     item_order: int,
     selected_item: Mapping[str, object] | None,
     stored_import: Mapping[str, object] | None,
+    require_selected: bool = True,
 ) -> Mapping[str, object]:
     """Validate the active native alias and its exact request-file provenance.
 
@@ -125,11 +126,12 @@ def _validate_native_selection(
     request_provenance = stored_import.get("request_provenance")
     if (
         status is None
-        or not status.selected
+        or (require_selected and not status.selected)
+        or status.item_outcome not in {"accepted", "duplicate"}
         or selected_item.get("item_status") != "accepted"
         or selected_item.get("native_disposition") not in {"accepted", "duplicate"}
         or selected_item.get("import_id") is None
-        or str(selected_item.get("import_id")) != str(status.import_id)
+        or (require_selected and str(selected_item.get("import_id")) != str(status.import_id))
         or not isinstance(imported, Mapping)
         or imported.get("status") != "accepted"
         or imported.get("source_kind") != "person_provided"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -44,6 +45,7 @@ class ProjectionRepository:
         *,
         map_version: str,
         crosswalk_version: str,
+        _connection=None,
     ) -> PdmPersistenceResult:
         """Persist validated PDM projections without copying source text."""
         tenant_id = _required_tenant(tenant_id)
@@ -64,7 +66,7 @@ class ProjectionRepository:
             raise ValueError("membership versions must match the projection versions")
         validate_memberships(memberships, unassigned=unassigned)
 
-        with self._engine.begin() as connection:
+        with (self._engine.begin() if _connection is None else nullcontext(_connection)) as connection:
             _set_tenant(connection, tenant_id)
             identity = connection.execute(text(
                 "SELECT source_id,source_revision FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"
@@ -327,7 +329,7 @@ class ProjectionRepository:
             return CrosswalkProjection(tuple(observations), tuple(memberships), tuple(unassigned))
 
     def persist_moonphase_snapshot(
-        self, tenant_id: str, snapshot: Snapshot, request_items: Sequence[tuple[str, int]]
+        self, tenant_id: str, snapshot: Snapshot, request_items: Sequence[tuple[str, int]], *, _connection=None
     ) -> SnapshotPersistenceResult:
         tenant_id = _required_tenant(tenant_id)
         if not isinstance(snapshot, Snapshot):
@@ -340,7 +342,7 @@ class ProjectionRepository:
             raise ValueError("invalid request item selection")
         content = _snapshot_content(snapshot)
         content_hash = _snapshot_sha256(content)
-        with self._engine.begin() as connection:
+        with (self._engine.begin() if _connection is None else nullcontext(_connection)) as connection:
             _set_tenant(connection, tenant_id)
             identities = connection.execute(text(
                 "SELECT source_id,source_revision FROM eidos_import_request_items "
@@ -440,6 +442,17 @@ class ProjectionRepository:
                 ), {"tenant": tenant_id, "id": stored_id, "import_id": observation_imports[item.observation_id],
                     "observation_id": item.observation_id, "reason": item.reason})
             return SnapshotPersistenceResult(stored_id, False)
+
+    def publish_native_batch_snapshot(self, tenant_id, snapshot, request_items, projections, *, expected_generation):
+        """Publish selection, PDM state and final snapshot as one transaction."""
+        with self._engine.begin() as connection:
+            self.set_active_import_selection(tenant_id, request_items, _connection=connection,
+                                             _expected_generation=expected_generation)
+            for import_id, projection in projections:
+                self.persist_pdm_projection(tenant_id, import_id, projection,
+                    map_version=snapshot.map_version, crosswalk_version=snapshot.crosswalk_version,
+                    _connection=connection)
+            return self.persist_moonphase_snapshot(tenant_id, snapshot, request_items, _connection=connection)
 
     def get_moonphase_snapshot(
         self, tenant_id: str, stored_snapshot_id: str, request_id: str, item_order: int
