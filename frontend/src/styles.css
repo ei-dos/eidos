@@ -505,3 +505,14 @@ html[data-screen="admin"] #main.layout { width:min(1120px,calc(100% - 32px)); }
   #account-nav { margin-left:0; }
   .account-page,.admin-page { padding:16px; }
 }
+
+/* Reflection first: details stay available without dominating the moon. */
+.reflection-copy { font-family:Georgia,serif; font-size:1rem; line-height:1.65; color:var(--ink); }
+.reflection-copy p { margin:0 0 12px; }
+.reflection-perspective { color:var(--muted); font:400 .82rem/1.6 system-ui,sans-serif; }
+.reflection-status { font-size:.8rem; color:var(--muted); margin-top:10px; }
+.reflection-evidence { margin-top:18px; padding-top:12px; border-top:1px solid #ffffff13; }
+.reflection-evidence > summary { color:var(--muted); font-size:.78rem; cursor:pointer; }
+.reflection-evidence > p:first-of-type { margin-top:10px; }
+.reflection-evidence .animal-detail-result { padding:0; border:0; background:transparent; font-size:.8rem; }
+.animal-detail-request { width:100%; font-size:.77rem; }

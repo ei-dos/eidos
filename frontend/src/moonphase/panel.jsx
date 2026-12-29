@@ -43,35 +43,39 @@ function AxisGlyph({ id, shape }) {
 
 function AxisDetail({ detail, profile, animalDetail, onRequest }) {
   const axis = axes.find(([id]) => id === detail.id);
+  const observed = Boolean(detail.projected && detail.cells.length);
+  const personal = axis && animalDetail?.state === "result" ? animalDetail.response.summary : null;
   return <>
     <p className="eyebrow">{axis ? "Your reflection" : "Your Moonphase"}</p>
     <h3>{axis ? `${profile?.animal || axis[2]} · ${profile?.name || axis[1]}` : "A moon of your own"}</h3>
     {axis && <div className="detail-animal"><AxisGlyph id={axis[0]} shape={axis[3]} /></div>}
-    {!detail.projected
-      ? <p className="detail-state">Sign in to explore your Moonphase.</p>
-      : <><p className="detail-state">{detail.cells.length ? `${detail.cells.length} observed cell${detail.cells.length === 1 ? "" : "s"} in the selected period.` : "Unobserved in the selected period."}</p>
-        {profile && <div className="profile-summary">
-          <p>{profile.perspective}</p>
-
-          <p className="detail-counts">{profile.active_cell_count} mapped cells · {profile.observation_count} observations in this snapshot.</p>
-        </div>}
-        {!axis && <p className="detail-counts">Choose an animal to explore a different perspective on your conversations.</p>}
-      </>}
-    {axis && detail.projected && <button className="button button-secondary animal-detail-request" type="button" onClick={() => onRequest(axis[0])}>Request optional animal detail</button>}
-    {axis && animalDetail?.state === "pending" && <p className="animal-detail-result" role="status">Checking permitted evidence for this animal…</p>}
-    {axis && animalDetail?.state === "error" && <p className="animal-detail-result animal-detail-error" role="alert">{animalDetail.message}</p>}
-    {axis && animalDetail?.state === "result" && <section className="animal-detail-result" aria-label={`${profile?.animal || axis[2]} detail`} aria-live="polite">
-      <p><strong>Detail status:</strong> {animalDetail.response.status.replaceAll("_", " ")}</p>
-      <p>{animalDetail.response.summary}</p>
-      <p><strong>Period:</strong> {animalDetail.response.period.start_utc} – {animalDetail.response.period.end_utc}</p>
-      <p><strong>Uncertainty:</strong> {animalDetail.response.uncertainty.replaceAll("_", " ")}</p>
-      {animalDetail.response.claims.length > 0 && <ul>{animalDetail.response.claims.map((claim, index) => <li key={`${index}-${claim.text}`}>
-        {claim.text}{claim.evidence.length > 0 && <ul>{claim.evidence.map((reference) => <li key={reference.evidence_id}>Evidence reference: {reference.evidence_id}</li>)}</ul>}
-      </li>)}</ul>}
-      <p className="detail-note">Original source text remains behind the explicit evidence request.</p>
-    </section>}
-    {axis && detail.cells.length === 1 && <button className="button button-secondary detail-evidence-button" type="button" onClick={() => openCurrentCellEvidence(detail.cells[0].slot_id)}>Request evidence</button>}
-    {axis && <p className="detail-note">Select a light to explore its supporting conversation.</p>}
+    <div className="reflection-copy">
+      {!detail.projected ? <p>Sign in to explore your Moonphase.</p>
+        : !axis ? <p>Choose an animal to discover a different perspective on your conversations.</p>
+        : personal ? <p>{personal}</p>
+        : !observed ? <p>No evidence has been observed in this period. That does not mean this value is absent from you.</p>
+        : <><p>Your recorded conversations contain evidence for this perspective.</p>
+          {profile?.perspective && <p className="reflection-perspective">{profile.perspective}</p>}</>}
+    </div>
+    {axis && observed && !personal && <button className="button button-secondary animal-detail-request" type="button" aria-label="Request optional animal detail" onClick={() => onRequest(axis[0])}>Read my reflection</button>}
+    {axis && animalDetail?.state === "pending" && <p className="reflection-status" role="status">Looking for the words behind this light…</p>}
+    {axis && animalDetail?.state === "error" && <p className="reflection-status animal-detail-error" role="alert">{animalDetail.message}</p>}
+    {axis && detail.projected && <details className="reflection-evidence" key={axis[0]}>
+      <summary>Evidence &amp; coverage</summary>
+      <p className="detail-counts">{detail.cells.length} observed cells in the selected period.</p>
+      {profile && Number.isInteger(profile.observation_count) && <p className="detail-counts">{profile.observation_count} observations in this snapshot.</p>}
+      {animalDetail?.state === "result" && <section className="animal-detail-result" aria-label="Supporting evidence">
+        <p><strong>Detail status:</strong> {animalDetail.response.status.replaceAll("_", " ")}</p>
+        <p><strong>Period:</strong> {animalDetail.response.period.start_utc} – {animalDetail.response.period.end_utc}</p>
+        <p><strong>Uncertainty:</strong> {animalDetail.response.uncertainty.replaceAll("_", " ")}</p>
+        {animalDetail.response.claims.length > 0 && <ul>{animalDetail.response.claims.map((claim, index) => <li key={`${index}-${claim.text}`}>
+          {claim.text}{claim.evidence.length > 0 && <ul>{claim.evidence.map((reference) => <li key={reference.evidence_id}>Evidence reference: {reference.evidence_id}</li>)}</ul>}
+        </li>)}</ul>}
+        <p className="detail-note">Original source text remains behind the explicit evidence request.</p>
+      </section>}
+      {detail.cells.length === 1 && <button className="button button-secondary detail-evidence-button" type="button" onClick={() => openCurrentCellEvidence(detail.cells[0].slot_id)}>View original evidence</button>}
+      {observed && <p className="detail-note">Select a light to explore its supporting conversation.</p>}
+    </details>}
   </>;
 }
 
