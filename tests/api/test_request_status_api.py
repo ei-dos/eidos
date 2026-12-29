@@ -178,7 +178,10 @@ def test_native_delete_revokes_overlapping_conversation_aliases_and_fences_repla
     assert _get(api_server, request_one, 0, api_server["token_a"])[0] == 200
 
     deleted, headers = _delete_item(api_server, request_one, 0, api_server["token_a"])
-    assert deleted == 204 and headers["cache-control"] == "no-store"
+    assert deleted == 404 and headers["cache-control"] == "no-store"
+    from eidos.application import delete_import_request_item
+    assert delete_import_request_item(repo, tenant_id=TENANT_A,
+                                      request_id=request_one, item_order=0)
     assert _get(api_server, request_one, 0, api_server["token_a"])[0] == 404
     assert _get(api_server, request_two, 0, api_server["token_a"])[0] == 404
     assert _get(api_server, request_one, 1, api_server["token_a"])[0] == 200
@@ -308,7 +311,11 @@ def test_api_native_import_delete_uses_shared_application_lifecycle_and_keeps_li
     assert replay["replayed"] is True and replay["fingerprint"] == body["fingerprint"]
 
     deleted = _delete_item(api_server, request_id, 0, api_server["token_a"])
-    assert deleted[0] == 204
+    assert deleted[0] == 404
+    assert repo.get_request_import(TENANT_A, request_id, 0) is not None
+    assert application.delete_import_request_item(
+        repo, tenant_id=TENANT_A, request_id=request_id, item_order=0,
+    )
     assert repo.get_request_import(TENANT_A, request_id, 0) is None
     assert calls == [("import", TENANT_A, request_id), ("import", TENANT_A, request_id),
                      ("delete", TENANT_A, request_id)]

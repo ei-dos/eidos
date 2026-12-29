@@ -411,6 +411,7 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     evidence. The pinned-qwen-pgvector mode uses the acquired local snapshot and
     the real approved meaning table; it is skipped until that snapshot is set.
     """
+    from eidos import application
     from eidos.hlm.embedding import LocalQwenEmbedding, MODEL_REVISION
     from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
     from eidos.pdm.meaning_catalog import load_approved_catalog
@@ -646,7 +647,10 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         deleted = urlopen(delete, timeout=10)
     except HTTPError as error:
         deleted = error
-    assert deleted.status == 204
+    assert deleted.status == 404
+    assert application.delete_import_request_item(
+        repo, tenant_id=_TENANT_A, request_id=request_id, item_order=3,
+    )
     monkeypatch.setitem(api_server.app.state._state, "synthetic_rights_manifest", rights_manifest)
     after_delete, after_delete_headers, _ = _post_json(
         api_server,
@@ -668,7 +672,10 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         deleted_positive = urlopen(positive_delete, timeout=10)
     except HTTPError as error:
         deleted_positive = error
-    assert deleted_positive.status == 204
+    assert deleted_positive.status == 404
+    assert application.delete_import_request_item(
+        repo, tenant_id=_TENANT_A, request_id=request_id, item_order=0,
+    )
     assert repo.get_moonphase_snapshot(
         _TENANT_A, projected["stored_snapshot_id"], request_id, 0,
     ) is None

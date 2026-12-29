@@ -6,7 +6,6 @@ import binascii
 from pathlib import Path as FilePath
 
 from fastapi import Depends, FastAPI, HTTPException, Path
-from starlette.responses import Response
 
 from eidos import application
 from eidos.api.auth import Principal, current_principal
@@ -96,24 +95,3 @@ def register_import_routes(app: FastAPI) -> None:
                 reason_code=outcome.reason_code,
             ) for outcome in result.outcomes),
         )
-
-    @app.delete(
-        "/v1/requests/{request_id}/items/{item_order}",
-        status_code=204,
-    )
-    def delete_request_item(
-        request_id: str = Path(min_length=1, max_length=256),
-        item_order: int = Path(ge=0),
-        principal: Principal = Depends(current_principal),
-        repository: PostgresRepository = Depends(_repository),
-    ) -> Response:
-        try:
-            deleted = application.delete_import_request_item(
-                repository, tenant_id=principal.tenant_id,
-                request_id=request_id, item_order=item_order,
-            )
-        except LookupError as exc:
-            raise HTTPException(404, "request item not found") from exc
-        if not deleted:
-            raise HTTPException(404, "request item not found")
-        return Response(status_code=204)

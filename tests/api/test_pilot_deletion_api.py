@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
 from eidos.api.dependencies import _repository
+from eidos.api.auth import Principal, current_principal
+from eidos.api.routes.ingestion import register_import_routes
 from eidos.api.routes.pilot_deletion import register_pilot_deletion_routes
 from eidos.ingestion.native import parse_native_exports
 from eidos.storage.pilot_deletion import DeletionFileTarget, DeletionImpactPreview
@@ -200,6 +202,37 @@ def test_issued_user_lists_and_previews_only_owned_files():
         assert extra_tenant.status_code == 422
     assert repository.tenant_calls
     assert all(tenant == _TENANT for _, tenant in repository.tenant_calls)
+
+
+def test_public_item_delete_is_absent_while_file_delete_remains_available():
+    app, repository = _app()
+    repository.get_request = lambda tenant_id, request_id: {
+        "items": [{"item_order": 0, "source_id": "legacy-synthetic-item",
+                   "item_status": "accepted"}],
+    }
+    repository.delete_request_item = lambda tenant_id, request_id, item_order: True
+    register_import_routes(app)
+    app.dependency_overrides[current_principal] = lambda: Principal(tenant_id=_TENANT)
+    file_a = _file_id(_TENANT, _A_SHA)
+    headers = _headers()
+    with TestClient(app, base_url="http://127.0.0.1:8765",
+                    client=("127.0.0.1", 54321)) as client:
+        item_delete = client.delete(
+            "/v1/requests/synthetic-request/items/0",
+            headers={"Authorization": "Bearer synthetic-authorized-test-token"},
+        )
+        # The individual-item path is absent; file deletion remains the supported scope.
+        assert item_delete.status_code == 404
+
+        preview = client.post(
+            f"/v1/pilot/deletion/files/{file_a}/preview", headers=headers,
+        )
+        assert preview.status_code == 200, preview.text
+        confirmed = client.post(
+            f"/v1/pilot/deletion/files/{file_a}/confirm", headers=headers,
+            json={"confirmation_generation": preview.json()["confirmation_generation"]},
+        )
+        assert confirmed.status_code == 204
 
 
 def test_file_and_all_data_confirmation_reject_stale_preview_and_preserve_other_file():

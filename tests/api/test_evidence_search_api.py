@@ -397,7 +397,7 @@ def test_bounded_native_cell_ignores_out_of_window_and_unknown_indexed_spans(
         assert denied.status_code == 404
 
 
-def test_loopback_native_music_api_delete_revokes_live_source(repo, api_server):
+def test_public_item_delete_is_disabled_but_internal_revocation_remains(repo, api_server):
     request_id = f"api-native-delete-live-{uuid4()}"
     source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
     path = _path(
@@ -418,7 +418,7 @@ def test_loopback_native_music_api_delete_revokes_live_source(repo, api_server):
     except HTTPError as error:
         delete_response = error
     delete_headers = {key.lower(): value for key, value in delete_response.headers.items()}
-    assert delete_response.status == 204 and delete_headers["cache-control"] == "no-store"
+    assert delete_response.status == 404 and delete_headers["cache-control"] == "no-store"
 
     with repo._engine.begin() as connection:
         connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
@@ -428,6 +428,11 @@ def test_loopback_native_music_api_delete_revokes_live_source(repo, api_server):
         ), {"tenant": _TENANT_A, "source": source["source_sha256"],
             "rights": _NATIVE_RIGHTS_SHA256}).scalar_one()
     assert rights_state == "active"
+
+    from eidos.application import delete_import_request_item
+    assert delete_import_request_item(
+        repo, tenant_id=_TENANT_A, request_id=request_id, item_order=0,
+    )
 
     after, after_headers, _ = _request(
         api_server,
@@ -964,7 +969,7 @@ def test_visible_scope_search_denies_deleted_source_while_rights_active(repo, ap
         deleted_response = urlopen(delete, timeout=5)
     except HTTPError as error:
         deleted_response = error
-    assert deleted_response.status == 403
+    assert deleted_response.status == 404
     still_current, _, _ = _request_with_session(api_server, path, session_cookie.value)
     assert still_current == 200
 
