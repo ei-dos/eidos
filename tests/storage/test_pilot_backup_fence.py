@@ -42,6 +42,7 @@ def _database_url() -> str:
         or parsed.port != 55442
         or parsed.path != "/eidos_m7_e103_test"
         or parsed.username != "eidos_m7_e103_app"
+        or parsed.username != "eidos_m7_e103_app"
     ):
         raise RuntimeError("effective E103 database URL is outside its fixed local target")
     return url.replace("postgresql://", "postgresql+psycopg://", 1)
@@ -52,7 +53,12 @@ def engine():
     value = os.environ.get("EIDOS_DATABASE_URL") or os.environ.get("DATABASE_URL")
     url = _database_url() if value is None else value
     parsed = urlparse(url)
-    if parsed.hostname not in {"127.0.0.1", "localhost"} or parsed.port != 55442 or parsed.path != "/eidos_m7_e103_test":
+    if (
+        parsed.hostname not in {"127.0.0.1", "localhost"}
+        or parsed.port != 55442
+        or parsed.path != "/eidos_m7_e103_test"
+        or parsed.username != "eidos_m7_e103_app"
+    ):
         raise RuntimeError("effective E103 database URL is outside its fixed local target")
     created = create_engine(url.replace("postgresql://", "postgresql+psycopg://", 1), pool_pre_ping=True)
     yield created
