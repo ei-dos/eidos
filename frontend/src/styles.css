@@ -726,7 +726,7 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .welcome-grid.welcome-moonphase {grid-template-columns:minmax(0,1fr);grid-template-areas:"orbit" "guide";align-content:center;min-height:calc(100svh - 64px);gap:0;padding-bottom:16px;}
 .welcome-guide .guide-plane {width:min(100%,var(--shared-moon-size,96vw),max(140px,calc(100svh - 186px)));}
 .welcome-moonphase .welcome-overview-copy {width:min(90vw,600px);justify-self:center;text-align:center;padding:0 12px 8px;margin-top:-clamp(10px,2vh,20px);overflow:visible;max-height:none;}
-.welcome-tagline {color:#e5ddcb;font:400 clamp(.86rem,1.3vw,1.06rem)/1.6 system-ui,-apple-system,sans-serif;letter-spacing:-.03em;margin:0 0 10px;}
+.welcome-tagline {color:#e5ddcb;font:400 clamp(.95rem,1.45vw,1.17rem)/1.6 "AppleMyungjo","Noto Serif KR","Batang",Georgia,serif;letter-spacing:.035em;margin:0 0 10px;}
 .welcome-moonphase .guide-cta {width:auto;min-width:150px;padding:9px 20px;}
 @media(max-width:680px){.welcome-guide .guide-plane{width:min(96%,max(140px,calc(100svh - 186px)));}.welcome-moonphase .welcome-overview-copy{margin-top:-10px;}}
 .account-credits{margin-top:24px;color:var(--muted);font-size:.75rem;}
