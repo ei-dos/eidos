@@ -123,7 +123,7 @@ def create_app() -> FastAPI:
         return response
 
     register_session_routes(app, demo_principal)
-    register_admin_job_routes(app)
+    register_admin_job_routes(app, engine)
     register_operations_routes(app, engine, principals, analytics_tokens, batch_metadata_url,
                                batch_output_root, batch_manifest, batch_payload)
     register_import_routes(app)
