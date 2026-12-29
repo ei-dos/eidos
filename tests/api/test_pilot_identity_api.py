@@ -246,6 +246,36 @@ def test_pilot_cookie_reads_only_its_tenant_and_logout_revokes_it() -> None:
         ).status_code == 401
 
 
+def test_session_me_requires_active_cookie_and_reports_issued_user_role() -> None:
+    app, _store = _pilot_api_app()
+    with TestClient(
+        app, base_url="http://127.0.0.1", client=("127.0.0.1", 48135),
+    ) as client:
+        anonymous = client.get("/v1/session/me")
+        assert anonymous.status_code == 401
+
+        login = client.post(
+            "/v1/session/login",
+            json={"user_id": "pilot-user-a", "password": "correct synthetic password A"},
+            headers={"Origin": "http://127.0.0.1"},
+        )
+        assert login.status_code == 204
+        current = client.get("/v1/session/me")
+        assert current.status_code == 200
+        assert current.json() == {
+            "user_id": "pilot-user-a",
+            "profile_id": "eidos-v08-local-pilot",
+            "role": "user",
+        }
+        assert "tenant_id" not in current.json()
+        denied = client.post(
+            "/v1/admin/pilot-users",
+            json={"user_id": "pilot-user-c", "password": "another synthetic password"},
+            headers={"Origin": "http://127.0.0.1"},
+        )
+        assert denied.status_code == 403
+
+
 def test_pilot_login_rejects_a_remote_peer_even_with_loopback_host_and_origin() -> None:
     app, _store = _pilot_api_app()
     with TestClient(

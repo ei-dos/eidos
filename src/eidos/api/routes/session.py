@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import secrets
 import time
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from pydantic import BaseModel, ConfigDict
 from starlette.responses import Response
 
 from eidos.api.auth import (
@@ -24,6 +26,14 @@ from eidos.storage.pilot_identity import (
 
 _PILOT_SESSION_COOKIE = "eidos_pilot_session"
 _PILOT_SESSION_LIFETIME_SECONDS = 3600
+
+
+class SessionMeResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    user_id: str
+    profile_id: str
+    role: Literal["user", "developer_admin"]
 
 
 def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> None:
@@ -75,6 +85,16 @@ def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> N
             samesite="strict",
         )
         return response
+
+    @app.get("/v1/session/me", response_model=SessionMeResponse)
+    def read_current_pilot_session(
+        principal: PilotPrincipal = Depends(current_pilot_principal),
+    ) -> SessionMeResponse:
+        return SessionMeResponse(
+            user_id=principal.user_id,
+            profile_id=principal.profile_id,
+            role=principal.role,
+        )
 
     @app.post("/v1/session/logout", status_code=204)
     def logout_pilot_user(request: Request) -> Response:
