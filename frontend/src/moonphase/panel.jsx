@@ -81,6 +81,11 @@ function MoonParticles({ markers }) {
   // must not obscure the actual personal result.
   const { activeSvgTargets } = useMemo(() => partitionMoonphaseMarkers(markers), [markers]);
   return <>
+  <g className="sphere-halo-layer" aria-hidden="true" pointerEvents="none">
+    {activeSvgTargets.filter(point => point.emphasized && point.brightness > 0).map(point =>
+      <circle key={point.slotId} className="sphere-slot-halo" cx={point.cx} cy={point.cy} r="4.0"
+        fill="url(#moonphase-slot-glow)" fillOpacity={point.opacity}/>)}
+  </g>
   {activeSvgTargets.map((point) => {
     const active = point.brightness != null;
     const classes = ["sphere-slot-target", !active && "sphere-slot-dim", !point.emphasized && "sphere-slot-axis-muted"].filter(Boolean).join(" ");
@@ -90,7 +95,7 @@ function MoonParticles({ markers }) {
       aria-hidden={active ? undefined : "true"}
       onClick={active ? () => openCurrentCellEvidence(point.slotId) : undefined}
       onKeyDown={active ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } } : undefined}>
-      <circle className={`${active ? "sphere-slot" : "sphere-slot sphere-slot-inactive"}${point.emphasized ? " sphere-slot-axis-focused" : ""}`} cx={point.cx} cy={point.cy} r={point.radius} fillOpacity={point.opacity}
+      <circle className={`${active ? "sphere-slot" : "sphere-slot sphere-slot-inactive"}${point.emphasized ? " sphere-slot-axis-focused" : ""}`} cx={point.cx} cy={point.cy} r="1.28" fillOpacity={point.opacity}
         data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}>
         <title>{active ? `${point.label}; brightness ${point.brightness}` : `${point.label}; no active observations`}</title>
       </circle>
@@ -214,6 +219,20 @@ export default function MoonphasePanel() {
         <svg id="moonphase-sphere" className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">Moonphase fixed-slot sphere</title>
           <desc id="sphere-description">The sphere shows the approved API positions. Inactive positions do not emit light. Active opacity shows period display brightness; positions and base marker size stay fixed.</desc>
+          <defs>
+            <radialGradient id="moonphase-slot-glow">
+              <stop offset="0%" stopColor="#fff2b5" stopOpacity=".70"/>
+              <stop offset="32%" stopColor="#ffe181" stopOpacity=".48"/>
+              <stop offset="62%" stopColor="#ffc85a" stopOpacity=".19"/>
+              <stop offset="100%" stopColor="#ffc85a" stopOpacity="0"/>
+            </radialGradient>
+            <radialGradient id="moonphase-sphere-glow">
+              <stop offset="80%" stopColor="#ffd16b" stopOpacity="0"/>
+              <stop offset="89.2%" stopColor="#ffd16b" stopOpacity=".18"/>
+              <stop offset="100%" stopColor="#ffd16b" stopOpacity="0"/>
+            </radialGradient>
+          </defs>
+          <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" aria-hidden="true" pointerEvents="none"/>
           <circle className="sphere-body" cx="140" cy="140" r="124"/>
           <g id="sphere-slots"><MoonParticles markers={markers}/></g>
         </svg>
