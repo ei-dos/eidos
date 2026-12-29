@@ -522,7 +522,7 @@ html[data-screen="admin"] #main.layout { width:min(1120px,calc(100% - 32px)); }
 .axis-button[aria-pressed="false"] .axis-glyph { opacity:.47; }
 
 /* No emitted light: a subtle fixed-position map only when all animals are off. */
-.empty-slot-grid { stroke:#8492a9; stroke-width:.46; opacity:.34; pointer-events:none; }
+.empty-slot-grid { fill:#a2afc2; stroke:none; opacity:.57; pointer-events:none; }
 
 /* v0.8 previews the final three destinations with a still current moon.
    The v0.9 temporal replay is intentionally not implemented here. */

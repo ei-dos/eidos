@@ -253,7 +253,7 @@ export default function MoonphasePanel() {
           </defs>
           {(screen === "moonphase" || selectedAxes.length > 0) && <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" aria-hidden="true" pointerEvents="none"/>}
           <circle className="sphere-body" cx="140" cy="140" r="124"/>
-          {emptyPath && <path className="empty-slot-grid" d={emptyPath} fill="none" strokeLinecap="round" aria-hidden="true" pointerEvents="none"/>}
+          {emptyPath && <path className="empty-slot-grid" d={emptyPath} aria-hidden="true" pointerEvents="none"/>}
           <g id="sphere-slots"><MoonParticles markers={markers} interactive={screen !== "moonphase"}/></g>
         </svg>
         {screen === "moonphase" && <a className="moonphase-explore" href={snapshot ? "#main" : "#account-app"}>{snapshot ? "Explore Reflection" : "Sign in to see your Moonphase"}</a>}

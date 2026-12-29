@@ -60,7 +60,7 @@ test("all-off grid uses the original marker positions in a single non-emissive p
   const known=new Map([["pdm:v0.7-m4/preferences/r01/m001",[0,0,1]],["pdm:v0.7-m4/goals_aspirations/r01/m001",[1,0,0]]]);
   const markers=buildMoonphaseMarkers(known,[],[]).markers;
   assert.equal(markers.length,2);
-  assert.equal(emptySlotPath(markers),markers.map(m=>`M${m.cx.toFixed(2)} ${m.cy.toFixed(2)}h0.01`).join(" "));
+  assert.equal(emptySlotPath(markers),markers.map(m=>`M${(m.cx-.36).toFixed(2)} ${m.cy.toFixed(2)}a.36 .36 0 1 0 .72 0a.36 .36 0 1 0 -.72 0Z`).join(" "));
   assert.equal(emptySlotPath([]),"");
   assert.ok(markers.every(m=>!m.emphasized && m.opacity===0));
 });
