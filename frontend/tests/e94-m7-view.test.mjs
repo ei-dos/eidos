@@ -85,7 +85,8 @@ test("E94 axis focus emphasizes one axis without removing any of the 10,800 posi
   assert.deepEqual(focused.markers.map(({cx,cy,radius}) => [cx,cy,radius]), overview.markers.map(({cx,cy,radius}) => [cx,cy,radius]), "axis emphasis preserves whole-moon positions");
   assert.equal(overview.markers.find(marker => marker.slotId === otherCell.slot_id).opacity, .67);
   assert.match(panel, /Full Moonphase/);
-  assert.match(panel, /onClick=\{\(\) => setSelected\(null\)\}/);
+  assert.match(panel, /onClick=\{toggleAll\}/);
+  assert.match(panel, /aria-pressed=\{selected\.includes\(id\)\}/);
   assert.ok(focused.markers.every((marker) => marker.cx >= 16 && marker.cx <= 264 && marker.cy >= 16 && marker.cy <= 264), "all fixed positions stay in view");
 });
 
@@ -112,13 +113,13 @@ test("E94 loads approved geometry and API profiles without activating inactive-s
   assert.match(explorer, /credentials:\s*["']same-origin["']/);
   assert.match(panel, /snapshot\?\.profiles/);
   assert.match(panel, /orderedProfileAxisIds\(snapshot\?\.profiles\)/);
-  assert.match(panel, /geometryMatches \? buildMoonphaseMarkers\(knownSlots, \[\], selectedAxis\)/);
+  assert.match(panel, /geometryMatches \? buildMoonphaseMarkers\(knownSlots, \[\], selectedAxes\)/);
   assert.match(panel, /profile\.perspective/);
   assert.match(panel, /Aggregated brightness · raw/);
   assert.match(panel, /role=\{active \? "button" : undefined\}/);
   assert.match(panel, /tabIndex=\{active \? 0 : undefined\}/);
   assert.match(panel, /data-axis-emphasized=/);
-  assert.match(panel, /buildMoonphaseMarkers\(knownSlots, observed, selectedAxis\)/);
+  assert.match(panel, /buildMoonphaseMarkers\(knownSlots, observed, selectedAxes\)/);
 });
 
 test("E94 mobile profile rows clear the fixed bottom navigation and safe area", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
+import { allAxisIds, toggleAxisSelection, toggleAllAxes, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
 import { readApiJson, readEvidenceJson, scopeParams } from "../src/api/client.js";
 
 test("approved and predecessor slot IDs use the same axis selection", () => {
@@ -38,4 +38,20 @@ test("shared API decoder preserves HTTP status and bounded selection params", as
   assert.deepEqual(await readApiJson({ok:true,json:async()=>({ok:true})},"projection"),{ok:true});
   assert.equal(scopeParams({choice:1,selectionGeneration:2,startUtc:"A",endUtc:"B"}).toString(),
     "conversation_choice=1&selection_generation=2&start_utc=A&end_utc=B");
+});
+
+test("multiple animals switch visible light only; all-off and all-on are reversible", () => {
+  const a="pdm:v0.7-m4/preferences/r01/m001", b="pdm:v0.7-m4/goals_aspirations/r01/m001", c="pdm:v0.7-m4/core_values/r01/m001";
+  const known=new Map([[a,[0,0,1]],[b,[1,0,0]],[c,[0,1,0]]]);
+  const cells=[{slot_id:a,display_brightness:99},{slot_id:b,display_brightness:50},{slot_id:c,display_brightness:20}];
+  let axes=toggleAllAxes(allAxisIds());
+  assert.deepEqual(axes,[]);
+  assert.ok(buildMoonphaseMarkers(known,cells,axes).markers.every(m=>!m.emphasized && m.opacity===0));
+  axes=toggleAxisSelection(toggleAxisSelection(axes,"preferences"),"goals_aspirations");
+  const selected=buildMoonphaseMarkers(known,cells,axes).markers;
+  assert.deepEqual(selected.map(m=>m.emphasized),[true,true,false]);
+  assert.deepEqual(selected.map(m=>m.brightness),[99,50,20]);
+  assert.deepEqual(selected.map(m=>m.opacity),[.99,.5,0]);
+  assert.deepEqual(toggleAxisSelection(axes,"preferences"),["goals_aspirations"]);
+  assert.deepEqual(toggleAllAxes(axes),allAxisIds());
 });

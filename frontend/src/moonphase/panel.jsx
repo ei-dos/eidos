@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
-import { buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
+import { allAxisIds, toggleAxisSelection, toggleAllAxes, buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 const axes = [
   ["interest_topics", "Collector", "Raven", "M7 41 L18 38 Q24 27 39 27 L45 20 Q52 16 58 20 L63 17 L64 23 L77 27 L64 29 Q61 41 48 43 L44 55 L39 55 L39 44 L31 45 L26 55 L21 55 L23 44 L12 48Z"],
@@ -83,7 +83,7 @@ function MoonParticles({ markers }) {
   // Only authorized observed cells emit light. The fixed catalog geometry is
   // retained for coordinates/focus, but decorative dust and inactive fills
   // must not obscure the actual personal result.
-  const { activeSvgTargets } = useMemo(() => partitionMoonphaseMarkers(markers), [markers]);
+  const { activeSvgTargets } = useMemo(() => partitionMoonphaseMarkers(markers.filter(point => point.emphasized)), [markers]);
   return <>
   <g className="sphere-halo-layer" aria-hidden="true" pointerEvents="none">
     {activeSvgTargets.filter(point => point.emphasized && point.brightness > 0).map(point =>
@@ -107,12 +107,11 @@ function MoonParticles({ markers }) {
   })}</>;
 }
 
-function AxisNavigation({ selected, setSelected, profiles }) {
-  return <><button className="button button-secondary axis-overview-button" type="button" aria-pressed={selected === null} onClick={() => setSelected(null)}>Full Moonphase</button>{profiles.map((profile, index) => {
+function AxisNavigation({ selected, toggleAxis, toggleAll, profiles }) {
+  const allOn = allAxisIds().every(id => selected.includes(id));
+  return <><button className="button button-secondary axis-overview-button" type="button" aria-pressed={allOn} onClick={toggleAll}>Full Moonphase <span className="axis-toggle-label">{allOn ? "Turn all off" : "Turn all on"}</span></button>{profiles.map((profile, index) => {
     const [id, fallbackName, fallbackAnimal, shape] = axes.find(([axisId]) => axisId === profile.axis_id);
-    return <button className="axis-button" key={id} type="button" data-axis-id={id} aria-pressed={selected === id} onClick={() => {
-      setSelected(selected === id ? null : id);
-    }}><span className="axis-rank">{profile.active_cell_count > 0 ? String(index + 1).padStart(2, "0") : "–"}</span><AxisGlyph id={id} shape={shape} /><span className="axis-animal">{profile.animal || fallbackAnimal}</span><span className="axis-ego">{profile.name || fallbackName}</span>
+    return <button className="axis-button" key={id} type="button" data-axis-id={id} aria-pressed={selected.includes(id)} onClick={() => toggleAxis(id)}><span className="axis-rank">{profile.active_cell_count > 0 ? String(index + 1).padStart(2, "0") : "–"}</span><AxisGlyph id={id} shape={shape} /><span className="axis-animal">{profile.animal || fallbackAnimal}</span><span className="axis-ego">{profile.name || fallbackName}</span>
       {Number.isInteger(profile.active_cell_count) && <span className="axis-profile-count">{profile.active_cell_count} active</span>}
     </button>;
   })}</>;
@@ -152,6 +151,7 @@ function CellList({ cells, selectedAxis, projected }) {
 export default function MoonphasePanel() {
   const [snapshot, setSnapshot] = useState(null);
   const [geometryState, setGeometryState] = useState(() => getApprovedMoonphaseGeometry());
+  const [selectedAxes, setSelectedAxes] = useState(allAxisIds);
   const [selectedAxis, setSelectedAxis] = useState(null);
   const [message, setMessage] = useState("Choose a conversation and time to load the current Moonphase.");
   const [animalDetail, setAnimalDetail] = useState(null);
@@ -192,24 +192,31 @@ export default function MoonphasePanel() {
     if (!snapshot) {
       const geometryVersion = updateApprovedSlotCoordinates(knownSlots, null, geometry);
       const geometryMatches = geometryVersion === geometry?.geometry_version;
-      return { cells: [], markers: geometryMatches ? buildMoonphaseMarkers(knownSlots, [], selectedAxis).markers : [], geometryMatches };
+      return { cells: [], markers: geometryMatches ? buildMoonphaseMarkers(knownSlots, [], selectedAxes).markers : [], geometryMatches };
     }
     const sameGeometry = geometry?.geometry_version === snapshot.geometry_version && geometry?.map_version === snapshot.map_version;
     const geometryVersion = sameGeometry ? updateApprovedSlotCoordinates(knownSlots, null, geometry) : null;
     const matches = geometryVersion === snapshot.geometry_version;
     if (!matches) updateKnownSlotCoordinates(knownSlots, null, snapshot);
     const observed = snapshot.cell_states.filter((cell) => Number.isInteger(cell.observation_count) && cell.observation_count > 0);
-    const cells = observed.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxis));
-    return { cells, markers: buildMoonphaseMarkers(knownSlots, observed, selectedAxis).markers, geometryMatches: matches };
-  }, [snapshot, selectedAxis, geometryState]);
-  const detail = { id: selectedAxis, projected: Boolean(snapshot), cells,
+    const cells = observed.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxes));
+    return { cells, markers: buildMoonphaseMarkers(knownSlots, observed, selectedAxes).markers, geometryMatches: matches };
+  }, [snapshot, selectedAxes, geometryState]);
+  const detail = { id: selectedAxis, projected: Boolean(snapshot), cells: selectedAxis ? cells.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxis)) : cells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
   const selectedAnimalDetail = animalDetail?.axisId === selectedAxis ? animalDetail : null;
-  const selectAxis = (axisId) => {
+  const focusAxis = (axisId) => {
     setSelectedAxis(axisId);
     setAnimalDetail(null);
     document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail"));
   };
+  const selectAxis = (axisId) => {
+    const wasOn = selectedAxes.includes(axisId);
+    setSelectedAxes(toggleAxisSelection(selectedAxes, axisId));
+    if (!wasOn) focusAxis(axisId);
+    else if (selectedAxis === axisId) focusAxis(null);
+  };
+  const selectAll = () => { setSelectedAxes(toggleAllAxes(selectedAxes)); focusAxis(null); };
   const requestAnimalDetail = (axisId) => document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } }));
   return <section className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">Snapshot detail</p><h2 id="results-heading">Cells and evidence</h2></div>
@@ -217,7 +224,7 @@ export default function MoonphasePanel() {
     <p id="live-status" className="live-status" role="status" aria-live="polite">{message}</p>
     <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail}/></section>
     <div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
-    <nav className="axis-nav" id="axis-nav" aria-label="12 PDM axes"><AxisNavigation selected={selectedAxis} setSelected={selectAxis} profiles={profiles}/></nav>
+    <nav className="axis-nav" id="axis-nav" aria-label="12 PDM axes"><AxisNavigation selected={selectedAxes} toggleAxis={selectAxis} toggleAll={selectAll} profiles={profiles}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
         <svg id="moonphase-sphere" className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
@@ -236,13 +243,13 @@ export default function MoonphasePanel() {
               <stop offset="100%" stopColor="#ffd16b" stopOpacity="0"/>
             </radialGradient>
           </defs>
-          <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" aria-hidden="true" pointerEvents="none"/>
+          {selectedAxes.length > 0 && <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" aria-hidden="true" pointerEvents="none"/>}
           <circle className="sphere-body" cx="140" cy="140" r="124"/>
           <g id="sphere-slots"><MoonParticles markers={markers}/></g>
         </svg>
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error || (geometryMatches ? "10,800 approved fixed positions loaded. Project a date range to show period brightness." : "Project a date range to show its fixed slots.") : geometryState?.error ? geometryState.error : !geometryMatches ? "Approved fixed-slot geometry is unavailable or does not match this snapshot; only API-reported active positions are shown." : `${cells.length} observed cells in the selected period.`}</p>
       </div>
     </section>
-    <details className="cell-details"><summary>Explore individual lights</summary><div id="cells" className="cells" aria-live="polite"><CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/></div></details>
+    <details className="cell-details"><summary>Explore individual lights</summary><div id="cells" className="cells" aria-live="polite">{selectedAxes.length === 0 ? <p className="empty-state">All animal lights are off. Select animals to explore their evidence.</p> : <CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/>}</div></details>
   </section>;
 }

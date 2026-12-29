@@ -516,3 +516,7 @@ html[data-screen="admin"] #main.layout { width:min(1120px,calc(100% - 32px)); }
 .reflection-evidence > p:first-of-type { margin-top:10px; }
 .reflection-evidence .animal-detail-result { padding:0; border:0; background:transparent; font-size:.8rem; }
 .animal-detail-request { width:100%; font-size:.77rem; }
+
+.axis-overview-button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; }
+.axis-toggle-label { font-size:.65rem; font-weight:500; color:var(--muted); }
+.axis-button[aria-pressed="false"] .axis-glyph { opacity:.47; }

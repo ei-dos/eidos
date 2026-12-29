@@ -17,7 +17,21 @@ export function axisIdForSlot(slotId) {
   return legacy?.[0] ?? null;
 }
 
+export function allAxisIds() {
+  return axes.map(([id]) => id);
+}
+
+export function toggleAxisSelection(selected, axisId) {
+  if (!allAxisIds().includes(axisId)) return selected;
+  return selected.includes(axisId) ? selected.filter(id => id !== axisId) : [...selected, axisId];
+}
+
+export function toggleAllAxes(selected) {
+  return allAxisIds().every(id => selected.includes(id)) ? [] : allAxisIds();
+}
+
 export function isSlotOnAxis(slotId, selectedAxis) {
+  if (Array.isArray(selectedAxis)) return selectedAxis.includes(axisIdForSlot(slotId));
   return !selectedAxis || axisIdForSlot(slotId) === selectedAxis;
 }
 
@@ -102,7 +116,7 @@ export function buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis) {
     const value = active?.display_brightness;
     const brightness = Number.isInteger(value) && value >= 0 && value <= 99 ? value : null;
     const baseOpacity = brightness == null ? 0.18 : brightness / 100;
-    const opacity = emphasized ? baseOpacity : brightness == null ? 0.05 : baseOpacity * 0.2;
+    const opacity = emphasized ? baseOpacity : Array.isArray(selectedAxis) ? 0 : brightness == null ? 0.05 : baseOpacity * 0.2;
     markers.push({ slotId, label: displaySlotLabel(slotId), cx, cy,
       radius: 2.5, brightness, coordinates, emphasized, opacity });
   }
