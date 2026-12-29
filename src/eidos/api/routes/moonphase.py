@@ -11,6 +11,7 @@ from eidos import application
 from eidos.application.animal_observation_detail import (
     AnimalObservationDetailService,
     DetailEvidence,
+    GeneratedDetailClaim,
 )
 from eidos.application.owner_local_rights import owner_local_grant_provider
 from eidos.application.owner_local_rights import current_owner_local_operation_allowed
@@ -55,8 +56,16 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         app.state.animal_observation_detail_service = detail_service
 
     @lru_cache(maxsize=1)
+    def approved_catalog():
+        return load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
+
+    @lru_cache(maxsize=1)
     def approved_geometry():
-        return load_approved_geometry(load_approved_catalog(ONTOLOGY_CATALOG_ROOT))
+        return load_approved_geometry(approved_catalog())
+
+    @lru_cache(maxsize=1)
+    def approved_meaning_labels():
+        return {meaning.production_id: meaning.label for meaning in approved_catalog().meanings}
 
     def current_owner_local_provider():
         return owner_local_grant_provider(
@@ -393,7 +402,9 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS,
         }
         spans: dict[str, DetailEvidence] = {}
-        for cell in cells:
+        representatives: list[tuple[str, str]] = []
+        representative_ids: set[str] = set()
+        for cell in sorted(cells, key=lambda c: (-c.brightness, -c.observation_count, c.slot_id)):
             try:
                 current = repository.get_snapshot_cell_evidence(
                     principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
@@ -419,6 +430,11 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 if existing is not None and existing != item:
                     raise HTTPException(404, "current animal evidence is unavailable")
                 spans[item.evidence_id] = item
+            representative_id = next((eid for eid in sorted(cell.evidence_ids)
+                                      if eid in spans and eid not in representative_ids), None)
+            if representative_id is not None and len(representatives) < 5:
+                representatives.append((cell.slot_id, representative_id))
+                representative_ids.add(representative_id)
 
         uncertainty = (
             "includes_unknown_time" if snapshot.unknown_time_observation_count
@@ -439,7 +455,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             start_utc=snapshot.start_utc.isoformat(),
             end_utc=snapshot.end_utc.isoformat(),
             uncertainty=uncertainty,
-            evidence=tuple(spans.values()),
+            evidence=tuple(spans[eid] for _, eid in representatives) + tuple(
+                spans[eid] for eid in sorted(spans) if eid not in representative_ids),
             fallback_summary=fallback_summary,
             generator=getattr(app.state, "animal_detail_generator", None),
         )
@@ -468,6 +485,16 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                     break
             if not still_current:
                 raise HTTPException(404, "current animal evidence is unavailable")
+        claims = result.claims
+        if result.status == "fallback":
+            # Explain observed meaning links without asserting a generated interpretation
+            # or returning raw conversation text. Existing current-rights checks above
+            # cover every cited ID before any response is emitted.
+            labels = approved_meaning_labels()
+            claims = tuple(GeneratedDetailClaim(
+                f"Observed meaning: {labels[slot_id]}", (evidence_id,),
+            ) for slot_id, evidence_id in representatives
+                if slot_id in labels and evidence_id in result.evidence_ids)
         return AnimalObservationDetailResponse(
             status=result.status,
             axis_id=axis_id,
@@ -477,7 +504,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 text=claim.text,
                 evidence=tuple(AnimalDetailEvidenceRef(evidence_id=evidence_id, source_role="user")
                                for evidence_id in claim.evidence_ids),
-            ) for claim in result.claims),
+            ) for claim in claims),
             period=AnimalDetailPeriod(start_utc=snapshot.start_utc, end_utc=snapshot.end_utc),
             uncertainty=uncertainty,
             evidence=tuple(AnimalDetailEvidenceRef(evidence_id=evidence_id, source_role="user")

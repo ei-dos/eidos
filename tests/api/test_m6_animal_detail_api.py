@@ -183,7 +183,7 @@ def test_animal_detail_makes_one_explicit_attempt_and_returns_only_cited_ids():
         assert client.get(path).status_code == 404
 
 
-def test_animal_detail_is_unavailable_without_configured_local_generator():
+def test_animal_detail_returns_cited_meaning_fallback_without_local_generator():
     exact_text = "I prefer a calmer listening environment."
     evidence = [{
         "evidence_id": "native-evidence:synthetic-detail-span",
@@ -202,5 +202,13 @@ def test_animal_detail_is_unavailable_without_configured_local_generator():
         })
         response = client.get(path)
         assert response.status_code == 200, response.text
-        assert response.json()["status"] == "unavailable"
-        assert response.json()["claims"] == []
+        body = response.json()
+        assert body["status"] == "fallback"
+        meaning = next(m for m in load_approved_catalog(ONTOLOGY_CATALOG_ROOT).meanings
+                       if m.production_id == APPROVED_MEANING_ID)
+        assert body["claims"] == [{"text": f"Observed meaning: {meaning.label}",
+                                    "evidence": [{"evidence_id": evidence[0]["evidence_id"],
+                                                  "source_role": "user"}]}]
+        assert exact_text not in response.text
+        app.state.synthetic_rights_manifest = b"withdrawn"
+        assert client.get(path).status_code == 404

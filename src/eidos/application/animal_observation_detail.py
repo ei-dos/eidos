@@ -93,7 +93,7 @@ class AnimalObservationDetailService:
         if len({item.evidence_id for item in evidence}) != len(evidence):
             raise ValueError("detail evidence IDs must be unique")
 
-        selected = tuple(sorted(evidence, key=lambda item: item.evidence_id)[:5])
+        selected = evidence[:5]  # Caller orders verified evidence by representative cell.
         generator_version = getattr(generator, "cache_version", None)
         if generator is not None and generator_version is None:
             generator_version = f"{type(generator).__module__}.{type(generator).__qualname__}:{id(generator)}"
@@ -117,7 +117,7 @@ class AnimalObservationDetailService:
                 return cached
             if generator is None:
                 return AnimalDetailResult(
-                    "unavailable", fallback_summary, (),
+                    "fallback", fallback_summary, (),
                     tuple(item.evidence_id for item in selected),
                 )
             request = AnimalDetailPrompt(

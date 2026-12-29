@@ -62,11 +62,11 @@ def test_insufficient_evidence_skips_local_generation():
     assert generator.calls == 0
 
 
-def test_detail_is_explicitly_unavailable_without_a_local_generator():
+def test_detail_uses_explicit_fallback_without_a_local_generator():
     result = AnimalObservationDetailService().detail(
         **_request((_evidence(),), None),
     )
-    assert result.status == "unavailable"
+    assert result.status == "fallback"
     assert result.summary == "One current observation."
     assert result.claims == ()
     assert result.evidence_ids == ("synthetic-evidence:1",)
