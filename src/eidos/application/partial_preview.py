@@ -8,7 +8,8 @@ from eidos.application.owner_local_rights import current_owner_local_operation_a
 from eidos.application.source_policy import is_authorized_native_source
 from eidos.moonphase.aggregate import aggregate_approved
 from eidos.pdm.catalog_matching import (
-    SIMILARITY_CROSSWALK_VERSION, SIMILARITY_SELECTION_VERSION,
+    MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
+    MULTILINGUAL_SELECTION_VERSION,
 )
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION
 
@@ -104,7 +105,7 @@ def committed_partial_preview(repository, *, tenant_id, job, rights_manifest_byt
     for _request_id, identity in identities:
         projection = repository.get_pdm_projection(
             tenant_id, UUID(identity[4]), map_version=APPROVED_MAP_VERSION,
-            crosswalk_version=SIMILARITY_CROSSWALK_VERSION,
+            crosswalk_version=MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
         )
         if projection is not None:
             projections.append(projection)
@@ -121,8 +122,8 @@ def committed_partial_preview(repository, *, tenant_id, job, rights_manifest_byt
         observations,
         (item for projection in projections for item in projection.memberships),
         (item for projection in projections for item in projection.unassigned),
-        selection_version=SIMILARITY_SELECTION_VERSION,
-        crosswalk_version=SIMILARITY_CROSSWALK_VERSION,
+        selection_version=MULTILINGUAL_SELECTION_VERSION,
+        crosswalk_version=MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
         start_utc=min(dates), end_utc=max(dates) + timedelta(microseconds=1), timezone_name="UTC",
     )
     if not current():

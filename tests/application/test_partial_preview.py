@@ -6,9 +6,9 @@ import pytest
 from eidos.application import partial_preview
 from eidos.hlm.embedding import EMBEDDING_VERSION, MODEL_REVISION
 from eidos.hlm.models import HLMResolution
-from eidos.hlm.resolver import SEMANTIC_CATALOG_VERSION, SEMANTIC_CONCEPT, SEMANTIC_RESOLVER_VERSION
+from eidos.hlm.resolver import MULTILINGUAL_CATALOG_VERSION, MULTILINGUAL_RESOLVER_VERSION, SEMANTIC_CONCEPT
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
-from eidos.pdm.catalog_matching import SEMANTIC_OBSERVATION_VERSION, SIMILARITY_CROSSWALK_VERSION, SIMILARITY_REASON
+from eidos.pdm.catalog_matching import MULTILINGUAL_OBSERVATION_VERSION, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_REASON
 from eidos.pdm.domain import Membership, Observation
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 
@@ -93,12 +93,12 @@ def test_preview_aggregates_only_persisted_approved_cells_without_publication(mo
     job, repository, ids = _fixture()
     meaning = load_approved_catalog(ONTOLOGY_CATALOG_ROOT).meanings[0]
     resolution = HLMResolution(
-        "synthetic-resolution", "synthetic-evidence", SEMANTIC_CATALOG_VERSION,
-        SEMANTIC_RESOLVER_VERSION, "broader", SEMANTIC_CONCEPT,
+        "synthetic-resolution", "synthetic-evidence", MULTILINGUAL_CATALOG_VERSION,
+        MULTILINGUAL_RESOLVER_VERSION, "broader", SEMANTIC_CONCEPT,
         (SEMANTIC_CONCEPT,), "authored_semantic_utterance",
     )
     observation = Observation(
-        observation_id="synthetic-observation", observation_version=SEMANTIC_OBSERVATION_VERSION,
+        observation_id="synthetic-observation", observation_version=MULTILINGUAL_OBSERVATION_VERSION,
         observation_type="direct_user", evidence_id="synthetic-evidence",
         source_id="synthetic-source", source_revision="v1",
         source_message_id="synthetic-message", source_message_locator="synthetic.json#/0",
@@ -110,7 +110,7 @@ def test_preview_aggregates_only_persisted_approved_cells_without_publication(mo
     )
     membership = Membership(
         observation.observation_id, meaning.production_id, APPROVED_MAP_VERSION,
-        SIMILARITY_CROSSWALK_VERSION, SIMILARITY_REASON, 1.0, 0.9,
+        MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_REASON, 1.0, 0.9,
         MODEL_REVISION, EMBEDDING_VERSION, meaning.rule_sha256,
     )
     repository.get_pdm_projection = lambda _tenant, import_id, **_kwargs: (
