@@ -415,6 +415,7 @@ export default function EvidenceExplorer() {
   const [projectStartDate, setProjectStartDate] = useState("");
   const [projectEndDate, setProjectEndDate] = useState("");
   const [projecting, setProjecting] = useState(false);
+  const [pilotDataGeneration, setPilotDataGeneration] = useState(0);
   const [mode, setMode] = useState("direct");
   const [currentScope, setCurrentScope] = useState(null);
   const [currentSnapshot, setCurrentSnapshot] = useState(null);
@@ -625,6 +626,7 @@ export default function EvidenceExplorer() {
   }
 
   async function refreshAfterDeletion() {
+    setPilotDataGeneration((current) => current + 1);
     clearSelection("Deletion completed. Refreshing your current records.");
     setQuery("");
     setPhase("loading");
@@ -938,7 +940,7 @@ export default function EvidenceExplorer() {
     {phase === "loading" && <p className="e83-state" role="status">Loading available conversations…</p>}
     {identity && phase === "empty" && <p className="e83-state" role="status">No eligible conversations are available.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{error}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>Retry loading conversations</button></div>}
-    {identity?.kind === "pilot" && <PilotImportProgress />}
+    {identity?.kind === "pilot" && <PilotImportProgress key={pilotDataGeneration} />}
     {identity?.kind === "pilot" && <PilotDeletionPanel
       onDeletionComplete={refreshAfterDeletion}
       onAccessLost={(accessError) => clearIdentityState(accessError.message || "Pilot access is no longer available.")}

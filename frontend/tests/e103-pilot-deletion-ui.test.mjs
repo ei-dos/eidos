@@ -4,6 +4,7 @@ import test from "node:test";
 
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
 const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+const importProgress = await readFile(new URL("../src/components/pilot-import-progress.jsx", import.meta.url), "utf8");
 let deletionPanel;
 try {
   deletionPanel = await readFile(new URL("../src/components/pilot-deletion-panel.jsx", import.meta.url), "utf8");
@@ -37,4 +38,14 @@ test("stale or denied preview clears confirmation and refreshes remaining pilot 
   assert.match(explorer, /clearSelection\(/);
   assert.match(styles, /\.e103-deletion-panel/);
   assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.e103-impact-grid/);
+});
+
+test("confirmed deletion immediately remounts partial progress and a stale file 404 refreshes files without logging out", () => {
+  assert.match(explorer, /setPilotDataGeneration\(\(current\) => current \+ 1\)/);
+  assert.match(explorer, /<PilotImportProgress key=\{pilotDataGeneration\} \/>/);
+  assert.match(importProgress, /setPreview\(committedPreview\?\.status === "partial" \? committedPreview : null\)/);
+  assert.match(deletionPanel, /previewError\.status === 404 && scope === "file"[\s\S]*?await loadFiles\(\{ quiet: true \}\)/);
+  assert.match(deletionPanel, /confirmError\.status === 404 && scope === "file"[\s\S]*?await loadFiles\(\{ quiet: true \}\)/);
+  assert.match(deletionPanel, /\[401, 403\]\.includes\(previewError\.status\)/);
+  assert.match(deletionPanel, /\[401, 403\]\.includes\(confirmError\.status\)/);
 });

@@ -67,7 +67,7 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
     } catch (requestError) {
       if (requestError.name === "AbortError" || generation !== generationRef.current) return;
       setError(requestError.message || "The file list could not be loaded.");
-      if ([401, 403, 404].includes(requestError.status)) {
+      if ([401, 403].includes(requestError.status)) {
         setFiles([]);
         clearPreview();
         onAccessLost(requestError);
@@ -102,13 +102,18 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
     } catch (previewError) {
       if (previewError.name === "AbortError" || generation !== generationRef.current) return;
       clearPreview();
+      if (previewError.status === 404 && scope === "file") {
+        setError("That file is no longer available. The file list has been refreshed.");
+        await loadFiles({ quiet: true });
+        return;
+      }
       if (previewError.status === 409) {
         setError("The deletion impact changed. Review the impact again before confirming.");
         void loadFiles({ quiet: true });
       } else {
         setError(previewError.message || "The deletion impact could not be checked.");
       }
-      if ([401, 403, 404].includes(previewError.status)) {
+      if ([401, 403].includes(previewError.status)) {
         setFiles([]);
         onAccessLost(previewError);
       }
@@ -151,13 +156,18 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
     } catch (confirmError) {
       if (confirmError.name === "AbortError" || generation !== generationRef.current) return;
       clearPreview();
+      if (confirmError.status === 404 && scope === "file") {
+        setError("That file is no longer available. The file list has been refreshed.");
+        await loadFiles({ quiet: true });
+        return;
+      }
       if (confirmError.status === 409) {
         setError("The deletion impact changed. Review the impact again before confirming.");
         void loadFiles({ quiet: true });
       } else {
         setError(confirmError.message || "The deletion request could not be confirmed.");
       }
-      if ([401, 403, 404].includes(confirmError.status)) {
+      if ([401, 403].includes(confirmError.status)) {
         setFiles([]);
         onAccessLost(confirmError);
       }
