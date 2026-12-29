@@ -11,13 +11,11 @@ export function axisLitRatios(markers){
  }
  return Object.fromEntries(Object.entries(totals).map(([id,total])=>[id,(lit[id]||0)/total]));
 }
-// Deterministic and spatially distributed over the settled sample order.
-// Exactly round(N * ratio) decorative particles are gold.
-export function goldParticleIndices(count,ratio){
- const gold=Math.round(count*Math.max(0,Math.min(1,Number.isFinite(ratio)?ratio:0)));
- return Array.from({length:count},(_,i)=>Math.floor((i+1)*gold/count)>Math.floor(i*gold/count));
+// Same yellow hue for every private animal; a faint unlit floor, then sqrt coverage.
+export function animalLightIntensity(ratio){
+ const value=Math.max(0,Math.min(1,Number.isFinite(ratio)?ratio:0));
+ return .04+.96*Math.sqrt(value);
 }
-
 // Full moon catalog is the denominator, including cells on toggled-off axes.
 export function moonHaloCoverage(markers){
  const seen=new Set();let lit=0;

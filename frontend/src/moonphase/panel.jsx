@@ -79,7 +79,7 @@ function AxisNavigation({ selected, focused, focusAxis, toggleAxis, toggleAll, p
     const animal = values[id]?.[3] || profile.animal || fallbackAnimal;
     const on = selected.includes(id);
     return <div className="axis-row" key={id}>
-      <button className="axis-button" type="button" data-axis-id={id} aria-pressed={focused===id} onClick={() => focusAxis(id)}><span className="axis-rank">{profile.active_cell_count > 0 ? String(index + 1).padStart(2, "0") : "–"}</span><AxisGlyph id={id} shape={shape} goldFraction={animalRatios?.[id]} /><span className="axis-animal">{values[id]?.[0] || fallbackName}</span>
+      <button className="axis-button" type="button" data-axis-id={id} aria-pressed={focused===id} onClick={() => focusAxis(id)}><span className="axis-rank">{profile.active_cell_count > 0 ? String(index + 1).padStart(2, "0") : "–"}</span><AxisGlyph id={id} shape={shape} lightFraction={animalRatios?.[id]} /><span className="axis-animal">{values[id]?.[0] || fallbackName}</span>
         {Number.isInteger(profile.active_cell_count) && <span className="axis-profile-count">{profile.active_cell_count}개 점등</span>}
       </button>
       <button className="axis-light-toggle" type="button" data-axis-toggle={id} aria-label={animal+" 점등 "+(on?"끄기":"켜기")} aria-pressed={on} onClick={()=>toggleAxis(id)}><span aria-hidden="true"/></button>
