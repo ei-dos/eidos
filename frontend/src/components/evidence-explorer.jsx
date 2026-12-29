@@ -313,7 +313,10 @@ export default function EvidenceExplorer() {
     setError("");
   }
 
+  useEffect(() => { if (screen !== "moon" && reflectionRequest) clearEvidence(); }, [screen, reflectionRequest]);
+
   function clearSelection(message, notify = true) {
+    setReflectionRequest(false);
     requestGeneration.current += 1;
     snapshotController.current?.abort();
     evidenceController.current?.abort();
