@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+import json
 from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any
@@ -42,6 +43,36 @@ from eidos.storage.repositories.common import (
 
 class EvidenceIndexRepository:
     """Method group composed into PostgresRepository; not instantiated separately."""
+
+    def read_owner_projection_vectors(self,tenant_id,request_id,item_order,*,embedding_version,expected_hashes,owner_local_rights_provider):
+        """Return exact current-grant vectors, or None if alias cannot be cached.
+
+        The application has already validated the exact source spans. No raw
+        text enters this read; the index FK, source hash, and digest are checked.
+        """
+        from eidos.hlm.embedding import validated_embedding
+        provider=owner_local_rights_provider; grant=provider() if provider is not None else None
+        if grant is None: return None
+        with self._engine.begin() as connection:
+            _set_tenant(connection,tenant_id)
+            source=connection.execute(text("SELECT ri.source_id,ri.source_sha256,ri.source_locator,ri.import_id,sel.generation "
+                "FROM eidos_import_request_items ri JOIN eidos_import_requests r USING(tenant_id,request_id) "
+                "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
+                "JOIN eidos_active_import_selections sel ON sel.tenant_id=ri.tenant_id "
+                "JOIN eidos_active_import_selection_refs ar ON ar.tenant_id=ri.tenant_id AND ar.request_id=ri.request_id AND ar.item_order=ri.item_order AND ar.import_id=ri.import_id "
+                "WHERE ri.tenant_id=:tenant AND ri.request_id=:request AND ri.item_order=:order AND i.status='accepted' AND r.status IN ('completed','completed_with_errors') FOR SHARE OF sel"),
+                {'tenant':tenant_id,'request':request_id,'order':item_order}).mappings().one_or_none()
+            if source is None or not grant.permits(tenant_id,source['source_id'],source['source_sha256'],'index',request_id=request_id,source_locator=source['source_locator']): return None
+            if connection.execute(text("SELECT 1 FROM eidos_native_span_rights WHERE tenant_id=:tenant AND source_sha256=:source AND state='withdrawn'"),{'tenant':tenant_id,'source':source['source_sha256']}).first(): return None
+            if not expected_hashes: return {}
+            rows=connection.execute(text("SELECT x.evidence_id,e.text_sha256,x.embedding::text AS vector FROM eidos_native_span_index x "
+                "JOIN eidos_evidence_spans e ON e.tenant_id=x.tenant_id AND e.import_id=x.import_id AND e.evidence_id=x.evidence_id AND e.source_message_id=x.source_message_id "
+                "JOIN eidos_native_span_rights r ON r.tenant_id=x.tenant_id AND r.source_sha256=x.source_sha256 AND r.rights_manifest_sha256=x.rights_manifest_sha256 AND r.state='active' "
+                "WHERE x.tenant_id=:tenant AND x.request_id=:request AND x.item_order=:order AND x.import_id=:import_id AND x.source_sha256=:source AND x.source_locator=:locator AND x.selection_generation=:generation AND x.embedding_version=:version AND x.span_transform_version=:transform AND x.rights_manifest_sha256=:rights AND e.source_role='user' AND x.evidence_id=ANY(:ids)"),
+                {'tenant':tenant_id,'request':request_id,'order':item_order,'import_id':source['import_id'],'source':source['source_sha256'],'locator':source['source_locator'],'generation':source['generation'],'version':embedding_version,'transform':SPAN_TO_INDEX_TRANSFORM_VERSION,'rights':grant.manifest_sha256,'ids':list(expected_hashes)}).mappings().all()
+            fresh=provider()
+            if fresh is None or fresh.manifest_sha256!=grant.manifest_sha256 or not fresh.permits(tenant_id,source['source_id'],source['source_sha256'],'index',request_id=request_id,source_locator=source['source_locator']): raise LookupError("owner-local cache rights changed")
+            return {r['evidence_id']:validated_embedding(json.loads(r['vector'])) for r in rows if expected_hashes.get(r['evidence_id'])==r['text_sha256']}
 
     def index_evidence_span(
         self, tenant_id: str, request_id: str, item_order: int, evidence_id: str, *,

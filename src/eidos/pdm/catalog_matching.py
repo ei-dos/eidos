@@ -192,3 +192,40 @@ def project_semantic_catalog(observations, catalog, *, evidence_texts, candidate
         else: unassigned.append(Unassigned(observation.observation_id,"ambiguous" if resolution.reason_code in ("ambiguous","conflicting") else "unsupported"))
     validate_memberships(memberships,unassigned=unassigned)
     return CrosswalkProjection(tuple(observations),tuple(memberships),tuple(unassigned))
+
+
+# Owner-selected v3: a lit cell represents observed semantic resemblance, not
+# the assertion that a composed condition is true or a fixed personality trait.
+SIMILARITY_CROSSWALK_VERSION = "pdm-crosswalk:approved-catalog-resemblance:v3"
+SIMILARITY_SELECTION_VERSION = "pdm-selection:approved-catalog-resemblance:v3"
+SIMILARITY_REASON = "authored_text_semantic_resemblance_not_trait"
+MIN_VISIBLE_SIMILARITY = 0.005
+
+def project_similarity_catalog(observations,catalog,*,evidence_texts,candidates):
+    from eidos.hlm.resolver import resolve_semantic_statement, semantic_axes, SEMANTIC_CONCEPT
+    meanings={m.production_id:m for m in catalog.meanings}
+    if catalog!=load_approved_catalog(ONTOLOGY_CATALOG_ROOT) or len(meanings)!=10800:
+        raise ValueError("complete approved meaning catalog required")
+    memberships=[]; unassigned=[]
+    for obs in observations:
+        raw=evidence_texts.get(obs.evidence_id,""); resolution=obs.hlm_resolution
+        if (obs.source_role!="user" or obs.observation_type!="direct_user" or obs.attributed_speaker is not None or obs.user_adopted
+                or obs.observation_version!=SEMANTIC_OBSERVATION_VERSION or not raw
+                or len(raw)!=obs.evidence_end-obs.evidence_start or sha256(raw.encode("utf-8")).hexdigest()!=obs.evidence_sha256_utf8
+                or resolution!=resolve_semantic_statement(obs.evidence_id,raw,EvidenceContext(speaker="user",observation_type="direct_user",source_time_utc=obs.source_time_utc))):
+            raise ValueError("semantic resemblance evidence identity mismatch")
+        selected=[]; axes=semantic_axes(raw)
+        if resolution.decision=="broader" and resolution.concept_id==SEMANTIC_CONCEPT:
+            for hit in candidates.get(obs.observation_id,()):
+                meaning=meanings.get(hit.meaning_id)
+                if (meaning is None or _axis(meaning) not in axes or hit.evidence_id!=obs.evidence_id or hit.observation_id!=obs.observation_id
+                        or hit.map_version!=catalog.map_version or hit.model_revision!=MODEL_REVISION or hit.definition_sha256!=meaning.definition_sha256
+                        or round(hit.cosine_similarity*100)<=0): continue
+                selected.append((hit,meaning))
+        if selected:
+            hit,meaning=min(selected,key=lambda pair:(-pair[0].cosine_similarity,pair[0].meaning_id))
+            memberships.append(Membership(obs.observation_id,hit.meaning_id,catalog.map_version,SIMILARITY_CROSSWALK_VERSION,SIMILARITY_REASON,1.0,hit.cosine_similarity,MODEL_REVISION,EMBEDDING_VERSION,meaning.rule_sha256))
+        else:
+            unassigned.append(Unassigned(obs.observation_id,"ambiguous" if resolution.reason_code in ("ambiguous","conflicting") else "unsupported"))
+    validate_memberships(memberships,unassigned=unassigned)
+    return CrosswalkProjection(tuple(observations),tuple(memberships),tuple(unassigned))

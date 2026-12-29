@@ -121,3 +121,19 @@ def test_semantic_components_both_required_and_acknowledgment_not_evidence(catal
     assert not r.memberships and len(r.unassigned)==1
     assert resolve_semantic_statement("e","좋아요",EvidenceContext(speaker="user",observation_type="direct_user")).decision=="abstain"
     assert resolve_semantic_statement("e","아름다운 환경을 좋아합니다",EvidenceContext(speaker="assistant",observation_type="direct_user")).reason_code=="non_user_authored"
+
+
+def test_owner_resemblance_low_similarity_and_question_not_preference(catalog):
+    from eidos.hlm.resolver import resolve_semantic_statement
+    from eidos.pdm.catalog_matching import SEMANTIC_OBSERVATION_VERSION,SIMILARITY_CROSSWALK_VERSION,project_similarity_catalog
+    from dataclasses import replace
+    preference=next(m for m in catalog.meanings if m.production_id=="pdm:v0.7-m4/preferences/r01/m003")
+    interest=next(m for m in catalog.meanings if m.production_id.startswith("pdm:v0.7-m4/interest_topics/"))
+    texts=("속도를 조절하여 쓰는 것을 선호합니다.","속도를 조절하면 어떤 장점이 있나요?")
+    obs=[]
+    for i,t in enumerate(texts):
+        old=_observation(t,f"resemblance-{i}"); obs.append(replace(old,observation_version=SEMANTIC_OBSERVATION_VERSION,hlm_resolution=resolve_semantic_statement(old.evidence_id,t,EvidenceContext(speaker="user",observation_type="direct_user",source_time_utc=old.source_time_utc))))
+    result=project_similarity_catalog(obs,catalog,evidence_texts={o.evidence_id:t for o,t in zip(obs,texts)},candidates={obs[0].observation_id:(_hit(obs[0],preference,.23),),obs[1].observation_id:(_hit(obs[1],preference,.95),_hit(obs[1],interest,.19))})
+    assert {m.slot_id for m in result.memberships}=={preference.production_id,interest.production_id}
+    snap=aggregate_approved(result.observations,result.memberships,result.unassigned,selection_version="resemblance",crosswalk_version=SIMILARITY_CROSSWALK_VERSION,start_utc=datetime(2026,1,6,tzinfo=timezone.utc),end_utc=datetime(2026,1,7,tzinfo=timezone.utc))
+    assert {c.slot_id:display_brightness(c.brightness) for c in snap.cell_states}=={preference.production_id:23,interest.production_id:19}

@@ -134,15 +134,29 @@ class ApprovedMeaningVectorSearcher:
         self.engine = engine
         catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
         meanings = _validated_approved_catalog(catalog)
+        self._meanings = meanings
+        self._axis_params = {}
         self._params = {"meaning_ids": [m.production_id for m in meanings],
                         "definition_hashes": [m.definition_sha256 for m in meanings],
                         "map_version": catalog.map_version, "model_revision": MODEL_REVISION,
                         "min_similarity": _MIN_APPROVED_COSINE_SIMILARITY}
 
-    def search(self, query_vector: Sequence[float], *, top_k: int = 10) -> tuple[MeaningVectorSearchHit, ...]:
+    def search(self, query_vector: Sequence[float], *, top_k: int = 10,
+               allowed_axes: frozenset[str] | None = None, min_similarity: float = _MIN_APPROVED_COSINE_SIMILARITY) -> tuple[MeaningVectorSearchHit, ...]:
         if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 100:
             raise ValueError("top_k must be an integer from 1 through 100")
         query = validated_embedding(query_vector)
+        if not isinstance(min_similarity,(float,int)) or isinstance(min_similarity,bool) or not 0 <= min_similarity <= 1:
+            raise ValueError("invalid similarity threshold")
+        params = self._params
+        if allowed_axes is not None:
+            axes = frozenset(allowed_axes)
+            if not axes or not axes <= {m.production_id.split("/")[1] for m in self._meanings}:
+                raise ValueError("unknown approved axes")
+            if axes not in self._axis_params:
+                scope = tuple(m for m in self._meanings if m.production_id.split("/")[1] in axes)
+                self._axis_params[axes] = dict(params,meaning_ids=[m.production_id for m in scope],definition_hashes=[m.definition_sha256 for m in scope])
+            params=self._axis_params[axes]
         with self.engine.connect() as connection:
             result = connection.execute(text(
                 "WITH approved(meaning_id,definition_sha256) AS ("
@@ -154,7 +168,7 @@ class ApprovedMeaningVectorSearcher:
                 "WHERE v.map_version=:map_version AND v.model_revision=:model_revision "
                 "AND 1.0-(v.embedding <=> CAST(:query_vector AS vector(1024))) >= :min_similarity "
                 "ORDER BY cosine_similarity DESC,v.meaning_id ASC LIMIT :top_k"
-            ), dict(self._params, query_vector="["+",".join(format(v,".17g") for v in query)+"]",top_k=top_k)).mappings().all()
+            ), dict(params, query_vector="["+",".join(format(v,".17g") for v in query)+"]",top_k=top_k,min_similarity=min_similarity)).mappings().all()
         return tuple(MeaningVectorSearchHit(meaning_id=r["meaning_id"],cosine_similarity=float(r["cosine_similarity"])) for r in result)
 
 
