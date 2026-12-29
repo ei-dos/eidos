@@ -3,7 +3,7 @@ import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.jso
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import GuideDots from "../moonphase/guide-dots.jsx";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
-import { guideInitial, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation } from "../moonphase/guide-geometry.js";
+import { guideInitial, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation, publicSpinAxis } from "../moonphase/guide-geometry.js";
 
 const values={
  "interest_topics": [
@@ -137,7 +137,7 @@ export default function WelcomeGuide(){
       const delta=now-previous;
       if(delta>=frameInterval){
         previous=now;
-        const q=quatMultiply(axisRotation([0,1,0],Math.min(delta,100)*2*Math.PI/revolutionMs),latest.current);
+        const q=quatMultiply(axisRotation(publicSpinAxis,Math.min(delta,100)*2*Math.PI/revolutionMs),latest.current);
         setView(q);
         let front=null,depth=-Infinity;
         for(const [id] of axes){const d=projectAxis(q,coordinates.get(id)).depth;if(d>depth){front=id;depth=d;}}

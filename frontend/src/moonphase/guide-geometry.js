@@ -39,3 +39,6 @@ export function projectAxis(q,coordinates) {
 
 // Resting orientation separates the front and back vertices while preserving axes.
 export const guideInitial = quatMultiply(axisRotation([1,0,0],-.75),axisRotation([0,1,0],-.05));
+
+// Slight axial tilt keeps all twelve approved animal directions visible during a full revolution.
+export const publicSpinAxis = [-Math.sin(22*Math.PI/180),Math.cos(22*Math.PI/180),0];
