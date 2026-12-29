@@ -384,12 +384,12 @@ body { background: radial-gradient(ellipse at 50% 34%, #131a29 0, #090e19 56%, #
 .axis-detail h3 { font-size:clamp(1.3rem,2vw,1.6rem); line-height:1.25; }
 .detail-animal { height:112px; border-bottom:0; margin:6px 0; }
 .detail-animal .axis-glyph { width:160px; height:108px; }
-.moonphase-sphere { filter:drop-shadow(0 0 19px #e2b58a48); }
+.moonphase-sphere { filter:drop-shadow(0 0 19px #ffd16b48); }
 .sphere-body { fill:#0d1830; stroke:#9d8b7855; stroke-width:.7; }
-.sphere-slot { r:1.28px; fill:#fff3de; stroke:none; filter:drop-shadow(0 0 3px #f6d9b6); pointer-events:all; }
+.sphere-slot { r:1.28px; fill:#ffe181; stroke:none; filter:drop-shadow(0 0 0.8px #fff2b5) drop-shadow(0 0 2.5px #ffc85a); pointer-events:all; }
 .sphere-slot-axis-focused { stroke:none; }
 .sphere-slot-axis-muted > .sphere-slot { stroke:none; filter:none; }
-.sphere-slot-target:hover .sphere-slot, .sphere-slot-target:focus-visible .sphere-slot { fill:#fffaf0; filter:drop-shadow(0 0 4px #f6d9b6); }
+.sphere-slot-target:hover .sphere-slot, .sphere-slot-target:focus-visible .sphere-slot { fill:#fff1b3; filter:drop-shadow(0 0 1px #fff2b5) drop-shadow(0 0 3px #ffc85a); }
 .snapshot-provenance,.results-panel > .cell-details { background:transparent; border-color:#ffffff0e; }
 .snapshot-provenance-fields { grid-template-columns:1fr; gap:4px; }
 .snapshot-provenance .metric { margin:0; padding:5px 8px; border:0; background:transparent; }
