@@ -41,7 +41,7 @@ function AxisGlyph({ id, shape }) {
   </svg>;
 }
 
-function AxisDetail({ detail, profile }) {
+function AxisDetail({ detail, profile, animalDetail, onRequest }) {
   const axis = axes.find(([id]) => id === detail.id);
   return <>
     <p className="eyebrow">{axis ? "Your reflection" : "Your Moonphase"}</p>
@@ -57,6 +57,19 @@ function AxisDetail({ detail, profile }) {
         </div>}
         {!axis && <p className="detail-counts">Choose an animal to explore a different perspective on your conversations.</p>}
       </>}
+    {axis && detail.projected && <button className="button button-secondary animal-detail-request" type="button" onClick={() => onRequest(axis[0])}>Request optional animal detail</button>}
+    {axis && animalDetail?.state === "pending" && <p className="animal-detail-result" role="status">Checking permitted evidence for this animal…</p>}
+    {axis && animalDetail?.state === "error" && <p className="animal-detail-result animal-detail-error" role="alert">{animalDetail.message}</p>}
+    {axis && animalDetail?.state === "result" && <section className="animal-detail-result" aria-label={`${profile?.animal || axis[2]} detail`} aria-live="polite">
+      <p><strong>Detail status:</strong> {animalDetail.response.status.replaceAll("_", " ")}</p>
+      <p>{animalDetail.response.summary}</p>
+      <p><strong>Period:</strong> {animalDetail.response.period.start_utc} – {animalDetail.response.period.end_utc}</p>
+      <p><strong>Uncertainty:</strong> {animalDetail.response.uncertainty.replaceAll("_", " ")}</p>
+      {animalDetail.response.claims.length > 0 && <ul>{animalDetail.response.claims.map((claim, index) => <li key={`${index}-${claim.text}`}>
+        {claim.text}{claim.evidence.length > 0 && <ul>{claim.evidence.map((reference) => <li key={reference.evidence_id}>Evidence reference: {reference.evidence_id}</li>)}</ul>}
+      </li>)}</ul>}
+      <p className="detail-note">Original source text remains behind the explicit evidence request.</p>
+    </section>}
     {axis && detail.cells.length === 1 && <button className="button button-secondary detail-evidence-button" type="button" onClick={() => openCurrentCellEvidence(detail.cells[0].slot_id)}>Request evidence</button>}
     {axis && <p className="detail-note">Select a light to explore its supporting conversation.</p>}
   </>;
@@ -132,24 +145,33 @@ export default function MoonphasePanel() {
   const [geometryState, setGeometryState] = useState(() => getApprovedMoonphaseGeometry());
   const [selectedAxis, setSelectedAxis] = useState(null);
   const [message, setMessage] = useState("Choose a conversation and time to load the current Moonphase.");
+  const [animalDetail, setAnimalDetail] = useState(null);
   useEffect(() => {
     const geometry = (event) => setGeometryState(event.detail);
     const publish = (event) => {
       if (!event.detail || !Array.isArray(event.detail.cell_states)) return;
       setSnapshot(event.detail);
+      setAnimalDetail(null);
       setMessage(event.detail.status === "empty" ? "The current Moonphase has no active observations in this period." : "Current server-authorized Moonphase loaded.");
     };
     const clear = (event) => {
       setSnapshot(null);
+      setAnimalDetail(null);
       setMessage(event.detail?.message || "Choose a conversation and time to load the current Moonphase.");
+    };
+    const detail = (event) => {
+      if (!event.detail || event.detail.state === "cleared") setAnimalDetail(null);
+      else setAnimalDetail(event.detail);
     };
     document.addEventListener("eidos:approved-moonphase-geometry", geometry);
     document.addEventListener("eidos:visible-moonphase", publish);
     document.addEventListener("eidos:clear-visible-moonphase", clear);
+    document.addEventListener("eidos:animal-detail-result", detail);
     return () => {
       document.removeEventListener("eidos:approved-moonphase-geometry", geometry);
       document.removeEventListener("eidos:visible-moonphase", publish);
       document.removeEventListener("eidos:clear-visible-moonphase", clear);
+      document.removeEventListener("eidos:animal-detail-result", detail);
     };
   }, []);
   const profileAxisIds = orderedProfileAxisIds(snapshot?.profiles);
@@ -173,13 +195,20 @@ export default function MoonphasePanel() {
   }, [snapshot, selectedAxis, geometryState]);
   const detail = { id: selectedAxis, projected: Boolean(snapshot), cells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
+  const selectedAnimalDetail = animalDetail?.axisId === selectedAxis ? animalDetail : null;
+  const selectAxis = (axisId) => {
+    setSelectedAxis(axisId);
+    setAnimalDetail(null);
+    document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail"));
+  };
+  const requestAnimalDetail = (axisId) => document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } }));
   return <section className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">Snapshot detail</p><h2 id="results-heading">Cells and evidence</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "Not projected" : snapshot.status === "empty" ? "Current range is empty" : "Current Moonphase"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{message}</p>
-    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile}/></section>
+    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail}/></section>
     <div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
-    <nav className="axis-nav" id="axis-nav" aria-label="12 PDM axes"><AxisNavigation selected={selectedAxis} setSelected={setSelectedAxis} profiles={profiles}/></nav>
+    <nav className="axis-nav" id="axis-nav" aria-label="12 PDM axes"><AxisNavigation selected={selectedAxis} setSelected={selectAxis} profiles={profiles}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
         <svg id="moonphase-sphere" className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">

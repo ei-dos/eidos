@@ -76,7 +76,7 @@ function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
       <EvidenceSpans spans={fresh.evidence || []} />
     </>}
     {state === "ready" && result.kind === "search" && <>
-      <p><strong>Source:</strong> Approved synthetic evidence</p>
+      <p><strong>Source:</strong> {fresh.source === "owner_local_pilot" ? "Your authorized local records" : "Approved synthetic evidence"}</p>
       {fresh.reason && <p><strong>Search reason:</strong> {fresh.reason.replaceAll("_", " ")}</p>}
       {matches.map((match, index) => <section className="e84-source-result" key={`${match.match_number || index}`}>
         <h4>{match.direct_match ? "Direct match" : "Candidate"} · approved span</h4>
@@ -426,6 +426,8 @@ export default function EvidenceExplorer() {
   const optionsController = useRef(null);
   const snapshotController = useRef(null);
   const evidenceController = useRef(null);
+  const animalDetailController = useRef(null);
+  const animalDetailGeneration = useRef(0);
   const currentConversation = useMemo(() => conversations.find((item) => String(item.choice) === conversationChoice), [conversations, conversationChoice]);
   const wholeAnchor = useMemo(() => wholeMoonphaseAnchor({ selection_generation: selectionGeneration, conversations }), [selectionGeneration, conversations]);
   const timeOptions = conversationChoice === "all" && wholeAnchor ? [wholeAnchor.time] : currentConversation?.time_options || [];
@@ -434,7 +436,15 @@ export default function EvidenceExplorer() {
     optionsController.current?.abort();
     snapshotController.current?.abort();
     evidenceController.current?.abort();
+    animalDetailController.current?.abort();
   }, []);
+
+  function clearAnimalDetail() {
+    animalDetailController.current?.abort();
+    animalDetailController.current = null;
+    animalDetailGeneration.current += 1;
+    document.dispatchEvent(new CustomEvent("eidos:animal-detail-result", { detail: { state: "cleared" } }));
+  }
 
   function clearIdentityState(message = "Sign in to choose an available conversation.") {
     identityGeneration.current += 1;
@@ -442,6 +452,7 @@ export default function EvidenceExplorer() {
     optionsController.current?.abort();
     snapshotController.current?.abort();
     evidenceController.current?.abort();
+    clearAnimalDetail();
     optionsController.current = null;
     snapshotController.current = null;
     evidenceController.current = null;
@@ -598,6 +609,7 @@ export default function EvidenceExplorer() {
     requestGeneration.current += 1;
     snapshotController.current?.abort();
     evidenceController.current?.abort();
+    clearAnimalDetail();
     snapshotController.current = null;
     evidenceController.current = null;
     setCurrentScope(null);
@@ -616,6 +628,7 @@ export default function EvidenceExplorer() {
     const localGeneration = requestGeneration.current;
     snapshotController.current?.abort();
     evidenceController.current?.abort();
+    clearAnimalDetail();
     const controller = new AbortController();
     snapshotController.current = controller;
     const scope = {
@@ -777,7 +790,10 @@ export default function EvidenceExplorer() {
 
   async function submit(event) {
     event.preventDefault();
-    if (identity?.kind !== "demo" || !currentScope || mode !== "direct" || !query.trim()) return;
+    const pilotSearch = identity?.kind === "pilot";
+    const searchGeneration = pilotSearch ? selectionGeneration : currentScope?.selectionGeneration;
+    if ((!pilotSearch && identity?.kind !== "demo") || searchGeneration == null
+        || (!pilotSearch && !currentScope) || (!pilotSearch && mode !== "direct") || !query.trim()) return;
     evidenceController.current?.abort();
     const controller = new AbortController();
     evidenceController.current = controller;
@@ -785,12 +801,17 @@ export default function EvidenceExplorer() {
     setSearching(true);
     setError("");
     setResult(null);
-    const body = {
-      conversation_choice: currentScope.choice,
-      selection_generation: currentScope.selectionGeneration,
-      query_text: query.trim(),
-    };
-    if (currentScope.startUtc && currentScope.endUtc) {
+    const body = pilotSearch
+      ? { selection_generation: searchGeneration, query_text: query.trim() }
+      : {
+        conversation_choice: currentScope.choice,
+        selection_generation: currentScope.selectionGeneration,
+        query_text: query.trim(),
+      };
+    if (pilotSearch) {
+      if (currentConversation && conversationChoice !== "all") body.conversation_choice = currentConversation.choice;
+    }
+    if (currentScope?.startUtc && currentScope?.endUtc) {
       body.start_utc = currentScope.startUtc;
       body.end_utc = currentScope.endUtc;
     }
@@ -816,6 +837,53 @@ export default function EvidenceExplorer() {
       }
     }
   }
+
+  async function requestAnimalDetail(axisId) {
+    const scope = currentScope;
+    if (!scope || !currentSnapshot || typeof axisId !== "string") {
+      document.dispatchEvent(new CustomEvent("eidos:animal-detail-result", {
+        detail: { axisId, state: "error", message: "Choose an available conversation and time first." },
+      }));
+      return;
+    }
+    animalDetailController.current?.abort();
+    const controller = new AbortController();
+    animalDetailController.current = controller;
+    const generation = ++animalDetailGeneration.current;
+    document.dispatchEvent(new CustomEvent("eidos:animal-detail-result", { detail: { axisId, state: "pending" } }));
+    try {
+      const response = await readJson(await fetch(
+        `/v1/moonphase/current/animals/${encodeURIComponent(axisId)}/detail?${scopeParams(scope)}`,
+        { credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal },
+      ));
+      if (generation === animalDetailGeneration.current) {
+        document.dispatchEvent(new CustomEvent("eidos:animal-detail-result", { detail: { axisId, state: "result", response } }));
+      }
+    } catch (detailError) {
+      if (detailError.name === "AbortError" || generation !== animalDetailGeneration.current) return;
+      const message = detailError.message || "Animal detail is unavailable.";
+      if ([401, 403, 404].includes(detailError.status)) clearSelection(message);
+      document.dispatchEvent(new CustomEvent("eidos:animal-detail-result", { detail: { axisId, state: "error", message } }));
+    } finally {
+      if (generation === animalDetailGeneration.current && animalDetailController.current === controller) {
+        animalDetailController.current = null;
+      }
+    }
+  }
+
+  useEffect(() => {
+    const request = (event) => {
+      const axisId = event.detail?.axisId;
+      if (typeof axisId === "string") void requestAnimalDetail(axisId);
+    };
+    const clear = () => clearAnimalDetail();
+    document.addEventListener("eidos:request-animal-detail", request);
+    document.addEventListener("eidos:clear-animal-detail", clear);
+    return () => {
+      document.removeEventListener("eidos:request-animal-detail", request);
+      document.removeEventListener("eidos:clear-animal-detail", clear);
+    };
+  }, [currentScope, currentSnapshot]);
 
   const onChoiceChange = (choice) => {
     clearSelection("Choose a time to load the current Moonphase.");
@@ -885,11 +953,17 @@ export default function EvidenceExplorer() {
         <label htmlFor="e83-query">Evidence question</label><input id="e83-query" value={query} onChange={(event) => { clearEvidence(); setQuery(event.target.value); }} maxLength={512} autoComplete="off" />
         <button className="button button-primary" type="submit" disabled={searching || mode !== "direct" || !currentScope || !query.trim()}>{searching ? "Checking…" : "Request direct evidence"}</button>
       </form>}
+      {identity.kind === "pilot" && <form className="e83-query-form e102-pilot-search" onSubmit={submit}>
+        <label htmlFor="e83-query">My records search</label>
+        <input id="e83-query" value={query} onChange={(event) => { clearEvidence(); setQuery(event.target.value); }} maxLength={512} autoComplete="off" />
+        <p className="e102-search-help">Search all currently authorized records, or narrow by the conversation and time selected above. Results can include direct matches and semantic candidates.</p>
+        <button className="button button-primary" type="submit" disabled={searching || selectionGeneration == null || !query.trim()}>{searching ? "Searching…" : "Search my records"}</button>
+      </form>}
     </div>}
     {searching && <p className="e83-state" role="status">Checking current authorized evidence…</p>}
     {error && phase === "ready" && <p className="e83-state e83-error" role="alert">{error}</p>}
     {result && <section className="e83-result" aria-live="polite">
-      <h3>{result.kind === "semantic-unavailable" ? "Semantic results unavailable" : result.kind === "message" ? "Current selection required" : cellResult ? cellResult.status === "observed" ? "Direct cell evidence" : "Unobserved in selected period" : searchResult?.decision === "direct" ? "Direct evidence match" : searchResult?.decision === "candidate" ? "Evidence candidate" : searchResult?.decision === "abstain" ? "Search abstained" : "Direct evidence result"}</h3>
+      <h3>{result.kind === "semantic-unavailable" ? "Semantic results unavailable" : result.kind === "message" ? "Current selection required" : cellResult ? cellResult.status === "observed" ? "Direct cell evidence" : "Unobserved in selected period" : searchResult?.decision === "direct" ? "Direct evidence match" : searchResult?.decision === "candidate" ? identity?.kind === "pilot" ? "Semantic search candidate" : "Evidence candidate" : searchResult?.decision === "abstain" ? "Search abstained" : "Direct evidence result"}</h3>
       {result.kind === "semantic-unavailable" && <p>Semantic search is unavailable in this M5 release. No semantic result was generated.</p>}
       {result.kind === "message" && <p>{result.text}</p>}
       {cellResult?.status === "unobserved" && <p>No active direct evidence was found for this cell in the selected period.</p>}
