@@ -75,8 +75,9 @@ function stipple(id,shape){
   for(const {px,py,luma,edge,contrast} of samples){
    const seed=Math.abs(Math.sin(px*43.17+py*21.56)*43758.5453)%1;
    const tone=(luma-min)/range;
-   if(edge||contrast){if(seed>.22)middle.push([px,py]);else bright.push([px,py]);}
-   else if(seed<.24+tone*.60){if(tone>.68&&seed>.5)bright.push([px,py]);else if(tone>.34)middle.push([px,py]);else dim.push([px,py]);}
+   if(edge){if(seed<.40)bright.push([px,py]);else middle.push([px,py]);}
+   else if(contrast){if(seed<.24)bright.push([px,py]);else middle.push([px,py]);}
+   else if(seed<.18+tone*.56){if(tone>.68&&seed>.5)bright.push([px,py]);else if(tone>.34)middle.push([px,py]);else dim.push([px,py]);}
   }
  }
  const paths={apple,dim:dotPath(dim),middle:dotPath(middle),bright:dotPath(bright)};
@@ -87,8 +88,8 @@ export const AxisGlyph=React.memo(function AxisGlyph({id,shape}){
  const glyph=stipple(id,shape);
  // Degenerate zero-length path segments with round caps draw uniform dots, never lines.
  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"}>
-   <path d={glyph.dim} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" opacity=".46"/>
-   <path d={glyph.middle} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" opacity=".76"/>
-   <path className="axis-particle-highlight" d={glyph.bright} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" opacity=".95"/>
+   <path d={glyph.dim} fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" opacity=".38"/>
+   <path d={glyph.middle} fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" opacity=".76"/>
+   <path className="axis-particle-highlight" d={glyph.bright} fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" opacity="1"/>
  </svg>;
 });

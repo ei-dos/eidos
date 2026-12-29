@@ -916,5 +916,9 @@ html[data-auth="signed-in"] .axis-button{grid-template-columns:22px 40px minmax(
 :root{--moon-particle-gold:#ffe181;--moon-particle-white:#fff2b5;--moon-particle-dim:#a2afc2;}
 .guide-animal .axis-glyph{color:var(--moon-particle-dim);filter:none;max-height:none;}
 .guide-animal[data-preview="true"] .axis-glyph,.guide-animal[aria-pressed="true"] .axis-glyph{color:var(--moon-particle-gold);filter:drop-shadow(0 0 2px #ffe18130);}
-.guide-animal[data-preview="true"] .axis-particle-highlight,.guide-animal[aria-pressed="true"] .axis-particle-highlight,html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-particle-highlight,.guide-axis-row[data-preview="true"] .axis-particle-highlight,.guide-axis-row[aria-pressed="true"] .axis-particle-highlight{stroke:var(--moon-particle-white);}
 html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide-axis-row[data-preview="true"] .axis-glyph,.guide-axis-row[aria-pressed="true"] .axis-glyph{color:var(--moon-particle-gold);}
+
+/* Small bright points trace the recognizable silhouette without drawing a line. */
+.guide-animal .axis-particle-highlight{stroke:#e8e7dd;}
+.guide-axis-row .axis-particle-highlight,html[data-auth="signed-in"] .axis-button .axis-particle-highlight{stroke:#e8e7dd;}
+.guide-animal[data-preview="true"] .axis-particle-highlight,.guide-animal[aria-pressed="true"] .axis-particle-highlight,.guide-axis-row[data-preview="true"] .axis-particle-highlight,.guide-axis-row[aria-pressed="true"] .axis-particle-highlight,html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-particle-highlight{stroke:var(--moon-particle-white);}
