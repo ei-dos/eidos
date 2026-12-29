@@ -214,6 +214,42 @@ class VisibleMoonphaseCellEvidenceResponse(BaseModel):
     evidence: tuple[VisibleMoonphaseEvidenceSpan, ...]
 
 
+class AnimalDetailPeriod(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    start_utc: datetime
+    end_utc: datetime
+
+
+class AnimalDetailEvidenceRef(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    evidence_id: str
+    source_role: Literal["user"]
+
+
+class AnimalDetailClaim(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    text: str
+    evidence: tuple[AnimalDetailEvidenceRef, ...]
+
+
+class AnimalObservationDetailResponse(BaseModel):
+    """Optional local detail tied to current permitted evidence and period."""
+
+    model_config = ConfigDict(frozen=True)
+
+    status: Literal["generated", "unavailable", "insufficient_evidence", "fallback"]
+    axis_id: str
+    animal: str
+    summary: str
+    claims: tuple[AnimalDetailClaim, ...]
+    period: AnimalDetailPeriod
+    uncertainty: Literal["bounded_period", "includes_unknown_time"]
+    evidence: tuple[AnimalDetailEvidenceRef, ...]
+
+
 class RequestItemStatusResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 

@@ -101,6 +101,7 @@ def current_principal(
                         "/v1/moonphase/current",
                         "/v1/moonphase/geometry",
                     }
+                    or re.fullmatch(r"/v1/moonphase/current/animals/[a-z0-9_]+/detail", request.url.path)
                     or re.fullmatch(r"/v1/moonphase/current/cells/.+", request.url.path)
                     or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
                     or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)
@@ -130,6 +131,7 @@ def current_principal(
                             "/v1/moonphase/geometry",
                         }
                         or re.fullmatch(r"/v1/requests/[^/]+/items/\d+", request.url.path)
+                        or re.fullmatch(r"/v1/moonphase/current/animals/[a-z0-9_]+/detail", request.url.path)
                         or re.fullmatch(r"/v1/moonphase/current/cells/.+", request.url.path)
                         or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
                         or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)

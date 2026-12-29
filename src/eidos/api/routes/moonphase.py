@@ -8,6 +8,10 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from sqlalchemy import Engine
 
 from eidos import application
+from eidos.application.animal_observation_detail import (
+    AnimalObservationDetailService,
+    DetailEvidence,
+)
 from eidos.application.owner_local_rights import owner_local_grant_provider
 from eidos.application.owner_local_rights import current_owner_local_operation_allowed
 from eidos.api.auth import Principal, current_principal
@@ -16,6 +20,10 @@ from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
 from eidos.api.schemas import (
     CellEvidenceResponse,
     CellSummary,
+    AnimalDetailClaim,
+    AnimalDetailEvidenceRef,
+    AnimalDetailPeriod,
+    AnimalObservationDetailResponse,
     EvidenceSpanResponse,
     SnapshotCellLineageResponse,
     SnapshotSummary,
@@ -30,7 +38,7 @@ from eidos.moonphase.geometry import (
     APPROVED_GEOMETRY_VERSION,
     load_approved_geometry,
 )
-from eidos.moonphase.profiles import ordered_profiles
+from eidos.moonphase.profiles import EGO_PROFILES, ordered_profiles
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
 from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSIONS, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION
@@ -41,6 +49,11 @@ from eidos.storage.repositories.common import native_span_source_allowed
 
 
 def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_version: str) -> None:
+    detail_service = getattr(app.state, "animal_observation_detail_service", None)
+    if detail_service is None:
+        detail_service = AnimalObservationDetailService()
+        app.state.animal_observation_detail_service = detail_service
+
     @lru_cache(maxsize=1)
     def approved_geometry():
         return load_approved_geometry(load_approved_catalog(ONTOLOGY_CATALOG_ROOT))
@@ -346,6 +359,129 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 ) for cell in snapshot.cell_states
                     if cell.slot_id.split("/")[1] == state.profile.axis_id),
             ) for state in profile_states),
+        )
+
+    @app.get(
+        "/v1/moonphase/current/animals/{axis_id}/detail",
+        response_model=AnimalObservationDetailResponse,
+    )
+    def read_animal_observation_detail(
+        axis_id: str = Path(min_length=1, max_length=64, pattern=r"^[a-z0-9_]+$"),
+        conversation_choice: int = Query(ge=1),
+        selection_generation: int = Query(ge=1),
+        start_utc: datetime | None = Query(default=None),
+        end_utc: datetime | None = Query(default=None),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> AnimalObservationDetailResponse:
+        if axis_id not in {profile.axis_id for profile in EGO_PROFILES}:
+            raise HTTPException(404, "current animal detail is unavailable")
+        stored_snapshot_id, request_id, item_order, snapshot = resolve_visible_moonphase_snapshot(
+            principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
+        )
+        if (snapshot.map_version != APPROVED_MAP_VERSION
+                or snapshot.geometry_version != APPROVED_GEOMETRY_VERSION):
+            raise HTTPException(404, "current animal detail is unavailable")
+        profile = next((item for item in ordered_profiles(snapshot)
+                        if item.profile.axis_id == axis_id), None)
+        if profile is None:
+            raise HTTPException(404, "current animal detail is unavailable")
+
+        cells = tuple(cell for cell in snapshot.cell_states
+                      if cell.slot_id.split("/")[1] == axis_id)
+        whole_snapshot = snapshot.crosswalk_version in {
+            SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS,
+        }
+        spans: dict[str, DetailEvidence] = {}
+        for cell in cells:
+            try:
+                current = repository.get_snapshot_cell_evidence(
+                    principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
+                    **({"all_selected": True} if whole_snapshot else {}),
+                )
+            except ValueError as error:
+                raise HTTPException(404, "current animal evidence is unavailable") from error
+            if current is None:
+                raise HTTPException(404, "current animal evidence is unavailable")
+            if whole_snapshot and tuple(sorted(row["evidence_id"] for row in current)) != cell.evidence_ids:
+                raise HTTPException(404, "current animal evidence is unavailable")
+            for row in current:
+                try:
+                    item = DetailEvidence(
+                        evidence_id=row["evidence_id"],
+                        source_role=row["source_role"],
+                        exact_text=row["exact_text"],
+                        text_sha256=row["text_sha256"],
+                    )
+                except (KeyError, TypeError) as error:
+                    raise HTTPException(404, "current animal evidence is unavailable") from error
+                existing = spans.get(item.evidence_id)
+                if existing is not None and existing != item:
+                    raise HTTPException(404, "current animal evidence is unavailable")
+                spans[item.evidence_id] = item
+
+        uncertainty = (
+            "includes_unknown_time" if snapshot.unknown_time_observation_count
+            else "bounded_period"
+        )
+        fallback_summary = (
+            f"{profile.profile.animal}: {profile.observation_count} current observations "
+            f"across {profile.active_cell_count} active cells."
+        )
+        result = detail_service.detail(
+            tenant_id=principal.tenant_id,
+            selection_generation=selection_generation,
+            snapshot_id=snapshot.snapshot_id,
+            axis_id=axis_id,
+            animal=profile.profile.animal,
+            perspective=profile.profile.perspective,
+            expansion_topic=profile.profile.expansion_topic,
+            start_utc=snapshot.start_utc.isoformat(),
+            end_utc=snapshot.end_utc.isoformat(),
+            uncertainty=uncertainty,
+            evidence=tuple(spans.values()),
+            fallback_summary=fallback_summary,
+            generator=getattr(app.state, "animal_detail_generator", None),
+        )
+
+        current_snapshot_id, _, _, current_snapshot = resolve_visible_moonphase_snapshot(
+            principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
+        )
+        if current_snapshot_id != stored_snapshot_id or current_snapshot.snapshot_id != snapshot.snapshot_id:
+            raise HTTPException(404, "current animal detail is unavailable")
+        for evidence_id in result.evidence_ids:
+            still_current = False
+            for cell in current_snapshot.cell_states:
+                if cell.slot_id.split("/")[1] != axis_id:
+                    continue
+                try:
+                    current = repository.get_snapshot_cell_evidence(
+                        principal.tenant_id, current_snapshot_id, request_id, item_order, cell.slot_id,
+                        **({"all_selected": True} if whole_snapshot else {}),
+                    )
+                except ValueError as error:
+                    raise HTTPException(404, "current animal evidence is unavailable") from error
+                if current is None:
+                    raise HTTPException(404, "current animal evidence is unavailable")
+                if any(row.get("evidence_id") == evidence_id for row in current):
+                    still_current = True
+                    break
+            if not still_current:
+                raise HTTPException(404, "current animal evidence is unavailable")
+        return AnimalObservationDetailResponse(
+            status=result.status,
+            axis_id=axis_id,
+            animal=profile.profile.animal,
+            summary=result.summary,
+            claims=tuple(AnimalDetailClaim(
+                text=claim.text,
+                evidence=tuple(AnimalDetailEvidenceRef(evidence_id=evidence_id, source_role="user")
+                               for evidence_id in claim.evidence_ids),
+            ) for claim in result.claims),
+            period=AnimalDetailPeriod(start_utc=snapshot.start_utc, end_utc=snapshot.end_utc),
+            uncertainty=uncertainty,
+            evidence=tuple(AnimalDetailEvidenceRef(evidence_id=evidence_id, source_role="user")
+                           for evidence_id in result.evidence_ids),
         )
 
     @app.get("/v1/moonphase/geometry", response_model=VisibleMoonphaseGeometryResponse)
