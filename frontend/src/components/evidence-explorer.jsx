@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { clearVisibleMoonphase, publishApprovedMoonphaseGeometry, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
 import { presentFusionMatch } from "./evidence-search-result.js";
 import { readApiJson, readEvidenceJson as readJson, scopeParams } from "../api/client.js";
+import PilotImportProgress from "./pilot-import-progress.jsx";
 
 function EvidenceSpans({ spans }) {
   if (!spans?.length) return <p>No permitted source span is available.</p>;
@@ -844,6 +845,7 @@ export default function EvidenceExplorer() {
     {phase === "loading" && <p className="e83-state" role="status">Loading available conversations…</p>}
     {identity && phase === "empty" && <p className="e83-state" role="status">No eligible conversations are available.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{error}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>Retry loading conversations</button></div>}
+    {identity?.kind === "pilot" && <PilotImportProgress />}
     {identity?.kind === "pilot" && <AdminJobConsole />}
     {identity && phase === "ready" && <div className="e83-form">
       <div className="e83-field"><label htmlFor="e83-conversation">Conversation</label><select id="e83-conversation" value={conversationChoice} onChange={(event) => onChoiceChange(event.target.value)}>

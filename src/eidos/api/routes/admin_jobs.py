@@ -93,6 +93,20 @@ def _lookup_error(exc: Exception) -> HTTPException:
 
 
 def register_admin_job_routes(app: FastAPI, engine: Engine) -> None:
+    @app.get("/v1/pilot/import-progress", response_model=PilotAdminJobListResponse)
+    def own_import_progress(
+        principal: PilotPrincipal = Depends(current_pilot_principal),
+    ) -> PilotAdminJobListResponse:
+        if (principal.role != "user"
+                or principal.profile_id != APPROVED_PILOT_PROFILE_ID):
+            raise HTTPException(403, "issued pilot account required")
+        jobs = app.state.pilot_admin_job_store.list_jobs(
+            principal.tenant_id, principal.profile_id,
+        )
+        return PilotAdminJobListResponse(
+            jobs=tuple(_response(principal.user_id, job) for job in jobs),
+        )
+
     @app.post(
         "/v1/admin/jobs/batch",
         status_code=202,

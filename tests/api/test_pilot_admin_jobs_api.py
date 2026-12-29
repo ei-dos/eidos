@@ -42,6 +42,13 @@ class _PilotIdentityStore:
                 profile_id=APPROVED_PILOT_PROFILE_ID,
                 role="user",
             ),
+            "synthetic-user-b": PilotPrincipal(
+                session_id=UUID("00000000-0000-4000-8000-000000000002"),
+                tenant_id="eidos-v08-user-synthetic-b",
+                user_id="synthetic-user-b",
+                profile_id=APPROVED_PILOT_PROFILE_ID,
+                role="user",
+            ),
         }
 
     def resolve_session(self, token: str, **_kwargs: object):
@@ -49,6 +56,8 @@ class _PilotIdentityStore:
             return self.admin
         if token == "synthetic-user-a-session":
             return self.users["synthetic-user-a"]
+        if token == "synthetic-user-b-session":
+            return self.users["synthetic-user-b"]
         return None
 
     def resolve_issued_user(self, user_id: str, *, profile_id: str):
@@ -225,6 +234,12 @@ def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypat
         }
         status = client.get(f"/v1/admin/jobs/synthetic-user-a/{job_id}")
         listed = client.get("/v1/admin/jobs/synthetic-user-a")
+        admin_progress_denied = client.get("/v1/pilot/import-progress")
+        client.cookies.set("eidos_pilot_session", "synthetic-user-a-session")
+        own_progress = client.get("/v1/pilot/import-progress")
+        client.cookies.set("eidos_pilot_session", "synthetic-user-b-session")
+        foreign_progress = client.get("/v1/pilot/import-progress")
+        client.cookies.set("eidos_pilot_session", "synthetic-admin-session")
         foreign_target = client.get(f"/v1/admin/jobs/synthetic-user-b/{job_id}")
         job_store.jobs[UUID(job_id)].state = "failed"
         job_store.jobs[UUID(job_id)].failure_code = "native_import_failed"
@@ -254,6 +269,10 @@ def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypat
     assert status.json()["quarantined_items"] == 0
     assert listed.status_code == 200
     assert len(listed.json()["jobs"]) == 1
+    assert admin_progress_denied.status_code == 403
+    assert own_progress.status_code == 200
+    assert own_progress.json()["jobs"][0]["items_completed"] == 1
+    assert foreign_progress.status_code == 200 and foreign_progress.json()["jobs"] == []
     assert "tenant_id" not in listed.text
     assert foreign_target.status_code == 404
     assert retried.status_code == 202 and retried.json()["state"] == "pending"
