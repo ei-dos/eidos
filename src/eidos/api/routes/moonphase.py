@@ -334,8 +334,17 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 tone=state.profile.tone,
                 expansion_topic=state.profile.expansion_topic,
                 active=state.active,
+                status="observed" if state.active else "unobserved",
                 active_cell_count=state.active_cell_count,
                 observation_count=state.observation_count,
+                cell_states=tuple(CellSummary(
+                    slot_id=cell.slot_id,
+                    coordinates=cell.coordinates,
+                    frequency=cell.frequency,
+                    brightness=cell.brightness,
+                    observation_count=cell.observation_count,
+                ) for cell in snapshot.cell_states
+                    if cell.slot_id.split("/")[1] == state.profile.axis_id),
             ) for state in profile_states),
         )
 

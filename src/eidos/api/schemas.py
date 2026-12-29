@@ -68,7 +68,7 @@ class VisibleMoonphaseSnapshotResponse(BaseModel):
 
 
 class VisibleEgoProfile(BaseModel):
-    """Approved profile descriptors in this snapshot's display order."""
+    """One approved animal perspective with its current aggregate cells."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -79,8 +79,10 @@ class VisibleEgoProfile(BaseModel):
     tone: str
     expansion_topic: str
     active: bool
+    status: Literal["observed", "unobserved"]
     active_cell_count: int
     observation_count: int
+    cell_states: tuple[CellSummary, ...]
 
 
 class VisibleMoonphaseGeometrySlot(BaseModel):
