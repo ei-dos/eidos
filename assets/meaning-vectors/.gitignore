@@ -1,0 +1,3 @@
+# Generated reusable vectors are local assets, not Git source.
+*.jsonl.gz
+*.tmp
