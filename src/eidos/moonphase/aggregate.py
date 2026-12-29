@@ -359,7 +359,9 @@ def aggregate_approved(
     """Aggregate approved memberships on the pinned catalog geometry.
 
     Current rights and selection must have been checked by the upstream bridge.
-    Candidate similarity never contributes to period frequency or brightness.
+    Unaccepted candidates never contribute. Accepted resemblance memberships
+    count with unit frequency and use mean raw cosine for brightness, capped
+    at .99; historical versions retain their original frequency formula.
     """
     catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
     geometry = load_approved_geometry(catalog)

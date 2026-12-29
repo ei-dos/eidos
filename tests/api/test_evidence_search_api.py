@@ -73,7 +73,7 @@ def api_server(database_url: str):
         "EIDOS_API_DEMO_TENANT": _TENANT_A,
         "EIDOS_SEARCH_METRICS_ENABLED": "true",
         "EIDOS_SYNTHETIC_RIGHTS_MANIFEST": str(_NATIVE_RIGHTS_PATH),
-        "PYTHONPATH": str(ROOT / "src"),
+        "PYTHONPATH": os.pathsep.join(filter(None, (str(ROOT / "src"), os.environ.get("PYTHONPATH")))),
     }
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -344,6 +344,7 @@ def test_bounded_native_cell_ignores_out_of_window_and_unknown_indexed_spans(
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: _TENANT_A}))
     monkeypatch.setenv("EIDOS_API_DEMO_SESSION_TOKEN", token)
     monkeypatch.setenv("EIDOS_API_DEMO_TENANT", _TENANT_A)
+    monkeypatch.setenv("EIDOS_SYNTHETIC_RIGHTS_MANIFEST", str(_NATIVE_RIGHTS_PATH))
 
     original_search = PostgresRepository.search_music_preference_evidence
     search_bounds = []
@@ -855,6 +856,7 @@ def test_authenticated_search_metrics_are_allowlisted_and_collection_is_optional
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({off_token: _TENANT_A}))
     monkeypatch.setenv("EIDOS_API_DEMO_SESSION_TOKEN", off_token)
     monkeypatch.setenv("EIDOS_API_DEMO_TENANT", _TENANT_A)
+    monkeypatch.setenv("EIDOS_SYNTHETIC_RIGHTS_MANIFEST", str(_NATIVE_RIGHTS_PATH))
     from eidos.api.app import create_app
 
     def run_bounded_sample(enabled: bool) -> tuple[list[dict], list[float], dict]:

@@ -10,6 +10,8 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from native_data import (
@@ -254,7 +256,7 @@ def test_migration_head_and_checksum(engine):
     migration = ROOT / "migrations/versions/0007_import_job_outbox.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0014_membership_match_provenance"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == ScriptDirectory.from_config(Config(str(ROOT / "migrations/alembic.ini"))).get_current_head()
         assert connection.execute(text(
             "SELECT sha256 FROM eidos_migration_checksums WHERE revision='0007_import_job_outbox'"
         )).scalar_one() == manifest[migration.name] == hashlib.sha256(migration.read_bytes()).hexdigest()

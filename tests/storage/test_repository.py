@@ -8,6 +8,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 
 from eidos.ingestion.native import parse_native_exports
@@ -91,7 +93,7 @@ def test_migration_is_applied_and_checksum_is_recorded(engine) -> None:
             text("SELECT sha256 FROM eidos_migration_checksums WHERE revision = :revision"),
             {"revision": revision},
         ).scalar_one()
-    assert revision == "0014_membership_match_provenance"
+    assert revision == ScriptDirectory.from_config(Config(str(ROOT / "migrations/alembic.ini"))).get_current_head()
     migration = ROOT / "migrations/versions" / f"{revision}.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
     assert checksum == hashlib.sha256(migration.read_bytes()).hexdigest()

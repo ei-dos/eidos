@@ -62,10 +62,11 @@ def api_server(database_url: str):
     environment = {
         **os.environ,
         "EIDOS_DATABASE_URL": database_url,
+        "EIDOS_SYNTHETIC_RIGHTS_MANIFEST": str(NATIVE_RIGHTS_PATH),
         "EIDOS_API_PRINCIPALS_JSON": json.dumps(
             {token_a: _TENANT_A, token_b: _TENANT_B}, separators=(",", ":")
         ),
-        "PYTHONPATH": str(ROOT / "src"),
+        "PYTHONPATH": os.pathsep.join(filter(None, (str(ROOT / "src"), os.environ.get("PYTHONPATH")))),
     }
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))

@@ -585,13 +585,18 @@ def _validate_native_span_rights(raw: bytes, operation: str) -> tuple[str, tuple
     return manifest_sha256, tuple(sorted(source_hashes))
 
 
-def native_span_source_allowed(raw: bytes | None, operation: str, source_sha256: str) -> bool:
-    """Metadata-only check for a source in the frozen synthetic span manifest."""
+def native_span_source_allowed(
+    raw: bytes | None, operation: str, source_sha256: str, *, source_locator: str,
+) -> bool:
+    """Metadata-only check binding the frozen synthetic source digest and path."""
     try:
         _rights_sha, allowed_source_hashes = _validate_native_span_rights(raw, operation)
     except ValueError:
         return False
-    return isinstance(source_sha256, str) and source_sha256 in allowed_source_hashes
+    if source_sha256 not in allowed_source_hashes or not isinstance(source_locator, str):
+        return False
+    return any(row["sha256"] == source_sha256 and source_locator.startswith(row["path"] + "#/")
+               for row in json.loads(raw)["sources"])
 
 
 def _validated_span_vector(vector: Sequence[float]) -> tuple[tuple[float, ...], str]:

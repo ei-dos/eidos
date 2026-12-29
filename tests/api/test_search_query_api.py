@@ -144,3 +144,12 @@ def test_visible_fusion_api_wires_one_query_embedding_and_read_only_index():
     assert calls["start_utc"] == start_utc and calls["end_utc"] == end_utc
     serialized = response.text
     assert request_id not in serialized and str(import_id) not in serialized
+
+
+
+def test_frozen_span_manifest_binds_exact_locator_not_just_digest():
+    from eidos.storage.repositories.common import native_span_source_allowed
+    raw = (Path(__file__).resolve().parents[1] / "storage/fixtures/native_span_rights_v2.json").read_bytes()
+    entry = json.loads(raw)["sources"][0]
+    assert native_span_source_allowed(raw, "query", entry["sha256"], source_locator=entry["path"]+"#/0")
+    assert not native_span_source_allowed(raw, "query", entry["sha256"], source_locator="other.json#/0")

@@ -103,7 +103,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         synthetic_allowed = (
             application.is_authorized_native_source(
                 rights_bytes, {"source_sha256": source_sha256, "source_locator": source_locator},
-            ) or native_span_source_allowed(rights_bytes, "query", source_sha256)
+            ) or native_span_source_allowed(rights_bytes, "query", source_sha256, source_locator=source_locator)
         )
         owner_provider = current_owner_local_provider()
         if not synthetic_allowed and not current_owner_local_operation_allowed(
@@ -153,12 +153,13 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         )
         source_id = stored["import"].get("source_id")
         source_sha256 = stored.get("request_provenance", {}).get("source_sha256")
+        source_locator = stored.get("request_provenance", {}).get("source_locator")
         rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
         owner_provider = current_owner_local_provider()
         synthetic_allowed = (
             application.is_authorized_native_source(
                 rights_bytes, stored.get("request_provenance"),
-            ) or native_span_source_allowed(rights_bytes, "query", source_sha256)
+            ) or native_span_source_allowed(rights_bytes, "query", source_sha256, source_locator=source_locator)
         )
         source_revision = stored["import"].get("source_revision")
         stored_snapshot_id = repository.find_current_moonphase_snapshot_id(
@@ -201,7 +202,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                             or alias_item.get("item_status") != "accepted"):
                         raise HTTPException(404, "current visible evidence is unavailable")
                     alias_synthetic = (application.is_authorized_native_source(rights_bytes, alias_item)
-                                       or native_span_source_allowed(rights_bytes, "query", alias_item.get("source_sha256")))
+                                       or native_span_source_allowed(rights_bytes, "query", alias_item.get("source_sha256"), source_locator=alias_item.get("source_locator")))
                     if not alias_synthetic and not current_owner_local_operation_allowed(
                             owner_provider, tenant_id=principal.tenant_id, source_id=alias_item.get("source_id"),
                             source_sha256=alias_item.get("source_sha256"), operation="read", request_id=alias_request,
@@ -249,7 +250,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             alias_synthetic_allowed = (
                 application.is_authorized_native_source(
                     rights_bytes, {"source_sha256": alias_sha256, "source_locator": alias_locator},
-                ) or native_span_source_allowed(rights_bytes, "query", alias_sha256)
+                ) or native_span_source_allowed(rights_bytes, "query", alias_sha256, source_locator=alias_locator)
             )
             if not alias_synthetic_allowed and not current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=alias_source_id,

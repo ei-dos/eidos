@@ -11,7 +11,7 @@ E92_SOURCE_SHA256 = "76b11d8b7d1c60ff60b754c504e0ad868febcbf0445a606cabe3f92b18c
 E92_SOURCE_FILENAME = "e92-control-preference.json"
 
 # Separately pinned EIDOS-authored two-file fixture. This does not authorize
-# owner files; the actual-source rights gate remains closed.
+# owner files; owner-local grants are verified separately.
 E101_RIGHTS_MANIFEST_SHA256 = "5b13f3133580d7a47c25cb0300e61e0b9b22a82c7ca4926a5d0b5bcdc38af889"
 E101_SOURCES = {
     "e101-authored-a.json": "1738c9bd733558d66b96faac3d7898f76286b07674f7307a93c39e1a7111dfe5",
@@ -59,9 +59,9 @@ def is_authorized_native_source(
 ) -> bool:
     """Current source authorization shared by projection, selection and readback.
 
-    Only pinned synthetic sources are authorized today. A future real-user
-    authorization policy must be backed by server-side tenant/source rights;
-    it must not introduce a second HLM/PDM/Moonphase execution path.
+    Only pinned synthetic sources are authorized by this predicate. Owner-local
+    sources require a separate current server-side tenant/source grant and
+    reuse the same HLM/PDM/Moonphase execution path.
     """
     try:
         manifest = _approved_synthetic_manifest(rights_manifest_bytes)

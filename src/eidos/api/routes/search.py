@@ -76,7 +76,12 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
                 source_id, source_revision, source_sha256, source_locator,
             )):
                 continue
-            synthetic_allowed = application.is_authorized_native_source(
+            legacy_span_allowed = (principal.synthetic_demo and native_span_source_allowed(
+                rights_bytes, "query", source_sha256, source_locator=source_locator,
+            ))
+            if legacy_span_allowed and repository.native_span_source_withdrawn(principal.tenant_id, source_sha256):
+                continue
+            synthetic_allowed = legacy_span_allowed or application.is_authorized_native_source(
                 rights_bytes, {"source_sha256": source_sha256, "source_locator": source_locator},
             )
             owner_allowed = current_owner_local_operation_allowed(
@@ -198,9 +203,14 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
             )):
                 raise HTTPException(404, "visible conversation is unavailable")
             owner_provider = current_owner_local_provider()
-            synthetic_allowed = application.is_authorized_native_source(
-                getattr(app.state, "synthetic_rights_manifest", None),
-                {"source_sha256": source_sha256, "source_locator": source_locator},
+            rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
+            legacy_span_allowed = native_span_source_allowed(
+                rights_bytes, "query", source_sha256, source_locator=source_locator,
+            )
+            if legacy_span_allowed and repository.native_span_source_withdrawn(principal.tenant_id, source_sha256):
+                raise HTTPException(404, "visible evidence is stale or unavailable")
+            synthetic_allowed = legacy_span_allowed or application.is_authorized_native_source(
+                rights_bytes, {"source_sha256": source_sha256, "source_locator": source_locator},
             )
             owner_allowed = current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
@@ -354,8 +364,8 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
                     raise HTTPException(404, "visible evidence is unavailable")
                 continue
             synthetic_allowed = (
-                is_demo and native_span_source_allowed(rights_bytes, "index", source_sha256)
-                and native_span_source_allowed(rights_bytes, "query", source_sha256)
+                is_demo and native_span_source_allowed(rights_bytes, "index", source_sha256, source_locator=source_locator)
+                and native_span_source_allowed(rights_bytes, "query", source_sha256, source_locator=source_locator)
             )
             if synthetic_allowed and repository.native_span_source_withdrawn(tenant_id, source_sha256):
                 if request_body.conversation_choice is not None:
