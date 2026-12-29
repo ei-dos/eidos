@@ -44,6 +44,41 @@ from eidos.storage.repositories.common import (
 class EvidenceIndexRepository:
     """Method group composed into PostgresRepository; not instantiated separately."""
 
+    def current_owner_local_selection_read_allowed(
+        self, tenant_id, request_id, item_order, *, selection_generation,
+        owner_local_rights_provider,
+    ) -> bool:
+        """Authorize one selected accepted alias without requiring any index hit."""
+        provider = owner_local_rights_provider
+        grant = provider() if provider is not None else None
+        if grant is None:
+            return False
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            source = connection.execute(text(
+                "SELECT ri.source_id, ri.source_sha256, ri.source_locator "
+                "FROM eidos_import_request_items ri JOIN eidos_import_requests r USING(tenant_id,request_id) "
+                "JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
+                "JOIN eidos_active_import_selections sel ON sel.tenant_id=ri.tenant_id "
+                "JOIN eidos_active_import_selection_refs ar ON ar.tenant_id=ri.tenant_id "
+                "AND ar.request_id=ri.request_id AND ar.item_order=ri.item_order AND ar.import_id=ri.import_id "
+                "WHERE ri.tenant_id=:tenant AND ri.request_id=:request AND ri.item_order=:order "
+                "AND sel.generation=:generation AND i.status='accepted' "
+                "AND i.source_id=ri.source_id AND i.source_revision=ri.source_revision "
+                "AND i.source_sha256=ri.source_sha256 AND i.identity_sha256=ri.identity_sha256 "
+                "AND r.status IN ('completed','completed_with_errors') "
+                "AND NOT EXISTS (SELECT 1 FROM eidos_native_span_rights nr "
+                "WHERE nr.tenant_id=ri.tenant_id AND nr.source_sha256=ri.source_sha256 "
+                "AND nr.state='withdrawn') FOR SHARE OF sel,i"
+            ), {"tenant":tenant_id,"request":request_id,"order":item_order,
+                "generation":selection_generation}).mappings().one_or_none()
+            if source is None:
+                return False
+            current = provider()
+            return bool(current is not None and current.manifest_sha256 == grant.manifest_sha256
+                        and current.permits(tenant_id,source["source_id"],source["source_sha256"],
+                            "read",request_id=request_id,source_locator=source["source_locator"]))
+
     def read_owner_projection_vectors(self,tenant_id,request_id,item_order,*,embedding_version,expected_hashes,owner_local_rights_provider):
         """Return exact current-grant vectors, or None if alias cannot be cached.
 

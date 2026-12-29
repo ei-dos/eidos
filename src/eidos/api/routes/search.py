@@ -84,13 +84,11 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
                     source_locator=source_locator,
                 ):
                     continue
-                permitted = repository.search_music_preference_evidence(
+                if not repository.current_owner_local_selection_read_allowed(
                     principal.tenant_id, request_id, item_order,
-                    source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
-                    embedding_version=demo_embedding_version if source_id.startswith("chatgpt-native:") else None,
+                    selection_generation=selection.generation,
                     owner_local_rights_provider=owner_provider,
-                )
-                if permitted is None:
+                ):
                     continue
 
             known_days: set[date] = set()
