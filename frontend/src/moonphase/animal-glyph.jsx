@@ -71,27 +71,41 @@ function constellation(id,shape){
  const apple=Boolean(mask);mask=mask||fallbackMask(shape);
  const outer=[],interior=[],stars=[];
  if(mask){
-  for(let y=4;y<61;y+=2.15)for(let x=4;x<81;x+=2.15){
-   const px=x+Math.sin(x*1.7+y)*.24,py=y+Math.cos(y*2+x)*.24;
+  const spacing=3.6;
+  for(let y=4;y<61;y+=spacing)for(let x=4;x<81;x+=spacing){
+   const px=x+Math.sin(x*1.7+y)*.59,py=y+Math.cos(y*2+x)*.59;
    const [alpha,light]=mask(px,py);if(alpha<110)continue;
-   const neighbours=[[px-1.7,py],[px+1.7,py],[px,py-1.7],[px,py+1.7]].map(([a,b])=>mask(a,b));
+   const neighbours=[[px-2.7,py],[px+2.7,py],[px,py-2.7],[px,py+2.7]].map(([a,b])=>mask(a,b));
    const boundary=neighbours.some(([a])=>a<100);
-   const detail=apple&&neighbours.some(([a,l])=>a>130&&Math.abs(l-light)>35);
+   const detail=apple&&neighbours.some(([a,l])=>a>130&&Math.abs(l-light)>40);
+   const seed=Math.round(x/spacing)*7+Math.round(y/spacing)*11;
    if(boundary||detail)outer.push([px,py]);
-   else if((Math.round(x/2.15)+Math.round(y/2.15)*3)%3!==0)interior.push([px,py]);
-   if((Math.round(x/2.15)*7+Math.round(y/2.15)*11)%17===0)stars.push([px,py]);
+   else if(seed%4===0)interior.push([px,py]);
+   if((boundary&&seed%4===0||detail&&seed%6===0||seed%13===0)&&stars.every(([a,b])=>Math.hypot(px-a,py-b)>6))stars.push([px,py]);
   }
  }
- const paths={apple,outline:apple&&mask?contourPath(mask):shape,outer:dotPath(outer),interior:dotPath(interior),stars:dotPath(stars)};
+ // A sparse graph of neighboring prominent stars; never bridge a gap in the silhouette.
+ const links=[],degree=Array(stars.length).fill(0),seen=new Set();
+ for(let i=0;i<stars.length;i++){
+  const [x,y]=stars[i];
+  const neighbours=stars.map(([a,b],j)=>({j,a,b,d:Math.hypot(a-x,b-y)})).filter(n=>n.j!==i&&n.d<15&&n.d>4&&[.25,.5,.75].every(t=>mask(x+(n.a-x)*t,y+(n.b-y)*t)[0]>95)).sort((a,b)=>a.d-b.d);
+  for(const n of neighbours){if(degree[i]>=2)break;if(degree[n.j]>=2)continue;
+   const key=[i,n.j].sort((a,b)=>a-b).join(":");if(seen.has(key))continue;
+   seen.add(key);degree[i]++;degree[n.j]++;
+   links.push("M"+x.toFixed(2)+" "+y.toFixed(2)+"L"+n.a.toFixed(2)+" "+n.b.toFixed(2));
+  }
+ }
+ const paths={apple,outline:apple&&mask?contourPath(mask):shape,outer:dotPath(outer),interior:dotPath(interior),stars:dotPath(stars),links:links.join(" ")};
  glyphCache.set(id,paths);return paths;
 }
 
 export const AxisGlyph=React.memo(function AxisGlyph({id,shape}){
  const glyph=constellation(id,shape);
  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"}>
-   <path d={glyph.outline} fill="none" stroke="currentColor" strokeWidth=".9" strokeLinecap="round" opacity=".70"/>
-   <path d={glyph.interior} fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" opacity=".78"/>
-   <path d={glyph.outer} fill="none" stroke="currentColor" strokeWidth="1.72" strokeLinecap="round" opacity=".94"/>
-   <path d={glyph.stars} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"/>
+   <path d={glyph.outline} fill="none" stroke="currentColor" strokeWidth=".65" strokeLinecap="round" opacity=".38"/>
+   <path d={glyph.links} fill="none" stroke="currentColor" strokeWidth=".60" strokeLinecap="round" opacity=".42"/>
+   <path d={glyph.interior} fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" opacity=".50"/>
+   <path d={glyph.outer} fill="none" stroke="currentColor" strokeWidth="1.62" strokeLinecap="round" opacity=".9"/>
+   <path d={glyph.stars} fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/>
  </svg>;
 });
