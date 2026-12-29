@@ -56,11 +56,14 @@ test("multiple animals switch visible light only; all-off and all-on are reversi
   assert.deepEqual(toggleAllAxes(axes),allAxisIds());
 });
 
-test("all-off grid uses the original marker positions in a single non-emissive path", () => {
-  const known=new Map([["pdm:v0.7-m4/preferences/r01/m001",[0,0,1]],["pdm:v0.7-m4/goals_aspirations/r01/m001",[1,0,0]]]);
-  const markers=buildMoonphaseMarkers(known,[],[]).markers;
-  assert.equal(markers.length,2);
-  assert.equal(emptySlotPath(markers),markers.map(m=>`M${(m.cx-.36).toFixed(2)} ${m.cy.toFixed(2)}a.36 .36 0 1 0 .72 0a.36 .36 0 1 0 -.72 0Z`).join(" "));
+test("all-off dots include only actually luminous evidence-backed positions, never blank candidates", () => {
+  const a="pdm:v0.7-m4/preferences/r01/m001",b="pdm:v0.7-m4/goals_aspirations/r01/m001",c="pdm:v0.7-m4/core_values/r01/m001";
+  const known=new Map([[a,[0,0,1]],[b,[1,0,0]],[c,[0,1,0]]]);
+  const markers=buildMoonphaseMarkers(known,[{slot_id:a,display_brightness:50},{slot_id:b,display_brightness:0}],[]).markers;
+  assert.equal(markers.length,3);
+  const m=markers[0];
+  assert.equal(emptySlotPath(markers),`M${(m.cx-.36).toFixed(2)} ${m.cy.toFixed(2)}a.36 .36 0 1 0 .72 0a.36 .36 0 1 0 -.72 0Z`);
+  assert.equal(emptySlotPath(markers.slice(1)),"");
   assert.equal(emptySlotPath([]),"");
   assert.ok(markers.every(m=>!m.emphasized && m.opacity===0));
 });

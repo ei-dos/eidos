@@ -639,3 +639,13 @@ body::before {
 .moonphase-explore { color:#afb7c5; border-bottom-color:#c9b88a24; }
 .moonphase-explore:hover { color:#ffe181; border-bottom-color:#ffe18166; }
 @media (prefers-reduced-motion:reduce) { .axis-button { transition:none; } }
+
+/* Let the work occupy the available gallery space, not a fixed pixel cap. */
+.results-panel { --reflection-height:max(320px,calc(100svh - 82px)); }
+@media(min-width:941px) {
+  .results-panel { grid-template-columns:minmax(168px,215px) minmax(0,1fr) minmax(168px,215px); }
+  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:min(100%,var(--reflection-height)); }
+}
+html[data-screen="moonphase"] .results-panel { min-height:calc(100svh - 80px); }
+html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,calc(100svh - 108px)); }
+@media(max-width:680px) { html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:100%; } }
