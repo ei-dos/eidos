@@ -827,3 +827,11 @@ html[data-auth="signed-out"] #account-app .e98-demo-login{display:none;}
 html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login{grid-template-columns:1fr;gap:8px;}
 html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login .button{width:100%;}
 html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login input{margin-bottom:0;}
+
+/* Brief, actionable onboarding without distracting from the moving moon. */
+.guide-onboarding-steps{list-style:none;counter-reset:guide-step;margin:16px 0;padding:0;display:grid;gap:12px;}
+.guide-onboarding-steps li{counter-increment:guide-step;position:relative;padding-left:26px;display:grid;gap:3px;}
+.guide-onboarding-steps li::before{content:counter(guide-step,decimal-leading-zero);position:absolute;left:0;top:1px;color:#c0ad87;font-size:.66rem;font-variant-numeric:tabular-nums;}
+.guide-onboarding-steps strong{font:500 .83rem/1.4 system-ui,sans-serif;color:#e8dec8;}
+.guide-onboarding-steps span{font:400 .76rem/1.6 system-ui,sans-serif;color:#aeb6c4;word-break:keep-all;overflow-wrap:break-word;}
+.guide-pilot-note{color:#8f99a8;font-size:.7rem;line-height:1.5;margin:16px 0 12px;}

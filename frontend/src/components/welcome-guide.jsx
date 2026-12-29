@@ -9,10 +9,15 @@ import { guideInitial, alignAxis, interpolate, projectAxis, quatMultiply, axisRo
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
 function WelcomeDescription(){
-  return <><p className="eyebrow">나의 첫 월상</p><h2>당신의 대화에서 시작합니다.</h2>
-    <p className="reflection-copy">EIDOS는 대화 속에 드러나는 여러 관점을 하나의 달로 표현합니다. 당신을 정해진 유형으로 단정하지 않으며, 근거가 된 대화는 직접 확인할 수 있습니다.</p>
-    <p className="reflection-perspective">현재는 발급받은 계정으로 로그인할 수 있는 로컬 파일럿입니다. 지원하는 대화 파일만 분석하며 기록은 본인이 관리합니다. 이 안내에는 개인 자료가 포함되지 않습니다.</p>
-    <a className="guide-cta" href="#account-app">로그인으로 계속</a>
+  return <><h2 className="guide-question-heading">당신의 언어가 빛이 됩니다</h2>
+    <p className="guide-perspective-copy">AI와 나눈 대화에서 당신의 관심과 가치를 발견하고, 하나의 달로 만나보세요.</p>
+    <ol className="guide-onboarding-steps">
+      <li><strong>로그인</strong><span>발급받은 계정으로 시작하세요.</span></li>
+      <li><strong>대화 기록 준비</strong><span>AI 서비스에서 내보낸 대화 파일을 준비하세요.</span></li>
+      <li><strong>나의 월상 확인</strong><span>분석이 끝나면 당신의 달과 그 근거를 볼 수 있습니다.</span></li>
+    </ol>
+    <p className="guide-pilot-note">현재 파일럿은 운영자를 통해 파일을 등록합니다.</p>
+    <a className="guide-cta" href="#account-app">로그인</a>
   </>;
 }
 export default function WelcomeGuide(){
@@ -44,7 +49,7 @@ export default function WelcomeGuide(){
     if(screen==="moonphase"){setSelected(null);setPlaying(true);setIntro(false);}
   },[screen]);
   useEffect(()=>{
-    if(!visible||modalOpen||!motionAllowed||!playing||intro)return;
+    if(!visible||modalOpen||!motionAllowed||!playing)return;
     // A constant angular velocity, not a series of jumps between axes.
     let previous=null;
     const revolutionMs=60000,frameInterval=1000/30;
@@ -63,7 +68,7 @@ export default function WelcomeGuide(){
     }
     spin.current=requestAnimationFrame(tick);
     return stopSpin;
-  },[visible,modalOpen,motionAllowed,playing,intro]);
+  },[visible,modalOpen,motionAllowed,playing]);
   useEffect(()=>{
     const active=selected||preview,box=list.current;
     if(!active||!box)return;
@@ -109,7 +114,7 @@ export default function WelcomeGuide(){
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][0]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/>
           </button>)}
-        </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>{if(!intro){stopSpin();cancel();}setIntro(v=>!v);}}>{intro?"감추기":"드러내기"}</button></div>
+        </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>setIntro(v=>!v)}>{intro?"감추기":"드러내기"}</button></div>
       </div>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
         {intro ? <WelcomeDescription/> : <>
