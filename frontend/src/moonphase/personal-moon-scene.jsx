@@ -39,12 +39,12 @@ function compile(gl,type,code){
 }
 export default function PersonalMoonScene({markers,active,interactive,onReady}){
  const [rotation,setRotation]=useState(identity),[ready,setReady]=useState(false);
- const canvas=useRef(null),renderer=useRef(null),latest=useRef(identity),data=useRef(null),keyboard=useRef(-1);
+ const canvas=useRef(null),renderer=useRef(null),latest=useRef(identity),data=useRef(null),keyboard=useRef(null);
  const points=useMemo(()=>markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[markers]);
  data.current=points;latest.current=rotation;
  useLayoutEffect(()=>{
   if(!active)return;
-  const node=canvas.current,gl=node?.getContext("webgl",{alpha:true,premultipliedAlpha:false,antialias:false});
+  const node=canvas.current,gl=node?.getContext("webgl",{alpha:true,premultipliedAlpha:true,antialias:false});
   if(!gl){setReady(false);onReady(false);return;}
   const vs=compile(gl,gl.VERTEX_SHADER,vertex),fs=compile(gl,gl.FRAGMENT_SHADER,fragment);
   if(!vs||!fs){if(vs)gl.deleteShader(vs);if(fs)gl.deleteShader(fs);setReady(false);onReady(false);return;}
@@ -64,7 +64,7 @@ export default function PersonalMoonScene({markers,active,interactive,onReady}){
    gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
    if(stored!==data.current){stored=data.current;const packed=new Float32Array(stored.length*5);
     stored.forEach((p,i)=>packed.set([...p.camera,p.brightness/100,p.emphasized?1:0],i*5));
-    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,packed,gl.STATIC_DRAW);count=stored.length;keyboard.current=-1;
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,packed,gl.STATIC_DRAW);count=stored.length;keyboard.current=null;
    }
    gl.uniformMatrix3fv(matrix,false,new Float32Array([[1,0,0],[0,1,0],[0,0,1]].flatMap(v=>rotate(latest.current,v))));
    gl.uniform1f(size,w);gl.drawArrays(gl.POINTS,0,count);
@@ -105,12 +105,17 @@ export default function PersonalMoonScene({markers,active,interactive,onReady}){
  const key=e=>{
   if(!interactive||!ready||!["ArrowLeft","ArrowRight","Enter"," "].includes(e.key))return;
   e.preventDefault();const current=visible();if(!current.length)return;
-  if(e.key==="Enter"||e.key===" "){openCurrentCellEvidence(current[Math.max(0,keyboard.current)%current.length].slotId);return;}
-  keyboard.current=(Math.max(0,keyboard.current)+(e.key==="ArrowRight"?1:current.length-1))%current.length;
-  e.currentTarget.setAttribute("aria-label",current[keyboard.current].label+" · brightness "+current[keyboard.current].brightness+" · Enter to view original evidence");
+  if(e.key==="Enter"||e.key===" "){
+   const selected=points.find(p=>p.slotId===keyboard.current&&p.emphasized)||current[0];
+   openCurrentCellEvidence(selected.slotId);return;
+  }
+  const index=current.findIndex(p=>p.slotId===keyboard.current);
+  const next=current[(Math.max(0,index)+(e.key==="ArrowRight"?1:current.length-1))%current.length];
+  keyboard.current=next.slotId;
+  e.currentTarget.setAttribute("aria-label",next.label+" · brightness "+next.brightness+" · Enter to view original evidence");
  };
  return <>
-  <GuideMoonSurface rotation={active&&ready?rotation:identity} active={active} radius={124/140} className="moonphase-sphere personal-moon-surface"/>
+  <GuideMoonSurface rotation={active&&ready?rotation:identity} active={active} className="moonphase-sphere personal-moon-surface"/>
   <canvas ref={canvas} className="moonphase-sphere personal-moon-points" width={280} height={280}
    data-ready={ready} data-interactive={interactive} aria-hidden={!interactive||!ready} tabIndex={interactive&&ready?0:-1}
    aria-label="3D Moonphase. Use arrow keys to explore visible lights and Enter to view evidence." onClick={click} onKeyDown={key}/>
