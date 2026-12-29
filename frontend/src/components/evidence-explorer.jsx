@@ -518,6 +518,7 @@ export default function EvidenceExplorer() {
         setTimeIndex("0");
         await loadCurrentSnapshot(anchor.choice, anchor.time, anchor.selectionGeneration, true);
       }
+      return Boolean(anchor);
     } catch (loadError) {
       if (loadError.name === "AbortError" || generation !== identityGeneration.current) return;
       setError(loadError.message || "The evidence service is unavailable.");
@@ -551,7 +552,8 @@ export default function EvidenceExplorer() {
       if (generation !== identityGeneration.current) return;
       setIdentity({ kind, userId: kind === "pilot" ? credentials.user_id : null });
       setPassword("");
-      await loadIdentityOptions(generation, kind);
+      const hasMoonphase = await loadIdentityOptions(generation, kind);
+      if (hasMoonphase && generation === identityGeneration.current && window.location.hash === "#account-app") window.location.hash = "#moonphase";
     } catch (sessionError) {
       if (sessionError.name === "AbortError" || generation !== identityGeneration.current) return;
       setIdentity(null);
@@ -573,7 +575,7 @@ export default function EvidenceExplorer() {
     const wasPilot = identity?.kind === "pilot";
     clearIdentityState();
     setPhase(wasPilot ? "loading" : "signed-out");
-    if (!wasPilot) return;
+    if (!wasPilot) { window.location.hash = "#moonphase"; return; }
     setLogoutUnconfirmed(true);
     try {
       const response = await fetch("/v1/session/logout", {
@@ -581,6 +583,7 @@ export default function EvidenceExplorer() {
       });
       if (!response.ok) throw new Error("logout not confirmed");
       setLogoutUnconfirmed(false);
+      window.location.hash = "#moonphase";
     } catch {
       setError("Local evidence was cleared, but server sign-out could not be confirmed. Retry sign-out before another user signs in.");
     }

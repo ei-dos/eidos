@@ -107,7 +107,7 @@ export function partitionMoonphaseMarkers(markers) {
 // Display only evidence-backed, potentially luminous cells when all axes
 // are switched off; never draw unobserved candidate addresses.
 export function emptySlotPath(markers) {
-  return markers.filter(marker => Number.isInteger(marker.brightness) && marker.brightness > 0).map(({cx, cy}) => `M${(cx-.36).toFixed(2)} ${cy.toFixed(2)}a.36 .36 0 1 0 .72 0a.36 .36 0 1 0 -.72 0Z`).join(" ");
+  return markers.filter(marker => !marker.emphasized && Number.isInteger(marker.brightness) && marker.brightness > 0).map(({cx, cy}) => `M${(cx-.36).toFixed(2)} ${cy.toFixed(2)}a.36 .36 0 1 0 .72 0a.36 .36 0 1 0 -.72 0Z`).join(" ");
 }
 
 export function buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis) {

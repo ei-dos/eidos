@@ -67,3 +67,11 @@ test("all-off dots include only actually luminous evidence-backed positions, nev
   assert.equal(emptySlotPath([]),"");
   assert.ok(markers.every(m=>!m.emphasized && m.opacity===0));
 });
+
+test("partial selection keeps only other evidence-backed lights as dormant dots", () => {
+  const a="pdm:v0.7-m4/preferences/r01/m001",b="pdm:v0.7-m4/goals_aspirations/r01/m001",c="pdm:v0.7-m4/core_values/r01/m001";
+  const known=new Map([[a,[0,0,1]],[b,[1,0,0]],[c,[0,1,0]]]);
+  const markers=buildMoonphaseMarkers(known,[{slot_id:a,display_brightness:50},{slot_id:b,display_brightness:40}],["preferences"]).markers;
+  assert.equal(emptySlotPath(markers),emptySlotPath([markers[1]]));
+  assert.equal(emptySlotPath([markers[0],markers[2]]),"");
+});

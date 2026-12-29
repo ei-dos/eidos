@@ -7,6 +7,7 @@ import AnalyticsExplorer from "./analytics.jsx";
 // every Admin API retains its own server-side access check.
 export default function AccountShell({ identity, onSignOut, adminContent }) {
   const [verifiedSession, setVerifiedSession] = useState(null);
+  useEffect(() => { document.documentElement.dataset.auth = identity ? "signed-in" : "signed-out"; }, [identity]);
   useEffect(() => {
     setVerifiedSession(null);
     if (identity?.kind !== "pilot") return;
@@ -28,7 +29,7 @@ export default function AccountShell({ identity, onSignOut, adminContent }) {
   const logout = () => { window.location.hash = "#account-app"; void onSignOut(); };
   return <>
     {createPortal(<section className="account-page panel">
-      <h2>Settings</h2>
+      <h2>{identity ? "Settings" : "Sign in"}</h2>
       {identity ? <>
         <div className="account-profile"><p className="eyebrow">Signed in as</p><p className="account-name">{identity.kind === "pilot" ? identity.userId : "Synthetic demo"}</p></div>
         {canAdmin && <div className="account-links"><a className="account-link" href="#admin-app"><strong>Admin</strong><span>Developer-only pilot management.</span><span className="account-arrow" aria-hidden="true">›</span></a></div>}
@@ -38,7 +39,7 @@ export default function AccountShell({ identity, onSignOut, adminContent }) {
         <div className="settings-row"><span className="setting-label">Session</span><button type="button" className="button button-secondary" onClick={logout}>Log out</button></div>
         <div className="settings-row settings-danger"><span className="setting-label">Account deletion</span><button type="button" className="button button-secondary" disabled>Delete account</button></div>
         <p className="settings-note">Account deletion is not yet available in this preview.</p>
-      </> : <p className="account-intro">Sign in to access your own Moonphase and records.</p>}
+      </> : <><a className="welcome-back" href="#moonphase">Back to EIDOS</a><p className="account-intro">Sign in to access your own Moonphase and records.</p></>}
     </section>, document.getElementById("account-content"))}
     {createPortal(canAdmin ? <section className="admin-page panel"><h2>Admin</h2>
       {adminContent}

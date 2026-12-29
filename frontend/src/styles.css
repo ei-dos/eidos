@@ -649,3 +649,38 @@ body::before {
 html[data-screen="moonphase"] .results-panel { min-height:calc(100svh - 80px); }
 html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(96%,calc(100svh - 122px)); }
 @media(max-width:680px) { html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:96%; } }
+
+/* Signed-out entrance: no fabricated personal constellation. */
+#welcome-screen { display:none; }
+html[data-auth="signed-out"] body::before { background:#070b13; }
+html[data-auth="signed-out"] .top-nav,
+html[data-auth="signed-out"] #eidos-app,
+html[data-auth="signed-out"] #admin-app,
+html[data-auth="signed-out"] .site-header { display:none !important; }
+html[data-auth="signed-out"]:not([data-screen="account"]) #main { display:none; }
+html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
+  display:grid; place-items:center; min-height:100vh; min-height:100svh; text-align:center; padding:24px;
+}
+.welcome-content h1 { font:400 clamp(2.4rem,7vw,4.2rem)/1.2 Georgia,serif; letter-spacing:.3em; margin:0 -.3em 36px 0; color:#e8e0ce; }
+.welcome-signin { display:inline-flex; align-items:center; justify-content:center; min-width:136px; padding:12px 24px; border:1px solid #cbb99677; border-radius:8px; color:#ece3d2; text-decoration:none; font-size:.9rem; }
+.welcome-signin:hover { background:#cbb99612; border-color:#cbb996; }
+html[data-auth="signed-out"][data-screen="account"] #main.layout { margin:0 auto; min-height:100vh; min-height:100svh; max-width:420px; width:calc(100% - 40px); grid-template-columns:1fr; grid-template-areas:"settings"; align-content:center; }
+html[data-auth="signed-out"][data-screen="account"] #account-app { display:block; }
+html[data-auth="signed-out"] .account-page { background:transparent; border:0; padding:0 0 12px; box-shadow:none; }
+html[data-auth="signed-out"] #account-auth-slot .e98-login-wrap { background:transparent; border:0; padding:0; }
+.welcome-back { font-size:.82rem; color:var(--muted); text-decoration:none; }
+/* The same apparent diameter in both viewing destinations. */
+@media(min-width:941px) {
+  html { --shared-moon-size:min(calc(100svh - 122px),calc((min(1540px,calc(100vw - 24px)) - 466px)*.96)); }
+  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere,
+  html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,var(--shared-moon-size)); }
+}
+@media(min-width:681px) and (max-width:940px) {
+  html { --shared-moon-size:min(calc(100svh - 122px),calc((100vw - 44px)*.66)); }
+  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere,
+  html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,var(--shared-moon-size)); }
+}
+@media(max-width:680px) {
+  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere,
+  html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(96%,calc(100svh - 122px)); }
+}
