@@ -74,12 +74,12 @@ function MoonParticles({ markers, interactive = true }) {
 
 function AxisNavigation({ selected, focused, focusAxis, toggleAxis, toggleAll, profiles, animalRatios }) {
   const allOn = allAxisIds().every(id => selected.includes(id));
-  return <><button className="button button-secondary axis-overview-button" type="button" aria-pressed={allOn} onClick={toggleAll}>전체 월상 <span className="axis-toggle-label">{allOn ? "전체 끄기" : "전체 켜기"}</span></button>{profiles.map((profile, index) => {
+  return <><button className="button button-secondary axis-overview-button" type="button" aria-pressed={allOn} onClick={toggleAll}>전체 월상 <span className="axis-toggle-label">{allOn ? "전체 끄기" : "전체 켜기"}</span></button>{profiles.map(profile => {
     const [id, fallbackName, fallbackAnimal, shape] = axes.find(([axisId]) => axisId === profile.axis_id);
     const animal = values[id]?.[3] || profile.animal || fallbackAnimal;
     const on = selected.includes(id);
     return <div className="axis-row" key={id}>
-      <button className="axis-button" type="button" data-axis-id={id} aria-pressed={focused===id} onClick={() => focusAxis(id)}><span className="axis-rank">{profile.active_cell_count > 0 ? String(index + 1).padStart(2, "0") : "–"}</span><AxisGlyph id={id} shape={shape} lightFraction={animalRatios?.[id]} muted={animalAxisMuted(selected,id)} /><span className="axis-animal">{values[id]?.[0] || fallbackName}</span>
+      <button className="axis-button" type="button" data-axis-id={id} aria-pressed={focused===id} onClick={() => focusAxis(id)}><AxisGlyph id={id} shape={shape} lightFraction={animalRatios?.[id]} muted={animalAxisMuted(selected,id)} /><span className="axis-animal">{values[id]?.[0] || fallbackName}</span>
         {Number.isInteger(profile.active_cell_count) && <span className="axis-profile-count">{profile.active_cell_count}개 점등</span>}
       </button>
       <button className="axis-light-toggle" type="button" data-axis-toggle={id} aria-label={animal+" 점등 "+(on?"끄기":"켜기")} aria-pressed={on} onClick={()=>toggleAxis(id)}><span aria-hidden="true"/></button>
