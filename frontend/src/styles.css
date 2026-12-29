@@ -703,7 +703,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-animal:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph circle {fill:#b4bac7;}
 .guide-axis-row:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph {opacity:.65;}
 .guide-hint {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;}
-.guide-motion-toggle {border:0;background:none;color:#c9bda6;text-decoration:underline;font:inherit;padding:4px 0;cursor:pointer;}
 @media(max-width:940px){.welcome-grid{grid-template-areas:"axes axes" "orbit guide";}.guide-axis-nav{max-height:none;}.guide-axis-list{flex-direction:row;max-height:none;overflow-x:auto;}.guide-axis-row{width:auto;min-width:104px;}}
 @media(max-width:680px){.welcome-grid{grid-template-areas:"axes" "orbit" "guide";}.guide-axis-nav{padding:6px 0;}.guide-axis-nav>.eyebrow{display:none;}.guide-axis-row{min-width:95px;}.guide-axis-row .axis-glyph{width:28px;height:26px;}}
 
