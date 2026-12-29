@@ -603,3 +603,39 @@ html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%
   .records-file-table { min-width:365px; }
   .settings-row { flex-wrap:wrap; }
 }
+
+/* Quiet gallery: uninterrupted viewport background; the observed moon is the
+   only luminous focal point. Selection is indicated without a bright card. */
+html { background:#070b13; min-height:100%; }
+body { min-height:100vh; min-height:100svh; background:none; isolation:isolate; }
+body::before {
+  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+  background:radial-gradient(ellipse at 50% 39%, #161e2d 0%, #0c121f 48%, #070b13 100%);
+}
+.top-nav { background:#090e18; border-bottom:1px solid #ffffff0a; }
+.top-nav a[aria-current="page"] { border-bottom:1px solid #b4aa8b66; color:#e8e7dd; }
+.top-nav .brand { color:#e4e0d3; }
+.results-panel > .axis-nav, .results-panel > #axis-detail {
+  background:#0c13203d; border:1px solid #ffffff0a; border-radius:11px; box-shadow:none;
+}
+.axis-button { border-color:transparent; border-radius:7px; background:transparent; box-shadow:none; transition:background-color .16s ease,color .16s ease; }
+.axis-button[aria-pressed="true"] { background:#e4c98708; border-color:#d9c99018; box-shadow:none; }
+.axis-button[aria-pressed="false"] { color:#a1a9b8; border-color:transparent; }
+.axis-button[aria-pressed="true"] .axis-animal { color:#e4dfcc; font-weight:600; }
+.axis-button[aria-pressed="false"] .axis-animal { color:#a1a9b8; font-weight:500; }
+.axis-button[aria-pressed="true"] .axis-glyph { color:#d4cebc; opacity:.88; }
+.axis-button[aria-pressed="false"] .axis-glyph { opacity:.33; }
+.axis-button:hover, .axis-button[aria-pressed="true"]:hover { background:#e4c9870d; }
+.axis-button:focus-visible,.axis-overview-button:focus-visible { outline:2px solid #d9c990; outline-offset:1px; }
+.axis-overview-button,.axis-overview-button[aria-pressed="true"] {
+  background:#0e1521; border:1px solid #d9c99020; color:#ded9cc; box-shadow:none;
+}
+.axis-overview-button:hover,.axis-overview-button[aria-pressed="true"]:hover { background:#151b26; border-color:#d9c99038; }
+.axis-toggle-label,.axis-button .axis-rank,.axis-button .axis-ego { color:#a0a9b8; }
+.detail-animal .axis-glyph { opacity:.82; }
+.reflection-copy { color:#e1ded3; }
+.reflection-perspective,.detail-note,.detail-counts { color:#aeb6c4; }
+.reflection-evidence { border-top-color:#ffffff0c; }
+.moonphase-explore { color:#afb7c5; border-bottom-color:#c9b88a24; }
+.moonphase-explore:hover { color:#ffe181; border-bottom-color:#ffe18166; }
+@media (prefers-reduced-motion:reduce) { .axis-button { transition:none; } }
