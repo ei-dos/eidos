@@ -164,7 +164,7 @@ export default function WelcomeGuide(){
         <GuideMoonSurface rotation={rotation} active={visible}/>
         <GuideDots rotation={rotation} active={visible}/>
       </div></div>
-      <aside className="guide-detail welcome-overview-copy"><p className="welcome-tagline">언어는 존재의 흔적이다.</p><a className="guide-cta" href="#main" onClick={()=>setIntro(false)}>들여다보기</a><a className="guide-credit" href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer" title="NASA SVS / LROC lunar color map">달 표면: NASA/LROC</a></aside>
+      <aside className="guide-detail welcome-overview-copy"><p className="welcome-tagline">언어는 존재의 흔적이다.</p><a className="guide-cta" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></aside>
     </div>:<div className="welcome-grid">
       <nav className="guide-axis-nav" aria-label="열두 동물 목록">
         <p className="eyebrow">열두 가지 관점</p>
@@ -181,7 +181,7 @@ export default function WelcomeGuide(){
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/><span>{values[id][3]}</span>
           </button>)}
-        </div><div className="guide-hint"><span>동물을 선택하세요</span><a className="guide-credit" href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer" title="NASA SVS / LROC lunar color map">달 표면: NASA/LROC</a></div>
+        </div><div className="guide-hint"><span>동물을 선택하세요</span></div>
       </div>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
         {intro ? <WelcomeDescription onBack={()=>setIntro(false)}/> : <>
