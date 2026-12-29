@@ -10,23 +10,22 @@ export default function AccountShell({ identity, onSignOut }) {
     if(panel)panel.dataset.authMode=mode;
   },[mode]);
   useEffect(()=>{
-    if(identity)return;
-    const root=document.documentElement,panel=document.getElementById("account-app"),backdrop=document.getElementById("main"),welcome=document.getElementById("welcome-screen");
-    if(!panel||!backdrop||!welcome)return;
+    const root=document.documentElement,panel=document.getElementById("account-dialog"),backdrop=document.getElementById("account-overlay"),welcome=document.getElementById("welcome-screen"),main=document.getElementById("main"),nav=document.querySelector(".top-nav");
+    if(!panel||!backdrop||!welcome||!main||!nav)return;
     let open=false,previousFocus=null,frame=0;
     const focusable=()=>Array.from(panel.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), summary, [tabindex="0"]')).filter(el=>el.getClientRects().length>0);
-    const clear=()=>{panel.removeAttribute("role");panel.removeAttribute("aria-modal");panel.removeAttribute("aria-labelledby");panel.removeAttribute("tabindex");welcome.inert=false;};
+    const clear=()=>{panel.removeAttribute("role");panel.removeAttribute("aria-modal");panel.removeAttribute("aria-labelledby");panel.removeAttribute("aria-label");panel.removeAttribute("tabindex");welcome.inert=false;main.inert=false;nav.inert=false;};
     const refresh=()=>{
-      const next=root.dataset.auth==="signed-out"&&root.dataset.screen==="account";
+      const next=root.dataset.screen==="account";
       if(next===open)return;
       open=next;
       if(open){
-        previousFocus=document.activeElement;const initialMode=window.location.hash==="#account-signup"?"signup":"login";setMode(initialMode);panel.dataset.authMode=initialMode;
-        panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-labelledby","account-dialog-title");panel.tabIndex=-1;welcome.inert=true;
-        frame=requestAnimationFrame(()=>{(panel.querySelector(initialMode==="signup"?".auth-mode-switch button:nth-child(2)":"#e98-user-id")||panel).focus();});
+        previousFocus=document.activeElement;const initialMode=window.location.hash==="#account-signup"?"signup":"login";if(!identity){setMode(initialMode);document.getElementById("account-app").dataset.authMode=initialMode;}
+        panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");if(identity)panel.setAttribute("aria-label","계정과 기록");else panel.setAttribute("aria-labelledby","account-dialog-title");panel.tabIndex=-1;welcome.inert=true;main.inert=true;nav.inert=true;
+        frame=requestAnimationFrame(()=>{(panel.querySelector(identity?".auth-modal-close":initialMode==="signup"?".auth-mode-switch button:nth-child(2)":"#e98-user-id")||panel).focus();});
       }else{
         cancelAnimationFrame(frame);clear();
-        if(root.dataset.auth==="signed-out"){frame=requestAnimationFrame(()=>{(previousFocus?.isConnected&&previousFocus!==document.body?previousFocus:welcome.querySelector(".welcome-signin"))?.focus();});}
+        frame=requestAnimationFrame(()=>{(previousFocus?.isConnected&&previousFocus!==document.body?previousFocus:root.dataset.auth==="signed-out"?welcome.querySelector(".welcome-signin"):nav.querySelector('[data-screen-link="account"]'))?.focus();});
       }
     };
     const onKey=e=>{
@@ -45,6 +44,7 @@ export default function AccountShell({ identity, onSignOut }) {
   },[identity]);
   const logout = () => { window.location.hash = "#account-app"; void onSignOut(); };
   return <>
+    {createPortal(<button type="button" className="auth-modal-close" aria-label="닫기" onClick={closeModal}>×</button>, document.getElementById("account-close-slot"))}
     {createPortal(<section className="account-page panel">
       <h2 id="account-dialog-title">{identity ? "설정" : mode==="signup"?"회원가입":"로그인"}</h2>
       {identity ? <>
@@ -56,7 +56,6 @@ export default function AccountShell({ identity, onSignOut }) {
         <div className="settings-row settings-danger"><span className="setting-label">회원 탈퇴</span><button type="button" className="button button-secondary" disabled>탈퇴하기</button></div>
         <p className="settings-note">회원 탈퇴는 정식 공개 버전에서 지원합니다.</p>
       </> : <>
-        <button type="button" className="auth-modal-close" aria-label="닫기" onClick={closeModal}>×</button>
         <div className="auth-mode-switch" role="group" aria-label="계정 시작">
           <button type="button" aria-pressed={mode==="login"} onClick={()=>setMode("login")}>로그인</button>
           <button type="button" aria-pressed={mode==="signup"} onClick={()=>setMode("signup")}>회원가입</button>

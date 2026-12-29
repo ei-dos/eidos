@@ -321,11 +321,6 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .e83-query-form > .button { width: 100%; }
   .animal-detail-result { padding: 10px; }
   .e83-project-form > button { width: 100%; }
-  .e99-target-form, .e99-register-form { grid-template-columns: minmax(0, 1fr); }
-  .e99-target-form > .button, .e99-register-form > .button { width: 100%; }
-  .e99-job-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .e101-finalize-fields, .e101-finalize-result { grid-template-columns: minmax(0, 1fr); }
-  .e101-finalize-fields > .button { width: 100%; }
   .e103-deletion-heading, .e103-file-row { align-items: stretch; flex-direction: column; }
   .e103-deletion-heading > .button, .e103-file-row > .button, .e103-deletion-actions > .button, .e103-impact > .button { width: 100%; }
   .e103-impact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -367,40 +362,6 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   body { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 }
 
-.e99-admin-jobs { min-width: 0; max-width: 100%; margin-top: 18px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); overflow-wrap: anywhere; }
-.e99-admin-jobs > summary { min-height: 44px; color: var(--accent-strong); font-weight: 750; cursor: pointer; }
-.e99-target-form { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; margin: 14px 0; }
-.e99-target-form .e83-field { min-width: 0; }
-.e99-target-form input, .e99-register-form input { width: 100%; min-width: 0; max-width: 100%; }
-.e99-status, .e99-error { margin: 10px 0; color: var(--muted); overflow-wrap: anywhere; }
-.e99-error { color: var(--danger); font-weight: 700; }
-.e99-admin-actions { display: grid; min-width: 0; gap: 12px; margin-top: 14px; }
-.e99-admin-actions > .button { justify-self: start; }
-.e99-register-form { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
-.e99-register-form .e83-field { min-width: 0; }
-.e99-register-form input[type="file"] { padding: 7px; }
-.e99-empty { margin: 0; color: var(--muted); }
-.e99-job-list { display: grid; min-width: 0; gap: 10px; }
-.e99-job-card { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-.e99-job-card h3 { text-transform: capitalize; }
-.e99-job-fields { display: grid; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
-.e99-job-fields > div { min-width: 0; padding: 8px; border-radius: 8px; background: var(--surface-soft); }
-.e99-job-fields dt { color: var(--muted); font-size: .72rem; font-weight: 700; }
-.e99-job-fields dd { margin: 3px 0 0; font-size: .85rem; font-weight: 650; overflow-wrap: anywhere; }
-.e99-job-wide { grid-column: 1 / -1; }
-.e99-job-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.e101-finalize-form { min-width: 0; margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
-.e101-finalize-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.e101-finalize-form legend { margin-bottom: 8px; font-weight: 700; }
-.e101-finalize-fields { display: grid; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }
-.e101-finalize-fields .e83-field { min-width: 0; }
-.e101-finalize-fields input, .e101-finalize-fields select { width: 100%; min-width: 0; max-width: 100%; }
-.e101-finalize-fields > .button { min-height: 44px; }
-.e101-finalize-status { margin: 10px 0 0; color: var(--success); font-weight: 650; }
-.e101-finalize-result { display: grid; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
-.e101-finalize-result > div { min-width: 0; padding: 8px; border-radius: 8px; background: var(--surface-soft); }
-.e101-finalize-result dt { color: var(--muted); font-size: .72rem; font-weight: 700; }
-.e101-finalize-result dd { margin: 3px 0 0; font-size: .84rem; overflow-wrap: anywhere; }
 .e101-import-progress { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .e101-import-progress h3 { margin: 0 0 8px; }
 .e101-import-progress p { margin: 6px 0; overflow-wrap: anywhere; }
@@ -455,9 +416,6 @@ body { background: radial-gradient(ellipse at 50% 34%, #131a29 0, #090e19 56%, #
 .snapshot-provenance .metric { margin:0; padding:5px 8px; border:0; background:transparent; }
 .snapshot-provenance .metric dd { font-weight:500; font-size:.82rem; }
 .e83-explorer { background:#101725; border-color:#ffffff0e; box-shadow:none; }
-.developer-tools { width:min(1120px,calc(100% - 32px)); margin:22px auto; color:var(--muted); font-size:.8rem; border-top:1px solid #ffffff0e; padding-top:10px; }
-.developer-tools > summary { cursor:pointer; }
-.developer-tools > div { margin-top:14px; }
 .site-footer { text-align:center; color:#8d97ac; }
 @media (max-width:680px) {
   .top-nav { justify-content:space-between; }
@@ -503,11 +461,9 @@ body { background: radial-gradient(ellipse at 50% 34%, #131a29 0, #090e19 56%, #
 /* Separate destinations; both mounted panels retain the same authorized state. */
 .top-nav { position:sticky; top:0; z-index:30; }
 html { scroll-padding-top:70px; }
-html[data-screen="moon"] #evidence-explorer,
-html[data-screen="moon"] .developer-tools,
-html[data-screen="moon"] .results-panel > #summary,
-html[data-screen="moon"] .results-panel > .cell-details { display:none; }
-html[data-screen="moon"] .results-panel { grid-template-areas:"heading" "status" "moon" "axes" "detail"; }
+html[data-public-screen="moon"] .results-panel > #summary,
+html[data-public-screen="moon"] .results-panel > .cell-details { display:none; }
+html[data-public-screen="moon"] .results-panel { grid-template-areas:"heading" "status" "moon" "axes" "detail"; }
 html[data-screen="records"] #main.layout { width:min(980px,calc(100% - 32px)); }
 html[data-screen="records"] #evidence-explorer { order:-1; min-width:0; }
 html[data-screen="records"] .e83-explorer { margin-top:0; }
@@ -519,10 +475,10 @@ html[data-screen="records"] .results-panel > #summary[hidden] { display:none; }
 html[data-screen="records"] .results-panel > #summary,
 html[data-screen="records"] .results-panel > .cell-details { width:100%; }
 @media (min-width:941px) {
-  html[data-screen="moon"] .results-panel { grid-template-areas:"heading heading heading" "status status status" "axes moon detail"; grid-template-rows:auto auto var(--reflection-height); }
+  html[data-public-screen="moon"] .results-panel { grid-template-areas:"heading heading heading" "status status status" "axes moon detail"; grid-template-rows:auto auto var(--reflection-height); }
 }
 @media (min-width:681px) and (max-width:940px) {
-  html[data-screen="moon"] .results-panel { grid-template-areas:"heading heading" "status status" "axes moon" "detail detail"; }
+  html[data-public-screen="moon"] .results-panel { grid-template-areas:"heading heading" "status status" "axes moon" "detail detail"; }
 }
 @media (max-width:680px) {
   .mobile-nav { display:none; }
@@ -540,7 +496,6 @@ html[data-screen="records"] .results-panel > .cell-details { width:100%; }
 .account-menu-items a:hover, .account-menu-items button:hover { background:#25283a; }
 #account-app { display:none; min-width:0; }
 html[data-screen="account"] #account-app { display:block; }
-html[data-screen="account"] #main.layout { width:min(600px,calc(100% - 32px)); }
 .account-page { padding:24px; }
 .account-page a, .account-page .button { display:block; margin-top:12px; }
 .account-name { font-size:1.2rem; overflow-wrap:anywhere; }
@@ -569,15 +524,14 @@ html[data-screen="account"] #main.layout { width:min(600px,calc(100% - 32px)); }
 
 /* v0.8 previews the final three destinations with a still current moon.
    The v0.9 temporal replay is intentionally not implemented here. */
-html[data-screen="moonphase"] #evidence-explorer,
-html[data-screen="moonphase"] .results-panel > .axis-nav,
-html[data-screen="moonphase"] .results-panel > #axis-detail,
-html[data-screen="moonphase"] .results-panel > #summary,
-html[data-screen="moonphase"] .results-panel > .cell-details { display:none; }
-html[data-screen="moonphase"] .results-panel { display:grid; grid-template-columns:minmax(0,1fr); grid-template-areas:"moon"; grid-template-rows:auto; min-height:calc(100svh - 90px); align-items:center; }
-html[data-screen="moonphase"] .sphere-section { height:auto; display:grid; place-items:center; }
-html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,680px,calc(100svh - 110px)); }
-html[data-screen="moonphase"] .sphere-slot-target { pointer-events:none; }
+html[data-public-screen="moonphase"] .results-panel > .axis-nav,
+html[data-public-screen="moonphase"] .results-panel > #axis-detail,
+html[data-public-screen="moonphase"] .results-panel > #summary,
+html[data-public-screen="moonphase"] .results-panel > .cell-details { display:none; }
+html[data-public-screen="moonphase"] .results-panel { display:grid; grid-template-columns:minmax(0,1fr); grid-template-areas:"moon"; grid-template-rows:auto; min-height:calc(100svh - 90px); align-items:center; }
+html[data-public-screen="moonphase"] .sphere-section { height:auto; display:grid; place-items:center; }
+html[data-public-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,680px,calc(100svh - 110px)); }
+html[data-public-screen="moonphase"] .sphere-slot-target { pointer-events:none; }
 .account-profile { padding:14px 0 8px; border-bottom:1px solid #ffffff12; }
 .account-links { margin:14px 0; display:grid; gap:9px; }
 .account-page .account-link { position:relative; display:grid; gap:4px; margin:0; padding:14px 32px 14px 13px; border:1px solid #ffffff16; border-radius:9px; text-decoration:none; color:var(--ink); }
@@ -591,20 +545,10 @@ html[data-screen="moonphase"] .sphere-slot-target { pointer-events:none; }
 #account-auth-slot .e98-login-wrap { padding:16px; background:#101725; border-radius:12px; }
 
 /* One Account page: records and settings are visible together, not tabs. */
-html[data-screen="account"] #main.layout { width:min(1120px,calc(100% - 32px)); grid-template-columns:minmax(0,2fr) minmax(0,1fr); grid-template-areas:"records settings" "coverage settings"; gap:16px; }
 html[data-screen="account"] #evidence-explorer { grid-area:records; min-width:0; }
 html[data-screen="account"] #account-app { grid-area:settings; min-width:0; }
 html[data-screen="account"] .e83-explorer { margin-top:0; }
-html[data-screen="account"] .results-panel { grid-area:coverage; display:flex; flex-direction:column; align-items:stretch; gap:10px; }
-html[data-screen="account"] .results-panel[data-projected="false"] { display:none; }
-html[data-screen="account"] .results-panel > .axis-nav,
-html[data-screen="account"] .results-panel > #axis-detail,
-html[data-screen="account"] .results-panel > .sphere-section { display:none; }
-html[data-screen="account"] .results-panel > #summary[hidden] { display:none; }
-html[data-screen="account"] .results-panel > #summary,
-html[data-screen="account"] .results-panel > .cell-details { width:100%; }
 @media (max-width:680px) {
-  html[data-screen="account"] #main.layout { grid-template-columns:minmax(0,1fr); grid-template-areas:"settings" "records" "coverage"; }
 }
 
 /* Records starts with file management; search and filters are on demand. */
@@ -639,8 +583,8 @@ html[data-screen="account"] .results-panel > .cell-details { width:100%; }
 .settings-danger { margin-top:10px; }
 .settings-danger .button { color:#e99b9e; }
 .moonphase-explore { display:none; color:var(--muted); font-size:.84rem; text-decoration:none; text-align:center; padding:8px 12px; border-bottom:1px solid #ffffff20; }
-html[data-screen="moonphase"] .moonphase-explore { display:inline-block; }
-html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,680px,calc(100svh - 150px)); }
+html[data-public-screen="moonphase"] .moonphase-explore { display:inline-block; }
+html[data-public-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,680px,calc(100svh - 150px)); }
 @media(max-width:680px) {
   .records-files-header { align-items:flex-start; }
   .records-file-table { min-width:365px; }
@@ -687,11 +631,11 @@ body::before {
 .results-panel { --reflection-height:max(320px,calc(100svh - 82px)); }
 @media(min-width:941px) {
   .results-panel { grid-template-columns:minmax(168px,215px) minmax(0,1fr) minmax(168px,215px); }
-  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:min(96%,calc(var(--reflection-height) - 12px)); }
+  html[data-public-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:min(96%,calc(var(--reflection-height) - 12px)); }
 }
-html[data-screen="moonphase"] .results-panel { min-height:calc(100svh - 80px); }
-html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(96%,calc(100svh - 122px)); }
-@media(max-width:680px) { html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:96%; } }
+html[data-public-screen="moonphase"] .results-panel { min-height:calc(100svh - 80px); }
+html[data-public-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(96%,calc(100svh - 122px)); }
+@media(max-width:680px) { html[data-public-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:96%; } }
 
 /* Signed-out entrance: no fabricated personal constellation. */
 #welcome-screen { display:none; }
@@ -706,7 +650,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .welcome-content h1 { font:400 clamp(2.4rem,7vw,4.2rem)/1.2 var(--font-ui); letter-spacing:.3em; margin:0 -.3em 36px 0; color:#e8e0ce; }
 .welcome-signin { display:inline-flex; align-items:center; justify-content:center; min-width:136px; padding:12px 24px; border:1px solid #cbb99677; border-radius:8px; color:#ece3d2; text-decoration:none; font-size:.9rem; }
 .welcome-signin:hover { background:#cbb99612; border-color:#cbb996; }
-html[data-auth="signed-out"][data-screen="account"] #main.layout { margin:0 auto; min-height:100vh; min-height:100svh; max-width:420px; width:calc(100% - 40px); grid-template-columns:1fr; grid-template-areas:"settings"; align-content:center; }
 html[data-auth="signed-out"][data-screen="account"] #account-app { display:block; }
 html[data-auth="signed-out"] .account-page { background:transparent; border:0; padding:0 0 12px; box-shadow:none; }
 html[data-auth="signed-out"] #account-auth-slot .e98-login-wrap { background:transparent; border:0; padding:0; }
@@ -714,17 +657,17 @@ html[data-auth="signed-out"] #account-auth-slot .e98-login-wrap { background:tra
 /* The same apparent diameter in both viewing destinations. */
 @media(min-width:941px) {
   html { --shared-moon-size:min(calc(100svh - 122px),calc((min(1540px,calc(100vw - 24px)) - 466px)*.96)); }
-  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere,
-  html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,var(--shared-moon-size)); }
+  html[data-public-screen="moon"] .results-panel > .sphere-section .moonphase-sphere,
+  html[data-public-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,var(--shared-moon-size)); }
 }
 @media(min-width:681px) and (max-width:940px) {
   html { --shared-moon-size:min(calc(100svh - 122px),calc((100vw - 44px)*.66)); }
-  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere,
-  html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,var(--shared-moon-size)); }
+  html[data-public-screen="moon"] .results-panel > .sphere-section .moonphase-sphere,
+  html[data-public-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,var(--shared-moon-size)); }
 }
 @media(max-width:680px) {
-  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere,
-  html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(96%,calc(100svh - 122px)); }
+  html[data-public-screen="moon"] .results-panel > .sphere-section .moonphase-sphere,
+  html[data-public-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(96%,calc(100svh - 122px)); }
 }
 
 /* Public welcome, aligned to the Reflection stage and detail panel. */
@@ -819,8 +762,8 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-perspective-copy{font:400 .83rem/1.7 var(--font-ui);color:#aeb7c4;margin:0 0 20px;word-break:keep-all;overflow-wrap:break-word;}
 
 /* Only the public welcome Moonphase retains full decorative brightness. */
-html[data-auth="signed-out"][data-screen="moon"] .guide-moon-surface,
-html[data-auth="signed-out"][data-screen="moon"] .guide-dots,
+html[data-auth="signed-out"][data-public-screen="moon"] .guide-moon-surface,
+html[data-auth="signed-out"][data-public-screen="moon"] .guide-dots,
 html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-moon-surface,
 html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-dots{opacity:.3;}
 /* The same LROC texture sits behind the fixed, interactive evidence layer. */
@@ -846,18 +789,18 @@ html[data-auth="signed-in"] .top-nav .brand{margin:0;font:400 1.65rem var(--font
 html[data-auth="signed-in"] .top-nav a{padding:11px 4px;font:500 .85rem/1.3 var(--font-ui);letter-spacing:.01em;color:#a6aeb9;border-bottom:1px solid transparent;}
 html[data-auth="signed-in"] .top-nav a[aria-current="page"]{color:#e8d9bd;border-color:#cbb99688;}
 html[data-auth="signed-in"] .top-nav a:last-child{justify-self:end;min-width:96px;text-align:center;border:1px solid #cbb99650;border-radius:6px;padding:8px 16px;}
-html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) #main.layout{width:min(1540px,calc(100% - 24px));margin:0 auto;}
-html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel{width:100%;min-height:calc(100svh - 82px);align-items:center;align-content:center;gap:6px 18px;grid-template-columns:minmax(180px,238px) minmax(0,1fr) minmax(180px,238px);grid-template-rows:auto;padding:0;}
-html[data-auth="signed-in"][data-screen="moon"] .results-panel{grid-template-areas:"axes moon detail";}
-html[data-auth="signed-in"][data-screen="moonphase"] .results-panel{grid-template-areas:". moon .";}
-html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel > .sphere-section{height:auto;min-height:0;align-self:center;display:grid;place-items:center;padding:0;min-width:0;}
-html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .sphere-layout{width:100%;grid-template-columns:minmax(0,1fr);gap:0;}
-html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .sphere-section .moonphase-sphere{width:min(100%,var(--shared-moon-size,96vw),max(140px,calc(100svh - 186px)));}
+html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) #main.layout{width:min(1540px,calc(100% - 24px));margin:0 auto;}
+html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel{width:100%;min-height:calc(100svh - 82px);align-items:center;align-content:center;gap:6px 18px;grid-template-columns:minmax(180px,238px) minmax(0,1fr) minmax(180px,238px);grid-template-rows:auto;padding:0;}
+html[data-auth="signed-in"][data-public-screen="moon"] .results-panel{grid-template-areas:"axes moon detail";}
+html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel{grid-template-areas:". moon .";}
+html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel > .sphere-section{height:auto;min-height:0;align-self:center;display:grid;place-items:center;padding:0;min-width:0;}
+html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .sphere-layout{width:100%;grid-template-columns:minmax(0,1fr);gap:0;}
+html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .sphere-section .moonphase-sphere{width:min(100%,var(--shared-moon-size,96vw),max(140px,calc(100svh - 186px)));}
 html[data-auth="signed-in"] .moonphase-explore,html[data-auth="signed-in"] .moonphase-hint{font-size:.72rem;line-height:1.5;letter-spacing:.05em;color:#aeb6c4;padding:0;margin:0 0 8px;border:0;text-align:center;}
 html[data-auth="signed-in"] .moonphase-explore{text-decoration:underline;text-underline-offset:3px;text-decoration-color:#cbb99655;}
-html[data-auth="signed-in"][data-screen="moon"] .results-panel > :is(.axis-nav,#axis-detail){height:auto;max-height:calc(100svh - 100px);align-self:center;overflow:auto;background:transparent;border:0;box-shadow:none;padding:8px 4px;}
-html[data-auth="signed-in"][data-screen="moon"] .results-panel > #axis-detail{padding:16px 12px;}
-html[data-auth="signed-in"][data-screen="moon"] .results-panel > .axis-nav{gap:3px;}
+html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > :is(.axis-nav,#axis-detail){height:auto;max-height:calc(100svh - 100px);align-self:center;overflow:auto;background:transparent;border:0;box-shadow:none;padding:8px 4px;}
+html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail{padding:16px 12px;}
+html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > .axis-nav{gap:3px;}
 html[data-auth="signed-in"] .axis-button{grid-template-columns:36px minmax(0,1fr);grid-template-rows:auto;min-height:42px;padding:3px 8px;gap:7px;}
 html[data-auth="signed-in"] .axis-button .axis-glyph{grid-row:1;}
 html[data-auth="signed-in"] .axis-button .axis-glyph{width:36px;height:30px;}
@@ -866,15 +809,14 @@ html[data-auth="signed-in"] .axis-button .axis-ego{display:none;}
 html[data-auth="signed-in"] .axis-overview-button{min-height:42px;font-size:.76rem;}
 html[data-auth="signed-in"] .personal-reflection-copy > p:first-child{font:400 clamp(1.03rem,1.45vw,1.33rem)/1.6 var(--font-ui);color:#e8dec8;word-break:keep-all;overflow-wrap:break-word;margin-bottom:20px;}
 html[data-auth="signed-in"] .axis-detail h3.guide-perspective-name{font:500 .76rem/1.55 var(--font-ui);color:#c0ad87;margin:0 0 14px;}
-html[data-auth="signed-in"][data-screen="account"] #main.layout{margin-top:14px;}
 html[data-auth="signed-in"][data-screen="account"] :is(.account-page,.e83-explorer){background:#101725;border-color:#ffffff12;border-radius:10px;box-shadow:none;}
 html[data-auth="signed-in"][data-screen="account"] :is(.account-page h2,.e83-heading h2){font:400 1.38rem/1.3 var(--font-ui);color:#e8dec8;}
 @media(min-width:681px) and (max-width:940px){
- html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel{grid-template-columns:minmax(0,1fr) minmax(180px,238px);grid-template-rows:auto auto;}
- html[data-auth="signed-in"][data-screen="moon"] .results-panel{grid-template-areas:"axes axes" "moon detail";}
- html[data-auth="signed-in"][data-screen="moonphase"] .results-panel{grid-template-areas:"axes axes" "moon .";}
- html[data-auth="signed-in"][data-screen="moonphase"] .results-panel::before{content:"";grid-area:axes;height:80px;visibility:hidden;}
- html[data-auth="signed-in"][data-screen="moon"] .results-panel > .axis-nav{display:flex;flex-flow:row nowrap;overflow-x:auto;max-height:none;}
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel{grid-template-columns:minmax(0,1fr) minmax(180px,238px);grid-template-rows:auto auto;}
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel{grid-template-areas:"axes axes" "moon detail";}
+ html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel{grid-template-areas:"axes axes" "moon .";}
+ html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel::before{content:"";grid-area:axes;height:80px;visibility:hidden;}
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > .axis-nav{display:flex;flex-flow:row nowrap;overflow-x:auto;max-height:none;}
  html[data-auth="signed-in"] .axis-button{flex:0 0 124px;}
  html[data-auth="signed-in"] .axis-overview-button{flex:0 0 112px;position:static;margin:0;}
 }
@@ -883,21 +825,18 @@ html[data-auth="signed-in"][data-screen="account"] :is(.account-page h2,.e83-hea
  html[data-auth="signed-in"] .top-nav .brand{font-size:1.2rem;}
  html[data-auth="signed-in"] .top-nav a{font-size:.71rem;padding:9px 2px;justify-self:center;}
  html[data-auth="signed-in"] .top-nav a:last-child{min-width:56px;padding:6px 8px;font-size:.76rem;}
- html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) #main.layout{width:calc(100% - 28px);}
- html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel{grid-template-columns:minmax(0,1fr);min-height:auto;grid-template-rows:auto;gap:0;}
- html[data-auth="signed-in"][data-screen="moon"] .results-panel{grid-template-areas:"axes" "moon" "detail";}
- html[data-auth="signed-in"][data-screen="moonphase"] .results-panel{grid-template-areas:"axes" "moon";}
- html[data-auth="signed-in"][data-screen="moonphase"] .results-panel::before{content:"";grid-area:axes;height:54px;visibility:hidden;}
- html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .sphere-section .moonphase-sphere{width:min(96%,max(140px,calc(100svh - 218px)));}
- html[data-auth="signed-in"][data-screen="moon"] .results-panel > #axis-detail{max-height:none;}
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) #main.layout{width:calc(100% - 28px);}
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel{grid-template-columns:minmax(0,1fr);min-height:auto;grid-template-rows:auto;gap:0;}
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel{grid-template-areas:"axes" "moon" "detail";}
+ html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel{grid-template-areas:"axes" "moon";}
+ html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel::before{content:"";grid-area:axes;height:54px;visibility:hidden;}
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .sphere-section .moonphase-sphere{width:min(96%,max(140px,calc(100svh - 218px)));}
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail{max-height:none;}
 }
 
 
 /* Signed-out authentication stays over the current public lunar view. */
 html[data-auth="signed-out"][data-screen="account"] #welcome-screen{display:block;min-height:100svh;padding:0;text-align:left;}
-html[data-auth="signed-out"][data-screen="account"] #main.layout{
- position:fixed;inset:0;z-index:1000;display:grid;place-items:center;width:100%;max-width:none;height:100%;min-height:0;margin:0;padding:20px;grid-template-columns:minmax(0,1fr);grid-template-areas:"settings";align-content:center;background:rgba(7,11,19,.43);backdrop-filter:blur(4px);overflow:auto;
-}
 html[data-auth="signed-out"][data-screen="account"] #account-app{
  position:relative;display:block;width:min(420px,100%);max-height:calc(100svh - 40px);overflow-y:auto;padding:26px;border:1px solid #cbb99636;border-radius:12px;background:#0d121b;box-shadow:0 12px 48px #0006;
 }
@@ -938,12 +877,12 @@ html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary
 html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary:disabled{opacity:.43;}
 
 /* Shared gallery viewport, matching public and authenticated stage. */
-html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel{align-content:stretch;}
+html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel{align-content:stretch;}
 @media(min-width:681px) and (max-width:940px){
- html[data-auth="signed-in"][data-screen="moonphase"] .results-panel::before{height:58px;}
+ html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel::before{height:58px;}
 }
 @media(max-width:680px){
- html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) #main.layout{width:calc(100% - 28px);}
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) #main.layout{width:calc(100% - 28px);}
 }
 
 /* The animal opens its perspective; the separate spot toggles only its lights. */
@@ -967,12 +906,7 @@ html[data-auth="signed-in"] .axis-row .axis-button[aria-pressed="true"]{backgrou
 .reflection-cell-evidence .e83-source-item blockquote{border-color:#cbb99655;color:#e3dccb;padding-left:9px;white-space:pre-wrap;overflow-wrap:anywhere;}
 
 /* Account is a single quiet reading room, records first and settings alongside. */
-html[data-auth="signed-in"][data-screen="account"] #main.layout{
- width:min(1180px,calc(100% - 48px));margin:clamp(22px,5vh,54px) auto 36px;
- grid-template-columns:minmax(0,2.25fr) minmax(250px,1fr);
- grid-template-areas:"records settings" "coverage settings";gap:12px clamp(24px,4vw,54px);align-items:start;
-}
-html[data-auth="signed-in"][data-screen="account"] :is(.e83-explorer,.account-page,.results-panel){
+html[data-auth="signed-in"][data-screen="account"] :is(.e83-explorer,.account-page){
  background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;min-width:0;
 }
 html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:1px solid #cbb99622;padding-left:clamp(24px,3vw,40px);}
@@ -986,7 +920,6 @@ html[data-auth="signed-in"][data-screen="account"] .settings-row{border-color:#c
 html[data-auth="signed-in"][data-screen="account"] :is(.settings-row .button,.records-files .button){border-color:#cbb99638;background:#cbb99608;color:#e6dcc9;}
 html[data-auth="signed-in"][data-screen="account"] .settings-danger .button{color:#e99b9e;}
 @media(max-width:760px){
- html[data-auth="signed-in"][data-screen="account"] #main.layout{width:calc(100% - 32px);margin:24px auto;grid-template-columns:minmax(0,1fr);grid-template-areas:"records" "coverage" "settings";gap:20px;}
  html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:none;border-top:1px solid #cbb99622;padding:20px 0 0;}
 }
 
@@ -1028,17 +961,16 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
  html{--mobile-gallery-gutter:14px;--mobile-axis-strip:64px;--mobile-moon-width:min(96%,max(140px,calc(100svh - 218px)));--mobile-hint-height:44px;}
  .welcome-guide,
  html[data-auth="signed-in"] :is(.top-nav,#main.layout),
- html[data-auth="signed-in"][data-screen="account"] #main.layout{width:calc(100% - 2*var(--mobile-gallery-gutter));}
  .welcome-top,html[data-auth="signed-in"] .top-nav{height:64px;min-height:64px;padding:0 2px;}
  .welcome-top h1,html[data-auth="signed-in"] .top-nav .brand{font-size:1.15rem;letter-spacing:.20em;white-space:nowrap;}
  .welcome-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:var(--mobile-axis-strip) auto auto;grid-template-areas:"axes" "orbit" "guide";align-items:start;align-content:start;gap:0;}
- html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel{grid-template-rows:var(--mobile-axis-strip) auto auto;align-items:start;align-content:start;gap:0;}
- .welcome-axis-spacer,html[data-auth="signed-in"][data-screen="moonphase"] .results-panel::before{height:var(--mobile-axis-strip);}
- .guide-axis-nav,html[data-auth="signed-in"][data-screen="moon"] .results-panel > .axis-nav{
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel{grid-template-rows:var(--mobile-axis-strip) auto auto;align-items:start;align-content:start;gap:0;}
+ .welcome-axis-spacer,html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel::before{height:var(--mobile-axis-strip);}
+ .guide-axis-nav,html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > .axis-nav{
    box-sizing:border-box;height:var(--mobile-axis-strip);width:100%;min-width:0;max-height:none;
    align-self:start;padding:6px 0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;
  }
- .guide-axis-list,html[data-auth="signed-in"][data-screen="moon"] .results-panel > .axis-nav{
+ .guide-axis-list,html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > .axis-nav{
    display:flex;flex-flow:row nowrap;align-items:center;gap:4px;scrollbar-width:thin;overscroll-behavior-x:contain;
  }
  .guide-axis-list{height:100%;overflow-x:auto;overflow-y:hidden;}
@@ -1048,22 +980,20 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
  html[data-auth="signed-in"] .axis-light-toggle{width:30px;height:44px;}
  html[data-auth="signed-in"] .axis-overview-button{flex:0 0 105px;min-height:44px;margin:0;position:static;}
  .welcome-guide .guide-plane,
- html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .sphere-section .moonphase-sphere{
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .sphere-section .moonphase-sphere{
    width:var(--mobile-moon-width);aspect-ratio:1;justify-self:center;
  }
- .welcome-orbit,html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel > .sphere-section{align-self:start;justify-items:center;}
+ .welcome-orbit,html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel > .sphere-section{align-self:start;justify-items:center;}
  .guide-hint,html[data-auth="signed-in"] :is(.moonphase-explore,.moonphase-hint){
    min-height:var(--mobile-hint-height);margin:0;padding:0;display:flex;align-items:center;justify-content:center;
  }
  .welcome-quote{justify-self:stretch;text-align:center;margin:8px 0 24px;padding:0 10px;}
- .guide-detail,html[data-auth="signed-in"][data-screen="moon"] .results-panel > #axis-detail{
+ .guide-detail,html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail{
    width:100%;min-width:0;max-height:none;align-self:start;padding:8px 10px 24px;overflow-wrap:anywhere;
  }
  .guide-detail h2{font-size:1.38rem;line-height:1.45;margin:0 0 12px;word-break:keep-all;}
- html[data-auth="signed-in"][data-screen="account"] #main.layout{margin:20px auto 28px;min-width:0;}
  html[data-auth="signed-in"][data-screen="account"] .records-file-table-wrap{max-width:100%;overflow-x:auto;}
  html[data-auth="signed-in"][data-screen="account"] :is(.account-page,.e83-explorer,.settings-row){min-width:0;overflow-wrap:anywhere;}
- html[data-auth="signed-out"][data-screen="account"] #main.layout{padding:var(--mobile-gallery-gutter);}
  html[data-auth="signed-out"][data-screen="account"] #account-app{max-height:calc(100svh - 2*var(--mobile-gallery-gutter));padding:22px 18px;}
 }
 
@@ -1076,3 +1006,28 @@ html[data-auth="signed-in"] .animal-detail-request{display:inline-block;width:au
 
 html[data-auth="signed-in"] .representative-context-title{font:400 clamp(1.35rem,2vw,1.95rem)/1.4 var(--font-ui);letter-spacing:-.025em;color:#e8dec8;margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
 html[data-auth="signed-in"] .representative-context-title + .reflection-perspective{font:400 .78rem/1.6 var(--font-ui);color:#aeb6c4;margin:0 0 18px;}
+
+/* Account and sign-in share the same quiet modal shell; the gallery keeps running. */
+#account-overlay{display:none;position:fixed;inset:0;z-index:1000;place-items:center;padding:20px;background:rgba(7,11,19,.43);backdrop-filter:blur(4px);}
+html[data-screen="account"] #account-overlay{display:grid;}
+html[data-screen="account"] body{overflow:hidden;}
+html[data-auth="signed-out"] #main.layout{display:none;}
+#account-dialog{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-items:start;width:min(420px,100%);max-height:calc(100svh - 40px);overflow:auto;padding:26px;border:1px solid #cbb99636;border-radius:12px;background:#0d121b;box-shadow:0 12px 48px #0006;color:#e8dec8;}
+#account-close-slot{position:sticky;top:0;z-index:2;height:0;grid-column:1/-1;}
+#account-close-slot .auth-modal-close{top:-12px;right:-12px;background:#0d121be6;}
+html[data-screen="account"] #account-dialog #account-app{grid-area:auto;}
+html[data-auth="signed-out"][data-screen="account"] #account-app{width:100%;max-height:none;overflow:visible;padding:0;border:0;background:transparent;box-shadow:none;}
+html[data-auth="signed-out"] #account-records{display:none;}
+html[data-auth="signed-in"] #account-dialog{width:min(690px,100%);grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:16px 22px;}
+html[data-auth="signed-in"][data-screen="account"] #account-app{padding:0 0 0 18px;min-width:0;}
+html[data-auth="signed-in"][data-screen="account"] #evidence-explorer{display:block;min-width:0;}
+#account-records,#account-coverage{min-width:0;}
+#account-coverage .cell-details{margin-top:10px;}
+#account-dialog :is(.e83-heading h2,.account-page h2){font-size:1.1rem;}
+#account-dialog :is(.account-name,.settings-row,.e83-help){font-size:.78rem;}
+@media(max-width:680px){
+ #account-overlay{padding:14px;}
+ #account-dialog{max-height:calc(100svh - 28px);padding:22px 18px;}
+ html[data-auth="signed-in"] #account-dialog{width:min(420px,100%);grid-template-columns:minmax(0,1fr);gap:14px;}
+ html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:0;border-top:1px solid #cbb99622;padding:14px 0 0;}
+}

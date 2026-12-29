@@ -10,7 +10,7 @@ const react = panel;
 const shared = await readFile(new URL("../src/moonphase/current-evidence.js", import.meta.url), "utf8");
 
 test("E83 exposes visible evidence choices without developer identifiers", () => {
-  assert.ok(mount.includes('id="evidence-explorer"'), "the explorer is reachable in the rendered UI");
+  assert.ok(html.includes('id="evidence-explorer"'), "the explorer is reachable in the rendered UI");
   assert.match(app, /\/v1\/session/);
   assert.match(app, /\/v1\/evidence\/options/);
   assert.match(app, /\/v1\/evidence\/search/);

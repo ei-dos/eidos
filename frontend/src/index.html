@@ -6,8 +6,8 @@
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>EIDOS · Lunar Constellation</title>
-    <link rel="stylesheet" href="/ui/styles.css?v=reflection-concise-20261230">
-    <script type="module" src="/ui/app.js?v=reflection-concise-20261230"></script>
+    <link rel="stylesheet" href="/ui/styles.css?v=account-modal-aligned-20261230">
+    <script type="module" src="/ui/app.js?v=account-modal-aligned-20261230"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">월상으로 건너뛰기</a>
@@ -21,10 +21,15 @@
     <section id="welcome-screen" aria-labelledby="welcome-heading"></section>
     <main id="main" class="layout">
       <div id="eidos-app" class="layout" style="display: contents"></div>
-      <div id="account-app"><div id="account-content"></div><div id="account-auth-slot"></div></div>
     </main>
+    <div id="account-overlay">
+      <div id="account-dialog">
+        <div id="account-close-slot"></div>
+        <div id="account-records"><div id="evidence-explorer"></div><div id="account-coverage"></div></div>
+        <div id="account-app"><div id="account-content"></div><div id="account-auth-slot"></div></div>
+      </div>
+    </div>
     <nav class="mobile-nav" aria-label="모바일 메뉴"><a href="#sphere-heading">월상</a><a href="#axis-nav">관점</a><a href="#axis-detail">상세</a><a href="#e83-heading">기록</a></nav>
-    <details class="developer-tools"><summary>Developer tools</summary><div id="developer-app"></div><div id="analytics-app"></div></details>
     <footer class="site-footer">EIDOS</footer>
   </body>
 </html>

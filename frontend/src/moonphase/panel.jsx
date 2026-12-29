@@ -1,5 +1,6 @@
 import { statusKo, messageKo, slotLabelKo } from "../ui-ko.js";
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
 import { allAxisIds, toggleAxisSelection, toggleAllAxes, emptySlotPath, buildMoonphaseMarkers, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
@@ -107,7 +108,7 @@ function CellList({ cells, selectedAxis, projected }) {
 export default function MoonphasePanel() {
   const [snapshot, setSnapshot] = useState(null);
   const [geometryState, setGeometryState] = useState(() => getApprovedMoonphaseGeometry());
-  const [screen, setScreen] = useState(() => document.documentElement.dataset.screen || "moonphase");
+  const [screen, setScreen] = useState(() => document.documentElement.dataset.publicScreen || "moonphase");
   const [signedIn, setSignedIn] = useState(() => document.documentElement.dataset.auth === "signed-in");
   const [gpuReady, setGpuReady] = useState(false);
   useEffect(() => {
@@ -119,7 +120,7 @@ export default function MoonphasePanel() {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    const listener = event => setScreen(event.detail?.screen || "moonphase");
+    const listener = event => { if(event.detail?.screen !== "account") setScreen(event.detail?.screen || "moonphase"); };
     document.addEventListener("eidos:screen-changed", listener);
     return () => document.removeEventListener("eidos:screen-changed", listener);
   }, []);
@@ -200,7 +201,6 @@ export default function MoonphasePanel() {
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
     <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></section>
-    <div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
     <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} profiles={profiles} animalRatios={animalRatios}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
@@ -230,6 +230,7 @@ export default function MoonphasePanel() {
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error ? messageKo(geometryState.error) : (geometryMatches ? "10,800개 좌표를 불러왔습니다. 기간을 선택하여 월상을 확인하세요." : "기간을 선택하세요.") : geometryState?.error ? messageKo(geometryState.error) : !geometryMatches ? "전체 좌표를 확인할 수 없어 서버가 반환한 점등 셀만 표시합니다." : `${cells.length}개 셀 관측`}</p>
       </div>
     </section>
-    <details className="cell-details"><summary>개별 점등 확인</summary><div id="cells" className="cells" aria-live="polite">{selectedAxes.length === 0 ? <p className="empty-state">모든 동물의 빛이 꺼져 있습니다. 동물을 선택해 근거를 확인하세요.</p> : <CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/>}</div></details>
+    {createPortal(<><div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
+    <details className="cell-details"><summary>개별 점등 확인</summary><div id="cells" className="cells" aria-live="polite">{selectedAxes.length === 0 ? <p className="empty-state">모든 동물의 빛이 꺼져 있습니다. 동물을 선택해 근거를 확인하세요.</p> : <CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/>}</div></details></>, document.getElementById("account-coverage"))}
   </section>;
 }

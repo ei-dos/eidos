@@ -1,6 +1,6 @@
 // Presentation-only navigation. Both React panels stay mounted so authenticated
 // selection, live Moonphase events and explicit evidence requests remain intact.
-const RECORDS = new Set(["#evidence-explorer", "#e83-heading", "#e83-query", "#developer-tools", "#admin-app"]);
+const RECORDS = new Set(["#evidence-explorer", "#e83-heading", "#e83-query"]);
 
 export function screenForHash(hash) {
   if (hash === "#account-app" || hash === "#account-signup") return "account";
@@ -12,6 +12,7 @@ export function installNavigation(doc = document, win = window) {
   const apply = () => {
     const screen = screenForHash(win.location.hash);
     if (screen === "moonphase" || screen === "moon") doc.documentElement.dataset.publicScreen = screen;
+    else if (!doc.documentElement.dataset.publicScreen) doc.documentElement.dataset.publicScreen = "moonphase";
     doc.documentElement.dataset.screen = screen;
     doc.dispatchEvent?.(new CustomEvent("eidos:screen-changed", { detail: { screen } }));
     for (const link of doc.querySelectorAll("[data-screen-link]")) {
