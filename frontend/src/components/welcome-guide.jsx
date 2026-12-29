@@ -118,14 +118,17 @@ export default function WelcomeGuide(){
   }
   useEffect(()=>{
     const root=document.documentElement,media=window.matchMedia("(prefers-reduced-motion: reduce)");
-    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&root.dataset.screen!=="account"&&!document.hidden;setScreen(root.dataset.screen||"moonphase");setVisible(active);if(!active||root.dataset.screen!=="moon"){stopTimer();cancel();}};
+    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&root.dataset.screen!=="account"&&!document.hidden;setScreen(root.dataset.screen||"moonphase");setVisible(active);if(!active){stopTimer();cancel();}};
     const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopTimer();cancel();}};
     const observer=new MutationObserver(refresh);observer.observe(root,{attributes:true,attributeFilter:["data-auth","data-screen"]});
     document.addEventListener("visibilitychange",refresh);media.addEventListener("change",motion);refresh();
     return()=>{observer.disconnect();document.removeEventListener("visibilitychange",refresh);media.removeEventListener("change",motion);stopTimer();cancel();};
   },[]);
   useEffect(()=>{
-    if(screen!=="moon"||!visible||!motionAllowed||!playing||selected||intro)return;
+    if(screen==="moonphase"){setSelected(null);setPlaying(true);setIntro(false);}
+  },[screen]);
+  useEffect(()=>{
+    if(!visible||!motionAllowed||!playing||selected||intro)return;
     function advance(){
       const id=axes[nextIndex.current][0];
       nextIndex.current=(nextIndex.current+1)%axes.length;
@@ -134,7 +137,7 @@ export default function WelcomeGuide(){
     }
     timer.current=setTimeout(advance,1800);
     return stopTimer;
-  },[screen,visible,motionAllowed,playing,selected,intro]);
+  },[visible,motionAllowed,playing,selected,intro]);
   useEffect(()=>{
     const active=selected||preview,box=list.current;
     if(!active||!box)return;
@@ -158,8 +161,8 @@ export default function WelcomeGuide(){
     </header>
     {screen==="moonphase"?<div className="welcome-grid welcome-moonphase" data-intro="false">
       <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
-        <GuideMoonSurface rotation={guideInitial} active={visible}/>
-        <GuideDots rotation={guideInitial} active={visible}/>
+        <GuideMoonSurface rotation={rotation} active={visible}/>
+        <GuideDots rotation={rotation} active={visible}/>
       </div></div>
       <aside className="guide-detail welcome-overview-copy"><p className="welcome-tagline">언어는 존재의 흔적이다.</p><a className="guide-cta" href="#main" onClick={()=>setIntro(false)}>들여다보기</a><a className="guide-credit" href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer" title="NASA SVS / LROC lunar color map">달 표면: NASA/LROC</a></aside>
     </div>:<div className="welcome-grid">
