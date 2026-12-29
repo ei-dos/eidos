@@ -4,6 +4,9 @@ import { slotLabelKo } from "../ui-ko.js";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import { identity, getGalleryRotation, setGalleryRotation, alignAxis, interpolate, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
 import { openCurrentCellEvidence } from "./current-evidence.js";
+import { axes, AxisGlyph } from "./animal-glyph.jsx";
+import { axisClearance } from "eidos:guide-cells";
+import { projectAxis } from "./guide-geometry.js";
 
 // The stored slot coordinates and brightness are inputs, not recomputed.
 const vertex=`
@@ -39,7 +42,7 @@ function compile(gl,type,code){
  const shader=gl.createShader(type);gl.shaderSource(shader,code);gl.compileShader(shader);
  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){gl.deleteShader(shader);return null;}return shader;
 }
-export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,active,interactive,onReady}){
+export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const canvas=useRef(null),renderer=useRef(null),latest=useRef(getGalleryRotation()),data=useRef(null),keyboard=useRef(null),moving=useRef(false);
  const points=useMemo(()=>markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[markers]);
@@ -139,6 +142,17 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
  };
  return <>
   <GuideMoonSurface rotation={active&&ready?rotation:identity} active={active} className="moonphase-sphere personal-moon-surface"/>
+  {active&&ready&&showAnimalAnchors&&<div className="moonphase-sphere personal-animal-anchors" aria-hidden="true">
+   {axes.map(([id,, ,shape])=>{
+    const center=axis_centers.find(axis=>axis.axis_id===id);
+    if(!center)return null;
+    const {x,y,depth}=projectAxis(rotation,center.coordinates);
+    if(depth<=0)return null;
+    return <span key={id} className="personal-animal-anchor" style={{left:x+"%",top:y+"%",width:(axisClearance[id]?.artworkPercent||8.3)+"%",opacity:Math.min(1,depth*3)*(.24+.22*depth+(selectedAxis===id ? .24 : 0)),transform:"translate(-50%,-50%) scale("+(.83+.17*depth)+")"}}>
+     <AxisGlyph id={id} shape={shape}/>
+    </span>;
+   })}
+  </div>}
   <canvas ref={canvas} className="moonphase-sphere personal-moon-points" width={280} height={280}
    data-ready={ready} data-interactive={interactive} aria-hidden={!interactive||!ready} tabIndex={interactive&&ready?0:-1}
    aria-label="3D 월상. 방향키로 빛을 탐색하고 Enter 키로 원문을 확인하세요." onClick={click} onKeyDown={key}/>

@@ -213,7 +213,7 @@ export default function MoonphasePanel() {
     <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} toggleAll={selectAll} profiles={profiles}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
-        {signedIn && <PersonalMoonScene markers={markers} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
+        {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
         <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>
