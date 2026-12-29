@@ -494,7 +494,7 @@ html[data-screen="records"] .results-panel > .cell-details { width:100%; }
 .account-menu-items a:hover, .account-menu-items button:hover { background:#25283a; }
 #account-app, #admin-app { display:none; min-width:0; }
 html[data-screen="account"] #account-app, html[data-screen="admin"] #admin-app { display:block; }
-html[data-screen="account"] #eidos-app, html[data-screen="admin"] #eidos-app { display:none !important; }
+html[data-screen="admin"] #eidos-app { display:none !important; }
 html[data-screen="account"] #main.layout { width:min(600px,calc(100% - 32px)); }
 html[data-screen="admin"] #main.layout { width:min(1120px,calc(100% - 32px)); }
 .account-page, .admin-page { padding:24px; }
@@ -547,9 +547,19 @@ html[data-screen="moonphase"] .sphere-slot-target { pointer-events:none; }
 #account-auth-slot:empty { display:none; }
 #account-auth-slot .e98-login-wrap { padding:16px; background:#101725; border-radius:12px; }
 
-/* One Account destination, two task-oriented subviews. */
-.account-subnav { display:none; }
-html[data-screen="account"] .account-subnav,html[data-screen="records"] .account-subnav { display:flex; width:min(980px,calc(100% - 32px)); margin:15px auto 0; gap:20px; border-bottom:1px solid #ffffff13; }
-html[data-screen="account"] .account-subnav { width:min(600px,calc(100% - 32px)); }
-.account-subnav a { padding:8px 2px; font-size:.85rem; color:var(--muted); text-decoration:none; border-bottom:2px solid transparent; }
-.account-subnav a[aria-current="page"] { color:var(--ink); border-bottom-color:var(--accent); }
+/* One Account page: records and settings are visible together, not tabs. */
+html[data-screen="account"] #main.layout { width:min(1120px,calc(100% - 32px)); grid-template-columns:minmax(0,2fr) minmax(0,1fr); grid-template-areas:"records settings" "coverage settings"; gap:16px; }
+html[data-screen="account"] #evidence-explorer { grid-area:records; min-width:0; }
+html[data-screen="account"] #account-app { grid-area:settings; min-width:0; }
+html[data-screen="account"] .e83-explorer { margin-top:0; }
+html[data-screen="account"] .results-panel { grid-area:coverage; display:flex; flex-direction:column; align-items:stretch; gap:10px; }
+html[data-screen="account"] .results-panel[data-projected="false"] { display:none; }
+html[data-screen="account"] .results-panel > .axis-nav,
+html[data-screen="account"] .results-panel > #axis-detail,
+html[data-screen="account"] .results-panel > .sphere-section { display:none; }
+html[data-screen="account"] .results-panel > #summary[hidden] { display:none; }
+html[data-screen="account"] .results-panel > #summary,
+html[data-screen="account"] .results-panel > .cell-details { width:100%; }
+@media (max-width:680px) {
+  html[data-screen="account"] #main.layout { grid-template-columns:minmax(0,1fr); grid-template-areas:"settings" "records" "coverage"; }
+}

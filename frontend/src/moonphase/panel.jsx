@@ -226,7 +226,7 @@ export default function MoonphasePanel() {
   };
   const selectAll = () => { setSelectedAxes(toggleAllAxes(selectedAxes)); focusAxis(null); };
   const requestAnimalDetail = (axisId) => document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } }));
-  return <section id="moonphase" className="panel results-panel" aria-labelledby="results-heading">
+  return <section id="moonphase" data-projected={Boolean(snapshot)} className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">Snapshot detail</p><h2 id="results-heading">Cells and evidence</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "Not projected" : snapshot.status === "empty" ? "Current range is empty" : "Current Moonphase"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{message}</p>

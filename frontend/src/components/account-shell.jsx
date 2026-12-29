@@ -28,7 +28,7 @@ export default function AccountShell({ identity, onSignOut, adminContent }) {
   const logout = () => { window.location.hash = "#account-app"; void onSignOut(); };
   return <>
     {createPortal(<section className="account-page panel">
-      <p className="eyebrow">Your space</p><h2>My account</h2>
+      <h2>Settings</h2>
       {identity ? <>
         <div className="account-profile"><p className="eyebrow">Signed in as</p><p className="account-name">{identity.kind === "pilot" ? identity.userId : "Synthetic demo"}</p></div>
         {canAdmin && <div className="account-links"><a className="account-link" href="#admin-app"><strong>Admin</strong><span>Developer-only pilot management.</span><span className="account-arrow" aria-hidden="true">›</span></a></div>}

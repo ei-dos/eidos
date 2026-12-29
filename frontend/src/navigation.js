@@ -5,7 +5,7 @@ const RECORDS = new Set(["#evidence-explorer", "#e83-heading", "#e83-query", "#d
 export function screenForHash(hash) {
   if (hash === "#account-app") return "account";
   if (hash === "#admin-app" || hash === "#developer-tools") return "admin";
-  if (RECORDS.has(hash)) return "records";
+  if (RECORDS.has(hash)) return "account";
   return hash === "" || hash === "#moonphase" ? "moonphase" : "moon";
 }
 
@@ -15,13 +15,13 @@ export function installNavigation(doc = document, win = window) {
     doc.documentElement.dataset.screen = screen;
     doc.dispatchEvent?.(new CustomEvent("eidos:screen-changed", { detail: { screen } }));
     for (const link of doc.querySelectorAll("[data-screen-link]")) {
-      if (link.dataset.screenLink === screen || (link.hasAttribute("data-account-root") && (screen === "records" || screen === "admin"))) link.setAttribute("aria-current", "page");
+      if (link.dataset.screenLink === screen || (link.dataset.screenLink === "account" && screen === "admin")) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
   };
   win.addEventListener("hashchange", apply);
   doc.addEventListener("eidos:open-current-cell", () => {
-    if (screenForHash(win.location.hash) !== "records") {
+    if (screenForHash(win.location.hash) !== "account") {
       win.location.hash = "#evidence-explorer";
       apply();
       win.requestAnimationFrame(() => doc.getElementById("evidence-explorer")?.scrollIntoView({block:"start"}));

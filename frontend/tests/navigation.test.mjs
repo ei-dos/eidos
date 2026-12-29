@@ -6,7 +6,7 @@ test("Moonphase and Records route independently without rewriting evidence scope
   assert.equal(screenForHash(""), "moonphase");
   assert.equal(screenForHash("#moonphase"), "moonphase");
   for (const hash of ["#main", "#axis-nav", "#axis-detail", "#sphere-heading"]) assert.equal(screenForHash(hash), "moon");
-  for (const hash of ["#evidence-explorer", "#e83-heading", "#e83-query"]) assert.equal(screenForHash(hash), "records");
+  for (const hash of ["#evidence-explorer", "#e83-heading", "#e83-query"]) assert.equal(screenForHash(hash), "account");
   assert.equal(screenForHash("#account-app"), "account");
   assert.equal(screenForHash("#admin-app"), "admin");
   assert.equal(screenForHash("#developer-tools"), "admin");
@@ -17,7 +17,7 @@ test("Moonphase and Records route independently without rewriting evidence scope
   assert.equal(doc.documentElement.dataset.screen, "moonphase");
   events.get("eidos:open-current-cell")({detail:{slotId:"original-id"}});
   assert.equal(win.location.hash, "#evidence-explorer");
-  assert.equal(doc.documentElement.dataset.screen, "records");
+  assert.equal(doc.documentElement.dataset.screen, "account");
   win.location.hash="#main"; events.get("hashchange")();
   assert.equal(doc.documentElement.dataset.screen, "moon");
 });

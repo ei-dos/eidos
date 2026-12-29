@@ -909,7 +909,7 @@ export default function EvidenceExplorer() {
   const searchResult = result?.kind === "search" ? result.search : null;
   return <section className="panel e83-explorer" aria-labelledby="e83-heading">
     <div className="e83-heading">
-      <div><p className="eyebrow">Your data</p><h2 id="e83-heading">My records &amp; evidence</h2></div>
+      <div><p className="eyebrow">Your data</p><h2 id="e83-heading">Records</h2></div>
       {identity ? <div className="e98-session"><span className="pill pill-muted">{identity.kind === "pilot" ? "Signed in" : "Synthetic demo"}</span>
         </div> : <span className="pill pill-muted">Pilot access</span>}
     </div>
