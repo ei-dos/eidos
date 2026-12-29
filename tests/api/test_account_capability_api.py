@@ -149,7 +149,12 @@ def _start_loopback_server(app: FastAPI):
     return server, thread, f"http://127.0.0.1:{port}"
 
 
-def test_operator_cli_issues_and_reads_back_a_synthetic_user(monkeypatch, capsys):
+def test_operator_cli_ignores_proxy_environment_for_loopback_service(monkeypatch, capsys):
+    proxy = "http://192.0.2.123:8765"
+    for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.setenv(name, proxy)
+    monkeypatch.setenv("no_proxy", "")
+    monkeypatch.setenv("NO_PROXY", "")
     app = _app()
     identity_store = app.state.pilot_identity_store
     job_store = _SyntheticAdminJobStore()

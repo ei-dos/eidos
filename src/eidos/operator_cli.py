@@ -9,7 +9,9 @@ import json
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener
+from urllib.request import (
+    HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener,
+)
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -36,7 +38,8 @@ class _LocalApi:
         self.base_url = base_url.rstrip("/")
         self.origin = f"{parsed.scheme}://{parsed.netloc}"
         self.opener = build_opener(
-            _NoRedirect(), HTTPCookieProcessor(http.cookiejar.CookieJar()),
+            ProxyHandler({}), _NoRedirect(),
+            HTTPCookieProcessor(http.cookiejar.CookieJar()),
         )
 
     def request(self, method: str, path: str, payload: dict[str, str] | None = None):
