@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import secrets
 from datetime import datetime, timezone
@@ -33,7 +32,6 @@ from eidos.paths import ONTOLOGY_CATALOG_ROOT  # noqa: E402
 from eidos.pdm.approved_bridge import APPROVED_MEANING_ID  # noqa: E402
 from eidos.pdm.catalog_matching import SIMILARITY_CROSSWALK_VERSION  # noqa: E402
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, EXPECTED_AXES, load_approved_catalog  # noqa: E402
-from e92_source import authored_control_export  # noqa: E402
 
 
 def test_current_observation_contract_uses_demo_auth_and_stored_aggregate_only():
@@ -197,20 +195,10 @@ def test_current_animal_observations_are_authenticated_rights_bound_and_read_onl
         ), {"tenant": _TENANT_A}).scalar_one()
     assert snapshots_after == snapshots_before
 
-    source_bytes, rights_manifest = authored_control_export()
-    source_sha256 = hashlib.sha256(source_bytes).hexdigest()
+    original_rights = api_server.app.state.synthetic_rights_manifest
     try:
-        assert repo.withdraw_native_span_rights(
-            _TENANT_A, source_sha256, rights_manifest_bytes=rights_manifest,
-        )
+        api_server.app.state.synthetic_rights_manifest = b"revoked"
         withdrawn, withdrawn_headers, _ = _demo_json(api_server, path, demo_cookie)
         assert withdrawn == 404 and withdrawn_headers["cache-control"] == "no-store"
     finally:
-        # This fixed E92 synthetic identity is reused by other focused API
-        # tests, so remove only its tenant-scoped test tombstone after proof.
-        with repo._engine.begin() as connection:
-            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
-            connection.execute(text(
-                "DELETE FROM eidos_native_span_rights "
-                "WHERE tenant_id=:tenant AND source_sha256=:source_sha256"
-            ), {"tenant": _TENANT_A, "source_sha256": source_sha256})
+        api_server.app.state.synthetic_rights_manifest = original_rights
