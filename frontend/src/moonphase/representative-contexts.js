@@ -13,3 +13,12 @@ export function representativeContexts(cells,labels,limit=1){
  }
  return found;
 }
+
+// The service summary is a counter summary; only its authorized claims are actual detail.
+export function conciseObservationDetail(response) {
+  if (!["generated", "fallback"].includes(response?.status) || !Array.isArray(response.claims)) return [];
+  const texts = response.claims.map(claim => typeof claim?.text === "string" ? claim.text.trim() : "").filter(Boolean);
+  const observedPrefix = "Observed meaning: ";
+  return [...new Set(texts)].slice(0, 3).map(text => response.status === "fallback" && text.startsWith(observedPrefix)
+    ? `‘${text.slice(observedPrefix.length)}’에 가까운 표현이 관찰되었습니다.` : text);
+}
