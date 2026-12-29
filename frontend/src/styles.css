@@ -199,6 +199,8 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .detail-evidence-button { width: 100%; margin: 3px 0 14px; border-color: #ae9dcb; }
 .detail-note { margin-bottom: 0; color: var(--muted); font-size: .75rem; }
 .results-panel > .axis-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 7px; align-content: start; margin: 0; padding: 18px 13px; border: 1px solid #24324e; border-radius: 17px; background: #131d32e8; }
+.axis-overview-button { grid-column: 1 / -1; width: 100%; margin-bottom: 8px; min-height: 38px; }
+.axis-overview-button[aria-pressed="true"] { border-color: #a49bcb; background: #29263f; }
 .results-panel > .sphere-section { margin: 0; min-height: 0; padding: 0; border: 0; background: transparent; }
 .results-panel > .sphere-section h3 { color: var(--muted); font-size: .78rem; font-weight: 600; text-align: center; letter-spacing: .1em; text-transform: uppercase; }
 .sphere-layout { grid-template-columns: 1fr; justify-items: center; gap: 5px; }

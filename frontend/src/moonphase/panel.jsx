@@ -87,11 +87,10 @@ function MoonParticles({ markers }) {
 }
 
 function AxisNavigation({ selected, setSelected, profiles }) {
-  return <>{profiles.map((profile) => {
+  return <><button className="button button-secondary axis-overview-button" type="button" aria-pressed={selected === null} onClick={() => setSelected(null)}>Full Moonphase</button>{profiles.map((profile) => {
     const [id, fallbackName, fallbackAnimal, shape] = axes.find(([axisId]) => axisId === profile.axis_id);
     return <button className="axis-button" key={id} type="button" data-axis-id={id} aria-pressed={selected === id} onClick={() => {
-      setSelected(id);
-      document.getElementById("sphere-heading")?.scrollIntoView({ block: "nearest" });
+      setSelected(selected === id ? null : id);
     }}><AxisGlyph id={id} shape={shape} /><span className="axis-animal">{profile.animal || fallbackAnimal}</span><span>{profile.name || fallbackName}</span>
       {Number.isInteger(profile.active_cell_count) && <span className="axis-profile-count">{profile.active_cell_count} active</span>}
     </button>;

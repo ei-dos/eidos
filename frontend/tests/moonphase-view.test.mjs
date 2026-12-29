@@ -21,7 +21,8 @@ test("approved and predecessor slot IDs use the same axis selection", () => {
   const otherMarker = selected.markers.find(marker => marker.slotId === other);
   assert.equal(selectedMarker.label, "Preferences cell");
   assert.equal(selectedMarker.emphasized, true);
-  assert.deepEqual({cx:selectedMarker.cx, cy:selectedMarker.cy}, {cx:140, cy:140});
+  const overviewMarker = buildMoonphaseMarkers(known, cells, null).markers.find(marker => marker.slotId === approved);
+  assert.deepEqual([selectedMarker.cx, selectedMarker.cy], [overviewMarker.cx, overviewMarker.cy]);
   assert.equal(selectedMarker.brightness, 50);
   assert.equal(selectedMarker.radius, 2.5);
   assert.equal(otherMarker.emphasized, false);
