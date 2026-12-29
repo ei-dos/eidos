@@ -19,8 +19,11 @@ from eidos.api.schemas import (
     PilotAdminJobListResponse,
     PilotAdminJobRecoveryResponse,
     PilotAdminJobResponse,
+    PilotPartialMoonphaseResponse,
+    CellSummary,
 )
 from eidos.application import admin_jobs
+from eidos.application.partial_preview import committed_partial_preview
 from eidos.application import projection as native_projection
 from eidos.application.owner_local_rights import owner_local_grant_provider
 from eidos.moonphase import utc_bounds_for_local_dates
@@ -105,6 +108,52 @@ def register_admin_job_routes(app: FastAPI, engine: Engine) -> None:
         )
         return PilotAdminJobListResponse(
             jobs=tuple(_response(principal.user_id, job) for job in jobs),
+        )
+
+    @app.get(
+        "/v1/pilot/import-progress/{job_id}/preview",
+        response_model=PilotPartialMoonphaseResponse,
+    )
+    def own_committed_preview(
+        job_id: UUID = Path(),
+        principal: PilotPrincipal = Depends(current_pilot_principal),
+    ) -> PilotPartialMoonphaseResponse:
+        if principal.role != "user" or principal.profile_id != APPROVED_PILOT_PROFILE_ID:
+            raise HTTPException(403, "issued pilot account required")
+        job = app.state.pilot_admin_job_store.get_job(principal.tenant_id, job_id)
+        if job is None or job.profile_id != principal.profile_id:
+            raise HTTPException(404, "committed partial projection is unavailable")
+        try:
+            result = committed_partial_preview(
+                app.state.repository, tenant_id=principal.tenant_id, job=job,
+                rights_manifest_bytes=getattr(app.state, "synthetic_rights_manifest", None),
+                owner_local_rights_provider=owner_local_grant_provider(
+                    getattr(app.state, "owner_local_rights_config", None),
+                ),
+            )
+        except (LookupError, ValueError) as exc:
+            raise HTTPException(404, "committed partial projection is unavailable") from exc
+        if result is None:
+            selection = app.state.repository.get_active_import_selection(principal.tenant_id)
+            checkpoint = job.checkpoint if isinstance(job.checkpoint, dict) else {}
+            return PilotPartialMoonphaseResponse(
+                status="unavailable", selection_generation=selection.generation if selection else 0,
+                projected_items=0, accepted_items=checkpoint.get("accepted_items", 0),
+                active_cell_count=0, start_utc=None, end_utc=None,
+                geometry_version=None, cell_states=(),
+            )
+        snapshot, projected, accepted, generation = result
+        return PilotPartialMoonphaseResponse(
+            status="partial", selection_generation=generation,
+            projected_items=projected, accepted_items=accepted,
+            active_cell_count=snapshot.active_cell_count,
+            start_utc=snapshot.start_utc, end_utc=snapshot.end_utc,
+            geometry_version=snapshot.geometry_version,
+            cell_states=tuple(CellSummary(
+                slot_id=cell.slot_id, coordinates=cell.coordinates,
+                frequency=cell.frequency, brightness=cell.brightness,
+                observation_count=cell.observation_count,
+            ) for cell in snapshot.cell_states),
         )
 
     @app.post(

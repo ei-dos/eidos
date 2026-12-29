@@ -306,6 +306,11 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .e101-finalize-result > div { min-width: 0; padding: 8px; border-radius: 8px; background: var(--surface-soft); }
 .e101-finalize-result dt { color: var(--muted); font-size: .72rem; font-weight: 700; }
 .e101-finalize-result dd { margin: 3px 0 0; font-size: .84rem; overflow-wrap: anywhere; }
+.e101-import-progress { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.e101-import-progress h3 { margin: 0 0 8px; }
+.e101-import-progress p { margin: 6px 0; overflow-wrap: anywhere; }
+.e101-partial-preview { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-soft); }
+.e101-partial-preview svg { display: block; width: min(100%, 280px); height: auto; margin: 8px auto 0; color: var(--accent); }
 @media (max-width: 680px) {
   .e83-explorer { padding: 16px; }
   .e83-heading { flex-direction: column; }

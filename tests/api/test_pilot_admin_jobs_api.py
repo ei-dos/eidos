@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 from uuid import UUID, uuid4
+from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -42,13 +43,6 @@ class _PilotIdentityStore:
                 profile_id=APPROVED_PILOT_PROFILE_ID,
                 role="user",
             ),
-            "synthetic-user-b": PilotPrincipal(
-                session_id=UUID("00000000-0000-4000-8000-000000000002"),
-                tenant_id="eidos-v08-user-synthetic-b",
-                user_id="synthetic-user-b",
-                profile_id=APPROVED_PILOT_PROFILE_ID,
-                role="user",
-            ),
         }
 
     def resolve_session(self, token: str, **_kwargs: object):
@@ -57,7 +51,7 @@ class _PilotIdentityStore:
         if token == "synthetic-user-a-session":
             return self.users["synthetic-user-a"]
         if token == "synthetic-user-b-session":
-            return self.users["synthetic-user-b"]
+            return self.users.get("synthetic-user-b")
         return None
 
     def resolve_issued_user(self, user_id: str, *, profile_id: str):
@@ -196,7 +190,12 @@ def test_batch_route_uses_issued_target_and_pinned_two_file_rights(monkeypatch) 
 
 
 def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypatch) -> None:
-    app, _identity_store, job_store = _api_app(monkeypatch)
+    app, identity_store, job_store = _api_app(monkeypatch)
+    identity_store.users["synthetic-user-b"] = PilotPrincipal(
+        session_id=UUID("00000000-0000-4000-8000-000000000002"),
+        tenant_id="eidos-v08-user-synthetic-b", user_id="synthetic-user-b",
+        profile_id=APPROVED_PILOT_PROFILE_ID, role="user",
+    )
     source, _rights = authored_control_export()
     encoded = base64.b64encode(source).decode("ascii")
     request = {
@@ -288,6 +287,50 @@ def test_admin_job_post_resolves_issued_user_and_rejects_client_tenant(monkeypat
     assert job_store.registered[0]["profile_id"] == APPROVED_PILOT_PROFILE_ID
     assert job_store.registered[1]["tenant_id"] == "eidos-v08-user-synthetic-a"
     assert "tenant_id" not in created.json()
+
+
+def test_issued_user_partial_preview_is_read_only_and_tenant_scoped(monkeypatch) -> None:
+    app, identity_store, job_store = _api_app(monkeypatch)
+    identity_store.users["synthetic-user-b"] = PilotPrincipal(
+        session_id=UUID("00000000-0000-4000-8000-000000000002"),
+        tenant_id="eidos-v08-user-synthetic-b", user_id="synthetic-user-b",
+        profile_id=APPROVED_PILOT_PROFILE_ID, role="user",
+    )
+    routes = importlib.import_module("eidos.api.routes.admin_jobs")
+    job_id = uuid4()
+    job_store.jobs[job_id] = SimpleNamespace(
+        job_id=job_id, tenant_id="eidos-v08-user-synthetic-a",
+        profile_id=APPROVED_PILOT_PROFILE_ID, state="completed",
+        checkpoint={"phase": "completed", "items_total": 2, "items_completed": 2,
+                    "item_request_ids": ["synthetic-0", "synthetic-1"],
+                    "completed_item_orders": [0, 1], "accepted_items": 2, "quarantined_items": 0},
+    )
+    snapshot = SimpleNamespace(
+        active_cell_count=1, geometry_version="approved-geometry",
+        start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc),
+        cell_states=(SimpleNamespace(
+            slot_id="synthetic-cell", coordinates=(0.0, 0.0, 1.0),
+            frequency=1.0, brightness=0.8, observation_count=1,
+        ),),
+    )
+    monkeypatch.setattr(routes, "committed_partial_preview", lambda *_args, **_kwargs: (snapshot, 1, 2, 7))
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43121)) as client:
+        anonymous = client.get(f"/v1/pilot/import-progress/{job_id}/preview")
+        client.cookies.set("eidos_pilot_session", "synthetic-admin-session")
+        admin = client.get(f"/v1/pilot/import-progress/{job_id}/preview")
+        client.cookies.set("eidos_pilot_session", "synthetic-user-b-session")
+        foreign = client.get(f"/v1/pilot/import-progress/{job_id}/preview")
+        client.cookies.set("eidos_pilot_session", "synthetic-user-a-session")
+        own = client.get(f"/v1/pilot/import-progress/{job_id}/preview")
+    assert anonymous.status_code == 401
+    assert admin.status_code == 403
+    assert foreign.status_code == 404
+    assert own.status_code == 200
+    assert own.json()["status"] == "partial"
+    assert own.json()["projected_items"] == 1
+    assert own.json()["active_cell_count"] == 1
+    assert "stored_snapshot_id" not in own.text
 
 
 def test_admin_can_trigger_recovery_of_persisted_pending_job_after_restart(monkeypatch) -> None:

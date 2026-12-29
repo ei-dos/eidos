@@ -172,6 +172,22 @@ class PilotAdminJobListResponse(BaseModel):
     jobs: tuple[PilotAdminJobResponse, ...]
 
 
+class PilotPartialMoonphaseResponse(BaseModel):
+    """Read-only committed projection preview, never a stored final snapshot."""
+
+    model_config = ConfigDict(frozen=True)
+
+    status: Literal["partial", "unavailable"]
+    selection_generation: int
+    projected_items: int
+    accepted_items: int
+    active_cell_count: int
+    start_utc: datetime | None
+    end_utc: datetime | None
+    geometry_version: str | None
+    cell_states: tuple[CellSummary, ...]
+
+
 class PilotAdminJobRecoveryResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
