@@ -32,13 +32,15 @@ function SearchMatches({ matches, onOpenCell }) {
   })}</div>;
 }
 
-function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
-  const [fresh, setFresh] = useState(null);
-  const [state, setState] = useState("closed");
+function CurrentEvidenceDisclosure({ result, scope, onAccessLost, initialOpen = false }) {
+  const [fresh, setFresh] = useState(() => initialOpen ? result.evidence : null);
+  const [state, setState] = useState(initialOpen ? "ready" : "closed");
+  const firstOpen = useRef(initialOpen);
   const controllerRef = useRef(null);
   useEffect(() => () => controllerRef.current?.abort(), []);
 
   async function onToggle(event) {
+    if(firstOpen.current){firstOpen.current=false;if(event.currentTarget.open)return;}
     controllerRef.current?.abort();
     setFresh(null);
     if (!event.currentTarget.open) {
@@ -72,7 +74,7 @@ function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
   }
 
   const matches = result.kind === "search" ? fresh?.matches || [] : [];
-  return <details className="e83-disclosure" onToggle={onToggle}>
+  return <details className="e83-disclosure" open={initialOpen || undefined} onToggle={onToggle}>
     <summary>판별 사유와 원문 보기</summary>
     {state === "checking" && <p role="status">원문 열람 권한을 확인하는 중…</p>}
     {state === "error" && <p role="alert">원문을 불러올 수 없습니다. 다시 요청해 주세요.</p>}
@@ -112,6 +114,13 @@ export default function EvidenceExplorer() {
   const [currentSnapshot, setCurrentSnapshot] = useState(null);
   const [moonphaseState, setMoonphaseState] = useState("Choose a conversation and time to load the current Moonphase.");
   const [result, setResult] = useState(null);
+  const [reflectionRequest, setReflectionRequest] = useState(false);
+  const [screen, setScreen] = useState(() => document.documentElement.dataset.screen);
+  useEffect(() => {
+    const listener=event=>setScreen(event.detail?.screen);
+    document.addEventListener("eidos:screen-changed",listener);
+    return()=>document.removeEventListener("eidos:screen-changed",listener);
+  }, []);
   const [error, setError] = useState("");
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -141,6 +150,7 @@ export default function EvidenceExplorer() {
   }
 
   function clearIdentityState(message = "Sign in to choose an available conversation.") {
+    setReflectionRequest(false);
     identityGeneration.current += 1;
     requestGeneration.current += 1;
     optionsController.current?.abort();
@@ -294,6 +304,7 @@ export default function EvidenceExplorer() {
   }
 
   function clearEvidence() {
+    setReflectionRequest(false);
     requestGeneration.current += 1;
     evidenceController.current?.abort();
     evidenceController.current = null;
@@ -464,7 +475,10 @@ export default function EvidenceExplorer() {
   useEffect(() => {
     const listener = (event) => {
       const slotId = event.detail?.slotId;
-      if (typeof slotId === "string") void openCell(slotId);
+      if (typeof slotId === "string") {
+        setReflectionRequest(document.documentElement.dataset.auth === "signed-in" && document.documentElement.dataset.screen === "moon");
+        void openCell(slotId);
+      }
     };
     const clear = (event) => {
       const message = event.detail?.message || "The current selection changed. Choose a conversation and time again.";
@@ -486,6 +500,7 @@ export default function EvidenceExplorer() {
   }, [currentScope, currentSnapshot, mode]);
 
   async function submit(event) {
+    setReflectionRequest(false);
     event.preventDefault();
     const pilotSearch = identity?.kind === "pilot";
     const searchGeneration = pilotSearch ? selectionGeneration : currentScope?.selectionGeneration;
@@ -601,6 +616,8 @@ export default function EvidenceExplorer() {
 
   const cellResult = result?.kind === "cell" ? result.evidence : null;
   const searchResult = result?.kind === "search" ? result.search : null;
+  const reflectionSlot = identity && screen === "moon" && reflectionRequest ? document.getElementById("reflection-evidence-slot") : null;
+
   return <section className="panel e83-explorer" aria-labelledby="e83-heading">
     <div className="e83-heading">
       <div><p className="eyebrow">나의 데이터</p><h2 id="e83-heading">기록</h2></div>
@@ -660,7 +677,7 @@ export default function EvidenceExplorer() {
     </div></details>}
     {searching && <p className="e83-state" role="status">열람 가능한 근거를 확인하는 중…</p>}
     {error && phase === "ready" && <p className="e83-state e83-error" role="alert">{messageKo(error)}</p>}
-    {result && <section className="e83-result" aria-live="polite">
+    {result && !reflectionSlot && <section className="e83-result" aria-live="polite">
       <h3>{result.kind === "semantic-unavailable" ? "의미 검색 결과 없음" : result.kind === "message" ? "대화 선택 필요" : cellResult ? cellResult.status === "observed" ? "셀의 직접 근거" : "선택 기간에 관측 없음" : searchResult?.decision === "direct" ? "직접 일치 근거" : searchResult?.decision === "candidate" ? identity?.kind === "pilot" ? "의미상 유사한 결과" : "근거 후보" : searchResult?.decision === "abstain" ? "일치 결과 없음" : "직접 근거 결과"}</h3>
       {result.kind === "semantic-unavailable" && <p>현재 테스트에서는 의미 검색 결과를 제공하지 않습니다.</p>}
       {result.kind === "message" && <p>{messageKo(result.text)}</p>}
@@ -673,6 +690,15 @@ export default function EvidenceExplorer() {
       {(cellResult || searchResult) && <CurrentEvidenceDisclosure key={requestGeneration.current} result={result} scope={currentScope}
         onAccessLost={(accessError) => clearSelection(accessError.message)} />}
     </section>}
+    {reflectionSlot && (searching || error || result) && createPortal(<section className="reflection-cell-evidence" aria-label="선택한 빛의 근거" aria-live="polite">
+      <div className="reflection-evidence-heading"><h3>점등 근거</h3><button type="button" className="welcome-entry-link" onClick={clearEvidence}>감추기</button></div>
+      {searching && <p role="status">근거 확인 중…</p>}
+      {error && <p role="alert">{messageKo(error)}</p>}
+      {result?.kind==="message" && <p>{messageKo(result.text)}</p>}
+      {cellResult?.status==="unobserved" && <p>선택 기간에는 해당 셀의 직접 근거가 없습니다.</p>}
+      {cellResult && <CurrentEvidenceDisclosure key={requestGeneration.current} result={result} scope={currentScope} initialOpen={true}
+        onAccessLost={accessError=>clearSelection(accessError.message)} />}
+    </section>, reflectionSlot)}
     <AccountShell identity={identity} onSignOut={signOut} />
   </section>;
 }
