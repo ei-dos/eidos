@@ -13,7 +13,8 @@ varying float v_on;
 void main(){
  vec3 p=u_rotation*a_xyz;
  gl_Position=p.z>0.0?vec4(p.xy*(120.0/140.0),0.0,1.0):vec4(2.0,2.0,0.0,1.0);
- gl_PointSize=max(1.0,u_size*(a_on>0.5?8.0:0.9)/280.0);
+ // Decorative animal grains preview the finer 1.08M density without changing real cells.
+ gl_PointSize=max(1.0,u_size*(a_on>0.5?(a_decor>0.5?2.0:8.0):0.9)/280.0);
  v_alpha=(a_on>0.5?a_brightness:0.57)*(a_decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
  v_on=a_on;
 }
