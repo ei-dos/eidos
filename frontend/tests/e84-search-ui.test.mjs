@@ -21,8 +21,8 @@ test("E84 submits visible-selection keyword/vector search to the fused API", () 
   assert.match(explorer, /onClick=\{\(\) => onOpenCell\(match\.slot_id\)\}/);
   assert.match(explorer, /onOpenCell=\{openCell\}/);
   assert.match(explorer, /fetch\([\s\S]*?\/v1\/moonphase\/current\/cells/);
-  assert.match(explorer, /Reveal reason and exact approved source spans/);
-  assert.match(explorer, /Search results do not create or update Moonphase cells or PDM observations/);
+  assert.match(explorer, /판별 사유와 원문 보기/);
+  assert.match(explorer, /검색 결과는 월상의 점등이나 분석 결과를 변경하지 않습니다/);
   assert.match(explorer, /\[401, 403, 404\]\.includes\(searchError\.status\)/);
 });
 

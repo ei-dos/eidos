@@ -17,11 +17,11 @@ test("E83 exposes visible evidence choices without developer identifiers", () =>
   assert.match(app, /conversation_choice/);
   assert.match(app, /selection_generation/);
   assert.match(app, /start_utc/);
-  assert.match(app, /Loading available conversations/);
-  assert.match(app, /No eligible conversations are available/);
-  assert.match(app, /Search abstained/);
-  assert.match(app, /Reveal reason and exact approved source spans/);
-  assert.match(app, /Semantic · unavailable/);
+  assert.match(app, /대화 기록을 불러오는 중/);
+  assert.match(app, /열람 가능한 대화 기록이 없습니다/);
+  assert.match(app, /일치 결과 없음/);
+  assert.match(app, /판별 사유와 원문 보기/);
+  assert.match(app, /의미 검색 · 지원 예정/);
   assert.match(app, /\/v1\/moonphase\/current\?/);
   assert.match(app, /\/v1\/moonphase\/current\/cells/);
   assert.match(app, /index === "" \? null : timeOptions\[Number\(index\)\]/);

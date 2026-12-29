@@ -24,7 +24,7 @@ test("E92 offers visible selection and keeps unsupported and stale results clear
   assert.match(explorer, /selection_generation/);
   assert.match(explorer, /clearSelection\(/);
   assert.match(source, /brightness/);
-  assert.match(explorer, /Request direct evidence/);
+  assert.match(explorer, /직접 근거 확인/);
   assert.match(explorer, /requestError\.status === 404/);
   assert.match(explorer, /clearVisibleMoonphase\(\)/);
   assert.match(explorer, /status === "unobserved"/);

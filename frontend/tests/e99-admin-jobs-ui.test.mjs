@@ -7,7 +7,7 @@ const styles = await readFile(new URL("../src/styles.css", import.meta.url), "ut
 
 test("E99 exposes job controls only after server-confirmed Admin access", () => {
   assert.match(explorer, /function AdminJobConsole/);
-  assert.match(explorer, /identity\?\.kind === "pilot" && <AdminJobConsole/);
+  assert.match(explorer, /identity\?\.kind === "pilot" && <RecordFilesPanel[\s\S]*?<AdminJobConsole/);
   assert.match(explorer, /\/v1\/admin\/jobs/);
   assert.match(explorer, /setAllowed\(true\)/);
   assert.match(explorer, /allowed && loadedTarget === targetUserId\.trim\(\)/);

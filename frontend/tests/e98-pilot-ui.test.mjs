@@ -14,7 +14,7 @@ test("E98 pilot login loads only server-scoped choices and logout clears the vie
   assert.match(explorer, /credentials:\s*["']same-origin["']/);
   assert.match(explorer, /\/v1\/session\/logout/);
   assert.match(explorer, /clearIdentityState\(/);
-  assert.match(explorer, /Continue with synthetic demo/);
+  assert.match(explorer, /테스트 계정으로 시작/);
   assert.doesNotMatch(html, /name=["'](?:request_id|item_order|source_id|source_revision|source_sha256|dev-token|api-token|bearer-token)["']/);
 });
 
@@ -56,7 +56,7 @@ test("pilot mode hides denied project/search actions while demo retains them", (
   assert.match(explorer, /identity\?\.kind !== "demo"/);
   assert.match(explorer, /identity\.kind === "demo" \? <form className="e83-project-form"/);
   assert.match(explorer, /identity\.kind === "demo" && <form className="e83-query-form"/);
-  assert.match(explorer, /Your saved Moonphase is ready to explore/);
+  assert.match(explorer, /저장된 월상을 살펴보세요/);
 });
 
 test("narrow layout lets navigation and account labels wrap within the viewport", () => {
