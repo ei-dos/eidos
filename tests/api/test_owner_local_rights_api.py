@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 
 def _grant(state: str = "active") -> bytes:
+    namespace = "eidos-v08-admin-0123456789abcdef0123456789abcdef"
     return json.dumps({
         "grant_version": "eidos-owner-local-rights-v1",
         "grant_id": "synthetic-owner-grant-api-test",
@@ -15,9 +16,10 @@ def _grant(state: str = "active") -> bytes:
         "purpose": "owner_local_pilot",
         "scope": "local_only",
         "operations": ["project", "index", "read"],
+        "request_namespace": namespace,
         "sources": [
-            {"source_id": "chatgpt-native:synthetic-api-source-a", "source_sha256": "a" * 64},
-            {"source_id": "chatgpt-native:synthetic-api-source-b", "source_sha256": "b" * 64},
+            {"source_sha256": "a" * 64, "file_locator": "owner-a.json"},
+            {"source_sha256": "b" * 64, "file_locator": "owner-b.json"},
         ],
     }, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -43,21 +45,21 @@ def test_snapshot_cell_api_uses_issued_tenant_and_current_owner_grant(tmp_path, 
         payload_reads = 0
 
         def get_request(self, tenant_id, request_id):
-            if tenant_id != tenant_a or request_id != "synthetic-request":
+            if tenant_id != tenant_a or request_id != "eidos-v08-admin-0123456789abcdef0123456789abcdef-item-0000":
                 return None
             return {"items": [{
                 "item_order": 0, "import_id": "synthetic-import",
-                "source_id": "chatgpt-native:synthetic-api-source-a", "source_revision": "synthetic-rev-1",
-                "source_sha256": "a" * 64, "source_locator": "synthetic://owner-a",
+                "source_id": f"chatgpt-native:{request_id}:conversation-a", "source_revision": "synthetic-rev-1",
+                "source_sha256": "a" * 64, "source_locator": "owner-a.json#/0",
             }]}
 
         def get_request_import(self, tenant_id, request_id, item_order):
             self.payload_reads += 1
             return {
-            "import": {"import_id": "synthetic-import", "source_id": "chatgpt-native:synthetic-api-source-a",
+                "import": {"import_id": "synthetic-import", "source_id": f"chatgpt-native:{request_id}:conversation-a",
                            "source_revision": "synthetic-rev-1"},
                 "request_provenance": {"source_sha256": "a" * 64,
-                                       "source_locator": "synthetic://owner-a"},
+                                       "source_locator": "owner-a.json#/0"},
             }
 
         def get_snapshot_cell_evidence(self, *_args):
@@ -65,7 +67,7 @@ def test_snapshot_cell_api_uses_issued_tenant_and_current_owner_grant(tmp_path, 
 
     repository = MetadataOnlyRepository()
     app.state.repository = repository
-    route = "/v1/snapshots/synthetic-snapshot/cells/synthetic-slot/evidence?request_id=synthetic-request&item_order=0"
+    route = "/v1/snapshots/synthetic-snapshot/cells/synthetic-slot/evidence?request_id=eidos-v08-admin-0123456789abcdef0123456789abcdef-item-0000&item_order=0"
     with TestClient(app) as client:
         allowed = client.get(route, headers={"Authorization": f"Bearer {token_a}"})
         assert allowed.status_code == 200

@@ -86,7 +86,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         owner_provider = current_owner_local_provider()
         if not synthetic_allowed and not current_owner_local_operation_allowed(
             owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-            source_sha256=source_sha256, operation="read",
+            source_sha256=source_sha256, operation="read", request_id=request_id,
+            source_locator=source_locator,
         ):
             raise HTTPException(404, "current visible evidence is unavailable")
         stored = repository.get_request_import(principal.tenant_id, request_id, item_order)
@@ -97,7 +98,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 or stored.get("request_provenance", {}).get("source_locator") != source_locator
                 or (not synthetic_allowed and not current_owner_local_operation_allowed(
                     owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                    source_sha256=source_sha256, operation="read",
+                    source_sha256=source_sha256, operation="read", request_id=request_id,
+                    source_locator=source_locator,
                 ))):
             raise HTTPException(404, "current visible evidence is unavailable")
         return stored
@@ -160,13 +162,15 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION):
             if not synthetic_allowed and not current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                source_sha256=source_sha256, operation="read",
+                source_sha256=source_sha256, operation="read", request_id=request_id,
+                source_locator=stored.get("request_provenance", {}).get("source_locator"),
             ):
                 raise HTTPException(404, "current visible evidence is unavailable")
             for cell in snapshot.cell_states:
                 if not synthetic_allowed and not current_owner_local_operation_allowed(
                     owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                    source_sha256=source_sha256, operation="read",
+                    source_sha256=source_sha256, operation="read", request_id=request_id,
+                    source_locator=stored.get("request_provenance", {}).get("source_locator"),
                 ):
                     raise HTTPException(404, "current visible evidence is unavailable")
                 evidence = repository.get_snapshot_cell_evidence(
@@ -207,7 +211,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             )
             if not alias_synthetic_allowed and not current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=alias_source_id,
-                source_sha256=alias_sha256, operation="read",
+                source_sha256=alias_sha256, operation="read", request_id=alias_request_id,
+                source_locator=alias_locator,
             ):
                 raise HTTPException(404, "current visible evidence is unavailable")
             alias_stored = repository.get_request_import(
@@ -220,7 +225,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 raise HTTPException(404, "current visible selection is unavailable")
             if not alias_synthetic_allowed and not current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=alias_source_id,
-                source_sha256=alias_sha256, operation="read",
+                source_sha256=alias_sha256, operation="read", request_id=alias_request_id,
+                source_locator=alias_locator,
             ):
                 raise HTTPException(404, "current visible evidence is unavailable")
             if repository.search_music_preference_evidence(

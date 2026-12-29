@@ -67,7 +67,8 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
             )
             owner_allowed = current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                source_sha256=source_sha256, operation="read",
+                source_sha256=source_sha256, operation="read", request_id=request_id,
+                source_locator=source_locator,
             )
             if not synthetic_allowed and not owner_allowed:
                 continue
@@ -79,7 +80,8 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
             if not synthetic_allowed:
                 if not current_owner_local_operation_allowed(
                     owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                    source_sha256=source_sha256, operation="read",
+                    source_sha256=source_sha256, operation="read", request_id=request_id,
+                    source_locator=source_locator,
                 ):
                     continue
                 permitted = repository.search_music_preference_evidence(
@@ -190,7 +192,8 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
             )
             owner_allowed = current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                source_sha256=source_sha256, operation="read",
+                source_sha256=source_sha256, operation="read", request_id=request_id,
+                source_locator=source_locator,
             )
             if not synthetic_allowed and not owner_allowed:
                 raise HTTPException(404, "visible evidence is stale or unavailable")
@@ -200,7 +203,8 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
                     or stored.get("request_provenance", {}).get("source_locator") != source_locator
                     or (not synthetic_allowed and not current_owner_local_operation_allowed(
                         owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                        source_sha256=source_sha256, operation="read",
+                        source_sha256=source_sha256, operation="read", request_id=request_id,
+                        source_locator=source_locator,
                     ))):
                 raise HTTPException(404, "visible evidence is stale or unavailable")
             result = repository.search_music_preference_evidence(
@@ -322,11 +326,13 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
         )
         owner_read_allowed = current_owner_local_operation_allowed(
             owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-            source_sha256=source_sha256, operation="read",
+            source_sha256=source_sha256, operation="read", request_id=request_id,
+            source_locator=source_locator,
         )
         owner_index_allowed = current_owner_local_operation_allowed(
             owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-            source_sha256=source_sha256, operation="index",
+            source_sha256=source_sha256, operation="index", request_id=request_id,
+            source_locator=source_locator,
         )
         if not synthetic_allowed and not (owner_read_allowed and owner_index_allowed):
             raise HTTPException(404, "visible evidence is unavailable")
@@ -338,11 +344,13 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
         if not synthetic_allowed and not (
             current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                source_sha256=source_sha256, operation="read",
+                source_sha256=source_sha256, operation="read", request_id=request_id,
+                source_locator=source_locator,
             )
             and current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                source_sha256=source_sha256, operation="index",
+                source_sha256=source_sha256, operation="index", request_id=request_id,
+                source_locator=source_locator,
             )
         ):
             raise HTTPException(404, "visible evidence is unavailable")

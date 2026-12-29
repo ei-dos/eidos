@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,9 @@ from typing import Callable
 _GRANT_VERSION = "eidos-owner-local-rights-v1"
 _ALLOWED_OPERATIONS = frozenset({"project", "index", "read"})
 _MAX_GRANT_BYTES = 64 * 1024
+_REQUEST_ID = re.compile(r"^eidos-v08-admin-[0-9a-f]{32}(?:-item-[0-9]{4})?$")
+_REQUEST_NAMESPACE = re.compile(r"^eidos-v08-admin-[0-9a-f]{32}$")
+_FILE_LOCATOR = re.compile(r"^(.+)#/(0|[1-9][0-9]*)$")
 
 
 class _InvalidGrant(ValueError):
@@ -38,16 +42,30 @@ class OwnerLocalGrant:
 
     manifest_sha256: str
     tenant_id: str
+    request_namespace: str
     source_pairs: tuple[tuple[str, str], ...]
     operations: frozenset[str]
 
     def permits(self, tenant_id: str, source_id: str, source_sha256: str,
-                operation: str) -> bool:
+                operation: str, *, request_id: str | None = None,
+                source_locator: str | None = None) -> bool:
+        locator_match = _FILE_LOCATOR.fullmatch(source_locator or "")
+        request_matches = (
+            isinstance(request_id, str) and _REQUEST_ID.fullmatch(request_id) is not None
+            and (request_id == self.request_namespace
+                 or request_id.startswith(self.request_namespace + "-item-"))
+            and isinstance(source_id, str)
+            and source_id.startswith(f"chatgpt-native:{request_id}:")
+        )
         return bool(
             tenant_id == self.tenant_id and isinstance(source_id, str)
-            and source_id.startswith("chatgpt-native:")
             and _valid_digest(source_sha256) and operation in self.operations
-            and (source_id, source_sha256) in self.source_pairs
+            and request_matches and locator_match is not None
+            and any(
+                source_sha256 == approved_digest
+                and locator_match.group(1) == approved_file_locator
+                for approved_digest, approved_file_locator in self.source_pairs
+            )
         )
 
 
@@ -92,7 +110,7 @@ def load_owner_local_grant(
         raise LookupError("owner-local rights are unavailable") from error
     expected_fields = {
         "grant_version", "grant_id", "status", "purpose", "scope",
-        "operations", "sources",
+        "operations", "request_namespace", "sources",
     }
     if (not isinstance(manifest, dict) or set(manifest) != expected_fields
             or manifest.get("grant_version") != _GRANT_VERSION
@@ -100,7 +118,9 @@ def load_owner_local_grant(
             or not manifest["grant_id"] or len(manifest["grant_id"]) > 128
             or manifest.get("status") != "active"
             or manifest.get("purpose") != "owner_local_pilot"
-            or manifest.get("scope") != "local_only"):
+            or manifest.get("scope") != "local_only"
+            or not isinstance(manifest.get("request_namespace"), str)
+            or _REQUEST_NAMESPACE.fullmatch(manifest["request_namespace"]) is None):
         raise LookupError("owner-local rights are unavailable")
     operations = manifest.get("operations")
     if (not isinstance(operations, list) or not operations
@@ -113,19 +133,22 @@ def load_owner_local_grant(
         raise LookupError("owner-local rights are unavailable")
     source_pairs: list[tuple[str, str]] = []
     for source in sources:
-        if (not isinstance(source, dict) or set(source) != {"source_id", "source_sha256"}
-                or not isinstance(source.get("source_id"), str)
-                or not source["source_id"].startswith("chatgpt-native:")
-                or len(source["source_id"]) > 256
-                or not _valid_digest(source.get("source_sha256"))):
+        if (not isinstance(source, dict)
+                or set(source) != {"source_sha256", "file_locator"}
+                or not _valid_digest(source.get("source_sha256"))
+                or not isinstance(source.get("file_locator"), str)
+                or not source["file_locator"] or len(source["file_locator"]) > 256
+                or "#/" in source["file_locator"]):
             raise LookupError("owner-local rights are unavailable")
-        source_pairs.append((source["source_id"], source["source_sha256"]))
-    if (len(set(source_pairs)) != 2 or len({source_id for source_id, _ in source_pairs}) != 2
-            or len({digest for _, digest in source_pairs}) != 2):
+        source_pairs.append((source["source_sha256"], source["file_locator"]))
+    if (len(set(source_pairs)) != 2
+            or len({digest for digest, _ in source_pairs}) != 2
+            or len({file_locator for _, file_locator in source_pairs}) != 2):
         raise LookupError("owner-local rights are unavailable")
     return OwnerLocalGrant(
         manifest_sha256=actual_sha256,
         tenant_id=issued_owner_tenant_id,
+        request_namespace=manifest["request_namespace"],
         source_pairs=tuple(sorted(source_pairs)),
         operations=frozenset(operations),
     )
@@ -138,12 +161,15 @@ def owner_local_operation_allowed(
     source_id: str,
     source_sha256: str,
     operation: str,
+    request_id: str | None,
+    source_locator: str | None,
     current_grant_sha256: str | None,
 ) -> bool:
     """Check exact current tenant/source binding for one approved operation."""
     return bool(
         isinstance(grant, OwnerLocalGrant)
-        and grant.permits(tenant_id, source_id, source_sha256, operation)
+        and grant.permits(tenant_id, source_id, source_sha256, operation,
+                          request_id=request_id, source_locator=source_locator)
         and isinstance(current_grant_sha256, str)
         and hmac.compare_digest(grant.manifest_sha256, current_grant_sha256)
     )
@@ -191,6 +217,8 @@ def current_owner_local_operation_allowed(
     source_id: str,
     source_sha256: str,
     operation: str,
+    request_id: str | None = None,
+    source_locator: str | None = None,
 ) -> bool:
     """Authorize against a fresh metadata read at this exact operation boundary."""
     if provider is None:
@@ -202,5 +230,7 @@ def current_owner_local_operation_allowed(
         source_id=source_id,
         source_sha256=source_sha256,
         operation=operation,
+        request_id=request_id,
+        source_locator=source_locator,
         current_grant_sha256=(grant.manifest_sha256 if grant is not None else None),
     )

@@ -124,6 +124,8 @@ def project_selected_native(
             source_id=source_id,
             source_sha256=source_sha256,
             operation="project",
+            request_id=request_id,
+            source_locator=source_locator,
             current_grant_sha256=owner_grant_sha256,
         )
     if not synthetic_authorized and not owner_local_authorized:
@@ -141,6 +143,8 @@ def project_selected_native(
             source_id=source_id,
             source_sha256=source_sha256,
             operation="project",
+            request_id=request_id,
+            source_locator=source_locator,
             current_grant_sha256=owner_grant_sha256,
         )
 

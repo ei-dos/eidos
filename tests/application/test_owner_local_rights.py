@@ -9,8 +9,10 @@ import pytest
 
 _TENANT_A = "synthetic-issued-owner-tenant-a"
 _TENANT_B = "synthetic-issued-owner-tenant-b"
-_SOURCE_A = ("chatgpt-native:synthetic-owner-source-a", "a" * 64)
-_SOURCE_B = ("chatgpt-native:synthetic-owner-source-b", "b" * 64)
+_REQUEST = "eidos-v08-admin-0123456789abcdef0123456789abcdef-item-0000"
+_NAMESPACE = "eidos-v08-admin-0123456789abcdef0123456789abcdef"
+_SOURCE_A = (f"chatgpt-native:{_REQUEST}:conversation-a", "a" * 64)
+_SOURCE_B = (f"chatgpt-native:{_REQUEST}:conversation-b", "b" * 64)
 
 
 def _manifest(*, status: str = "active", source_sha256: str | None = None) -> bytes:
@@ -21,9 +23,10 @@ def _manifest(*, status: str = "active", source_sha256: str | None = None) -> by
         "purpose": "owner_local_pilot",
         "scope": "local_only",
         "operations": ["project", "index", "read"],
+        "request_namespace": _NAMESPACE,
         "sources": [
-            {"source_id": _SOURCE_A[0], "source_sha256": source_sha256 or _SOURCE_A[1]},
-            {"source_id": _SOURCE_B[0], "source_sha256": _SOURCE_B[1]},
+            {"source_sha256": source_sha256 or _SOURCE_A[1], "file_locator": "owner-a.json"},
+            {"source_sha256": _SOURCE_B[1], "file_locator": "owner-b.json"},
         ],
     }, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -42,23 +45,43 @@ def test_owner_local_grant_is_bound_to_issued_tenant_exact_sources_and_current_d
 
     assert owner_local_operation_allowed(
         grant, tenant_id=_TENANT_A, source_id=_SOURCE_A[0], source_sha256=_SOURCE_A[1],
-        operation="project", current_grant_sha256=expected_sha256,
+        operation="project", request_id=_REQUEST, source_locator="owner-a.json#/0",
+        current_grant_sha256=expected_sha256,
     )
     assert owner_local_operation_allowed(
         grant, tenant_id=_TENANT_A, source_id=_SOURCE_B[0], source_sha256=_SOURCE_B[1],
-        operation="index", current_grant_sha256=expected_sha256,
-    )
-    assert not owner_local_operation_allowed(
-        grant, tenant_id=_TENANT_B, source_id=_SOURCE_A[0], source_sha256=_SOURCE_A[1],
-        operation="read", current_grant_sha256=expected_sha256,
-    )
-    assert not owner_local_operation_allowed(
-        grant, tenant_id=_TENANT_A, source_id=_SOURCE_A[0], source_sha256="c" * 64,
-        operation="read", current_grant_sha256=expected_sha256,
+        operation="index", request_id=_REQUEST, source_locator="owner-b.json#/1",
+        current_grant_sha256=expected_sha256,
     )
     assert not owner_local_operation_allowed(
         grant, tenant_id=_TENANT_A, source_id=_SOURCE_A[0], source_sha256=_SOURCE_A[1],
-        operation="read", current_grant_sha256="d" * 64,
+        operation="read", request_id="eidos-v08-admin-ffffffffffffffffffffffffffffffff-item-0000",
+        source_locator="owner-a.json#/0", current_grant_sha256=expected_sha256,
+    )
+    assert not owner_local_operation_allowed(
+        grant, tenant_id=_TENANT_A, source_id=_SOURCE_A[0], source_sha256=_SOURCE_A[1],
+        operation="read", request_id=_REQUEST, source_locator="owner-b.json#/0",
+        current_grant_sha256=expected_sha256,
+    )
+    assert not owner_local_operation_allowed(
+        grant, tenant_id=_TENANT_A, source_id=_SOURCE_A[0], source_sha256=_SOURCE_A[1],
+        operation="read", request_id=_REQUEST, source_locator="owner-a.json#/-1",
+        current_grant_sha256=expected_sha256,
+    )
+    assert not owner_local_operation_allowed(
+        grant, tenant_id=_TENANT_B, source_id=_SOURCE_A[0], source_sha256=_SOURCE_A[1],
+        operation="read", request_id=_REQUEST, source_locator="owner-a.json#/0",
+        current_grant_sha256=expected_sha256,
+    )
+    assert not owner_local_operation_allowed(
+        grant, tenant_id=_TENANT_A, source_id=_SOURCE_A[0], source_sha256="c" * 64,
+        operation="read", request_id=_REQUEST, source_locator="owner-a.json#/0",
+        current_grant_sha256=expected_sha256,
+    )
+    assert not owner_local_operation_allowed(
+        grant, tenant_id=_TENANT_A, source_id=_SOURCE_A[0], source_sha256=_SOURCE_A[1],
+        operation="read", request_id=_REQUEST, source_locator="owner-a.json#/0",
+        current_grant_sha256="d" * 64,
     )
 
     revoked = _manifest(status="revoked")
@@ -96,7 +119,7 @@ def test_projection_denies_cross_tenant_or_ungranted_source_before_loading_paylo
         payload_reads = 0
 
         def get_active_import_selection(self, _tenant):
-            return SimpleNamespace(generation=7, aliases=(("request-a", 0, "import-a"),))
+            return SimpleNamespace(generation=7, aliases=((_REQUEST, 0, "import-a"),))
 
         def get_request(self, _tenant, _request):
             return {
@@ -104,7 +127,7 @@ def test_projection_denies_cross_tenant_or_ungranted_source_before_loading_paylo
                 "items": [{
                     "item_order": 0, "import_id": "import-a",
                     "source_id": source_id, "source_revision": "synthetic-rev-1",
-                    "source_sha256": source_sha256, "source_locator": "synthetic://source-a",
+                    "source_sha256": source_sha256, "source_locator": "owner-a.json#/0",
                 }],
             }
 
@@ -142,7 +165,7 @@ def test_projection_allows_exact_issued_grant_to_reach_existing_projection_bound
         payload_reads = 0
 
         def get_active_import_selection(self, _tenant):
-            return SimpleNamespace(generation=7, aliases=(("request-a", 0, "import-a"),))
+            return SimpleNamespace(generation=7, aliases=((_REQUEST, 0, "import-a"),))
 
         def get_request(self, _tenant, _request):
             return {
@@ -150,7 +173,7 @@ def test_projection_allows_exact_issued_grant_to_reach_existing_projection_bound
                 "items": [{
                     "item_order": 0, "import_id": "import-a",
                     "source_id": _SOURCE_A[0], "source_revision": "synthetic-rev-1",
-                    "source_sha256": _SOURCE_A[1], "source_locator": "synthetic://source-a",
+                    "source_sha256": _SOURCE_A[1], "source_locator": "owner-a.json#/0",
                 }],
             }
 
@@ -191,7 +214,7 @@ def test_projection_rechecks_owner_grant_before_payload_read() -> None:
         payload_reads = 0
 
         def get_active_import_selection(self, _tenant):
-            return SimpleNamespace(generation=7, aliases=(("request-a", 0, "import-a"),))
+            return SimpleNamespace(generation=7, aliases=((_REQUEST, 0, "import-a"),))
 
         def get_request(self, _tenant, _request):
             return {
@@ -199,7 +222,7 @@ def test_projection_rechecks_owner_grant_before_payload_read() -> None:
                 "items": [{
                     "item_order": 0, "import_id": "import-a",
                     "source_id": _SOURCE_A[0], "source_revision": "synthetic-rev-1",
-                    "source_sha256": _SOURCE_A[1], "source_locator": "synthetic://source-a",
+                    "source_sha256": _SOURCE_A[1], "source_locator": "owner-a.json#/0",
                 }],
             }
 

@@ -113,6 +113,7 @@ class EvidenceIndexRepository:
                 owner_grant is not None
                 and owner_grant.permits(
                     tenant_id, identity["source_id"], item["source_sha256"], "index",
+                    request_id=request_id, source_locator=item["source_locator"],
                 )
             )
             if active is None or not (static_allowed or owner_allowed):
@@ -123,6 +124,7 @@ class EvidenceIndexRepository:
                 if (current_grant is None or current_grant.manifest_sha256 != rights_sha
                         or not current_grant.permits(
                             tenant_id, identity["source_id"], item["source_sha256"], "index",
+                            request_id=request_id, source_locator=item["source_locator"],
                         )):
                     raise ValueError("owner-local rights changed before indexing")
             evidence = connection.execute(text(
@@ -165,6 +167,7 @@ class EvidenceIndexRepository:
                 if (current_grant is None or current_grant.manifest_sha256 != rights_sha
                         or not current_grant.permits(
                             tenant_id, identity["source_id"], item["source_sha256"], "index",
+                            request_id=request_id, source_locator=item["source_locator"],
                         )):
                     raise ValueError("owner-local rights changed before indexing")
             dimension = connection.execute(text(
@@ -264,12 +267,13 @@ class EvidenceIndexRepository:
             owner_source_sha256 = None
             if request_id is not None and owner_local_rights_provider is not None:
                 identity = connection.execute(text(
-                    "SELECT source_id,source_sha256 FROM eidos_import_request_items "
+                    "SELECT source_id,source_sha256,source_locator FROM eidos_import_request_items "
                     "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
                 ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().one_or_none()
                 if identity is None:
                     return []
                 owner_source_id, owner_source_sha256 = identity["source_id"], identity["source_sha256"]
+                owner_source_locator = identity["source_locator"]
                 static_allowed = (
                     static_rights is not None
                     and owner_source_sha256 in static_rights[1]
@@ -278,6 +282,7 @@ class EvidenceIndexRepository:
                     owner_grant = owner_local_rights_provider()
                     if (owner_grant is None or not owner_grant.permits(
                         tenant_id, owner_source_id, owner_source_sha256, "read",
+                        request_id=request_id, source_locator=owner_source_locator,
                     )):
                         return []
                     rights_sha = owner_grant.manifest_sha256
@@ -347,6 +352,7 @@ class EvidenceIndexRepository:
                         or current_grant.manifest_sha256 != owner_grant.manifest_sha256
                         or not current_grant.permits(
                             tenant_id, owner_source_id, owner_source_sha256, "read",
+                            request_id=request_id, source_locator=owner_source_locator,
                         )):
                     return []
             return [SpanIndexMatch(
@@ -416,6 +422,8 @@ class EvidenceIndexRepository:
             current_grant = owner_local_rights_provider()
             if (current_grant is None or not current_grant.permits(
                 tenant_id, source_id, source_sha256, "read",
+                request_id=request_id,
+                source_locator=stored_import.get("request_provenance", {}).get("source_locator"),
             )):
                 return KeywordVectorFusionResult("abstain", ())
         return result
@@ -487,12 +495,18 @@ class EvidenceIndexRepository:
                 raise ValueError("end_utc must be later than start_utc")
         source_rights_sha = None
         owner_grant = None
+        owner_source_locator = None
         if source_id.startswith("chatgpt-native:"):
             source_rights_sha = _SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256.get(source_sha256)
             if owner_local_rights_provider is not None:
+                request_meta = self.get_request(tenant_id, request_id)
+                owner_item = next((row for row in (request_meta or {}).get("items", [])
+                                   if row.get("item_order") == item_order), None)
+                owner_source_locator = owner_item.get("source_locator") if owner_item else None
                 candidate_grant = owner_local_rights_provider()
                 if (candidate_grant is not None and candidate_grant.permits(
-                    tenant_id, source_id, source_sha256, "read",
+                    tenant_id, source_id, source_sha256, "read", request_id=request_id,
+                    source_locator=owner_source_locator,
                 )):
                     owner_grant = candidate_grant
                     source_rights_sha = candidate_grant.manifest_sha256
@@ -512,7 +526,10 @@ class EvidenceIndexRepository:
                     current_grant = owner_local_rights_provider()
                     if (current_grant is None
                             or current_grant.manifest_sha256 != owner_grant.manifest_sha256
-                            or not current_grant.permits(tenant_id, source_id, source_sha256, "read")):
+                            or not current_grant.permits(
+                                tenant_id, source_id, source_sha256, "read", request_id=request_id,
+                                source_locator=owner_source_locator,
+                            )):
                         return None
                 return result
         with self._engine.begin() as connection:
