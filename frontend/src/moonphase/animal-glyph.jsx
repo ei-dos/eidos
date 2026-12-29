@@ -95,8 +95,13 @@ function stipple(id,shape){
 
 export const animalParticleSamples=(id,shape)=>stipple(id,shape).samples;
 
-export const AxisGlyph=React.memo(function AxisGlyph({id,shape,lightFraction}){
+export const AxisGlyph=React.memo(function AxisGlyph({id,shape,lightFraction,muted=false}){
  const glyph=stipple(id,shape);
+ if(muted&&Number.isFinite(lightFraction)){
+  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"} style={{opacity:.57}}>
+   <path d={glyph.dim+" "+glyph.middle+" "+glyph.bright} fill="none" stroke="#a3b0c2" strokeWidth="1.85" strokeLinecap="round"/>
+  </svg>;
+ }
  if(Number.isFinite(lightFraction)){
   return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"} style={{opacity:animalLightIntensity(lightFraction)}}>
    <path d={glyph.dim} fill="none" stroke="#ffe181" strokeWidth="1.85" strokeLinecap="round" opacity=".38"/>

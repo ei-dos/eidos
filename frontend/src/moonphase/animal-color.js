@@ -29,3 +29,6 @@ export function moonHaloCoverage(markers){
 
 // Perceptual rim light: preserve 0/100%, lift sparse coverage.
 export function moonHaloIntensity(markers){return Math.sqrt(moonHaloCoverage(markers));}
+
+// Null denotes the full Moonphase; an empty selection mutes all axes.
+export function animalAxisMuted(activeAxes,id){return Array.isArray(activeAxes)&&!activeAxes.includes(id);}

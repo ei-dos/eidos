@@ -68,7 +68,7 @@ export default function LunarPointCanvas({rotation,active,points,anchors,onReady
    if(stored!==data.current){stored=data.current;
     const {points,anchors}=stored;count=points.length+anchors.length;
     const packed=new Float32Array(count*6);
-    anchors.forEach((p,i)=>packed.set([...p.camera,p.light,1,p.decor??1],i*6));
+    anchors.forEach((p,i)=>packed.set([...p.camera,p.light,p.on??1,p.decor??1],i*6));
     points.forEach((p,i)=>packed.set([...p.camera,p.brightness/100,p.emphasized?1:0,0],(i+anchors.length)*6));
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,packed,gl.STATIC_DRAW);
    }

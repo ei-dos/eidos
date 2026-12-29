@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {axisLitRatios,animalLightIntensity,moonHaloCoverage,moonHaloIntensity} from "../src/moonphase/animal-color.js";
+import {axisLitRatios,animalLightIntensity,moonHaloCoverage,moonHaloIntensity,animalAxisMuted} from "../src/moonphase/animal-color.js";
 test("ratio counts unique positive displayed cells over the complete axis, independent of visual toggle",()=>{
  const slot=i=>"pdm:v0.7-m4/interest_topics/r"+String(Math.floor(i/100)+1).padStart(2,"0")+"/m"+String(i%100+1).padStart(3,"0");
  const markers=Array.from({length:900},(_,i)=>({slotId:slot(i),brightness:i<180?72:i===180?0:null,emphasized:false}));
@@ -22,4 +22,11 @@ test("halo is proportional to enabled positive cells over the full catalog, not 
  assert.equal(moonHaloCoverage([]),0);
  assert.equal(moonHaloIntensity([]),0);
  assert.equal(moonHaloIntensity(markers.map(p=>({...p,emphasized:true,brightness:99}))),1);
+});
+
+test("private off axes use uniform non-emissive state and full Moonphase restores all",()=>{
+ assert.equal(animalAxisMuted([],"interest_topics"),true);
+ assert.equal(animalAxisMuted(["interest_topics"],"core_values"),true);
+ assert.equal(animalAxisMuted(["interest_topics"],"interest_topics"),false);
+ assert.equal(animalAxisMuted(null,"core_values"),false);
 });
