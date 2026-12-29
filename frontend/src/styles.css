@@ -294,6 +294,18 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .e99-job-fields dd { margin: 3px 0 0; font-size: .85rem; font-weight: 650; overflow-wrap: anywhere; }
 .e99-job-wide { grid-column: 1 / -1; }
 .e99-job-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.e101-finalize-form { min-width: 0; margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; }
+.e101-finalize-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.e101-finalize-form legend { margin-bottom: 8px; font-weight: 700; }
+.e101-finalize-fields { display: grid; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }
+.e101-finalize-fields .e83-field { min-width: 0; }
+.e101-finalize-fields input, .e101-finalize-fields select { width: 100%; min-width: 0; max-width: 100%; }
+.e101-finalize-fields > .button { min-height: 44px; }
+.e101-finalize-status { margin: 10px 0 0; color: var(--success); font-weight: 650; }
+.e101-finalize-result { display: grid; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+.e101-finalize-result > div { min-width: 0; padding: 8px; border-radius: 8px; background: var(--surface-soft); }
+.e101-finalize-result dt { color: var(--muted); font-size: .72rem; font-weight: 700; }
+.e101-finalize-result dd { margin: 3px 0 0; font-size: .84rem; overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .e83-explorer { padding: 16px; }
   .e83-heading { flex-direction: column; }
@@ -307,6 +319,8 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .e99-target-form, .e99-register-form { grid-template-columns: minmax(0, 1fr); }
   .e99-target-form > .button, .e99-register-form > .button { width: 100%; }
   .e99-job-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .e101-finalize-fields, .e101-finalize-result { grid-template-columns: minmax(0, 1fr); }
+  .e101-finalize-fields > .button { width: 100%; }
 }
 @media (max-width: 780px) {
   .mobile-nav a { padding-inline: 5px; font-size: .73rem; }
