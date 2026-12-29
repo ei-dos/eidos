@@ -28,3 +28,6 @@ export function moonHaloCoverage(markers){
  }
  return seen.size?lit/seen.size:0;
 }
+
+// Perceptual rim light: preserve 0/100%, lift sparse coverage.
+export function moonHaloIntensity(markers){return Math.sqrt(moonHaloCoverage(markers));}

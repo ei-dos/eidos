@@ -6,7 +6,7 @@ import { allAxisIds, toggleAxisSelection, toggleAllAxes, emptySlotPath, buildMoo
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values } from "./guide-values.js";
 import PersonalMoonScene from "./personal-moon-scene.jsx";
-import {axisLitRatios,moonHaloCoverage} from "./animal-color.js";
+import {axisLitRatios,moonHaloIntensity} from "./animal-color.js";
 
 function AxisDetail({ detail, profile, animalDetail, onRequest }) {
   const axis = axes.find(([id]) => id === detail.id);
@@ -192,7 +192,7 @@ export default function MoonphasePanel() {
     const cells = observed.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxes));
     return { cells, observedCells: observed, markers: buildMoonphaseMarkers(knownSlots, observed, displayAxes).markers, geometryMatches: matches };
   }, [snapshot, selectedAxes, displayAxes, geometryState]);
-  const haloCoverage=useMemo(()=>snapshot&&geometryMatches?moonHaloCoverage(markers):0,[snapshot,geometryMatches,markers]);
+  const haloCoverage=useMemo(()=>snapshot&&geometryMatches?moonHaloIntensity(markers):0,[snapshot,geometryMatches,markers]);
   const animalRatios=useMemo(()=>snapshot&&geometryMatches?axisLitRatios(markers):null,[snapshot,geometryMatches,markers]);
   const emptyPath = useMemo(() => screen !== "moonphase" ? emptySlotPath(markers) : "", [screen, markers]);
   const detail = { id: effectiveAxis, projected: Boolean(snapshot), cells: effectiveAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, effectiveAxis)) : observedCells,
