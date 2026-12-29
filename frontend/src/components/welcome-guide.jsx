@@ -156,6 +156,13 @@ export default function WelcomeGuide(){
     if(r.top<b.top)box.scrollTop+=r.top-b.top;if(r.bottom>b.bottom)box.scrollTop+=r.bottom-b.bottom;
     if(r.left<b.left)box.scrollLeft+=r.left-b.left;if(r.right>b.right)box.scrollLeft+=r.right-b.right;
   },[selected,preview]);
+  // Let the selected animal settle in front, dwell for three seconds, then
+  // resume continuous rotation. A new selection cancels the previous dwell.
+  useEffect(()=>{
+    if(!selected||!visible||intro||!motionAllowed||screen!=="moon")return;
+    const dwell=setTimeout(()=>{setSelected(null);setPlaying(true);},650+3000);
+    return()=>clearTimeout(dwell);
+  },[selected,visible,intro,motionAllowed,screen]);
   function choose(id){
     if(selected===id){returnToAll();setIntro(false);return;}
     stopSpin();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
