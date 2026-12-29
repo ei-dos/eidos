@@ -168,22 +168,23 @@ def test_owner_local_index_and_read_are_exact_tenant_source_and_current_grant(
 
     repo, owner_engine, tmp_path = owner_rights_repo
     tenant_a, tenant_b = f"e101-owner-a-{uuid4()}", f"e101-owner-b-{uuid4()}"
-    request_a, request_b = f"e101-request-a-{uuid4()}", f"e101-request-b-{uuid4()}"
+    request_a, request_b = f"eidos-v08-admin-{uuid4().hex}", f"eidos-v08-admin-{uuid4().hex}"
     try:
         files, _synthetic_fixture_manifest = authored_two_file_export()
-        batch = parse_native_exports(
-            files, export_namespace="eidos-owner-local-rights-v1",
-            import_intent="eidos-101-owner-local-rights-synthetic-v1",
-        )
-        selected_conversations = (batch.conversations[0], batch.conversations[2])
         for tenant, request_id in ((tenant_a, request_a), (tenant_b, request_b)):
+            batch = parse_native_exports(
+                files, export_namespace=request_id,
+                import_intent="eidos-101-owner-local-rights-synthetic-v1",
+            )
+            selected_conversations = (batch.conversations[0], batch.conversations[2])
             repo.prepare_native_request(tenant, request_id, selected_conversations)
             repo.process_native_request(tenant, request_id, selected_conversations)
             repo.set_active_import_selection(tenant, [(request_id, 0), (request_id, 1)])
 
         metadata = repo.get_request(tenant_a, request_a)
         source_pairs = sorted({
-            (item["source_id"], item["source_sha256"]) for item in metadata["items"]
+            (item["source_sha256"], item["source_locator"].split("#/", 1)[0])
+            for item in metadata["items"]
         })
         assert len(source_pairs) == 2
         grant_bytes = json.dumps({
@@ -193,14 +194,16 @@ def test_owner_local_index_and_read_are_exact_tenant_source_and_current_grant(
             "purpose": "owner_local_pilot",
             "scope": "local_only",
             "operations": ["project", "index", "read"],
+            "request_namespace": request_a,
             "sources": [
-                {"source_id": source_id, "source_sha256": source_sha256}
-                for source_id, source_sha256 in source_pairs
+                {"source_sha256": source_sha256, "file_locator": file_locator}
+                for source_sha256, file_locator in source_pairs
             ],
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
         grant_sha256 = hashlib.sha256(grant_bytes).hexdigest()
         grant_path = tmp_path / "synthetic-owner-grant.json"
         grant_path.write_bytes(grant_bytes)
+        grant_path.chmod(0o600)
         provider = owner_local_grant_provider(OwnerLocalRightsConfig(
             grant_path, grant_sha256, tenant_a,
         ))
