@@ -68,6 +68,7 @@ def _project_verified_native_import(
     rights_are_current: Callable[[], bool],
     require_selected: bool = True,
     component_support: SemanticComponentSupport | None = None,
+    resume_checkpoint: bool = False,
 ):
     """Rebuild one verified import's HLM/PDM projection using stored evidence."""
     if not rights_are_current():
@@ -124,6 +125,17 @@ def _project_verified_native_import(
         eligible_vectors.append((observation, evidence_id, span.text[:4096]))
     if not rights_are_current():
         raise LookupError("approved current native selection is unavailable")
+    if resume_checkpoint:
+        checkpoint = repository.get_pdm_projection(tenant_id, UUID(str(selected_import_id)),
+            map_version=catalog.map_version, crosswalk_version=CATALOG_CROSSWALK_VERSION)
+        if checkpoint is not None and checkpoint.observations:
+            expected = {o.observation_id:o for o in observations}
+            actual = {o.observation_id:o for o in checkpoint.observations}
+            # Recover only an exact complete versioned evidence projection. Never
+            # reuse results across an altered span, HLM rule, source or rights.
+            if actual == expected and (set(actual)==({m.observation_id for m in checkpoint.memberships} | {u.observation_id for u in checkpoint.unassigned})):
+                return imported, checkpoint
+            raise ValueError("stored semantic checkpoint differs from current verified evidence")
     texts = tuple(item[2] for item in eligible_vectors)
     batch_embed = getattr(embedding, "embed_many", None)
     vectors = batch_embed(texts) if callable(batch_embed) and texts else tuple(embedding.embed(t) for t in texts)
@@ -312,6 +324,7 @@ def project_selected_native_batch(
     owner_local_rights_provider: Callable[[], OwnerLocalGrant | None] | None = None,
     replacement_aliases: tuple[tuple[str, int], ...] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
+    checkpoint_projections: bool = False,
 ) -> NativeProjectionResult:
     """Project every alias in the current import selection into one snapshot."""
     if (selection_generation is not None and (isinstance(selection_generation, bool)
@@ -435,11 +448,16 @@ def project_selected_native_batch(
             source_id=source_id, source_revision=revision, source_sha256=digest,
             catalog=catalog, meanings_by_id=meanings_by_id, embedding=embedding,
             meaning_vector_engine=meaning_vector_engine, rights_are_current=lambda: alias_rights_are_current(alias),
-            require_selected=not staged, component_support=component_support,
+            require_selected=not staged, component_support=component_support, resume_checkpoint=checkpoint_projections,
         )
         if not alias_rights_are_current(alias):
             raise LookupError("approved current native selection is unavailable")
         if staged:
+            if checkpoint_projections:
+                # Versioned derived rows are committed per conversation; the
+                # visible prior selection/snapshot remains unchanged until final publication.
+                repository.persist_pdm_projection(tenant_id, import_id, projected,
+                    map_version=catalog.map_version, crosswalk_version=CATALOG_CROSSWALK_VERSION)
             staged_projections.append((import_id, projected))
         else:
             repository.persist_pdm_projection(

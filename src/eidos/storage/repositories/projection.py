@@ -188,20 +188,22 @@ class ProjectionRepository:
 
                 ref = connection.execute(text(
                     "INSERT INTO eidos_pdm_import_observation_refs "
-                    "(tenant_id,import_id,observation_id,observation_row_id,evidence_id,source_message_locator,hlm_resolution_id) "
-                    "VALUES (:tenant,:import_id,:observation_id,:row_id,:evidence_id,:message_locator,:resolution_id) ON CONFLICT DO NOTHING "
+                    "(tenant_id,import_id,observation_id,observation_row_id,evidence_id,source_message_locator,hlm_resolution_id,observation_version) "
+                    "VALUES (:tenant,:import_id,:observation_id,:row_id,:evidence_id,:message_locator,:resolution_id,:observation_version) ON CONFLICT DO NOTHING "
                     "RETURNING observation_row_id"
                 ), {"tenant": tenant_id, "import_id": import_id, "observation_id": observation.observation_id,
                     "row_id": row_id, "evidence_id": observation.evidence_id,
+                    "observation_version": observation.observation_version,
                     "message_locator": observation.source_message_locator,
                     "resolution_id": observation.hlm_resolution.resolution_id if observation.hlm_resolution else None}).scalar_one_or_none()
                 if ref is None:
                     existing_ref = connection.execute(text(
-                        "SELECT observation_row_id,evidence_id,source_message_locator,hlm_resolution_id FROM eidos_pdm_import_observation_refs "
+                        "SELECT observation_row_id,evidence_id,source_message_locator,hlm_resolution_id,observation_version FROM eidos_pdm_import_observation_refs "
                         "WHERE tenant_id=:tenant AND import_id=:import_id AND observation_id=:observation_id"
                     ), {"tenant": tenant_id, "import_id": import_id, "observation_id": observation.observation_id}).mappings().one_or_none()
                     if (existing_ref is None or existing_ref["observation_row_id"] != row_id
                         or existing_ref["evidence_id"] != observation.evidence_id
+                        or existing_ref["observation_version"] != observation.observation_version
                         or existing_ref["source_message_locator"] != observation.source_message_locator
                         or existing_ref["hlm_resolution_id"] != (observation.hlm_resolution.resolution_id if observation.hlm_resolution else None)):
                         raise ValueError("per-import observation alias conflicts with stored evidence")
