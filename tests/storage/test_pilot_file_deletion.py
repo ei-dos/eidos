@@ -3,11 +3,10 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
-import os
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
-from urllib.parse import urlparse
+from e103_database import effective_e103_database_url as _effective_e103_database_url, guard_e103_database_url as _guard_e103_database_url
 from uuid import uuid4
 
 import pytest
@@ -19,58 +18,6 @@ from eidos.storage import NativeRequestItem, PostgresRepository
 from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def _guard_e103_database_url(url: str) -> str:
-    """Reject any effective test URL outside the fixed loopback E103 target."""
-    parsed = urlparse(url)
-    if (
-        parsed.scheme not in {"postgresql", "postgresql+psycopg"}
-        or parsed.hostname not in {"127.0.0.1", "localhost"}
-        or parsed.port != 55442
-        or parsed.path != "/eidos_m7_e103_test"
-        or parsed.username != "eidos_m7_e103_app"
-    ):
-        raise RuntimeError("effective E103 test URL is outside its fixed local target")
-    return url.replace("postgresql://", "postgresql+psycopg://", 1)
-
-
-def _e103_database_url() -> str:
-    """Read only the explicitly owned E103 disposable target; leave M1 guard intact."""
-    env_path = next(
-        (base / ".runtime/eidos-103-synthetic-pg/.env"
-         for base in (ROOT, *ROOT.parents)
-         if (base / ".runtime/eidos-103-synthetic-pg/.env").is_file()),
-        None,
-    )
-    if env_path is None:
-        raise RuntimeError("E103 disposable database config is unavailable")
-    values = {}
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        if not line or line.lstrip().startswith("#"):
-            continue
-        key, separator, value = line.partition("=")
-        if separator:
-            values[key.strip()] = value.strip()
-    url = values.get("EIDOS_DATABASE_URL", "")
-    parsed = urlparse(url)
-    if (
-        values.get("EIDOS_DB_NAME") != "eidos_m7_e103_test"
-        or values.get("EIDOS_DB_USER") != "eidos_m7_e103_app"
-        or values.get("EIDOS_DB_PORT") != "55442"
-        or parsed.scheme != "postgresql"
-        or parsed.hostname not in {"127.0.0.1", "localhost"}
-        or parsed.port != 55442
-        or parsed.path != "/eidos_m7_e103_test"
-        or parsed.username != "eidos_m7_e103_app"
-    ):
-        raise RuntimeError("E103 disposable database identity did not match its fixed local target")
-    return _guard_e103_database_url(url)
-
-
-def _effective_e103_database_url() -> str:
-    override = os.environ.get("EIDOS_DATABASE_URL") or os.environ.get("DATABASE_URL")
-    return _guard_e103_database_url(override) if override else _e103_database_url()
 
 
 @pytest.fixture(scope="session")

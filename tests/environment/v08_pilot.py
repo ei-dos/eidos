@@ -18,15 +18,15 @@ from urllib.parse import urlsplit
 from db_guard import is_local_docker_endpoint, read_env_file
 
 ROOT = Path(__file__).resolve().parents[2]
-PROJECT = "eidos_v08_local"
+PROJECT = "eidos_v08_synthetic"
 SERVICE = "v08-db"
-VOLUME = "eidos_v08_local_pgdata"
-NETWORK = "eidos_v08_local_default"
+VOLUME = "eidos_v08_synthetic_pgdata"
+NETWORK = "eidos_v08_synthetic_default"
 IMAGE = "pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782"
-DB_NAME = "eidos_v08_test"
-DB_USER = "eidos_v08_app"
-DB_ADMIN = "eidos_v08_admin"
-DB_PORT = "55441"
+DB_NAME = "eidos_v08_synthetic_test"
+DB_USER = "eidos_v08_synthetic_app"
+DB_ADMIN = "eidos_v08_synthetic_admin"
+DB_PORT = "55443"
 SOURCE_ID = "eidos-authored-e92-control-v1"
 RIGHTS_CONFIG = ROOT / "tests" / "environment" / "v08_source_rights.json"
 REQUIRED_OPERATIONS = frozenset(
@@ -116,15 +116,19 @@ def launch_local_pilot(
 
 
 def local_environment(values: Mapping[str, str]) -> dict[str, str]:
+    validate_values(values)
     env = os.environ.copy()
     for key in (
         "COMPOSE_FILE", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES", "COMPOSE_ENV_FILES",
         "DOCKER_CONTEXT", "DOCKER_HOST",
+        "EIDOS_OWNER_LOCAL_RIGHTS_PATH", "EIDOS_OWNER_LOCAL_RIGHTS_SHA256",
+        "EIDOS_OWNER_PILOT_TENANT_ID", "EIDOS_DELETION_LEDGER_PATH",
     ):
         env.pop(key, None)
     env.update(values)
     env["COMPOSE_PROJECT_NAME"] = PROJECT
     env["DATABASE_URL"] = values["EIDOS_V08_DATABASE_URL"]
+    env["EIDOS_DATABASE_URL"] = values["EIDOS_V08_DATABASE_URL"]
     context = subprocess.run(
         ["docker", "context", "show"], cwd=ROOT, env=env, check=True,
         capture_output=True, text=True, timeout=8,
@@ -149,11 +153,11 @@ def inspect_collisions(env: Mapping[str, str]) -> set[str]:
     ).stdout.splitlines()
     collisions = {f"container:{item.strip()}" for item in containers if item.strip()}
     named_container = subprocess.run(
-        ["docker", "container", "inspect", "eidos_v08_local_db"], cwd=ROOT,
+        ["docker", "container", "inspect", "eidos_v08_synthetic_db"], cwd=ROOT,
         env=dict(env), check=False, capture_output=True, text=True, timeout=8,
     )
     if named_container.returncode == 0:
-        collisions.add("container:eidos_v08_local_db")
+        collisions.add("container:eidos_v08_synthetic_db")
     elif "no such object" not in f"{named_container.stdout}\n{named_container.stderr}".lower() and "no such container" not in f"{named_container.stdout}\n{named_container.stderr}".lower():
         raise PilotRefused("could not inspect the exact v0.8 container name; refusing startup")
     result = subprocess.run(
@@ -288,7 +292,7 @@ def main() -> int:
         elif "no such volume" not in f"{volume.stdout}\n{volume.stderr}".lower():
             parser.error("could not inspect the exact v0.8 volume; refusing reset")
         named_container = subprocess.run(
-            ["docker", "container", "inspect", "eidos_v08_local_db"], cwd=ROOT,
+            ["docker", "container", "inspect", "eidos_v08_synthetic_db"], cwd=ROOT,
             env=env, check=False, capture_output=True, text=True, timeout=8,
         )
         if named_container.returncode == 0:
@@ -336,12 +340,12 @@ def main() -> int:
             parser.error("v0.8 reset verification found remaining project containers")
         for command, label in ((["docker", "volume", "inspect", VOLUME], "volume"),
                                (["docker", "network", "inspect", NETWORK], "network"),
-                               (["docker", "container", "inspect", "eidos_v08_local_db"], "container")):
+                               (["docker", "container", "inspect", "eidos_v08_synthetic_db"], "container")):
             check = subprocess.run(command, cwd=ROOT, env=env, check=False,
                                    capture_output=True, text=True, timeout=8)
             if check.returncode == 0:
                 parser.error(f"v0.8 reset verification found remaining {label}")
-        print("reset|eidos_v08_local|owned-container-volume-network-absent")
+        print("reset|eidos_v08_synthetic|owned-container-volume-network-absent")
         return 0
 
     if args.action == "migrate":

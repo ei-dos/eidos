@@ -8,11 +8,12 @@ from uuid import NAMESPACE_URL, uuid5
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request
 from pydantic import BaseModel, ConfigDict, Field
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 
 from eidos.api.auth import current_pilot_principal, is_same_origin_loopback_request
 from eidos.api.dependencies import _repository
 from eidos.storage.pilot_identity import APPROVED_PILOT_PROFILE_ID, PilotPrincipal
+from eidos.storage.pilot_deletion import PilotDeletionLedgerUnavailable
 from eidos.storage.repository import PostgresRepository
 
 
@@ -84,6 +85,13 @@ def _require_same_origin(request: Request) -> None:
 
 
 def register_pilot_deletion_routes(app: FastAPI) -> None:
+    @app.exception_handler(PilotDeletionLedgerUnavailable)
+    async def deletion_fence_unavailable(_request: Request, _error: PilotDeletionLedgerUnavailable):
+        return JSONResponse(
+            status_code=503, content={"detail": "deletion safety storage is unavailable"},
+            headers={"Cache-Control": "no-store"},
+        )
+
     def invalidate_detail_cache(tenant_id: str) -> None:
         service = getattr(app.state, "animal_observation_detail_service", None)
         if service is not None:

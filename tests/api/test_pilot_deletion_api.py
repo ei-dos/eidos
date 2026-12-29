@@ -2,7 +2,7 @@ import hashlib
 import json
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid4, uuid5
-from urllib.parse import urlsplit
+from e103_database import effective_e103_database_url
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -102,35 +102,6 @@ def _app(principal: PilotPrincipal | None = None):
     register_pilot_deletion_routes(app)
     app.dependency_overrides[_repository] = lambda: repository
     return app, repository
-
-
-def _e103_database_url() -> str:
-    root = Path(__file__).resolve().parents[2]
-    env_path = next(
-        (base / ".runtime/eidos-103-synthetic-pg/.env"
-         for base in (root, *root.parents)
-         if (base / ".runtime/eidos-103-synthetic-pg/.env").is_file()),
-        None,
-    )
-    if env_path is None:
-        raise RuntimeError("E103 disposable database config is unavailable")
-    values = {}
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        if not line or line.lstrip().startswith("#"):
-            continue
-        key, separator, value = line.partition("=")
-        if separator:
-            values[key.strip()] = value.strip()
-    url = values.get("EIDOS_DATABASE_URL", "")
-    parsed = urlsplit(url)
-    if (values.get("EIDOS_DB_NAME") != "eidos_m7_e103_test"
-            or values.get("EIDOS_DB_USER") != "eidos_m7_e103_app"
-            or values.get("EIDOS_DB_PORT") != "55442"
-            or parsed.scheme != "postgresql" or parsed.hostname != "127.0.0.1"
-            or parsed.port != 55442 or parsed.path != "/eidos_m7_e103_test"
-            or parsed.username != "eidos_m7_e103_app"):
-        raise RuntimeError("E103 disposable database identity did not match its fixed local target")
-    return url.replace("postgresql://", "postgresql+psycopg://", 1)
 
 
 def _native_items(exports: list[tuple[str, bytes]]) -> tuple[NativeRequestItem, ...]:
@@ -299,7 +270,7 @@ def test_guarded_postgres_api_delete_of_a_preserves_overlapping_b(tmp_path, monk
     external_ledger = tmp_path / "e103-api-deletion-ledger.json"
     ExternalDeletionLedger(external_ledger).initialize()
     monkeypatch.setenv("EIDOS_DELETION_LEDGER_PATH", str(external_ledger))
-    engine = create_engine(_e103_database_url(), pool_pre_ping=True)
+    engine = create_engine(effective_e103_database_url(), pool_pre_ping=True)
     tenant_id = f"e103-api-delete-{uuid4().hex}"
     request_id = f"e103-api-overlap-{uuid4().hex}"
     fixture_root = Path(__file__).resolve().parents[1] / "ingestion/fixtures/native_chatgpt"
@@ -369,3 +340,23 @@ def test_guarded_postgres_api_delete_of_a_preserves_overlapping_b(tmp_path, monk
                 connection.execute(text(f"DELETE FROM {table} WHERE tenant_id=:tenant"),
                                    {"tenant": tenant_id})
         engine.dispose()
+
+
+
+def test_missing_deletion_safety_storage_fails_closed_without_leaking_details(monkeypatch):
+    from eidos.storage.pilot_deletion import _external_ledger_for_deletion
+    monkeypatch.delenv("EIDOS_DELETION_LEDGER_PATH", raising=False)
+    app, repository = _app()
+    def unavailable(*args, **kwargs):
+        with _external_ledger_for_deletion() as ledger:
+            ledger.generation(_TENANT)
+    monkeypatch.setattr(repository, "preview_all_data_deletion", unavailable)
+    monkeypatch.setattr(repository, "confirm_all_data_deletion", unavailable)
+    with TestClient(app, base_url="http://127.0.0.1:8765",
+                    client=("127.0.0.1", 54321)) as client:
+        for suffix, data in [("preview", {}), ("confirm", {"json":{"confirmation_generation":"1"*64}})]:
+            response = client.post("/v1/pilot/deletion/all-data/" + suffix, headers=_headers(), **data)
+            assert response.status_code == 503
+            assert response.json() == {"detail": "deletion safety storage is unavailable"}
+            assert response.headers["cache-control"] == "no-store"
+    assert repository.deleted == []

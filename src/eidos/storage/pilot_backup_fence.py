@@ -27,28 +27,17 @@ def restored_scratch_database_allowed(
     database across request aliases, canonical imports, and quarantine. Caller
     supplied digest lists or generations are never trusted independently.
     """
-    target_tenant = expected_tenant_id or tenant_id
-    if target_tenant is None:
-        return False
-    target_tenant = _required_tenant(target_tenant)
-    legacy_untrusted_call = (
+    # Legacy unsigned callers remain rejected, without touching either the
+    # scratch database or deletion ledger. Only a verified manifest authorizes
+    # even the membership comparison.
+    if (
         manifest_bytes is None
         or archive_bytes is None
         or expected_tenant_id is None
         or trusted_signing_key is None
-    )
-    if legacy_untrusted_call:
-        if backup_generation is None:
-            return False
-        # Preserve the prior internal check's membership observation while
-        # refusing to authorize without a verified manifest.
-        archive_digests = _restored_membership(scratch_engine, target_tenant)
-        ledger.is_archive_restore_allowed(
-            target_tenant,
-            archive_digests=archive_digests,
-            backup_generation=backup_generation,
-        )
+    ):
         return False
+    target_tenant = _required_tenant(expected_tenant_id)
 
     manifest = verify_backup_manifest(
         manifest_bytes,

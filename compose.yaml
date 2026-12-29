@@ -120,7 +120,7 @@ services:
   v08-db:
     profiles: [local-pilot]
     image: pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
-    container_name: eidos_v08_local_db
+    container_name: eidos_v08_synthetic_db
     environment:
       POSTGRES_DB: ${EIDOS_V08_DB_NAME:?use tests/environment/.env.v08.example}
       POSTGRES_USER: ${EIDOS_V08_DB_ADMIN_USER:?use tests/environment/.env.v08.example}
@@ -131,7 +131,7 @@ services:
     ports:
       - "127.0.0.1:${EIDOS_V08_DB_PORT:?use tests/environment/.env.v08.example}:5432"
     volumes:
-      - eidos_v08_local_pgdata:/var/lib/postgresql
+      - eidos_v08_synthetic_pgdata:/var/lib/postgresql
       - ./tests/environment/init_v08_role.sh:/docker-entrypoint-initdb.d/10-create-app-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
@@ -159,9 +159,9 @@ volumes:
       io.eidos.owner: EIDOS
       io.eidos.project: eidos_m7_batch
       io.eidos.volume: eidos_m7_batch_artifacts
-  eidos_v08_local_pgdata:
-    name: eidos_v08_local_pgdata
+  eidos_v08_synthetic_pgdata:
+    name: eidos_v08_synthetic_pgdata
     labels:
       io.eidos.owner: EIDOS
-      io.eidos.project: eidos_v08_local
-      io.eidos.volume: eidos_v08_local_pgdata
+      io.eidos.project: eidos_v08_synthetic
+      io.eidos.volume: eidos_v08_synthetic_pgdata

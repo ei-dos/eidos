@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
-from urllib.parse import urlparse
+from e103_database import effective_e103_database_url
 from uuid import uuid4
 
 import pytest
@@ -20,48 +19,9 @@ from eidos.storage.pilot_backup_manifest import create_backup_manifest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _e103_database_url() -> str:
-    env_path = next(
-        (base / ".runtime/eidos-103-synthetic-pg/.env"
-         for base in (ROOT, *ROOT.parents)
-         if (base / ".runtime/eidos-103-synthetic-pg/.env").is_file()),
-        None,
-    )
-    if env_path is None:
-        raise RuntimeError("E103 disposable database config is unavailable")
-    values = {}
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        if not line or line.lstrip().startswith("#"):
-            continue
-        key, separator, value = line.partition("=")
-        if separator:
-            values[key.strip()] = value.strip()
-    url = os.environ.get("EIDOS_DATABASE_URL") or values.get("EIDOS_DATABASE_URL", "")
-    parsed = urlparse(url)
-    if (
-        values.get("EIDOS_DB_NAME") != "eidos_m7_e103_test"
-        or parsed.scheme not in {"postgresql", "postgresql+psycopg"}
-        or parsed.hostname not in {"127.0.0.1", "localhost"}
-        or parsed.port != 55442
-        or parsed.path != "/eidos_m7_e103_test"
-        or parsed.username != "eidos_m7_e103_app"
-    ):
-        raise RuntimeError("effective E103 database URL is outside its fixed local target")
-    return url.replace("postgresql://", "postgresql+psycopg://", 1)
-
-
 @pytest.fixture(scope="session")
 def engine():
-    url = os.environ.get("EIDOS_DATABASE_URL") or os.environ.get("DATABASE_URL") or _e103_database_url()
-    parsed = urlparse(url)
-    if (
-        parsed.hostname not in {"127.0.0.1", "localhost"}
-        or parsed.port != 55442
-        or parsed.path != "/eidos_m7_e103_test"
-        or parsed.username != "eidos_m7_e103_app"
-    ):
-        raise RuntimeError("effective E103 database URL is outside its fixed local target")
-    created = create_engine(url.replace("postgresql://", "postgresql+psycopg://", 1), pool_pre_ping=True)
+    created = create_engine(effective_e103_database_url(), pool_pre_ping=True)
     yield created
     created.dispose()
 

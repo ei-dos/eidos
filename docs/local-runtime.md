@@ -91,6 +91,15 @@ The approved pilot uses a separate loopback-bound PostgreSQL database and volume
 
 Before serving a candidate, verify the intended database and volume, current Alembic revision and immutable migration checksums, backup integrity, and the pinned frontend build. Apply new forward migrations only to the explicit authorized database after a verified recovery point; never use a synthetic reset or downgrade on personal data. M7 deletion fences require revision `0018_m7_deletion_ledger` with forced row-level security and three write-fence triggers. The API must connect as the dedicated non-superuser, non-BYPASSRLS application role, not the migration administrator. When migrations run under a separate administrator, grant the app role only SELECT and INSERT on the deletion ledger for its existing operations; verify forced RLS and tenant visibility with aggregate counts. Check existing saved result counts before and after schema-only maintenance; do not delete or re-embed real records to test it.
 
+Configure `EIDOS_DELETION_LEDGER_PATH` to a durable, owner-only file outside
+all restorable database volumes. Provision it once at initial setup only after
+verifying there have been no prior deletions. Missing or corrupt state must be
+recovered, never silently reset to an empty ledger. A deletion preview or
+confirmation fails closed if that storage is unavailable. A backup checksum
+alone does not authorize restoration: verify the signed manifest, exact source
+membership, and the current external deletion fence against an isolated scratch
+database before exposing any restored data.
+
 Run the single same-origin API/React service with the existing private configuration and a loopback host:
 
 ```sh
@@ -113,10 +122,21 @@ Current Native exports and approved synthetic source files cover storage, reques
 
 ## Tests and cleanup
 
-Run the full deterministic suite against the guarded disposable database:
+Run dependency-appropriate test groups against disposable synthetic targets only. The
+v0.8 synthetic profile uses port 55443 and the `eidos_v08_synthetic_pgdata` volume,
+with a distinct project, database, and roles. The historical owner-local pilot
+may use port 55441 and `eidos_v08_local_pgdata`; do not run synthetic tools or
+reset commands from historical checkouts against that profile.
+
+The deterministic core suite and synthetic integration suites have separate
+database profiles. See [environment setup](../tests/environment/README.md)
+for their guards. Analytics requires its [separate pinned environment](../tests/analytics/README.md)
+and must not be installed into the owner application runtime merely to run tests.
+Do not invoke an unqualified full pytest suite on a live owner database.
 
 ```sh
-uv run --locked pytest -q
+uv run --locked pytest -q tests/hlm tests/ingestion tests/pdm tests/moonphase tests/application
+cd frontend && npm test
 ```
 
 Reset removes only the labeled EIDOS M1 test container and volume:

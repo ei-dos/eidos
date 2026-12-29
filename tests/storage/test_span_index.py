@@ -125,7 +125,7 @@ def owner_rights_repo(tmp_path):
                 "(SELECT rolsuper FROM pg_roles WHERE rolname=current_user),"
                 "(SELECT extversion FROM pg_extension WHERE extname='vector')"
             )).one()
-        if actual != ("eidos_v08_test", "eidos_v08_app", False, "0.8.7"):
+        if actual != ("eidos_v08_synthetic_test", "eidos_v08_synthetic_app", False, "0.8.7"):
             pytest.skip("the isolated v0.8 synthetic PostgreSQL target is unavailable")
     except Exception as error:
         pytest.skip(

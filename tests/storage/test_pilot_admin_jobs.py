@@ -23,7 +23,7 @@ def engine():
             "SELECT current_database(), current_user, "
             "(SELECT extversion FROM pg_extension WHERE extname='vector')"
         )).one()
-    assert (database, role, vector_version) == ("eidos_v08_test", "eidos_v08_app", "0.8.7")
+    assert (database, role, vector_version) == ("eidos_v08_synthetic_test", "eidos_v08_synthetic_app", "0.8.7")
     yield created
     created.dispose()
 

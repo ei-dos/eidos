@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
-from urllib.parse import urlparse
+from e103_database import effective_e103_database_url
 from uuid import uuid4
 
 import pytest
@@ -14,53 +13,14 @@ from eidos.ingestion.native import parse_native_exports
 from eidos.storage import NativeRequestItem, PostgresRepository
 from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
 from eidos.storage.pilot_backup_fence import restored_scratch_database_allowed
+from eidos.storage.pilot_backup_manifest import create_backup_manifest
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _database_url() -> str:
-    env_path = next(
-        (base / ".runtime/eidos-103-synthetic-pg/.env"
-         for base in (ROOT, *ROOT.parents)
-         if (base / ".runtime/eidos-103-synthetic-pg/.env").is_file()),
-        None,
-    )
-    if env_path is None:
-        raise RuntimeError("E103 disposable database config is unavailable")
-    values = {}
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        if line and not line.lstrip().startswith("#"):
-            key, separator, value = line.partition("=")
-            if separator:
-                values[key.strip()] = value.strip()
-    url = os.environ.get("EIDOS_DATABASE_URL") or values.get("EIDOS_DATABASE_URL", "")
-    parsed = urlparse(url)
-    if (
-        values.get("EIDOS_DB_NAME") != "eidos_m7_e103_test"
-        or parsed.scheme not in {"postgresql", "postgresql+psycopg"}
-        or parsed.hostname not in {"127.0.0.1", "localhost"}
-        or parsed.port != 55442
-        or parsed.path != "/eidos_m7_e103_test"
-        or parsed.username != "eidos_m7_e103_app"
-        or parsed.username != "eidos_m7_e103_app"
-    ):
-        raise RuntimeError("effective E103 database URL is outside its fixed local target")
-    return url.replace("postgresql://", "postgresql+psycopg://", 1)
-
-
 @pytest.fixture(scope="session")
 def engine():
-    value = os.environ.get("EIDOS_DATABASE_URL") or os.environ.get("DATABASE_URL")
-    url = _database_url() if value is None else value
-    parsed = urlparse(url)
-    if (
-        parsed.hostname not in {"127.0.0.1", "localhost"}
-        or parsed.port != 55442
-        or parsed.path != "/eidos_m7_e103_test"
-        or parsed.username != "eidos_m7_e103_app"
-    ):
-        raise RuntimeError("effective E103 database URL is outside its fixed local target")
-    created = create_engine(url.replace("postgresql://", "postgresql+psycopg://", 1), pool_pre_ping=True)
+    created = create_engine(effective_e103_database_url(), pool_pre_ping=True)
     yield created
     created.dispose()
 
@@ -126,8 +86,15 @@ def test_stale_scratch_archive_with_a_and_b_is_denied_by_database_membership(eng
             )
 
         monkeypatch.setattr(ledger, "is_archive_restore_allowed", capture_membership)
+        archive = b"synthetic pre-deletion A+B archive"
+        key = b"eidos-synthetic-backup-fence-key-32-bytes"
+        manifest = create_backup_manifest(
+            archive, tenant_id=tenant_id, backup_generation=0,
+            source_digests=[item.source_sha256 for item in items], signing_key=key,
+        )
         assert restored_scratch_database_allowed(
-            engine, ledger, tenant_id=tenant_id, backup_generation=0,
+            engine, ledger, manifest_bytes=manifest, archive_bytes=archive,
+            expected_tenant_id=tenant_id, trusted_signing_key=key,
         ) is False
         assert set(observed_membership["digests"]) == {item.source_sha256 for item in items}
         assert observed_membership["generation"] == 0

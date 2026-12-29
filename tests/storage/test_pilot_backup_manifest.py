@@ -153,3 +153,13 @@ def test_scratch_membership_must_match_signed_archive_manifest(tmp_path) -> None
         expected_tenant_id=tenant_id,
         trusted_signing_key=signing_key,
     )
+
+
+def test_unsigned_legacy_restore_is_denied_without_opening_scratch_or_ledger():
+    class NeverRead:
+        def __getattr__(self, name):
+            raise AssertionError(f"unsigned restore attempted {name}")
+
+    assert not restored_scratch_database_allowed(
+        NeverRead(), NeverRead(), tenant_id="e103-unsigned-synthetic", backup_generation=0,
+    )

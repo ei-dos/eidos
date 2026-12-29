@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -17,6 +18,18 @@ from eidos.storage.repositories.common import _required_tenant, _set_tenant
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _CONFIRMATION_GENERATION = re.compile(r"^[0-9a-f]{64}$")
+
+
+class PilotDeletionLedgerUnavailable(RuntimeError):
+    """Deletion must stop if the external restoration fence cannot be verified."""
+
+
+@contextmanager
+def _external_ledger_for_deletion():
+    try:
+        yield ExternalDeletionLedger.from_environment()
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise PilotDeletionLedgerUnavailable("external deletion fence unavailable") from exc
 
 
 @dataclass(frozen=True)
@@ -194,7 +207,8 @@ class PilotDeletionRepository:
         selection_generation = connection.execute(text(
             "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant"
         ), {"tenant": tenant_id}).scalar_one_or_none() or 0
-        ledger_generation = ExternalDeletionLedger.from_environment().generation(tenant_id)
+        with _external_ledger_for_deletion() as ledger:
+            ledger_generation = ledger.generation(tenant_id)
         source_files = {row["source_sha256"] for row in item_rows}
         source_files.update(row["source_sha256_utf8"] for row in quarantines)
         if scope == "all_data":
@@ -367,7 +381,8 @@ class PilotDeletionRepository:
                     return False
 
             # Record outside the restorable DB before changing its rows.
-            ExternalDeletionLedger.from_environment().record_file_deletion(tenant_id, source_sha256)
+            with _external_ledger_for_deletion() as ledger:
+                ledger.record_file_deletion(tenant_id, source_sha256)
 
             deletion_id = connection.execute(text(
                 "INSERT INTO eidos_deletion_ledger (tenant_id,deletion_id,scope,source_sha256) "
@@ -476,7 +491,8 @@ class PilotDeletionRepository:
                     return False
             # The external ledger remains outside the restorable database and is
             # written only after the confirmation generation has been rechecked.
-            ExternalDeletionLedger.from_environment().record_all_data_deletion(tenant_id)
+            with _external_ledger_for_deletion() as ledger:
+                ledger.record_all_data_deletion(tenant_id)
             deletion_id = connection.execute(text(
                 "INSERT INTO eidos_deletion_ledger (tenant_id,deletion_id,scope,source_sha256) "
                 "VALUES (:tenant,:id,'all_data',NULL) ON CONFLICT DO NOTHING RETURNING deletion_id"

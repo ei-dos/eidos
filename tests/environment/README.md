@@ -92,9 +92,11 @@ existing M7 container or volume, even one with valid EIDOS ownership labels.
 ## v0.8 local Native pilot
 
 The optional `local-pilot` profile adds one isolated PostgreSQL/pgvector database
-on loopback port `55441`, with its own non-superuser application role and labeled
-`eidos_v08_local_pgdata` volume. The default `eidos_m1` product profile remains
-the default and does not start this service. The image uses the same pinned
+on loopback port `55443`, with its own non-superuser application role and labeled
+`eidos_v08_synthetic_pgdata` volume. The default `eidos_m1` product profile remains
+the default and does not start this service. This synthetic profile must never
+reuse the historical owner-local port 55441, account role, container, or volume.
+The image uses the same pinned
 pgvector PostgreSQL image as the Native runtime.
 
 Before each action, `v08_pilot.py` validates the checked-in metadata-only rights

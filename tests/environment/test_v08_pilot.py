@@ -118,9 +118,9 @@ def test_local_profile_is_optional_and_pins_isolated_vector_database() -> None:
     compose = (root / "compose.yaml").read_text(encoding="utf-8")
     assert "name: eidos_m1" in compose
     assert "v08-db:\n    profiles: [local-pilot]" in compose
-    assert "container_name: eidos_v08_local_db" in compose
+    assert "container_name: eidos_v08_synthetic_db" in compose
     assert '"127.0.0.1:${EIDOS_V08_DB_PORT:?use tests/environment/.env.v08.example}:5432"' in compose
-    assert "eidos_v08_local_pgdata" in compose
+    assert "eidos_v08_synthetic_pgdata" in compose
     assert "pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782" in compose
     service_db = compose.split("  db:\n", 1)[1].split("  batch-db:\n", 1)[0]
     assert "profiles:" not in service_db
@@ -134,3 +134,46 @@ def test_reset_removes_only_exact_owned_resources() -> None:
     assert '["docker", "volume", "rm", VOLUME]' in helper
     assert '["docker", "network", "rm", NETWORK]' in helper
     assert '"down", "--volumes"' not in helper
+
+
+
+def test_synthetic_target_cannot_name_owner_pilot_resources():
+    from pathlib import Path
+    from urllib.parse import urlsplit
+    from db_guard import read_env_file
+    import v08_pilot
+
+    values = read_env_file(Path(__file__).resolve().parent / ".env.v08.example")
+    url = urlsplit(values["EIDOS_V08_DATABASE_URL"])
+    assert (v08_pilot.PROJECT, v08_pilot.VOLUME, v08_pilot.NETWORK) == (
+        "eidos_v08_synthetic", "eidos_v08_synthetic_pgdata", "eidos_v08_synthetic_default",
+    )
+    assert url.port != 55441
+    assert url.path != "/eidos_v08_test"
+    assert url.username != "eidos_v08_app"
+    owner_values = dict(values, EIDOS_V08_DB_PORT="55441", EIDOS_V08_DB_NAME="eidos_v08_test")
+    with pytest.raises(PilotRefused, match="identity or port"):
+        validate_values(owner_values)
+
+
+
+def test_synthetic_environment_does_not_inherit_owner_database_or_rights(monkeypatch):
+    from pathlib import Path
+    from subprocess import CompletedProcess
+    from db_guard import read_env_file
+    import v08_pilot
+
+    values = read_env_file(Path(__file__).resolve().parent / ".env.v08.example")
+    monkeypatch.setenv("EIDOS_DATABASE_URL", "postgresql://owner@127.0.0.1:55441/owner")
+    monkeypatch.setenv("EIDOS_OWNER_LOCAL_RIGHTS_PATH", "/private/owner-rights")
+    monkeypatch.setenv("EIDOS_OWNER_LOCAL_RIGHTS_SHA256", "ignored")
+    monkeypatch.setenv("EIDOS_OWNER_PILOT_TENANT_ID", "owner")
+    def fake_docker(command, **kwargs):
+        body = "desktop-linux" if command[-1] == "show" else '[{"Endpoints":{"docker":{"Host":"unix:///var/run/docker.sock"}}}]'
+        return CompletedProcess(command, 0, body, "")
+    monkeypatch.setattr(v08_pilot.subprocess, "run", fake_docker)
+    env = v08_pilot.local_environment(values)
+    assert env["DATABASE_URL"] == env["EIDOS_DATABASE_URL"] == values["EIDOS_V08_DATABASE_URL"]
+    assert all(key not in env for key in (
+        "EIDOS_OWNER_LOCAL_RIGHTS_PATH", "EIDOS_OWNER_LOCAL_RIGHTS_SHA256", "EIDOS_OWNER_PILOT_TENANT_ID",
+    ))
