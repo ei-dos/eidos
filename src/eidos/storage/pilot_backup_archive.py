@@ -1,0 +1,255 @@
+"""Local immutable pilot backup archive store and restore preflight."""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import tempfile
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterator
+
+from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
+from eidos.storage.pilot_backup_manifest import TrustedBackupManifest, verify_backup_manifest
+
+
+_POINTER_FORMAT = "eidos-pilot-current-backup-v1"
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+@dataclass(frozen=True)
+class StoredPilotBackup:
+    manifest: TrustedBackupManifest
+    manifest_bytes: bytes
+    archive_bytes: bytes
+
+
+class PilotBackupArchiveStore:
+    """Promote signed eligible archives atomically and retain old archive files."""
+
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        ledger: ExternalDeletionLedger,
+        trusted_signing_key: bytes,
+    ) -> None:
+        self.root = Path(root)
+        if not self.root.is_absolute():
+            raise ValueError("backup archive root must be absolute")
+        if not self.root.parent.is_dir():
+            raise ValueError("backup archive root parent must already exist")
+        if self.root.is_symlink():
+            raise ValueError("backup archive root must not be a symlink")
+        if not isinstance(trusted_signing_key, bytes) or len(trusted_signing_key) < 32:
+            raise ValueError("trusted signing key must contain at least 32 bytes")
+        self.ledger = ledger
+        self.trusted_signing_key = trusted_signing_key
+        self.current_path = self.root / "current.json"
+        self.lock_path = self.root / ".backup-archive.lock"
+
+    def promote(
+        self,
+        *,
+        tenant_id: str,
+        archive_bytes: bytes,
+        manifest_bytes: bytes | None,
+    ) -> bool:
+        """Promote only a signed, ledger-eligible newer backup; failed input writes nothing."""
+        manifest = verify_backup_manifest(
+            manifest_bytes,
+            archive_bytes=archive_bytes,
+            expected_tenant_id=tenant_id,
+            trusted_signing_key=self.trusted_signing_key,
+        )
+        if manifest is None or not self._ledger_allows(manifest):
+            return False
+
+        if self.root.is_symlink():
+            return False
+        self.root.mkdir(mode=0o700, exist_ok=True)
+        with self._locked():
+            try:
+                current = self._read_current_unlocked()
+            except (OSError, ValueError, RuntimeError, json.JSONDecodeError):
+                return False
+            if current is not None:
+                if current.manifest.tenant_id != tenant_id:
+                    return False
+                if manifest.backup_generation < current.manifest.backup_generation:
+                    return False
+                if manifest.backup_generation == current.manifest.backup_generation:
+                    return (
+                        manifest.archive_sha256 == current.manifest.archive_sha256
+                        and manifest_bytes == current.manifest_bytes
+                    )
+
+            archive_path = self._archive_path(manifest.archive_sha256)
+            manifest_path = self._manifest_path(manifest.archive_sha256)
+            if not self._write_immutable(archive_path, archive_bytes):
+                return False
+            if not self._write_immutable(manifest_path, manifest_bytes):
+                return False
+            if not self._ledger_allows(manifest):
+                return False
+
+            pointer = {
+                "format": _POINTER_FORMAT,
+                "tenant_id": manifest.tenant_id,
+                "backup_generation": manifest.backup_generation,
+                "archive_sha256": manifest.archive_sha256,
+                "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+            }
+            self._atomic_write(self.current_path, self._canonical(pointer) + b"\n")
+            return True
+
+    def current_backup(self) -> StoredPilotBackup | None:
+        """Return the integrity-checked current files, even if later tombstoned."""
+        if self.root.is_symlink():
+            raise RuntimeError("backup archive root must not be a symlink")
+        if not self.root.exists():
+            return None
+        with self._locked():
+            return self._read_current_unlocked()
+
+    def restore_preflight(
+        self,
+        *,
+        tenant_id: str,
+        archive_bytes: bytes,
+        manifest_bytes: bytes | None,
+    ) -> bool:
+        """Check signed archive identity and current external tombstones before restore."""
+        manifest = verify_backup_manifest(
+            manifest_bytes,
+            archive_bytes=archive_bytes,
+            expected_tenant_id=tenant_id,
+            trusted_signing_key=self.trusted_signing_key,
+        )
+        return manifest is not None and self._ledger_allows(manifest)
+
+    def _ledger_allows(self, manifest: TrustedBackupManifest) -> bool:
+        return self.ledger.is_archive_restore_allowed(
+            manifest.tenant_id,
+            archive_digests=manifest.source_digests,
+            backup_generation=manifest.backup_generation,
+        )
+
+    def _read_current_unlocked(self) -> StoredPilotBackup | None:
+        if not self.current_path.exists():
+            return None
+        if self.current_path.is_symlink() or not self.current_path.is_file():
+            raise RuntimeError("current backup pointer is not a regular file")
+        pointer_bytes = self.current_path.read_bytes()
+        pointer = json.loads(pointer_bytes)
+        if not isinstance(pointer, dict) or set(pointer) != {
+            "format", "tenant_id", "backup_generation", "archive_sha256", "manifest_sha256",
+        }:
+            raise RuntimeError("current backup pointer is malformed")
+        if pointer_bytes != self._canonical(pointer) + b"\n" or pointer["format"] != _POINTER_FORMAT:
+            raise RuntimeError("current backup pointer is not canonical")
+        if not isinstance(pointer["tenant_id"], str) or not pointer["tenant_id"].strip():
+            raise RuntimeError("current backup tenant is invalid")
+        if (
+            isinstance(pointer["backup_generation"], bool)
+            or not isinstance(pointer["backup_generation"], int)
+            or pointer["backup_generation"] < 0
+        ):
+            raise RuntimeError("current backup generation is invalid")
+        archive_sha256 = pointer["archive_sha256"]
+        manifest_sha256 = pointer["manifest_sha256"]
+        if not isinstance(archive_sha256, str) or not _SHA256.fullmatch(archive_sha256):
+            raise RuntimeError("current backup archive digest is invalid")
+        if not isinstance(manifest_sha256, str) or not _SHA256.fullmatch(manifest_sha256):
+            raise RuntimeError("current backup manifest digest is invalid")
+        archive_bytes = self._read_regular(self._archive_path(archive_sha256))
+        manifest_bytes = self._read_regular(self._manifest_path(archive_sha256))
+        if hashlib.sha256(manifest_bytes).hexdigest() != manifest_sha256:
+            raise RuntimeError("current backup manifest digest did not match")
+        manifest = verify_backup_manifest(
+            manifest_bytes,
+            archive_bytes=archive_bytes,
+            expected_tenant_id=pointer["tenant_id"],
+            trusted_signing_key=self.trusted_signing_key,
+        )
+        if (
+            manifest is None
+            or manifest.archive_sha256 != archive_sha256
+            or manifest.backup_generation != pointer["backup_generation"]
+        ):
+            raise RuntimeError("current backup manifest does not match its pointer")
+        return StoredPilotBackup(manifest, manifest_bytes, archive_bytes)
+
+    @staticmethod
+    def _read_regular(path: Path) -> bytes:
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError("backup archive file is missing or not regular")
+        return path.read_bytes()
+
+    def _archive_path(self, digest: str) -> Path:
+        return self.root / "archives" / f"{digest}.backup"
+
+    def _manifest_path(self, digest: str) -> Path:
+        return self.root / "manifests" / f"{digest}.json"
+
+    @staticmethod
+    def _write_immutable(path: Path, value: bytes) -> bool:
+        if path.parent.is_symlink():
+            return False
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if path.parent.is_symlink() or not path.parent.is_dir():
+            return False
+        if path.is_symlink():
+            return False
+        if path.exists():
+            return path.is_file() and path.read_bytes() == value
+        PilotBackupArchiveStore._atomic_write(path, value)
+        return True
+
+    @staticmethod
+    def _atomic_write(path: Path, value: bytes) -> None:
+        descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "wb", closefd=False) as stream:
+                stream.write(value)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.close(descriptor)
+            os.replace(temporary, path)
+            directory = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        except BaseException:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        flags = os.O_CREAT | os.O_RDWR
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        descriptor = os.open(self.lock_path, flags, 0o600)
+        try:
+            os.fchmod(descriptor, 0o600)
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            os.close(descriptor)
+
+    @staticmethod
+    def _canonical(value: dict[str, object]) -> bytes:
+        return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
