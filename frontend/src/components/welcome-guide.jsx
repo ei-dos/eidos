@@ -109,17 +109,17 @@ export default function WelcomeGuide(){
   const setView=q=>{latest.current=q;setRotation(q);};
   const cancel=()=>{if(anim.current)cancelAnimationFrame(anim.current);anim.current=0;};
   const stopSpin=()=>{if(spin.current)cancelAnimationFrame(spin.current);spin.current=0;};
-  function face(id,duration=1000){
+  function face(id,duration=1000,onDone=()=>{}){
     cancel();const from=latest.current,to=alignAxis(from,coordinates.get(id));
-    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setView(to);return;}
+    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setView(to);onDone();return;}
     const start=performance.now();
-    const frame=now=>{const t=Math.min(1,(now-start)/duration);setView(interpolate(from,to,1-Math.pow(1-t,3)));if(t<1)anim.current=requestAnimationFrame(frame);else anim.current=0;};
+    const frame=now=>{const t=Math.min(1,(now-start)/duration);setView(interpolate(from,to,1-Math.pow(1-t,3)));if(t<1)anim.current=requestAnimationFrame(frame);else {anim.current=0;onDone();}};
     anim.current=requestAnimationFrame(frame);
   }
   useEffect(()=>{
     const root=document.documentElement,media=window.matchMedia("(prefers-reduced-motion: reduce)");
-    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&root.dataset.screen!=="account"&&!document.hidden;setScreen(root.dataset.screen||"moonphase");setVisible(active);if(!active){stopSpin();cancel();}};
-    const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopSpin();cancel();}};
+    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&root.dataset.screen!=="account"&&!document.hidden;setScreen(root.dataset.screen||"moonphase");setVisible(active);if(!active){stopSpin();cancel();setPlaying(true);}};
+    const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopSpin();cancel();setPlaying(true);}};
     const observer=new MutationObserver(refresh);observer.observe(root,{attributes:true,attributeFilter:["data-auth","data-screen"]});
     document.addEventListener("visibilitychange",refresh);media.addEventListener("change",motion);refresh();
     return()=>{observer.disconnect();document.removeEventListener("visibilitychange",refresh);media.removeEventListener("change",motion);stopSpin();cancel();};
@@ -128,7 +128,7 @@ export default function WelcomeGuide(){
     if(screen==="moonphase"){setSelected(null);setPlaying(true);setIntro(false);}
   },[screen]);
   useEffect(()=>{
-    if(!visible||!motionAllowed||!playing||selected||intro)return;
+    if(!visible||!motionAllowed||!playing||intro)return;
     // A constant angular velocity, not a series of jumps between axes.
     let previous=null;
     const revolutionMs=60000,frameInterval=1000/30;
@@ -147,7 +147,7 @@ export default function WelcomeGuide(){
     }
     spin.current=requestAnimationFrame(tick);
     return stopSpin;
-  },[visible,motionAllowed,playing,selected,intro]);
+  },[visible,motionAllowed,playing,intro]);
   useEffect(()=>{
     const active=selected||preview,box=list.current;
     if(!active||!box)return;
@@ -156,17 +156,10 @@ export default function WelcomeGuide(){
     if(r.top<b.top)box.scrollTop+=r.top-b.top;if(r.bottom>b.bottom)box.scrollTop+=r.bottom-b.bottom;
     if(r.left<b.left)box.scrollLeft+=r.left-b.left;if(r.right>b.right)box.scrollLeft+=r.right-b.right;
   },[selected,preview]);
-  // Let the selected animal settle in front, dwell for three seconds, then
-  // resume continuous rotation. A new selection cancels the previous dwell.
-  useEffect(()=>{
-    if(!selected||!visible||intro||!motionAllowed||screen!=="moon")return;
-    const dwell=setTimeout(()=>{setSelected(null);setPlaying(true);},650+3000);
-    return()=>clearTimeout(dwell);
-  },[selected,visible,intro,motionAllowed,screen]);
   function choose(id){
     if(selected===id){returnToAll();setIntro(false);return;}
     stopSpin();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
-    face(id,650);
+    face(id,650,()=>setPlaying(true));
   }
   function returnToAll(){stopSpin();cancel();setSelected(null);setPreview(null);setPlaying(true);}
   const displayed=selected||preview;
