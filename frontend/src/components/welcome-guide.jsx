@@ -9,11 +9,11 @@ import { guideInitial, alignAxis, interpolate, projectAxis, quatMultiply, axisRo
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
 function WelcomeDescription(){
-  return <><p className="guide-perspective-copy">AI 대화 기록을 분석해 가치별 월상과 근거를 제공합니다.</p>
+  return <><p className="guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p>
     <ol className="guide-onboarding-steps">
-      <li><strong>로그인</strong><span>발급받은 계정으로 시작하세요.</span></li>
-      <li><strong>대화 기록 준비</strong><span>AI 서비스에서 내보낸 대화 파일을 준비하세요.</span></li>
-      <li><strong>나의 흔적 확인</strong><span>그 근거를 확인할 수 있습니다.</span></li>
+      <li><strong>로그인</strong><span>발급받은 계정으로 로그인합니다.</span></li>
+      <li><strong>대화 기록 준비</strong><span>AI 서비스에서 대화 기록을 내보냅니다.</span></li>
+      <li><strong>나의 흔적 확인</strong><span>분석 결과와 그 근거를 확인할 수 있습니다.</span></li>
     </ol>
     <p className="guide-pilot-note">현재 파일럿은 운영자를 통해 파일을 등록합니다.</p>
     <a className="guide-cta" href="#account-app">로그인</a>
@@ -22,7 +22,6 @@ function WelcomeDescription(){
 export default function WelcomeGuide(){
   const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(guideInitial),[intro,setIntro]=useState(false);
   const [screen,setScreen]=useState(()=>document.documentElement.dataset.publicScreen||"moonphase");
-  const [modalOpen,setModalOpen]=useState(false);
   const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(null);
   const [visible,setVisible]=useState(false),[motionAllowed,setMotionAllowed]=useState(()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const latest=useRef(guideInitial),anim=useRef(0),spin=useRef(0),list=useRef(null);
@@ -38,7 +37,7 @@ export default function WelcomeGuide(){
   }
   useEffect(()=>{
     const root=document.documentElement,media=window.matchMedia("(prefers-reduced-motion: reduce)");
-    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&!document.hidden,modal=active&&root.dataset.screen==="account";setScreen(root.dataset.screen==="account"?(root.dataset.publicScreen||"moonphase"):(root.dataset.screen||"moonphase"));setVisible(active);setModalOpen(modal);if(!active||modal){stopSpin();cancel();setPlaying(true);}};
+    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&!document.hidden;setScreen(root.dataset.screen==="account"?(root.dataset.publicScreen||"moonphase"):(root.dataset.screen||"moonphase"));setVisible(active);if(!active){stopSpin();cancel();setPlaying(true);}};
     const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopSpin();cancel();setPlaying(true);}};
     const observer=new MutationObserver(refresh);observer.observe(root,{attributes:true,attributeFilter:["data-auth","data-screen"]});
     document.addEventListener("visibilitychange",refresh);media.addEventListener("change",motion);refresh();
@@ -48,7 +47,7 @@ export default function WelcomeGuide(){
     if(screen==="moonphase"){setSelected(null);setPlaying(true);setIntro(false);}
   },[screen]);
   useEffect(()=>{
-    if(!visible||modalOpen||!motionAllowed||!playing)return;
+    if(!visible||!motionAllowed||!playing)return;
     // A constant angular velocity, not a series of jumps between axes.
     let previous=null;
     const revolutionMs=60000,frameInterval=1000/30;
@@ -67,7 +66,7 @@ export default function WelcomeGuide(){
     }
     spin.current=requestAnimationFrame(tick);
     return stopSpin;
-  },[visible,modalOpen,motionAllowed,playing]);
+  },[visible,motionAllowed,playing]);
   useEffect(()=>{
     const active=selected||preview,box=list.current;
     if(!active||!box)return;

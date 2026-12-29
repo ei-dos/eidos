@@ -743,7 +743,9 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 
 /* Reflection changes only the decorative substrate, never evidence brightness. */
 html[data-auth="signed-out"][data-screen="moon"] .guide-moon-surface,
-html[data-auth="signed-out"][data-screen="moon"] .guide-dots{opacity:.5;}
+html[data-auth="signed-out"][data-screen="moon"] .guide-dots,
+html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-moon-surface,
+html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-dots{opacity:.5;}
 html[data-auth="signed-in"][data-screen="moon"] .moonphase-sphere .sphere-body{fill-opacity:.5;}
 
 
