@@ -980,3 +980,8 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
  html[data-auth="signed-out"][data-screen="account"] #main.layout{padding:var(--mobile-gallery-gutter);}
  html[data-auth="signed-out"][data-screen="account"] #account-app{max-height:calc(100svh - 2*var(--mobile-gallery-gutter));padding:22px 18px;}
 }
+
+/* Matching under-moon action in public and personal Reflection. */
+html[data-auth="signed-in"] .moonphase-all-toggle{background:none;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#cbb99655;position:relative;font-family:inherit;}
+html[data-auth="signed-in"] .moonphase-all-toggle:hover,html[data-auth="signed-in"] .moonphase-all-toggle:focus-visible{color:#e8d9bd;text-decoration-color:currentColor;}
+.moonphase-all-toggle::after{content:"";position:absolute;inset:-10px -12px;}

@@ -72,9 +72,8 @@ function MoonParticles({ markers, interactive = true }) {
   })}</>;
 }
 
-function AxisNavigation({ selected, focused, focusAxis, toggleAxis, toggleAll, profiles, animalRatios }) {
-  const allOn = allAxisIds().every(id => selected.includes(id));
-  return <><button className="button button-secondary axis-overview-button" type="button" aria-pressed={allOn} onClick={toggleAll}>전체 월상 <span className="axis-toggle-label">{allOn ? "전체 끄기" : "전체 켜기"}</span></button>{profiles.map(profile => {
+function AxisNavigation({ selected, focused, focusAxis, toggleAxis, profiles, animalRatios }) {
+  return <>{profiles.map(profile => {
     const [id, fallbackName, fallbackAnimal, shape] = axes.find(([axisId]) => axisId === profile.axis_id);
     const animal = values[id]?.[3] || profile.animal || fallbackAnimal;
     const on = selected.includes(id);
@@ -206,6 +205,7 @@ export default function MoonphasePanel() {
   const exploreAxis = (axisId) => { focusAxis(axisId); setFocusRequest({axisId}); };
   const selectAxis = (axisId) => setSelectedAxes(current => toggleAxisSelection(current, axisId));
   const selectAll = () => setSelectedAxes(current => toggleAllAxes(current));
+  const allLightsOn=allAxisIds().every(id=>selectedAxes.includes(id));
   const requestAnimalDetail = (axisId) => { setSelectedAxis(axisId); document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } })); };
   return <section id="moonphase" data-projected={Boolean(snapshot)} className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
@@ -213,7 +213,7 @@ export default function MoonphasePanel() {
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
     <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail}/><div id="reflection-evidence-slot" className="reflection-evidence-slot"/></section>
     <div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
-    <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} toggleAll={selectAll} profiles={profiles} animalRatios={animalRatios}/></nav>
+    <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} profiles={profiles} animalRatios={animalRatios}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
         {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
@@ -238,7 +238,7 @@ export default function MoonphasePanel() {
           {emptyPath && <path className="empty-slot-grid" d={emptyPath} aria-hidden="true" pointerEvents="none"/>}
           <g id="sphere-slots"><MoonParticles markers={markers} interactive={screen !== "moonphase"}/></g>
         </svg>
-        {screen === "moonphase" ? <a className="moonphase-explore" href={snapshot ? "#main" : "#account-app"}>{snapshot ? "들여다보기" : "로그인"}</a> : <span className="moonphase-hint">동물을 선택하세요</span>}
+        {screen === "moonphase" ? <a className="moonphase-explore" href={snapshot ? "#main" : "#account-app"}>{snapshot ? "들여다보기" : "로그인"}</a> : <button className="moonphase-hint moonphase-all-toggle" type="button" aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</button>}
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error ? messageKo(geometryState.error) : (geometryMatches ? "10,800개 좌표를 불러왔습니다. 기간을 선택하여 월상을 확인하세요." : "기간을 선택하세요.") : geometryState?.error ? messageKo(geometryState.error) : !geometryMatches ? "전체 좌표를 확인할 수 없어 서버가 반환한 점등 셀만 표시합니다." : `${cells.length}개 셀 관측`}</p>
       </div>
     </section>
