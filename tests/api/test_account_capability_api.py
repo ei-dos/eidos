@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from eidos.api.routes.session import register_session_routes
+from eidos.api.routes.admin_jobs import register_admin_job_routes
 from eidos.operator_cli import main as operator_main
 from eidos.storage.pilot_identity import (
     APPROVED_PILOT_PROFILE_ID,
@@ -65,6 +66,30 @@ class _SyntheticIdentityStore:
         if issuer is None or issuer.role != "developer_admin":
             raise ValueError("Admin session required")
         self.accounts[user_id] = (password, tenant_id, "user")
+
+    def resolve_issued_user(self, user_id: str, *, profile_id: str):
+        account = self.accounts.get(user_id)
+        if account is None or account[2] != "user" or profile_id != APPROVED_PILOT_PROFILE_ID:
+            return None
+        return SimpleNamespace(
+            tenant_id=account[1], user_id=user_id, profile_id=APPROVED_PILOT_PROFILE_ID,
+        )
+
+
+class _SyntheticAdminJobStore:
+    def __init__(self):
+        self.jobs = {}
+
+    def get_job(self, tenant_id, job_id):
+        job = self.jobs.get(job_id)
+        return job if job is not None and job.tenant_id == tenant_id else None
+
+    def list_jobs(self, tenant_id, profile_id, *, limit=50):
+        return tuple(
+            job for job in self.jobs.values()
+            if job.tenant_id == tenant_id and job.profile_id == profile_id
+            and job.state != "deleted"
+        )[:limit]
 
 
 def _app() -> FastAPI:
@@ -126,9 +151,16 @@ def _start_loopback_server(app: FastAPI):
 
 def test_operator_cli_issues_and_reads_back_a_synthetic_user(monkeypatch, capsys):
     app = _app()
+    identity_store = app.state.pilot_identity_store
+    job_store = _SyntheticAdminJobStore()
+    app.state.pilot_admin_job_store = job_store
+    app.state.repository = SimpleNamespace()
+    register_admin_job_routes(app, None)
     server, thread, base_url = _start_loopback_server(app)
     passwords = iter(("synthetic Admin password 123", "synthetic issued password 123",
-                      "synthetic issued password 123", "synthetic issued password 123"))
+                      "synthetic issued password 123", "synthetic Admin password 123",
+                      "synthetic Admin password 123", "synthetic Admin password 123",
+                      "synthetic issued password 123"))
     monkeypatch.setattr("eidos.operator_cli.getpass.getpass", lambda _prompt: next(passwords))
     try:
         issued = operator_main([
@@ -150,9 +182,52 @@ def test_operator_cli_issues_and_reads_back_a_synthetic_user(monkeypatch, capsys
             "profile_id": APPROVED_PILOT_PROFILE_ID,
             "role": "user",
         }
+
+        tenant_id = identity_store.accounts["synthetic-issued"][1]
+        pending_id = uuid4()
+        completed_id = uuid4()
+        job_store.jobs[pending_id] = SimpleNamespace(
+            job_id=pending_id, tenant_id=tenant_id, profile_id=APPROVED_PILOT_PROFILE_ID,
+            state="pending", attempt=0, failure_code=None,
+            checkpoint={"phase": "received", "items_total": 1, "items_completed": 0},
+            lease_expires_at=None,
+        )
+        job_store.jobs[completed_id] = SimpleNamespace(
+            job_id=completed_id, tenant_id=tenant_id, profile_id=APPROVED_PILOT_PROFILE_ID,
+            state="completed", attempt=1, failure_code=None,
+            checkpoint={"phase": "completed", "items_total": 1, "items_completed": 1,
+                        "request_status": "completed", "accepted_items": 1,
+                        "quarantined_items": 0},
+            lease_expires_at=None,
+        )
+        listed = operator_main([
+            "--base-url", base_url, "--operator-user", "synthetic-admin", "list-jobs",
+            "--target-user", "synthetic-issued",
+        ])
+        assert listed == 0
+        listed_json = json.loads(capsys.readouterr().out)
+        assert {job["job_id"] for job in listed_json["jobs"]} == {
+            str(pending_id), str(completed_id),
+        }
+        assert all("tenant_id" not in job and "intent" not in job for job in listed_json["jobs"])
+
+        status = operator_main([
+            "--base-url", base_url, "--operator-user", "synthetic-admin", "job-status",
+            "--target-user", "synthetic-issued", "--job-id", str(completed_id),
+        ])
+        assert status == 0
+        assert json.loads(capsys.readouterr().out)["state"] == "completed"
+
+        recovered = operator_main([
+            "--base-url", base_url, "--operator-user", "synthetic-admin", "recover-jobs",
+            "--target-user", "synthetic-issued",
+        ])
+        assert recovered == 0
+        assert json.loads(capsys.readouterr().out) == {"scheduled_jobs": 1}
+
         denied = operator_main([
-            "--base-url", base_url, "--operator-user", "synthetic-issued",
-            "issue-user", "--user-id", "synthetic-other",
+            "--base-url", base_url, "--operator-user", "synthetic-issued", "list-jobs",
+            "--target-user", "synthetic-issued",
         ])
         assert denied == 3
         assert "Developer Admin role required." in capsys.readouterr().err
