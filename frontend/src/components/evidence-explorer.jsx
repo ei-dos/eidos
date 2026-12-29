@@ -1,3 +1,4 @@
+import RecordFilesPanel from "./record-files-panel.jsx";
 import { createPortal } from "react-dom";
 import AccountShell from "./account-shell.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -933,10 +934,7 @@ export default function EvidenceExplorer() {
     {phase === "loading" && <p className="e83-state" role="status">Loading available conversations…</p>}
     {identity && phase === "empty" && <p className="e83-state" role="status">No eligible conversations are available.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{error}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>Retry loading conversations</button></div>}
-    {identity?.kind === "pilot" && <section className="records-files" aria-label="My imported files"><h3>Files</h3>
-      <p className="records-file-note">File-level management will appear here after M7 is integrated. The import status below is server-reported.</p>
-      <PilotImportProgress />
-    </section>}
+    {identity?.kind === "pilot" && <RecordFilesPanel><PilotImportProgress /></RecordFilesPanel>}
     {identity && phase === "ready" && <details className="records-query-details"><summary>{"Search records"}</summary><div className="e83-form">
       <div className="e83-field"><label htmlFor="e83-conversation">Conversation</label><select id="e83-conversation" value={conversationChoice} onChange={(event) => onChoiceChange(event.target.value)}>
         <option value="">Choose an available conversation</option>

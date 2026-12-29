@@ -571,3 +571,35 @@ html[data-screen="account"] .results-panel > .cell-details { width:100%; }
 .records-query-details { border:1px solid #ffffff16; border-radius:10px; padding:12px; margin-top:14px; }
 .records-query-details > summary { cursor:pointer; color:var(--ink); font-size:.9rem; }
 .records-query-details[open] > summary { margin-bottom:14px; }
+
+/* Planned product UI frame: unavailable operations are explicitly disabled. */
+.records-files-header { display:flex; gap:12px; align-items:center; justify-content:space-between; }
+.records-files-header p { color:var(--muted); font-size:.72rem; margin-bottom:10px; }
+.records-file-table-wrap { overflow-x:auto; border:1px solid #ffffff15; border-radius:10px; margin:8px 0 12px; }
+.records-file-table { width:100%; border-collapse:collapse; font-size:.78rem; min-width:400px; }
+.records-file-table th { text-align:left; color:var(--muted); font-weight:500; background:#0b111d; padding:10px 12px; white-space:nowrap; }
+.records-file-table td { padding:10px 12px; border-top:1px solid #ffffff0e; overflow-wrap:anywhere; }
+.records-file-table .records-file-empty { text-align:center; padding:32px 15px; }
+.records-file-empty strong,.records-file-empty span { display:block; }
+.records-file-empty strong { margin:8px 0 3px; }
+.records-file-empty span { color:var(--muted); font-size:.74rem; }
+.records-file-empty .file-outline { font-size:2rem; line-height:1; color:#8794a8; }
+.records-file-footer { display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; }
+.preview-label { color:var(--muted); font-size:.72rem; }
+.destructive-preview { color:#e99b9e; }
+.settings-row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 0; border-bottom:1px solid #ffffff12; }
+.settings-row .setting-label { color:var(--ink); font-size:.86rem; }
+.settings-row .button,.settings-row select { margin:0; min-width:0; font-size:.78rem; }
+.settings-row select { max-width:116px; }
+.settings-row .setting-value { color:var(--muted); font-size:.78rem; }
+.settings-note { color:var(--muted); font-size:.72rem; margin:10px 0; }
+.settings-danger { margin-top:10px; }
+.settings-danger .button { color:#e99b9e; }
+.moonphase-explore { display:none; color:var(--muted); font-size:.84rem; text-decoration:none; text-align:center; padding:8px 12px; border-bottom:1px solid #ffffff20; }
+html[data-screen="moonphase"] .moonphase-explore { display:inline-block; }
+html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,680px,calc(100svh - 150px)); }
+@media(max-width:680px) {
+  .records-files-header { align-items:flex-start; }
+  .records-file-table { min-width:365px; }
+  .settings-row { flex-wrap:wrap; }
+}

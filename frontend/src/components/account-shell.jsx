@@ -32,7 +32,12 @@ export default function AccountShell({ identity, onSignOut, adminContent }) {
       {identity ? <>
         <div className="account-profile"><p className="eyebrow">Signed in as</p><p className="account-name">{identity.kind === "pilot" ? identity.userId : "Synthetic demo"}</p></div>
         {canAdmin && <div className="account-links"><a className="account-link" href="#admin-app"><strong>Admin</strong><span>Developer-only pilot management.</span><span className="account-arrow" aria-hidden="true">›</span></a></div>}
-        <button type="button" className="button button-secondary account-signout" onClick={logout}>Log out</button>
+        <div className="settings-row"><label className="setting-label" htmlFor="account-language">Language</label><select id="account-language" defaultValue="en" disabled><option value="en">English</option><option value="ko">한국어</option></select></div>
+        <div className="settings-row"><span className="setting-label">Password</span><button type="button" className="button button-secondary" disabled>Change</button></div>
+        <p className="settings-note">Language and password changes are not yet available.</p>
+        <div className="settings-row"><span className="setting-label">Session</span><button type="button" className="button button-secondary" onClick={logout}>Log out</button></div>
+        <div className="settings-row settings-danger"><span className="setting-label">Account deletion</span><button type="button" className="button button-secondary" disabled>Delete account</button></div>
+        <p className="settings-note">Account deletion is not yet available in this preview.</p>
       </> : <p className="account-intro">Sign in to access your own Moonphase and records.</p>}
     </section>, document.getElementById("account-content"))}
     {createPortal(canAdmin ? <section className="admin-page panel"><h2>Admin</h2>

@@ -256,6 +256,7 @@ export default function MoonphasePanel() {
           {emptyPath && <path className="empty-slot-grid" d={emptyPath} fill="none" strokeLinecap="round" aria-hidden="true" pointerEvents="none"/>}
           <g id="sphere-slots"><MoonParticles markers={markers} interactive={screen !== "moonphase"}/></g>
         </svg>
+        {screen === "moonphase" && <a className="moonphase-explore" href={snapshot ? "#main" : "#account-app"}>{snapshot ? "Explore Reflection" : "Sign in to see your Moonphase"}</a>}
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error || (geometryMatches ? "10,800 approved fixed positions loaded. Project a date range to show period brightness." : "Project a date range to show its fixed slots.") : geometryState?.error ? geometryState.error : !geometryMatches ? "Approved fixed-slot geometry is unavailable or does not match this snapshot; only API-reported active positions are shown." : `${cells.length} observed cells in the selected period.`}</p>
       </div>
     </section>
