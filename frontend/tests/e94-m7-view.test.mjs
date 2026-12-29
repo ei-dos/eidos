@@ -86,7 +86,7 @@ test("E94 axis focus emphasizes one axis without removing any of the 10,800 posi
   assert.ok(focused.markers.every((marker) => marker.cx >= 16 && marker.cx <= 264 && marker.cy >= 16 && marker.cy <= 264), "all fixed positions stay in view");
 });
 
-test("E94 keeps inactive positions on canvas and exposes only active SVG targets", () => {
+test("E94 retains inactive coordinates without decorative dots and exposes only active SVG targets", () => {
   const geometry = approvedGeometry();
   const knownSlots = new Map();
   updateApprovedSlotCoordinates(knownSlots, null, geometry);
@@ -98,7 +98,7 @@ test("E94 keeps inactive positions on canvas and exposes only active SVG targets
   assert.equal(inactiveCanvasPoints.length, 10_799);
   assert.equal(activeSvgTargets.length, 1);
   assert.equal(activeSvgTargets[0].slotId, activeId);
-  assert.match(panel, /<foreignObject/);
+  assert.doesNotMatch(panel, /<foreignObject|moonDust|moon-dust/);
   assert.match(panel, /activeSvgTargets\.map/);
   assert.doesNotMatch(panel, /inactiveCanvasPoints\.map/);
 });
