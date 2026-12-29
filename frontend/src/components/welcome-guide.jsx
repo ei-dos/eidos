@@ -157,6 +157,7 @@ export default function WelcomeGuide(){
     if(r.left<b.left)box.scrollLeft+=r.left-b.left;if(r.right>b.right)box.scrollLeft+=r.right-b.right;
   },[selected,preview]);
   function choose(id){
+    if(selected===id){returnToAll();setIntro(false);return;}
     stopSpin();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
     face(id,650);
   }
@@ -166,7 +167,7 @@ export default function WelcomeGuide(){
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
     <header className="welcome-top"><h1 id="welcome-heading">EIDOS</h1>
-      <nav className="welcome-navigation" aria-label="로그인 전 탐색"><a href="#moonphase" aria-current={screen==="moonphase"?"page":undefined} onClick={()=>setIntro(false)}>Moonphase</a><a href="#main" aria-current={screen==="moon"?"page":undefined} onClick={()=>setIntro(false)}>Reflection</a></nav>
+      <nav className="welcome-navigation" aria-label="로그인 전 탐색"><a href="#moonphase" aria-current={screen==="moonphase"?"page":undefined} onClick={()=>setIntro(false)}>Moonphase</a><a href="#main" aria-current={screen==="moon"?"page":undefined} onClick={()=>{setIntro(false);if(screen==="moon")returnToAll();}}>Reflection</a></nav>
       <a className="welcome-signin" href="#account-app">로그인</a>
     </header>
     {screen==="moonphase"?<div className="welcome-grid welcome-moonphase">
@@ -200,7 +201,6 @@ export default function WelcomeGuide(){
           <p className="guide-perspective-name">{axis?selectedValue[3]+" · "+selectedValue[4]+" · "+selectedValue[0]:"열두 가지 관점"}</p>
           <p className="guide-perspective-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           <button className="guide-cta" type="button" onClick={()=>{stopSpin();cancel();setIntro(true);}}>나의 달 만들기</button>
-          {selected&&<button type="button" className="guide-back" onClick={returnToAll}>모든 관점으로 돌아가기</button>}
         </>}
       </aside>
     </div>}
