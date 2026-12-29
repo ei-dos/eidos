@@ -15,6 +15,10 @@ _LEDGER_VERSION = "eidos-external-deletion-ledger-v1"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
+class _MissingExternalDeletionLedger(RuntimeError):
+    """The restore fence cannot be verified because the external file is absent."""
+
+
 class ExternalDeletionLedger:
     """File-backed append-only deletion generation and archive membership fence.
 
@@ -39,6 +43,14 @@ class ExternalDeletionLedger:
         if not value:
             raise RuntimeError("EIDOS_DELETION_LEDGER_PATH must point outside restorable database storage")
         return cls(value)
+
+    def initialize(self) -> None:
+        """Provision an empty ledger explicitly; normal reads/writes never recreate loss."""
+        with self._locked():
+            if self.path.exists():
+                self._read()
+                return
+            self._write(self._empty())
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
@@ -93,10 +105,15 @@ class ExternalDeletionLedger:
         digests = self._archive_digests(archive_digests)
         generation = self._generation(backup_generation)
         with self._locked():
-            data = self._read()
+            try:
+                data = self._read()
+            except _MissingExternalDeletionLedger:
+                return False
             record = self._tenant_record(data, tenant, create=False)
             ledger_generation = record.get("generation", 0)
             if generation > ledger_generation:
+                return False
+            if any(generation < deleted_at for deleted_at in record.get("file_deletions", {}).values()):
                 return False
             if record.get("all_data_generation") is not None:
                 return not digests and generation >= record["all_data_generation"]
@@ -136,7 +153,9 @@ class ExternalDeletionLedger:
 
     def _read(self) -> dict[str, Any]:
         if not self.path.exists():
-            return self._empty()
+            raise _MissingExternalDeletionLedger(
+                "external deletion ledger is missing; restore is blocked until it is recovered"
+            )
         if self.path.is_symlink() or not self.path.is_file():
             raise RuntimeError("external deletion ledger is not a regular file")
         try:

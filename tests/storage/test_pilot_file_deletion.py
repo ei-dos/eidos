@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from eidos.ingestion.native import parse_native_exports
 from eidos.storage import NativeRequestItem, PostgresRepository
+from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -103,15 +104,34 @@ def _items(batch):
     return result
 
 
+def _initialize_external_ledger(tmp_path, monkeypatch) -> Path:
+    path = tmp_path / "deletion-ledger.json"
+    monkeypatch.setenv("EIDOS_DELETION_LEDGER_PATH", str(path))
+    ExternalDeletionLedger(path).initialize()
+    return path
+
+
 def test_effective_database_url_override_is_guarded() -> None:
     with pytest.raises(RuntimeError, match="outside its fixed local target"):
         _guard_e103_database_url("postgresql://user:pw@example.com:5432/production")
 
 
+def test_missing_external_ledger_blocks_restore_and_is_not_recreated(tmp_path) -> None:
+    path = tmp_path / "missing-ledger.json"
+    ledger = ExternalDeletionLedger(path)
+
+    assert not ledger.is_archive_restore_allowed(
+        "e103-missing-ledger", archive_digests=[], backup_generation=0,
+    )
+    with pytest.raises(RuntimeError, match="external deletion ledger is missing"):
+        ledger.record_file_deletion("e103-missing-ledger", "a" * 64)
+    assert not path.exists()
+
+
 def test_file_delete_preserves_overlap_and_fences_replay_and_restore(
     repo, engine, tmp_path, monkeypatch,
 ) -> None:
-    monkeypatch.setenv("EIDOS_DELETION_LEDGER_PATH", str(tmp_path / "deletion-ledger.json"))
+    ledger_path = _initialize_external_ledger(tmp_path, monkeypatch)
     tenant_id = f"e103-file-delete-{uuid4()}"
     request_id = f"e103-overlap-{uuid4()}"
     fixture_root = ROOT / "tests" / "ingestion" / "fixtures" / "native_chatgpt"
@@ -163,15 +183,18 @@ def test_file_delete_preserves_overlap_and_fences_replay_and_restore(
         assert not repo.is_restore_allowed(
             tenant_id, archive_digests=[file_a_sha256, file_b_sha256], backup_generation=0,
         )
-        assert repo.is_restore_allowed(
+        # Even an incomplete caller list cannot make a pre-delete backup current.
+        assert not repo.is_restore_allowed(
             tenant_id, archive_digests=[file_b_sha256], backup_generation=0,
+        )
+        assert repo.is_restore_allowed(
+            tenant_id, archive_digests=[file_b_sha256], backup_generation=1,
         )
         assert not repo.is_restore_allowed(
             tenant_id, archive_digests=[file_a_sha256], backup_generation=0,
         )
         # A fresh repository/ledger reader still enforces the external fence.
-        from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
-        assert not ExternalDeletionLedger(tmp_path / "deletion-ledger.json").is_archive_restore_allowed(
+        assert not ExternalDeletionLedger(ledger_path).is_archive_restore_allowed(
             tenant_id, archive_digests=[file_a_sha256, file_b_sha256], backup_generation=0,
         )
         stale_request_id = f"e103-stale-file-{uuid4()}"
@@ -183,6 +206,11 @@ def test_file_delete_preserves_overlap_and_fences_replay_and_restore(
         assert repo.delete_file(f"{tenant_id}-foreign", source_sha256=file_a_sha256) is False
         assert repo.is_restore_allowed(
             f"{tenant_id}-foreign", archive_digests=[file_a_sha256], backup_generation=0,
+        )
+        # If external state is lost, even an archive omitting A is denied.
+        ledger_path.unlink()
+        assert not repo.is_restore_allowed(
+            tenant_id, archive_digests=[file_b_sha256], backup_generation=1,
         )
     finally:
         with engine.begin() as connection:
@@ -224,7 +252,7 @@ def test_file_delete_preserves_overlap_and_fences_replay_and_restore(
 
 
 def test_all_data_delete_is_tenant_scoped_and_irreversible(repo, engine, tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("EIDOS_DELETION_LEDGER_PATH", str(tmp_path / "deletion-ledger.json"))
+    _initialize_external_ledger(tmp_path, monkeypatch)
     tenant_id = f"e103-all-delete-{uuid4()}"
     request_id = f"e103-all-data-{uuid4()}"
     fixture_root = ROOT / "tests" / "ingestion" / "fixtures" / "native_chatgpt"
