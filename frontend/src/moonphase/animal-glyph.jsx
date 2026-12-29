@@ -36,7 +36,7 @@ function appleMask(id){
  let minX=160,minY=160,maxX=-1,maxY=-1;
  for(let y=0;y<160;y++)for(let x=0;x<160;x++){if(rgba[(y*160+x)*4+3]>100){minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}}
  if(maxX-minX<20||maxY-minY<20)return null;
- const scale=Math.min(74/(maxX-minX+1),56/(maxY-minY+1));
+ const scale=Math.min(74/(maxX-minX+1),56/(maxY-minY+1),78/Math.hypot(maxX-minX+1,maxY-minY+1));
  const centerX=(minX+maxX)/2,centerY=(minY+maxY)/2;
  return (x,y)=>{
   const sx=Math.round((x-42)/scale+centerX),sy=Math.round((y-32)/scale+centerY);
@@ -51,61 +51,44 @@ function fallbackMask(shape){
  const path=new Path2D(shape);
  return (x,y)=>[context.isPointInPath(path,x,y)?255:0,110];
 }
+
+// Resolution is a presentation parameter independent of the cell address space.
+// The same mask can be resampled into any later approved empty spherical cap.
 const dotPath=points=>points.map(([x,y])=>"M"+x.toFixed(2)+" "+y.toFixed(2)+"h.01").join(" ");
-// Trace the actual alpha edge with short contour segments, not a colored raster.
-function contourPath(mask){
- const segments=[],step=1.2;
- for(let y=2;y<62;y+=step)for(let x=2;x<82;x+=step){
-  const corners=[[x,y],[x+step,y],[x+step,y+step],[x,y+step]];
-  const inside=corners.map(([a,b])=>mask(a,b)[0]>110);
-  const hits=[];
-  for(let n=0;n<4;n++){const k=(n+1)%4;if(inside[n]!==inside[k])hits.push([(corners[n][0]+corners[k][0])/2,(corners[n][1]+corners[k][1])/2]);}
-  for(let n=0;n+1<hits.length;n+=2){const [a,b]=hits[n],[c,d]=hits[n+1];segments.push("M"+a.toFixed(2)+" "+b.toFixed(2)+"L"+c.toFixed(2)+" "+d.toFixed(2));}
- }
- return segments.join(" ");
-}
-function constellation(id,shape){
+function stipple(id,shape){
  if(glyphCache.has(id))return glyphCache.get(id);
  let mask=null;
- try{mask=appleMask(id);}catch{/* Platform fallback uses original outline. */}
+ try{mask=appleMask(id);}catch{/* Original portable animal silhouette. */}
  const apple=Boolean(mask);mask=mask||fallbackMask(shape);
- const outer=[],interior=[],stars=[];
+ const dim=[],middle=[],bright=[];
  if(mask){
-  const spacing=3.6;
-  for(let y=4;y<61;y+=spacing)for(let x=4;x<81;x+=spacing){
-   const px=x+Math.sin(x*1.7+y)*.59,py=y+Math.cos(y*2+x)*.59;
-   const [alpha,light]=mask(px,py);if(alpha<110)continue;
-   const neighbours=[[px-2.7,py],[px+2.7,py],[px,py-2.7],[px,py+2.7]].map(([a,b])=>mask(a,b));
-   const boundary=neighbours.some(([a])=>a<100);
-   const detail=apple&&neighbours.some(([a,l])=>a>130&&Math.abs(l-light)>40);
-   const seed=Math.round(x/spacing)*7+Math.round(y/spacing)*11;
-   if(boundary||detail)outer.push([px,py]);
-   else if(seed%4===0)interior.push([px,py]);
-   if((boundary&&seed%4===0||detail&&seed%6===0||seed%13===0)&&stars.every(([a,b])=>Math.hypot(px-a,py-b)>6))stars.push([px,py]);
+  const spacing=2.6,samples=[];
+  for(let y=3;y<62;y+=spacing)for(let x=3;x<82;x+=spacing){
+   const px=x+Math.sin(x*2.1+y)*.65,py=y+Math.cos(y*1.9+x)*.65;
+   if(Math.hypot(px-42,py-32)>39)continue;
+   const [alpha,luma]=mask(px,py);if(alpha<110)continue;
+   const neighbors=[[px-1.8,py],[px+1.8,py],[px,py-1.8],[px,py+1.8]].map(([a,b])=>mask(a,b));
+   const edge=neighbors.some(([a])=>a<100),contrast=apple&&neighbors.some(([a,l])=>a>130&&Math.abs(l-luma)>32);
+   samples.push({px,py,luma,edge,contrast});
+  }
+  const min=Math.min(...samples.map(p=>p.luma)),max=Math.max(...samples.map(p=>p.luma)),range=Math.max(30,max-min);
+  for(const {px,py,luma,edge,contrast} of samples){
+   const seed=Math.abs(Math.sin(px*43.17+py*21.56)*43758.5453)%1;
+   const tone=(luma-min)/range;
+   if(edge||contrast){if(seed>.22)middle.push([px,py]);else bright.push([px,py]);}
+   else if(seed<.24+tone*.60){if(tone>.68&&seed>.5)bright.push([px,py]);else if(tone>.34)middle.push([px,py]);else dim.push([px,py]);}
   }
  }
- // A sparse graph of neighboring prominent stars; never bridge a gap in the silhouette.
- const links=[],degree=Array(stars.length).fill(0),seen=new Set();
- for(let i=0;i<stars.length;i++){
-  const [x,y]=stars[i];
-  const neighbours=stars.map(([a,b],j)=>({j,a,b,d:Math.hypot(a-x,b-y)})).filter(n=>n.j!==i&&n.d<15&&n.d>4&&[.25,.5,.75].every(t=>mask(x+(n.a-x)*t,y+(n.b-y)*t)[0]>95)).sort((a,b)=>a.d-b.d);
-  for(const n of neighbours){if(degree[i]>=2)break;if(degree[n.j]>=2)continue;
-   const key=[i,n.j].sort((a,b)=>a-b).join(":");if(seen.has(key))continue;
-   seen.add(key);degree[i]++;degree[n.j]++;
-   links.push("M"+x.toFixed(2)+" "+y.toFixed(2)+"L"+n.a.toFixed(2)+" "+n.b.toFixed(2));
-  }
- }
- const paths={apple,outline:apple&&mask?contourPath(mask):shape,outer:dotPath(outer),interior:dotPath(interior),stars:dotPath(stars),links:links.join(" ")};
+ const paths={apple,dim:dotPath(dim),middle:dotPath(middle),bright:dotPath(bright)};
  glyphCache.set(id,paths);return paths;
 }
 
 export const AxisGlyph=React.memo(function AxisGlyph({id,shape}){
- const glyph=constellation(id,shape);
+ const glyph=stipple(id,shape);
+ // Degenerate zero-length path segments with round caps draw uniform dots, never lines.
  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"}>
-   <path d={glyph.outline} fill="none" stroke="currentColor" strokeWidth=".65" strokeLinecap="round" opacity=".38"/>
-   <path d={glyph.links} fill="none" stroke="currentColor" strokeWidth=".60" strokeLinecap="round" opacity=".42"/>
-   <path d={glyph.interior} fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" opacity=".50"/>
-   <path d={glyph.outer} fill="none" stroke="currentColor" strokeWidth="1.62" strokeLinecap="round" opacity=".9"/>
-   <path d={glyph.stars} fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round"/>
+   <path d={glyph.dim} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" opacity=".46"/>
+   <path d={glyph.middle} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" opacity=".76"/>
+   <path className="axis-particle-highlight" d={glyph.bright} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" opacity=".95"/>
  </svg>;
 });

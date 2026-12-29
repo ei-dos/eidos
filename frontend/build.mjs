@@ -2,6 +2,7 @@ import { cp, mkdir, rm, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { centerClearance } from "./src/moonphase/center-clearance.js";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const source = resolve(root, "src");
@@ -22,7 +23,8 @@ const guideCellsPlugin = {
         row.coordinates.forEach((v,j)=>packed.writeFloatLE(v,(i*3+j)*4));
       }
       const data=packed.toString("base64");
-      return {contents:'const raw=atob('+JSON.stringify(data)+');const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));const view=new DataView(bytes.buffer);const result=new Float32Array(bytes.length/4);for(let i=0;i<result.length;i++)result[i]=view.getFloat32(i*4,true);export default result;',loader:"js"};
+      const clearance=centerClearance(catalog.axis_centers,catalog.rows);
+      return {contents:'const raw=atob('+JSON.stringify(data)+');const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));const view=new DataView(bytes.buffer);const result=new Float32Array(bytes.length/4);for(let i=0;i<result.length;i++)result[i]=view.getFloat32(i*4,true);export const axisClearance='+JSON.stringify(clearance)+';export default result;',loader:"js"};
     });
   }
 };

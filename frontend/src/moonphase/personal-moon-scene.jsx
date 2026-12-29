@@ -31,7 +31,7 @@ void main(){
  if(r>1.0)discard;
  float core=1.0-smoothstep(0.23,0.34,r);
  float glow=0.48*exp(-4.2*r*r)*(1.0-smoothstep(0.68,1.0,r));
- vec3 gold=mix(vec3(1.0,0.72,0.36),vec3(1.0,0.89,0.51),core);
+ vec3 gold=mix(vec3(1.0,0.72,0.36),vec3(1.0,0.88235,0.50588),core);
  gl_FragColor=vec4(v_on>0.5?gold:vec3(0.64,0.69,0.76),v_alpha*(v_on>0.5?max(core,glow):1.0-smoothstep(0.5,1.0,r)));
 }
 `;

@@ -905,10 +905,16 @@ html[data-auth="signed-in"][data-screen="account"] .settings-danger .button{colo
  html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:none;border-top:1px solid #cbb99622;padding:20px 0 0;}
 }
 
-/* Constellation emblems: gold for the current perspective, silver for the rest. */
+/* Uniform pointillist animal artwork, matched to the lunar particle palette. */
 .guide-animal .axis-glyph{filter:drop-shadow(0 0 3px #d3b16f36);}
 html[data-auth="signed-in"] .axis-button .axis-glyph,.guide-axis-row .axis-glyph{width:40px;height:32px;}
 html[data-auth="signed-in"] .axis-button[aria-pressed="false"] .axis-glyph,.guide-axis-row:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph{opacity:.72;color:#a3aab5;}
 html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide-axis-row[data-preview="true"] .axis-glyph,.guide-axis-row[aria-pressed="true"] .axis-glyph{color:#d8ba80;opacity:1;}
 html[data-auth="signed-in"] .axis-button{grid-template-columns:22px 40px minmax(0,1fr);}
 @media(max-width:680px){html[data-auth="signed-in"] .axis-button .axis-glyph,.guide-axis-row .axis-glyph{width:31px;height:27px;}html[data-auth="signed-in"] .axis-button{grid-template-columns:18px 31px minmax(0,1fr);}}
+
+:root{--moon-particle-gold:#ffe181;--moon-particle-white:#fff2b5;--moon-particle-dim:#a2afc2;}
+.guide-animal .axis-glyph{color:var(--moon-particle-dim);filter:none;max-height:none;}
+.guide-animal[data-preview="true"] .axis-glyph,.guide-animal[aria-pressed="true"] .axis-glyph{color:var(--moon-particle-gold);filter:drop-shadow(0 0 2px #ffe18130);}
+.guide-animal[data-preview="true"] .axis-particle-highlight,.guide-animal[aria-pressed="true"] .axis-particle-highlight,html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-particle-highlight,.guide-axis-row[data-preview="true"] .axis-particle-highlight,.guide-axis-row[aria-pressed="true"] .axis-particle-highlight{stroke:var(--moon-particle-white);}
+html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide-axis-row[data-preview="true"] .axis-glyph,.guide-axis-row[aria-pressed="true"] .axis-glyph{color:var(--moon-particle-gold);}
