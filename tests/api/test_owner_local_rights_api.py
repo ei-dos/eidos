@@ -86,7 +86,7 @@ def test_snapshot_cell_api_uses_issued_tenant_and_current_owner_grant(tmp_path, 
 def test_owner_options_allow_deduplicated_file_alias_not_withdrawn(monkeypatch):
     from sqlalchemy import create_engine, event, text
     from eidos.storage import PostgresRepository
-    from eidos.storage.repositories import index
+    from eidos.storage.repositories import selection
     from eidos.application.owner_local_rights import load_owner_local_grant
     raw = _grant()
     grant = load_owner_local_grant(raw, expected_sha256=hashlib.sha256(raw).hexdigest(),
@@ -95,7 +95,7 @@ def test_owner_options_allow_deduplicated_file_alias_not_withdrawn(monkeypatch):
     request_id = namespace + "-item-0000"
     src = "chatgpt-native:" + namespace + ":conversation-a"
     engine = create_engine("sqlite://")
-    monkeypatch.setattr(index, "_set_tenant", lambda *args: None)
+    monkeypatch.setattr(selection, "_set_tenant", lambda *args: None)
     @event.listens_for(engine,"before_cursor_execute",retval=True)
     def omit_pg_lock(conn,cursor,statement,parameters,context,executemany):
         return statement.replace(" FOR SHARE OF sel,i", ""), parameters

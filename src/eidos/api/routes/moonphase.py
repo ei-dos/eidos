@@ -195,6 +195,16 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 # The aggregated result covers all selected aliases, not just the
                 # selected conversation. Recheck each current grant using metadata
                 # before summary release; exact source slices are checked on drill-down.
+                if principal.pilot_user_session and not synthetic_allowed:
+                    current = repository.read_owner_selection_metadata(
+                        principal.tenant_id, owner_local_rights_provider=owner_provider,
+                    )
+                    if (current.generation != selection.generation
+                            or current.selected_count != len(selection.aliases)
+                            or tuple((alias.request_id, alias.item_order, alias.import_id)
+                                     for alias in current.aliases) != selection.aliases):
+                        raise HTTPException(404, "current visible evidence is unavailable")
+                    return stored_snapshot_id, request_id, item_order, snapshot
                 for alias_request, alias_order, alias_import in selection.aliases:
                     alias_meta = repository.get_request(principal.tenant_id, alias_request)
                     alias_item = next((r for r in alias_meta["items"] if r["item_order"] == alias_order), None) if alias_meta else None

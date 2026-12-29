@@ -133,28 +133,23 @@ class RequestReadbackRepository:
             ), {"tenant": tenant_id, "request": request_id}).mappings().first()
             if request is None:
                 return None
+            # Resolve import status and quarantine reason in the same query,
+            # rather than issuing another query for every request item. Each join
+            # remains tenant-bound, and the existing identity lock is unchanged.
             items = connection.execute(text(
-                "SELECT item_order,source_id,source_revision,source_sha256,identity_sha256,source_locator,native_disposition,"
-                "import_intent,import_id,quarantine_record_id "
-                "FROM eidos_import_request_items WHERE tenant_id=:tenant AND request_id=:request ORDER BY item_order"
+                "SELECT ri.item_order,ri.source_id,ri.source_revision,ri.source_sha256,"
+                "ri.identity_sha256,ri.source_locator,ri.native_disposition,ri.import_intent,"
+                "ri.import_id,ri.quarantine_record_id, "
+                "CASE WHEN i.import_id IS NOT NULL THEN i.status "
+                "WHEN ri.quarantine_record_id IS NOT NULL THEN 'quarantined' END AS item_status, "
+                "CASE WHEN i.import_id IS NOT NULL THEN i.quarantine_reason ELSE q.reason END AS quarantine_reason "
+                "FROM eidos_import_request_items ri "
+                "LEFT JOIN eidos_imports i ON i.tenant_id=ri.tenant_id AND i.import_id=ri.import_id "
+                "LEFT JOIN eidos_parser_quarantine_records q ON q.tenant_id=ri.tenant_id "
+                "AND q.quarantine_record_id=ri.quarantine_record_id "
+                "WHERE ri.tenant_id=:tenant AND ri.request_id=:request ORDER BY ri.item_order"
             ), {"tenant": tenant_id, "request": request_id}).mappings().all()
-            summaries = []
-            for item in items:
-                reason = None
-                if item["quarantine_record_id"]:
-                    reason = connection.execute(text(
-                        "SELECT reason FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND quarantine_record_id=:id"
-                    ), {"tenant": tenant_id, "id": item["quarantine_record_id"]}).scalar_one_or_none()
-                item_status = "quarantined" if item["quarantine_record_id"] else None
-                if item["import_id"]:
-                    imported = connection.execute(text(
-                        "SELECT status,quarantine_reason FROM eidos_imports WHERE tenant_id=:tenant AND import_id=:id"
-                    ), {"tenant": tenant_id, "id": item["import_id"]}).mappings().first()
-                    if imported:
-                        item_status = imported["status"]
-                        reason = imported["quarantine_reason"]
-                summaries.append({**dict(item), "item_status": item_status, "quarantine_reason": reason})
-            return {"request": dict(request), "items": summaries}
+            return {"request": dict(request), "items": [dict(item) for item in items]}
 
     def get_request_import(self, tenant_id: str, request_id: str, item_order: int) -> dict[str, Any] | None:
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)

@@ -33,6 +33,8 @@ An authorized native import through API or CLI uses the same application service
 | `src/eidos/cli_output.py` | CLI serialization only. |
 | `src/eidos/paths.py` | Repository-local approved artifact locations shared across modules. |
 
+Current account conversation choices and aggregate snapshot authorization use the same tenant-bound selection metadata query; it retrieves only alias identities and optional UTC days, never conversation text. Request summaries resolve import and quarantine states with a single joined read.
+
 The domain neither calls API routes nor opens database connections. Application orchestration selects the validated source and its exact evidence; PDM assigns only eligible authored-observation resemblance, and Moonphase only displays their aggregation. The repository owns transactions, tenant predicates, source rights, deletion and versioned persistence; the internal repository method groups must not instantiate separate connection pools.
 
 The frozen geometry artifact remains the canonical position table. Search and period summaries use the common integer 0–99 presentation function; raw similarity and period accumulation remain independent and unchanged. The product reads and validates its exact approved bytes and table identity; the numerical generator is a development/authoring tool, not a runtime dependency. Brightness and source understanding are not determined by geometry.

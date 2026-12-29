@@ -209,6 +209,55 @@ def test_owner_local_index_and_read_are_exact_tenant_source_and_current_grant(
         ))
         assert provider is not None and provider() is not None
 
+        # The real account entry no longer reads full imports or text to derive
+        # dates and choice numbers. Observe only the synthetic SQL statements.
+        from dataclasses import replace
+        from sqlalchemy import event
+        from datetime import timezone
+        statements = []
+        def record_statement(conn, cursor, statement, parameters, context, executemany):
+            statements.append(statement)
+        event.listen(owner_engine, "before_cursor_execute", record_statement)
+        try:
+            bulk = repo.read_owner_selection_metadata(tenant_a, owner_local_rights_provider=provider, include_days=True)
+        finally:
+            event.remove(owner_engine, "before_cursor_execute", record_statement)
+        expected = repo.get_active_import_selection(tenant_a)
+        assert bulk.generation == expected.generation and bulk.selected_count == 2
+        assert [(a.request_id,a.item_order,a.import_id) for a in bulk.aliases] == list(expected.aliases)
+        assert len(statements) <= 6
+        assert all("eidos_content_parts" not in st and "eidos_evidence_spans" not in st for st in statements)
+        for alias in bulk.aliases:
+            prior = repo.get_request_import(tenant_a, alias.request_id, alias.item_order)
+            days = sorted({row["source_time_utc"].astimezone(timezone.utc).date() for row in prior["messages"] if row["source_time_utc"] is not None})
+            assert alias.known_utc_days == tuple(days)
+        current = provider()
+        restricted = replace(current, source_pairs=tuple(pair for pair in current.source_pairs if pair[0] == metadata["items"][1]["source_sha256"]))
+        narrowed = repo.read_owner_selection_metadata(tenant_a, owner_local_rights_provider=lambda: restricted)
+        assert [a.choice for a in narrowed.aliases] == [2]
+        assert repo.read_owner_selection_metadata(tenant_b, owner_local_rights_provider=provider).aliases == ()
+        rights_checks = iter((current, None))
+        assert repo.read_owner_selection_metadata(tenant_a, owner_local_rights_provider=lambda: next(rights_checks), include_days=True).aliases == ()
+
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from eidos.api.auth import Principal, current_principal
+        from eidos.api.routes.search import register_search_routes
+        options_app = FastAPI()
+        options_app.state.repository = repo
+        options_app.state.owner_local_rights_config = OwnerLocalRightsConfig(grant_path, grant_sha256, tenant_a)
+        options_app.dependency_overrides[current_principal] = lambda: Principal(tenant_a, pilot_user_session=True)
+        register_search_routes(options_app, "unused", enable_legacy_fixture=False)
+        with TestClient(options_app) as client:
+            response = client.get("/v1/evidence/options")
+            assert response.status_code == 200
+            assert response.json()["selection_generation"] == bulk.generation
+            assert [row["choice"] for row in response.json()["conversations"]] == [1, 2]
+            assert all(row["time_options"][-1]["label"] == "Any time" for row in response.json()["conversations"])
+            grant_path.write_bytes(grant_bytes + b" ")
+            assert client.get("/v1/evidence/options").json()["conversations"] == []
+            grant_path.write_bytes(grant_bytes)
+
         item_a = metadata["items"][0]
         evidence_a = repo.get_request_evidence(tenant_a, request_a, item_a["item_order"])[0]
         vector = [1.0] + [0.0] * 63
@@ -293,6 +342,13 @@ def test_owner_local_index_and_read_are_exact_tenant_source_and_current_grant(
             rights_manifest_bytes=None, request_id=request_a,
             item_order=item_a["item_order"], owner_local_rights_provider=provider,
         ) == []
+        assert repo.read_owner_selection_metadata(tenant_a, owner_local_rights_provider=provider).aliases == ()
+        # An active correct grant cannot override a persisted withdrawal.
+        grant_path.write_bytes(grant_bytes)
+        with owner_engine.begin() as connection:
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": tenant_a})
+            connection.execute(text("UPDATE eidos_native_span_rights SET state='withdrawn',withdrawn_at=now() WHERE tenant_id=:tenant AND source_sha256=:digest"), {"tenant": tenant_a,"digest":item_a["source_sha256"]})
+        assert [a.choice for a in repo.read_owner_selection_metadata(tenant_a, owner_local_rights_provider=provider).aliases] == [2]
     finally:
         _cleanup_owner_tenant(owner_engine, tenant_a)
         _cleanup_owner_tenant(owner_engine, tenant_b)

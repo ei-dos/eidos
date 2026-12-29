@@ -49,6 +49,17 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str, *, enable_
             return current_pilot_principal(request)
         return principal
 
+    def conversation_option(choice: int, known_days) -> VisibleEvidenceConversation:
+        time_options = [EvidenceTimeOption(
+            label=f"{day.isoformat()} UTC",
+            start_utc=datetime.combine(day, datetime_time.min, timezone.utc),
+            end_utc=datetime.combine(day + timedelta(days=1), datetime_time.min, timezone.utc),
+        ) for day in sorted(known_days)]
+        time_options.append(EvidenceTimeOption(label="Any time", start_utc=None, end_utc=None))
+        return VisibleEvidenceConversation(
+            choice=choice, label=f"Conversation {choice}", time_options=tuple(time_options),
+        )
+
     @app.get("/v1/evidence/options", response_model=EvidenceOptionsResponse)
     def read_evidence_options(
         principal: Principal = Depends(current_principal),
@@ -56,6 +67,16 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str, *, enable_
     ) -> EvidenceOptionsResponse:
         if not principal.visible_browser_session:
             raise HTTPException(403, "authorized browser selection required")
+        if principal.pilot_user_session and getattr(app.state, "synthetic_rights_manifest", None) is None:
+            metadata = repository.read_owner_selection_metadata(
+                principal.tenant_id, owner_local_rights_provider=current_owner_local_provider(),
+                include_days=True,
+            )
+            return EvidenceOptionsResponse(
+                selection_generation=metadata.generation,
+                conversations=tuple(conversation_option(alias.choice, alias.known_utc_days)
+                                    for alias in metadata.aliases),
+            )
         selection = repository.get_active_import_selection(principal.tenant_id)
         if selection is None:
             return EvidenceOptionsResponse(selection_generation=0, conversations=())
@@ -127,18 +148,7 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str, *, enable_
                     continue
                 if parsed.tzinfo is not None and parsed.utcoffset() is not None:
                     known_days.add(parsed.astimezone(timezone.utc).date())
-            time_options = [
-                EvidenceTimeOption(
-                    label=f"{day.isoformat()} UTC",
-                    start_utc=datetime.combine(day, datetime_time.min, timezone.utc),
-                    end_utc=datetime.combine(day + timedelta(days=1), datetime_time.min, timezone.utc),
-                )
-                for day in sorted(known_days)
-            ]
-            time_options.append(EvidenceTimeOption(label="Any time", start_utc=None, end_utc=None))
-            conversations.append(VisibleEvidenceConversation(
-                choice=choice, label=f"Conversation {choice}", time_options=tuple(time_options),
-            ))
+            conversations.append(conversation_option(choice, known_days))
         return EvidenceOptionsResponse(
             selection_generation=selection.generation, conversations=tuple(conversations),
         )
