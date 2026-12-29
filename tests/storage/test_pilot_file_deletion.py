@@ -17,6 +17,20 @@ from eidos.storage import NativeRequestItem, PostgresRepository
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _guard_e103_database_url(url: str) -> str:
+    """Reject any effective test URL outside the fixed loopback E103 target."""
+    parsed = urlparse(url)
+    if (
+        parsed.scheme not in {"postgresql", "postgresql+psycopg"}
+        or parsed.hostname not in {"127.0.0.1", "localhost"}
+        or parsed.port != 55442
+        or parsed.path != "/eidos_m7_e103_test"
+        or parsed.username != "eidos_m7_e103_app"
+    ):
+        raise RuntimeError("effective E103 test URL is outside its fixed local target")
+    return url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+
 def _e103_database_url() -> str:
     """Read only the explicitly owned E103 disposable target; leave M1 guard intact."""
     env_path = next(
@@ -47,12 +61,17 @@ def _e103_database_url() -> str:
         or parsed.username != "eidos_m7_e103_app"
     ):
         raise RuntimeError("E103 disposable database identity did not match its fixed local target")
-    return url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return _guard_e103_database_url(url)
+
+
+def _effective_e103_database_url() -> str:
+    override = os.environ.get("EIDOS_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    return _guard_e103_database_url(override) if override else _e103_database_url()
 
 
 @pytest.fixture(scope="session")
 def engine():
-    url = os.environ.get("EIDOS_DATABASE_URL", _e103_database_url())
+    url = _effective_e103_database_url()
     created = create_engine(url, pool_pre_ping=True)
     yield created
     created.dispose()
@@ -84,7 +103,15 @@ def _items(batch):
     return result
 
 
-def test_file_delete_preserves_overlap_and_fences_replay_and_restore(repo, engine) -> None:
+def test_effective_database_url_override_is_guarded() -> None:
+    with pytest.raises(RuntimeError, match="outside its fixed local target"):
+        _guard_e103_database_url("postgresql://user:pw@example.com:5432/production")
+
+
+def test_file_delete_preserves_overlap_and_fences_replay_and_restore(
+    repo, engine, tmp_path, monkeypatch,
+) -> None:
+    monkeypatch.setenv("EIDOS_DELETION_LEDGER_PATH", str(tmp_path / "deletion-ledger.json"))
     tenant_id = f"e103-file-delete-{uuid4()}"
     request_id = f"e103-overlap-{uuid4()}"
     fixture_root = ROOT / "tests" / "ingestion" / "fixtures" / "native_chatgpt"
@@ -134,10 +161,18 @@ def test_file_delete_preserves_overlap_and_fences_replay_and_restore(repo, engin
         assert repo.get_request_import(tenant_id, request_id, 1) is None
         assert repo.get_request_import(tenant_id, request_id, 2) is not None
         assert not repo.is_restore_allowed(
-            tenant_id, source_sha256=file_a_sha256, backup_generation=0,
+            tenant_id, archive_digests=[file_a_sha256, file_b_sha256], backup_generation=0,
         )
         assert repo.is_restore_allowed(
-            tenant_id, source_sha256=file_b_sha256, backup_generation=0,
+            tenant_id, archive_digests=[file_b_sha256], backup_generation=0,
+        )
+        assert not repo.is_restore_allowed(
+            tenant_id, archive_digests=[file_a_sha256], backup_generation=0,
+        )
+        # A fresh repository/ledger reader still enforces the external fence.
+        from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
+        assert not ExternalDeletionLedger(tmp_path / "deletion-ledger.json").is_archive_restore_allowed(
+            tenant_id, archive_digests=[file_a_sha256, file_b_sha256], backup_generation=0,
         )
         stale_request_id = f"e103-stale-file-{uuid4()}"
         with pytest.raises(IntegrityError, match="source is revoked"):
@@ -147,7 +182,7 @@ def test_file_delete_preserves_overlap_and_fences_replay_and_restore(repo, engin
         assert repo.get_request(tenant_id, stale_request_id) is None
         assert repo.delete_file(f"{tenant_id}-foreign", source_sha256=file_a_sha256) is False
         assert repo.is_restore_allowed(
-            f"{tenant_id}-foreign", source_sha256=file_a_sha256, backup_generation=0,
+            f"{tenant_id}-foreign", archive_digests=[file_a_sha256], backup_generation=0,
         )
     finally:
         with engine.begin() as connection:
@@ -188,7 +223,8 @@ def test_file_delete_preserves_overlap_and_fences_replay_and_restore(repo, engin
                 ), {"tenant": tenant_id})
 
 
-def test_all_data_delete_is_tenant_scoped_and_irreversible(repo, engine) -> None:
+def test_all_data_delete_is_tenant_scoped_and_irreversible(repo, engine, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("EIDOS_DELETION_LEDGER_PATH", str(tmp_path / "deletion-ledger.json"))
     tenant_id = f"e103-all-delete-{uuid4()}"
     request_id = f"e103-all-data-{uuid4()}"
     fixture_root = ROOT / "tests" / "ingestion" / "fixtures" / "native_chatgpt"
@@ -209,9 +245,9 @@ def test_all_data_delete_is_tenant_scoped_and_irreversible(repo, engine) -> None
         assert not repo.delete_all_data(tenant_id)
         assert repo.get_request_import(tenant_id, request_id, 0) is None
         assert repo.pending_import_events(tenant_id) == []
-        assert not repo.is_restore_allowed(tenant_id, source_sha256=digest, backup_generation=0)
+        assert not repo.is_restore_allowed(tenant_id, archive_digests=[digest], backup_generation=0)
         assert repo.is_restore_allowed(
-            f"{tenant_id}-foreign", source_sha256=digest, backup_generation=0,
+            f"{tenant_id}-foreign", archive_digests=[digest], backup_generation=0,
         )
         with pytest.raises(ValueError, match="terminal or tombstoned"):
             repo.process_native_request(tenant_id, request_id, items)

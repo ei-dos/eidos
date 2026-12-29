@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from sqlalchemy import JSON, bindparam, text
 
+from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
 from eidos.storage.repositories import common as _common
 from eidos.storage.repositories.common import _required_tenant, _set_tenant
 
@@ -29,6 +30,20 @@ class PilotDeletionRepository:
         if not isinstance(source_sha256, str) or not _SHA256.fullmatch(source_sha256):
             raise ValueError("source_sha256 must be a lowercase SHA-256 digest")
 
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            has_source = connection.execute(text(
+                "SELECT EXISTS(SELECT 1 FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND source_sha256=:digest) "
+                "OR EXISTS(SELECT 1 FROM eidos_imports WHERE tenant_id=:tenant AND source_sha256=:digest) "
+                "OR EXISTS(SELECT 1 FROM eidos_parser_quarantine_records "
+                "WHERE tenant_id=:tenant AND source_sha256_utf8=:digest)"
+            ), {"tenant": tenant_id, "digest": source_sha256}).scalar_one()
+        if not has_source:
+            return False
+
+        # Record outside the restorable DB before changing its rows.
+        ExternalDeletionLedger.from_environment().record_file_deletion(tenant_id, source_sha256)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             _lock_tenant_deletion_scope(connection, tenant_id)
@@ -176,6 +191,7 @@ class PilotDeletionRepository:
     def delete_all_data(self, tenant_id: str) -> bool:
         """Irreversibly revoke and remove all tenant imports in one transaction."""
         tenant_id = _required_tenant(tenant_id)
+        ExternalDeletionLedger.from_environment().record_all_data_deletion(tenant_id)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             _lock_tenant_deletion_scope(connection, tenant_id)
@@ -234,22 +250,21 @@ class PilotDeletionRepository:
             connection.execute(text("DELETE FROM eidos_source_identity_fences WHERE tenant_id=:tenant"), {"tenant": tenant_id})
             return True
 
-    def is_restore_allowed(self, tenant_id: str, *, source_sha256: str, backup_generation: int) -> bool:
-        """Fail closed when any backup generation contains a tenant-revoked scope.
-
-        The check is intentionally conservative: later generations are safe only
-        after the caller has rebuilt and verified them without the deleted source.
-        Until that proof exists, a file tombstone blocks every archived copy.
-        """
+    def is_restore_allowed(
+        self, tenant_id: str, *, archive_digests: list[str] | tuple[str, ...],
+        backup_generation: int,
+    ) -> bool:
+        """Check the complete archive membership against the external and DB ledgers."""
         tenant_id = _required_tenant(tenant_id)
-        if not isinstance(source_sha256, str) or not _SHA256.fullmatch(source_sha256):
-            raise ValueError("source_sha256 must be a lowercase SHA-256 digest")
-        if isinstance(backup_generation, bool) or not isinstance(backup_generation, int) or backup_generation < 0:
-            raise ValueError("backup_generation must be a non-negative integer")
+        external = ExternalDeletionLedger.from_environment()
+        if not external.is_archive_restore_allowed(
+            tenant_id, archive_digests=archive_digests, backup_generation=backup_generation,
+        ):
+            return False
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             _lock_tenant_deletion_scope(connection, tenant_id)
             return not connection.execute(text(
                 "SELECT EXISTS(SELECT 1 FROM eidos_deletion_ledger WHERE tenant_id=:tenant "
-                "AND (scope='all_data' OR (scope='file' AND source_sha256=:digest)))"
-            ), {"tenant": tenant_id, "digest": source_sha256}).scalar_one()
+                "AND (scope='all_data' OR (scope='file' AND source_sha256=ANY(:digests))))"
+            ), {"tenant": tenant_id, "digests": list(archive_digests)}).scalar_one()
