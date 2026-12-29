@@ -1,7 +1,8 @@
 import React, {useEffect,useRef,useState} from "react";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
+import GuideDots from "../moonphase/guide-dots.jsx";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
-import { guideInitial, buildIcosahedron, alignAxis, interpolate, projectAxis } from "../moonphase/guide-geometry.js";
+import { guideInitial, alignAxis, interpolate, projectAxis } from "../moonphase/guide-geometry.js";
 
 const values={
  "interest_topics": [
@@ -90,7 +91,7 @@ const values={
  ]
 };
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
-const poly=buildIcosahedron(axis_centers);
+
 export default function WelcomeGuide(){
   const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(guideInitial),[intro,setIntro]=useState(false);
   const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(null);
@@ -156,7 +157,7 @@ export default function WelcomeGuide(){
       </nav>
       <div className="welcome-orbit">
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
-          <svg className="guide-wireframe" viewBox="0 0 100 100" aria-hidden="true">{poly.edges.map((edge,i)=>{const a=projectAxis(rotation,edge.a),b=projectAxis(rotation,edge.b);const front=edge.faces.some(normal=>projectAxis(rotation,normal).depth>=0);return <line key={i} className={front?"front-edge":"back-edge"} x1={a.x+(b.x-a.x)*.25} y1={a.y+(b.y-a.y)*.25} x2={a.x+(b.x-a.x)*.75} y2={a.y+(b.y-a.y)*.75}/>;})}</svg>
+          <GuideDots rotation={rotation} active={visible}/>
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":.70+(.30*(depth+1)/2),"--depth-scale":.86+.14*(depth+1)/2}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/><span>{values[id][3]}</span>
           </button>)}

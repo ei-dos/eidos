@@ -37,28 +37,5 @@ export function projectAxis(q,coordinates) {
   return {x:50+x*42.857,y:50-y*42.857,depth:z};
 }
 
-// The 12 approved public axis normals are vertices of an icosahedron.
-// Connect only nearest-neighbor vertices. The triangular faces and 30 edges
-// are presentation geometry, never user evidence or a score.
-export function buildIcosahedron(axes) {
-  const vertices=axes.map(a=>a.coordinates);
-  const distance=(a,b)=>Math.hypot(...a.map((n,i)=>n-b[i]));
-  let side=Infinity;
-  for(let i=0;i<vertices.length;i++)for(let j=i+1;j<vertices.length;j++)side=Math.min(side,distance(vertices[i],vertices[j]));
-  const edges=new Map(),faces=[];
-  const key=(i,j)=>i<j?i+":"+j:j+":"+i;
-  for(let i=0;i<vertices.length;i++)for(let j=i+1;j<vertices.length;j++){
-    if(Math.abs(distance(vertices[i],vertices[j])-side)<1e-8)edges.set(key(i,j),{a:vertices[i],b:vertices[j],faces:[]});
-  }
-  for(let i=0;i<vertices.length;i++)for(let j=i+1;j<vertices.length;j++)for(let k=j+1;k<vertices.length;k++){
-    const triangle=[key(i,j),key(j,k),key(i,k)];
-    if(triangle.every(id=>edges.has(id))){
-      const normal=unit(vertices[i].map((n,axis)=>n+vertices[j][axis]+vertices[k][axis]));
-      faces.push([i,j,k]);
-      for(const id of triangle)edges.get(id).faces.push(normal);
-    }
-  }
-  return {vertices,edges:[...edges.values()],faces};
-}
 // Resting orientation separates the front and back vertices while preserving axes.
 export const guideInitial = quatMultiply(axisRotation([1,0,0],-.75),axisRotation([0,1,0],-.05));
