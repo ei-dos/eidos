@@ -196,10 +196,9 @@ export default function WelcomeGuide(){
       </div>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
         {intro ? <WelcomeDescription onBack={()=>setIntro(false)}/> : <>
-          <p className="eyebrow">{axis?selectedValue[0]:"열두 가지 관점"}</p>
-          <h2>{axis?selectedValue[3]+" · "+selectedValue[4]:"당신만의 달."}</h2>
-          <p className="reflection-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
-          <p className="guide-question">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</p>
+          <h2 className="guide-question-heading">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>
+          <p className="guide-perspective-name">{axis?selectedValue[3]+" · "+selectedValue[4]+" · "+selectedValue[0]:"열두 가지 관점"}</p>
+          <p className="guide-perspective-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           <button className="guide-cta" type="button" onClick={()=>{stopSpin();cancel();setIntro(true);}}>나의 달 만들기</button>
           {selected&&<button type="button" className="guide-back" onClick={returnToAll}>모든 관점으로 돌아가기</button>}
         </>}
