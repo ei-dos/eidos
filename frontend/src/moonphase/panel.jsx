@@ -20,7 +20,7 @@ function AxisDetail({ detail, profile, animalDetail, onRequest }) {
       {!detail.projected?<p>로그인하여 나의 월상을 살펴보세요.</p>
        :!axis?<p>동물을 선택하여 나의 대화를 다양한 관점에서 들여다보세요.</p>
        :personal?<p>{personal}</p>
-       :contexts.length?<p>나의 대화에서 ‘{contexts[0]}’에 가장 가까운 문맥이 관찰됩니다.</p>
+       :contexts.length?<><h2 className="representative-context-title">{contexts[0]}</h2><p className="reflection-perspective">나의 대화와 가장 가까운 문맥입니다.</p></>
        :!observed?<p>이 기간에는 관련 근거가 관측되지 않았습니다. 그 가치가 없다는 뜻은 아닙니다.</p>
        :<p>이 관점과 가까운 문맥이 관찰되었습니다.</p>}
     </div>

@@ -987,3 +987,6 @@ html[data-auth="signed-in"] .moonphase-all-toggle:hover,html[data-auth="signed-i
 .moonphase-all-toggle::after{content:"";position:absolute;inset:-10px -12px;}
 
 html[data-auth="signed-in"] .animal-detail-request{display:inline-block;width:auto;color:#aeb6c4;font-size:.76rem;text-align:left;margin:8px 0;min-height:24px;}
+
+html[data-auth="signed-in"] .representative-context-title{font:400 clamp(1.35rem,2vw,1.95rem)/1.4 var(--font-ui);letter-spacing:-.025em;color:#e8dec8;margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
+html[data-auth="signed-in"] .representative-context-title + .reflection-perspective{font:400 .78rem/1.6 var(--font-ui);color:#aeb6c4;margin:0 0 18px;}
