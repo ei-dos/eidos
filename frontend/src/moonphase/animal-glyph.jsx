@@ -1,4 +1,5 @@
 import React from "react";
+import {goldParticleIndices} from "./animal-color.js";
 
 export const axes = [
   ["interest_topics", "Collector", "Raven", "M7 41 L18 38 Q24 27 39 27 L45 20 Q52 16 58 20 L63 17 L64 23 L77 27 L64 29 Q61 41 48 43 L44 55 L39 55 L39 44 L31 45 L26 55 L21 55 L23 44 L12 48Z"],
@@ -94,8 +95,20 @@ function stipple(id,shape){
 
 export const animalParticleSamples=(id,shape)=>stipple(id,shape).samples;
 
-export const AxisGlyph=React.memo(function AxisGlyph({id,shape}){
+export const AxisGlyph=React.memo(function AxisGlyph({id,shape,goldFraction}){
  const glyph=stipple(id,shape);
+ if(Number.isFinite(goldFraction)){
+  const gold=goldParticleIndices(glyph.samples.length,goldFraction),groups=new Map();
+  glyph.samples.forEach(({x,y,light},i)=>{
+   const color=gold[i]?"#ffe181":"#e8e7dd",key=color+":"+light;
+   if(!groups.has(key))groups.set(key,{color,light,points:[]});
+   groups.get(key).points.push([x,y]);
+  });
+  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"}>
+   {[...groups.entries()].map(([key,{color,light,points}])=><path key={key} d={dotPath(points)} fill="none" stroke={color} strokeWidth="1.85" strokeLinecap="round" opacity={light===.62?1:light===.4 ? .76 : .38}/>)}
+  </svg>;
+ }
+
  // Degenerate zero-length path segments with round caps draw uniform dots, never lines.
  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"}>
    <path d={glyph.dim} fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" opacity=".38"/>

@@ -7,11 +7,11 @@ import { openCurrentCellEvidence } from "./current-evidence.js";
 import { buildAnimalAnchorParticles } from "./animal-anchor-particles.js";
 import LunarPointCanvas from "./lunar-point-canvas.jsx";
 
-export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null}){
+export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const latest=useRef(getGalleryRotation()),keyboard=useRef(null),moving=useRef(false);
  const points=useMemo(()=>markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[markers]);
- const anchors=useMemo(()=>showAnimalAnchors?buildAnimalAnchorParticles(selectedAxis):[],[showAnimalAnchors,selectedAxis]);
+ const anchors=useMemo(()=>showAnimalAnchors?buildAnimalAnchorParticles(selectedAxis,false,animalRatios):[],[showAnimalAnchors,selectedAxis,animalRatios]);
  latest.current=rotation;
  useLayoutEffect(()=>{keyboard.current=null;},[points,anchors]);
  const readyChange=React.useCallback(value=>{setReady(value);onReady(value);},[onReady]);
