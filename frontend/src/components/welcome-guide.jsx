@@ -3,7 +3,7 @@ import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.jso
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import GuideDots from "../moonphase/guide-dots.jsx";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
-import { guideInitial, alignAxis, interpolate, projectAxis } from "../moonphase/guide-geometry.js";
+import { guideInitial, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation } from "../moonphase/guide-geometry.js";
 
 const values={
  "interest_topics": [
@@ -105,10 +105,10 @@ export default function WelcomeGuide(){
   const [screen,setScreen]=useState(()=>document.documentElement.dataset.screen||"moonphase");
   const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(null);
   const [visible,setVisible]=useState(false),[motionAllowed,setMotionAllowed]=useState(()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const latest=useRef(guideInitial),anim=useRef(0),timer=useRef(0),nextIndex=useRef(0),list=useRef(null);
+  const latest=useRef(guideInitial),anim=useRef(0),spin=useRef(0),list=useRef(null);
   const setView=q=>{latest.current=q;setRotation(q);};
   const cancel=()=>{if(anim.current)cancelAnimationFrame(anim.current);anim.current=0;};
-  const stopTimer=()=>{if(timer.current)clearTimeout(timer.current);timer.current=0;};
+  const stopSpin=()=>{if(spin.current)cancelAnimationFrame(spin.current);spin.current=0;};
   function face(id,duration=1000){
     cancel();const from=latest.current,to=alignAxis(from,coordinates.get(id));
     if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setView(to);return;}
@@ -118,25 +118,35 @@ export default function WelcomeGuide(){
   }
   useEffect(()=>{
     const root=document.documentElement,media=window.matchMedia("(prefers-reduced-motion: reduce)");
-    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&root.dataset.screen!=="account"&&!document.hidden;setScreen(root.dataset.screen||"moonphase");setVisible(active);if(!active){stopTimer();cancel();}};
-    const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopTimer();cancel();}};
+    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&root.dataset.screen!=="account"&&!document.hidden;setScreen(root.dataset.screen||"moonphase");setVisible(active);if(!active){stopSpin();cancel();}};
+    const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopSpin();cancel();}};
     const observer=new MutationObserver(refresh);observer.observe(root,{attributes:true,attributeFilter:["data-auth","data-screen"]});
     document.addEventListener("visibilitychange",refresh);media.addEventListener("change",motion);refresh();
-    return()=>{observer.disconnect();document.removeEventListener("visibilitychange",refresh);media.removeEventListener("change",motion);stopTimer();cancel();};
+    return()=>{observer.disconnect();document.removeEventListener("visibilitychange",refresh);media.removeEventListener("change",motion);stopSpin();cancel();};
   },[]);
   useEffect(()=>{
     if(screen==="moonphase"){setSelected(null);setPlaying(true);setIntro(false);}
   },[screen]);
   useEffect(()=>{
     if(!visible||!motionAllowed||!playing||selected||intro)return;
-    function advance(){
-      const id=axes[nextIndex.current][0];
-      nextIndex.current=(nextIndex.current+1)%axes.length;
-      setPreview(id);face(id,900);
-      timer.current=setTimeout(advance,3000);
+    // A constant angular velocity, not a series of jumps between axes.
+    let previous=null;
+    const revolutionMs=60000,frameInterval=1000/30;
+    function tick(now){
+      if(previous===null)previous=now;
+      const delta=now-previous;
+      if(delta>=frameInterval){
+        previous=now;
+        const q=quatMultiply(axisRotation([0,1,0],Math.min(delta,100)*2*Math.PI/revolutionMs),latest.current);
+        setView(q);
+        let front=null,depth=-Infinity;
+        for(const [id] of axes){const d=projectAxis(q,coordinates.get(id)).depth;if(d>depth){front=id;depth=d;}}
+        setPreview(front);
+      }
+      spin.current=requestAnimationFrame(tick);
     }
-    timer.current=setTimeout(advance,1800);
-    return stopTimer;
+    spin.current=requestAnimationFrame(tick);
+    return stopSpin;
   },[visible,motionAllowed,playing,selected,intro]);
   useEffect(()=>{
     const active=selected||preview,box=list.current;
@@ -147,10 +157,10 @@ export default function WelcomeGuide(){
     if(r.left<b.left)box.scrollLeft+=r.left-b.left;if(r.right>b.right)box.scrollLeft+=r.right-b.right;
   },[selected,preview]);
   function choose(id){
-    stopTimer();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
+    stopSpin();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
     face(id,650);
   }
-  function returnToAll(){stopTimer();cancel();setSelected(null);setPreview(null);setView(guideInitial);nextIndex.current=0;setPlaying(true);}
+  function returnToAll(){stopSpin();cancel();setSelected(null);setPreview(null);setPlaying(true);}
   const displayed=selected||preview;
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
@@ -189,7 +199,7 @@ export default function WelcomeGuide(){
           <h2>{axis?selectedValue[3]+" · "+selectedValue[4]:"당신만의 달."}</h2>
           <p className="reflection-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           <p className="guide-question">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</p>
-          <button className="guide-cta" type="button" onClick={()=>{stopTimer();cancel();setIntro(true);}}>나의 달 만들기</button>
+          <button className="guide-cta" type="button" onClick={()=>{stopSpin();cancel();setIntro(true);}}>나의 달 만들기</button>
           {selected&&<button type="button" className="guide-back" onClick={returnToAll}>모든 관점으로 돌아가기</button>}
         </>}
       </aside>
