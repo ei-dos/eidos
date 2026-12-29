@@ -4,15 +4,16 @@ import { slotLabelKo } from "../ui-ko.js";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import { identity, getGalleryRotation, setGalleryRotation, alignAxis, interpolate, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
 import { openCurrentCellEvidence } from "./current-evidence.js";
-import { axes, AxisGlyph } from "./animal-glyph.jsx";
+import { axes, animalParticleSamples } from "./animal-glyph.jsx";
+import { animalAnchorPoints } from "./animal-anchor-geometry.js";
 import { axisClearance } from "eidos:guide-cells";
-import { projectAxis } from "./guide-geometry.js";
 
 // The stored slot coordinates and brightness are inputs, not recomputed.
 const vertex=`
 attribute vec3 a_xyz;
 attribute float a_brightness;
 attribute float a_on;
+attribute float a_decor;
 uniform mat3 u_rotation;
 uniform float u_size;
 varying float v_alpha;
@@ -21,7 +22,7 @@ void main(){
  vec3 p=u_rotation*a_xyz;
  gl_Position=p.z>0.0?vec4(p.xy*(120.0/140.0),0.0,1.0):vec4(2.0,2.0,0.0,1.0);
  gl_PointSize=max(1.0,u_size*(a_on>0.5?8.0:0.9)/280.0);
- v_alpha=a_on>0.5?a_brightness:0.57;
+ v_alpha=(a_on>0.5?a_brightness:0.57)*(a_decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
  v_on=a_on;
 }
 `;
@@ -46,7 +47,13 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const canvas=useRef(null),renderer=useRef(null),latest=useRef(getGalleryRotation()),data=useRef(null),keyboard=useRef(null),moving=useRef(false);
  const points=useMemo(()=>markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[markers]);
- data.current=points;latest.current=rotation;
+ const anchors=useMemo(()=>showAnimalAnchors?axes.flatMap(([id,,,shape])=>{
+  const center=axis_centers.find(axis=>axis.axis_id===id),clearance=axisClearance[id];
+  if(!center||!clearance)return [];
+  return animalAnchorPoints(center.coordinates,clearance.angularRadius,animalParticleSamples(id,shape)).map(p=>({...p,light:Math.min(.84,p.light+(selectedAxis===id ? .12 : 0))}));
+ }):[],[showAnimalAnchors,selectedAxis]);
+ const renderData=useMemo(()=>({points,anchors}),[points,anchors]);
+ data.current=renderData;latest.current=rotation;
  useLayoutEffect(()=>{
   if(!active)return;
   const node=canvas.current,gl=node?.getContext("webgl",{alpha:true,premultipliedAlpha:true,antialias:false});
@@ -56,8 +63,8 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
   const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);setReady(false);onReady(false);return;}
   const buffer=gl.createBuffer();gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-  for(const [name,size,offset] of [["a_xyz",3,0],["a_brightness",1,12],["a_on",1,16]]){
-   const loc=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,20,offset);
+  for(const [name,size,offset] of [["a_xyz",3,0],["a_brightness",1,12],["a_on",1,16],["a_decor",1,20]]){
+   const loc=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,24,offset);
   }
   const matrix=gl.getUniformLocation(program,"u_rotation"),size=gl.getUniformLocation(program,"u_size");
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -67,9 +74,12 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
    const dpr=Math.min(1.5,window.devicePixelRatio||1),w=Math.round(node.clientWidth*dpr),h=Math.round(node.clientHeight*dpr);
    if(node.width!==w||node.height!==h){node.width=w;node.height=h;}
    gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
-   if(stored!==data.current){stored=data.current;const packed=new Float32Array(stored.length*5);
-    stored.forEach((p,i)=>packed.set([...p.camera,p.brightness/100,p.emphasized?1:0],i*5));
-    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,packed,gl.STATIC_DRAW);count=stored.length;keyboard.current=null;
+   if(stored!==data.current){stored=data.current;
+    const {points,anchors}=stored;count=points.length+anchors.length;
+    const packed=new Float32Array(count*6);
+    anchors.forEach((p,i)=>packed.set([...p.camera,p.light,1,1],i*6));
+    points.forEach((p,i)=>packed.set([...p.camera,p.brightness/100,p.emphasized?1:0,0],(i+anchors.length)*6));
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,packed,gl.STATIC_DRAW);keyboard.current=null;
    }
    gl.uniformMatrix3fv(matrix,false,new Float32Array([[1,0,0],[0,1,0],[0,0,1]].flatMap(v=>rotate(latest.current,v))));
    gl.uniform1f(size,w);gl.drawArrays(gl.POINTS,0,count);
@@ -80,7 +90,7 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
   draw();setReady(true);onReady(true);
   return()=>{observer.disconnect();node.removeEventListener("webglcontextlost",lost);renderer.current=null;gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);};
  },[active,onReady]);
- useLayoutEffect(()=>{renderer.current?.();},[rotation,points]);
+ useLayoutEffect(()=>{renderer.current?.();},[rotation,renderData]);
  const lastFront=useRef(null);
  useEffect(()=>{
   if(!active||!interactive||!onFrontAxis){lastFront.current=null;return;}
@@ -142,17 +152,6 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
  };
  return <>
   <GuideMoonSurface rotation={active&&ready?rotation:identity} active={active} className="moonphase-sphere personal-moon-surface"/>
-  {active&&ready&&showAnimalAnchors&&<div className="moonphase-sphere personal-animal-anchors" aria-hidden="true">
-   {axes.map(([id,, ,shape])=>{
-    const center=axis_centers.find(axis=>axis.axis_id===id);
-    if(!center)return null;
-    const {x,y,depth}=projectAxis(rotation,center.coordinates);
-    if(depth<=0)return null;
-    return <span key={id} className="personal-animal-anchor" style={{left:x+"%",top:y+"%",width:(axisClearance[id]?.artworkPercent||8.3)+"%",opacity:Math.min(1,depth*3)*(.24+.22*depth+(selectedAxis===id ? .24 : 0)),transform:"translate(-50%,-50%) scale("+(.83+.17*depth)+")"}}>
-     <AxisGlyph id={id} shape={shape}/>
-    </span>;
-   })}
-  </div>}
   <canvas ref={canvas} className="moonphase-sphere personal-moon-points" width={280} height={280}
    data-ready={ready} data-interactive={interactive} aria-hidden={!interactive||!ready} tabIndex={interactive&&ready?0:-1}
    aria-label="3D 월상. 방향키로 빛을 탐색하고 Enter 키로 원문을 확인하세요." onClick={click} onKeyDown={key}/>

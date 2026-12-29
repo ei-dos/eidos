@@ -88,9 +88,11 @@ function stipple(id,shape){
    }
   }
  }
- const paths={apple,dim:dotPath(dim),middle:dotPath(middle),bright:dotPath(bright)};
+ const paths={apple,dim:dotPath(dim),middle:dotPath(middle),bright:dotPath(bright),samples:[...bright.map(([x,y])=>({x,y,light:.62})),...middle.map(([x,y])=>({x,y,light:.4})),...dim.map(([x,y])=>({x,y,light:.22}))]};
  glyphCache.set(id,paths);return paths;
 }
+
+export const animalParticleSamples=(id,shape)=>stipple(id,shape).samples;
 
 export const AxisGlyph=React.memo(function AxisGlyph({id,shape}){
  const glyph=stipple(id,shape);

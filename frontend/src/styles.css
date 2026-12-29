@@ -922,10 +922,3 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
 .guide-animal .axis-particle-highlight{stroke:#e8e7dd;}
 .guide-axis-row .axis-particle-highlight,html[data-auth="signed-in"] .axis-button .axis-particle-highlight{stroke:#e8e7dd;}
 .guide-animal[data-preview="true"] .axis-particle-highlight,.guide-animal[aria-pressed="true"] .axis-particle-highlight,.guide-axis-row[data-preview="true"] .axis-particle-highlight,.guide-axis-row[aria-pressed="true"] .axis-particle-highlight,html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-particle-highlight{stroke:var(--moon-particle-white);}
-
-/* Non-evidence animal artwork follows the exact lunar camera. The actual
-   point canvas is above it and retains all evidence interaction. */
-html[data-auth="signed-in"] .sphere-layout > .personal-animal-anchors{grid-area:1/1;position:relative;aspect-ratio:1;align-self:center;z-index:1;pointer-events:none;overflow:hidden;}
-.personal-animal-anchor{position:absolute;display:block;line-height:0;color:var(--moon-particle-gold);pointer-events:none;}
-.personal-animal-anchor .axis-glyph{display:block;width:100%;height:auto;color:var(--moon-particle-gold);filter:drop-shadow(0 0 1px #ffe18144);}
-.personal-animal-anchor .axis-particle-highlight{stroke:var(--moon-particle-white);}
