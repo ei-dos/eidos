@@ -16,7 +16,7 @@ export default function AccountShell({ identity, onSignOut }) {
         <div className="settings-row settings-danger"><span className="setting-label">Account deletion</span><button type="button" className="button button-secondary" disabled>Delete account</button></div>
         <p className="settings-note">Account deletion is not yet available in this preview.</p>
       </> : <><a className="welcome-back" href="#moonphase">Back to EIDOS</a><p className="account-intro">Sign in to access your own Moonphase and records.</p></>}
-      <details className="account-credits"><summary>Credits</summary><p>달 표면 관측 이미지: <a href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer">NASA / LROC · CGI Moon Kit</a></p></details>
+      <details className="account-credits"><summary>Credits</summary><p>달 표면 관측 이미지: <a href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer">NASA / LROC · CGI Moon Kit</a></p><p>인용문: 마르틴 하이데거, <a href="https://www.cambridge.org/core/books/abs/pathmarks/letter-on-humanism-1946/389DCBF26D507AE92A6FE12EE34036E3" target="_blank" rel="noreferrer">Letter on Humanism (1946)</a></p></details>
     </section>, document.getElementById("account-content"))}
 
   </>;

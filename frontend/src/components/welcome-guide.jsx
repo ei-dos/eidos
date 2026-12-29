@@ -174,7 +174,8 @@ export default function WelcomeGuide(){
         <GuideMoonSurface rotation={rotation} active={visible}/>
         <GuideDots rotation={rotation} active={visible}/>
       </div></div>
-      <aside className="guide-detail welcome-overview-copy"><p className="welcome-tagline">“언어는 존재의 흔적이다”</p><a className="guide-cta" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></aside>
+      <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>
+      <div className="guide-detail welcome-overview-copy"><a className="guide-cta" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></div>
     </div>:<div className="welcome-grid">
       <nav className="guide-axis-nav" aria-label="열두 동물 목록">
         <p className="eyebrow">열두 가지 관점</p>
