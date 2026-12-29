@@ -71,10 +71,13 @@ def load_owner_local_grant(
     expected_sha256: str | None,
     issued_owner_tenant_id: str | None,
 ) -> OwnerLocalGrant:
-    """Validate frozen grant metadata against server configuration.
+    """Validate grant bytes against server-pinned digest and issued tenant.
 
-    Unknown fields, duplicate entries, changed content, missing operations,
-    revoked state and tenant/source mismatches all fail closed.
+    Tenant binding comes from the server-issued target, not the grant file.
+    The expected digest is supplied by the private preflight configuration and
+    is never inferred from these bytes. Unknown fields, duplicate entries,
+    changed content, missing operations, revoked state and source mismatches
+    all fail closed.
     """
     if (not isinstance(raw, bytes) or not 1 <= len(raw) <= _MAX_GRANT_BYTES
             or not _valid_digest(expected_sha256)
@@ -88,14 +91,13 @@ def load_owner_local_grant(
     except (UnicodeDecodeError, json.JSONDecodeError, _InvalidGrant, RecursionError) as error:
         raise LookupError("owner-local rights are unavailable") from error
     expected_fields = {
-        "grant_version", "grant_id", "tenant_id", "status", "purpose", "scope",
+        "grant_version", "grant_id", "status", "purpose", "scope",
         "operations", "sources",
     }
     if (not isinstance(manifest, dict) or set(manifest) != expected_fields
             or manifest.get("grant_version") != _GRANT_VERSION
             or not isinstance(manifest.get("grant_id"), str)
             or not manifest["grant_id"] or len(manifest["grant_id"]) > 128
-            or manifest.get("tenant_id") != issued_owner_tenant_id
             or manifest.get("status") != "active"
             or manifest.get("purpose") != "owner_local_pilot"
             or manifest.get("scope") != "local_only"):

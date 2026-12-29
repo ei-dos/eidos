@@ -7,11 +7,10 @@ import json
 from fastapi.testclient import TestClient
 
 
-def _grant(tenant_id: str, state: str = "active") -> bytes:
+def _grant(state: str = "active") -> bytes:
     return json.dumps({
         "grant_version": "eidos-owner-local-rights-v1",
         "grant_id": "synthetic-owner-grant-api-test",
-        "tenant_id": tenant_id,
         "status": state,
         "purpose": "owner_local_pilot",
         "scope": "local_only",
@@ -27,7 +26,7 @@ def test_snapshot_cell_api_uses_issued_tenant_and_current_owner_grant(tmp_path, 
     tenant_a, tenant_b = "synthetic-owner-api-tenant-a", "synthetic-owner-api-tenant-b"
     token_a, token_b = "synthetic-owner-api-token-a-000000000000", "synthetic-owner-api-token-b-000000000000"
     grant_path = tmp_path / "synthetic-owner-grant.json"
-    active = _grant(tenant_a)
+    active = _grant()
     grant_path.write_bytes(active)
     monkeypatch.setenv("EIDOS_DATABASE_URL", f"sqlite:///{tmp_path / 'api.sqlite'}")
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token_a: tenant_a, token_b: tenant_b}))
@@ -74,7 +73,7 @@ def test_snapshot_cell_api_uses_issued_tenant_and_current_owner_grant(tmp_path, 
         assert client.get(route, headers={"Authorization": f"Bearer {token_b}"}).status_code == 404
         assert client.get(route, headers={"Authorization": "Bearer unknown-owner-token"}).status_code == 401
 
-        changed = _grant(tenant_a, "revoked")
+        changed = _grant("revoked")
         grant_path.write_bytes(changed)
         revoked = client.get(route, headers={"Authorization": f"Bearer {token_a}"})
         assert revoked.status_code == 404

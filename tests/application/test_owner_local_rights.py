@@ -17,7 +17,6 @@ def _manifest(*, status: str = "active", source_sha256: str | None = None) -> by
     return json.dumps({
         "grant_version": "eidos-owner-local-rights-v1",
         "grant_id": "synthetic-owner-grant-a",
-        "tenant_id": _TENANT_A,
         "status": status,
         "purpose": "owner_local_pilot",
         "scope": "local_only",
@@ -39,6 +38,7 @@ def test_owner_local_grant_is_bound_to_issued_tenant_exact_sources_and_current_d
     expected_sha256 = hashlib.sha256(raw).hexdigest()
     grant = load_owner_local_grant(raw, expected_sha256=expected_sha256,
                                    issued_owner_tenant_id=_TENANT_A)
+    assert grant.tenant_id == _TENANT_A
 
     assert owner_local_operation_allowed(
         grant, tenant_id=_TENANT_A, source_id=_SOURCE_A[0], source_sha256=_SOURCE_A[1],

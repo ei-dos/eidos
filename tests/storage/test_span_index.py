@@ -189,7 +189,6 @@ def test_owner_local_index_and_read_are_exact_tenant_source_and_current_grant(
         grant_bytes = json.dumps({
             "grant_version": "eidos-owner-local-rights-v1",
             "grant_id": "synthetic-owner-local-pg-test",
-            "tenant_id": tenant_a,
             "status": "active",
             "purpose": "owner_local_pilot",
             "scope": "local_only",
