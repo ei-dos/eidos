@@ -520,3 +520,6 @@ html[data-screen="admin"] #main.layout { width:min(1120px,calc(100% - 32px)); }
 .axis-overview-button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; }
 .axis-toggle-label { font-size:.65rem; font-weight:500; color:var(--muted); }
 .axis-button[aria-pressed="false"] .axis-glyph { opacity:.47; }
+
+/* No emitted light: a subtle fixed-position map only when all animals are off. */
+.empty-slot-grid { stroke:#8492a9; stroke-width:.46; opacity:.34; pointer-events:none; }

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
-import { allAxisIds, toggleAxisSelection, toggleAllAxes, buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
+import { allAxisIds, toggleAxisSelection, toggleAllAxes, emptySlotPath, buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 const axes = [
   ["interest_topics", "Collector", "Raven", "M7 41 L18 38 Q24 27 39 27 L45 20 Q52 16 58 20 L63 17 L64 23 L77 27 L64 29 Q61 41 48 43 L44 55 L39 55 L39 44 L31 45 L26 55 L21 55 L23 44 L12 48Z"],
@@ -202,6 +202,7 @@ export default function MoonphasePanel() {
     const cells = observed.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxes));
     return { cells, markers: buildMoonphaseMarkers(knownSlots, observed, selectedAxes).markers, geometryMatches: matches };
   }, [snapshot, selectedAxes, geometryState]);
+  const emptyPath = useMemo(() => selectedAxes.length === 0 ? emptySlotPath(markers) : "", [selectedAxes, markers]);
   const detail = { id: selectedAxis, projected: Boolean(snapshot), cells: selectedAxis ? cells.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxis)) : cells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
   const selectedAnimalDetail = animalDetail?.axisId === selectedAxis ? animalDetail : null;
@@ -245,6 +246,7 @@ export default function MoonphasePanel() {
           </defs>
           {selectedAxes.length > 0 && <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" aria-hidden="true" pointerEvents="none"/>}
           <circle className="sphere-body" cx="140" cy="140" r="124"/>
+          {emptyPath && <path className="empty-slot-grid" d={emptyPath} fill="none" strokeLinecap="round" aria-hidden="true" pointerEvents="none"/>}
           <g id="sphere-slots"><MoonParticles markers={markers}/></g>
         </svg>
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error || (geometryMatches ? "10,800 approved fixed positions loaded. Project a date range to show period brightness." : "Project a date range to show its fixed slots.") : geometryState?.error ? geometryState.error : !geometryMatches ? "Approved fixed-slot geometry is unavailable or does not match this snapshot; only API-reported active positions are shown." : `${cells.length} observed cells in the selected period.`}</p>

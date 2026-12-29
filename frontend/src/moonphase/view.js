@@ -104,6 +104,12 @@ export function partitionMoonphaseMarkers(markers) {
   return { inactiveCanvasPoints, activeSvgTargets };
 }
 
+// A single non-interactive path renders actual fixed positions without
+// 10,800 DOM circles or any evidence brightness when all axes are switched off.
+export function emptySlotPath(markers) {
+  return markers.map(({cx, cy}) => `M${cx.toFixed(2)} ${cy.toFixed(2)}h0.01`).join(" ");
+}
+
 export function buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis) {
   const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
   const entries = [...knownSlots.entries()];

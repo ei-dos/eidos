@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allAxisIds, toggleAxisSelection, toggleAllAxes, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
+import { emptySlotPath, allAxisIds, toggleAxisSelection, toggleAllAxes, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
 import { readApiJson, readEvidenceJson, scopeParams } from "../src/api/client.js";
 
 test("approved and predecessor slot IDs use the same axis selection", () => {
@@ -54,4 +54,13 @@ test("multiple animals switch visible light only; all-off and all-on are reversi
   assert.deepEqual(selected.map(m=>m.opacity),[.99,.5,0]);
   assert.deepEqual(toggleAxisSelection(axes,"preferences"),["goals_aspirations"]);
   assert.deepEqual(toggleAllAxes(axes),allAxisIds());
+});
+
+test("all-off grid uses the original marker positions in a single non-emissive path", () => {
+  const known=new Map([["pdm:v0.7-m4/preferences/r01/m001",[0,0,1]],["pdm:v0.7-m4/goals_aspirations/r01/m001",[1,0,0]]]);
+  const markers=buildMoonphaseMarkers(known,[],[]).markers;
+  assert.equal(markers.length,2);
+  assert.equal(emptySlotPath(markers),markers.map(m=>`M${m.cx.toFixed(2)} ${m.cy.toFixed(2)}h0.01`).join(" "));
+  assert.equal(emptySlotPath([]),"");
+  assert.ok(markers.every(m=>!m.emphasized && m.opacity===0));
 });
