@@ -17,15 +17,15 @@ from eidos.application.owner_local_rights import (
     owner_local_operation_allowed,
 )
 from eidos.hlm.embedding import MODEL_REVISION, EMBEDDING_VERSION, MAX_CHARS, EmbeddingModel
-from eidos.hlm.resolver import EvidenceContext, resolve_semantic_statement, semantic_axes
+from eidos.hlm.resolver import EvidenceContext, resolve_multilingual_statement, multilingual_semantic_axes
 from eidos.moonphase import Snapshot
 from eidos.moonphase.aggregate import aggregate_approved
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import ApprovedMeaningHit
 from eidos.pdm.catalog_matching import (
-    SIMILARITY_CROSSWALK_VERSION as CATALOG_CROSSWALK_VERSION,
-    SEMANTIC_OBSERVATION_VERSION as CATALOG_OBSERVATION_VERSION,
-    SIMILARITY_SELECTION_VERSION as CATALOG_SELECTION_VERSION, MIN_VISIBLE_SIMILARITY, project_similarity_catalog,
+    MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION as CATALOG_CROSSWALK_VERSION,
+    MULTILINGUAL_OBSERVATION_VERSION as CATALOG_OBSERVATION_VERSION,
+    MULTILINGUAL_SELECTION_VERSION as CATALOG_SELECTION_VERSION, MIN_VISIBLE_SIMILARITY, project_similarity_catalog,
 )
 from eidos.pdm.domain import observation_from_evidence, MAX_RESEMBLANCE_CELLS
 from eidos.pdm.meaning_catalog import load_approved_catalog
@@ -103,14 +103,14 @@ def _project_verified_native_import(
         message = messages[span.source_message_id]
         if message.role != "user" or not evidence_id.startswith("native-evidence:"):
             continue
-        resolution = resolve_semantic_statement(
+        resolution = resolve_multilingual_statement(
             evidence_id, span.text,
             EvidenceContext(speaker=message.role, observation_type="direct_user",
                             source_time_utc=message.source_time_utc),
         )
         observation = observation_from_evidence(
             message, span,
-            observation_id=f"pdm-observation:approved-catalog-semantic-v2:{evidence_id}",
+            observation_id=f"pdm-observation:approved-catalog-ko-en-v3:{evidence_id}",
             observation_type="direct_user", observation_version=CATALOG_OBSERVATION_VERSION,
             source_id=source_id, source_revision=source_revision, resolver=None,
             precomputed_resolution=resolution,
@@ -158,7 +158,7 @@ def _project_verified_native_import(
     searcher = meaning_searcher or ApprovedMeaningVectorSearcher(meaning_vector_engine)
     for observation,evidence_id,_ in eligible_vectors:
         vector=cache[evidence_id]
-        axes=semantic_axes(evidence_texts[evidence_id])
+        axes=multilingual_semantic_axes(evidence_texts[evidence_id])
         hits=searcher.search(vector,top_k=MAX_RESEMBLANCE_CELLS,allowed_axes=axes,min_similarity=MIN_VISIBLE_SIMILARITY) if axes else ()
         candidates[observation.observation_id] = tuple(
             ApprovedMeaningHit(
@@ -167,7 +167,7 @@ def _project_verified_native_import(
                 MODEL_REVISION, hit.cosine_similarity, "candidate",
             ) for hit in hits if hit.meaning_id in meanings_by_id
         )
-    projected = project_similarity_catalog(observations,catalog,candidates=candidates,evidence_texts=evidence_texts)
+    projected = project_similarity_catalog(observations,catalog,candidates=candidates,evidence_texts=evidence_texts,multilingual=True)
     return imported, projected
 
 def project_selected_native(

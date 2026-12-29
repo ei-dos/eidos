@@ -33,7 +33,7 @@ from eidos.moonphase.geometry import (
 from eidos.moonphase.profiles import ordered_profiles
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
-from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSIONS
+from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSIONS, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
@@ -146,9 +146,9 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             str(selected_import_id),
             start_utc=start_utc,
             end_utc=end_utc,
-            preferred_crosswalk_versions=((SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION)
+            preferred_crosswalk_versions=((MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION)
                 if stored.get("request_provenance", {}).get("source_sha256") == application.E92_SOURCE_SHA256
-                else (SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION, BRIDGE_CROSSWALK_VERSION)
+                else (MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION, BRIDGE_CROSSWALK_VERSION)
                 if isinstance(source_id, str) and source_id.startswith("chatgpt-native:") and not synthetic_allowed
                 else None),
         )

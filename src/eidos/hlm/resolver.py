@@ -196,3 +196,70 @@ def resolve_semantic_statement(evidence_id: str, utterance: str, context: Eviden
     return _resolution(evidence_id, "broader" if supported else "abstain", SEMANTIC_CONCEPT if supported else None,
                        (SEMANTIC_CONCEPT,) if supported else (), reason,
                        catalog_version=SEMANTIC_CATALOG_VERSION, resolver_version=SEMANTIC_RESOLVER_VERSION)
+
+
+# Versioned Korean/English speech-act cues. These constrain candidate axes;
+# the existing multilingual embedding still determines actual resemblance.
+MULTILINGUAL_CATALOG_VERSION = "hlm-catalog:authored-utterance-ko-en:v3"
+MULTILINGUAL_RESOLVER_VERSION = "hlm-resolver:authored-utterance-ko-en:v3"
+_EN_NOISE = re.compile(r"^(?:okay|ok|yep|yeah|yes|no|sure|got it|sounds good|looks good|thank you|thanks(?: a lot)?|yes please|please proceed|go ahead|continue)[\s.!?~…😊👍]*$", re.I)
+_EN_QUERY = re.compile(r"^(?:please\s+)?(?:how|why|what|which|where|when|who|can you|could you|would you|will you|tell me|explain|show me|compare|recommend|let me know)\b", re.I)
+_EN_HYPOTHETICAL = re.compile(r"\b(?:if|maybe|perhaps|suppose|hypothetically|might|what if)\b", re.I)
+_EN_NEGATION = re.compile(r"\b(?:not|never|no longer|don't|doesn't|didn't|can't|cannot|won't|wouldn't|isn't|aren't|haven't|hasn't)\b", re.I)
+_EN_ATTRIBUTED = re.compile(r"^(?:he|she|they|another person|the assistant|the chatbot|chatbot|ai)\b|\b(?:he|she|they|the assistant|the chatbot|chatbot|ai)\s+(?:said|told|wrote|asked)\b", re.I)
+_EN_AXES = {
+    "preferences": r"\b(?:prefer(?:s|red)?|like[sd]?|love[sd]?|enjoy(?:s|ed)?|favou?rite|taste|dislike[sd]?)\b",
+    "goals_aspirations": r"\b(?:goal[s]?|aim(?:s|ed)?|aspir(?:e|ation|ations)|want to|wish to|hope to|plan to|intend to|achieve|accomplish|complete|launch)\b",
+    "interest_topics": r"\b(?:interest(?:ed|s)?|curious|wonder|learn about|want to know)\b",
+    "inquiry_depth": r"\b(?:investigat(?:e|ion)|research|understand|explain|compare|mechanism|principle|why|how|in depth)\b",
+    "aesthetics_expression": r"\b(?:beautiful|beauty|aesthetic[s]?|design|express(?:ion|ive)?|creat(?:e|ive|ivity)|art|visual|colou?r[s]?|atmosphere|prose)\b",
+    "core_values": r"\b(?:value[s]?|important to me|matters to me|meaningful|principle[s]?|belief[s]?|honesty|integrity|harmony|responsibility|justice)\b",
+    "decision_criteria": r"\b(?:choos(?:e|ing)|chose|decid(?:e|ed|ing)|decision|criteria|priority|prioriti[sz]e|cost|budget|efficien(?:t|cy)|trade[- ]off|appropriate)\b",
+    "motivation_drivers": r"\b(?:motivat(?:e|ed|ion)|drive[n]?|desire|incentive|because|purpose|my reason|inspires? me)\b",
+    "thinking_style": r"\b(?:think|thought|reasoning|hypothesis|logic|logical|analy[sz](?:e|is)|problem|cause|conclude|assumption|architecture|structure)\b",
+    "emotional_responses": r"\b(?:feel(?:s|ing)?|felt|emotion[s]?|happy|sad|anxious|worried|frustrat(?:ed|ion)|disappointed|moved|excited|afraid)\b",
+    "behavior_patterns": r"\b(?:every day|daily|regularly|usually|habit[s]?|routine[s]?|repeatedly|consistently|practice|I have been|I am working)\b",
+    "relationship_style": r"\b(?:relationship[s]?|together|communicat(?:e|ion)|collaborat(?:e|ion)|cooperat(?:e|ion)|family|friend[s]?|partner|team|community)\b",
+}
+_EN_AXIS_PATTERNS = {axis: re.compile(pattern, re.I) for axis, pattern in _EN_AXES.items()}
+
+
+def multilingual_semantic_axes(utterance: str) -> frozenset[str]:
+    """Preserve Korean cues and extend them for English and mixed utterances."""
+    value = utterance.strip().replace("’", "'")
+    if _EN_NOISE.fullmatch(value) or len(re.findall(r"[\w가-힣]", value)) < 5 or _SEMANTIC_NOISE.fullmatch(value):
+        return frozenset()
+    if _SEMANTIC_QUESTION.search(value) or _EN_QUERY.search(value):
+        return frozenset({"interest_topics", "inquiry_depth"})
+    axes = {axis for axis, pattern in _SEMANTIC_AXES.items() if pattern.search(value)}
+    axes.update(axis for axis, pattern in _EN_AXIS_PATTERNS.items() if pattern.search(value))
+    return frozenset(axes or {"interest_topics"})
+
+
+def resolve_multilingual_statement(evidence_id: str, utterance: str, context: EvidenceContext) -> ResolverResult:
+    """Language-aware authored observation; never score assistant or attributed speech."""
+    if not evidence_id or not isinstance(utterance, str) or not utterance.strip():
+        raise ValueError("nonempty exact user evidence is required")
+    if context.speaker != "user":
+        return HLMExclusion(evidence_id, MULTILINGUAL_CATALOG_VERSION, MULTILINGUAL_RESOLVER_VERSION, "non_user_authored")
+    value = utterance.strip().replace("’", "'")
+    is_query = bool(_SEMANTIC_QUESTION.search(value) or _EN_QUERY.search(value))
+    reason = "authored_semantic_utterance"
+    if context.conflicting:
+        reason = "conflicting"
+    elif context.uncertain or _HYPOTHETICAL.search(value) or _EN_HYPOTHETICAL.search(value):
+        reason = "ambiguous"
+    elif context.negated or context.observation_type == "negated_user" or ((_NEGATION.search(value) or _EN_NEGATION.search(value)) and not is_query):
+        reason = "negated"
+    elif (context.observation_type != "direct_user" or context.attributed_speaker or context.user_adopted
+          or (value.startswith(('"','“')) and value.endswith(('"','”')))
+          or re.search(r"(?:라고|이라고)\s*(?:말|했|한)", value)):
+        reason = "quoted"
+    elif not is_query and (_EN_ATTRIBUTED.search(value) or re.match(r"^(?:타인은|다른 사람은|그 사람은|그는|그녀는|AI는|챗봇은)\s", value)):
+        reason = "quoted"
+    elif not multilingual_semantic_axes(utterance):
+        reason = "unsupported"
+    supported = reason == "authored_semantic_utterance"
+    return _resolution(evidence_id, "broader" if supported else "abstain", SEMANTIC_CONCEPT if supported else None,
+                       (SEMANTIC_CONCEPT,) if supported else (), reason,
+                       catalog_version=MULTILINGUAL_CATALOG_VERSION, resolver_version=MULTILINGUAL_RESOLVER_VERSION)

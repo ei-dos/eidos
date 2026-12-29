@@ -155,3 +155,42 @@ def test_resemblance_fanout_uses_relative_floor_and_limit(catalog):
     assert sorted(display_brightness(c.brightness) for c in snap.cell_states)==[40,50]
     assert all(c.frequency == 1 and c.observation_count == 1 for c in snap.cell_states)
     assert len(project([.5]*12).memberships)==10
+
+
+def test_multilingual_utterance_axes_and_versioned_project(catalog):
+    from dataclasses import replace
+    from eidos.hlm.resolver import multilingual_semantic_axes, resolve_multilingual_statement, MULTILINGUAL_RESOLVER_VERSION
+    from eidos.pdm.catalog_matching import MULTILINGUAL_OBSERVATION_VERSION, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION, project_similarity_catalog
+    examples = {
+        "I prefer quiet music.": "preferences",
+        "I want to launch a useful service.": "goals_aspirations",
+        "I am curious about biology.": "interest_topics",
+        "I research the underlying mechanism.": "inquiry_depth",
+        "I love beautiful visual design.": "aesthetics_expression",
+        "Honesty is important to me.": "core_values",
+        "I choose efficiency as my priority.": "decision_criteria",
+        "I am motivated by my purpose.": "motivation_drivers",
+        "I think through each assumption.": "thinking_style",
+        "I feel anxious about this.": "emotional_responses",
+        "I practice every day.": "behavior_patterns",
+        "I collaborate with my team.": "relationship_style",
+        "조화가 important to me.": "core_values",
+    }
+    for sentence, axis in examples.items():
+        assert axis in multilingual_semantic_axes(sentence)
+    assert multilingual_semantic_axes("Could you explain a preference") == {"interest_topics", "inquiry_depth"}
+    ctx = EvidenceContext(speaker="user",observation_type="direct_user")
+    for sentence, reason in [("Thank you","unsupported"),("I don't love that music","negated"),("She said she loves music","quoted"),("Maybe I would like it","ambiguous")]:
+        assert resolve_multilingual_statement("x", sentence, ctx).reason_code == reason
+    assert resolve_multilingual_statement("x","I love jazz",EvidenceContext(speaker="assistant",observation_type="direct_user")).reason_code=="non_user_authored"
+    raw = "I love beautiful music."
+    prev = _observation(raw,"multilingual")
+    obs = replace(prev, observation_version=MULTILINGUAL_OBSERVATION_VERSION, hlm_resolution=resolve_multilingual_statement(prev.evidence_id,raw,EvidenceContext(speaker="user",observation_type="direct_user",source_time_utc=prev.source_time_utc)))
+    preference=next(m for m in catalog.meanings if "/preferences/" in m.production_id)
+    aesthetics=next(m for m in catalog.meanings if "/aesthetics_expression/" in m.production_id)
+    unrelated=next(m for m in catalog.meanings if "/relationship_style/" in m.production_id)
+    result=project_similarity_catalog((obs,),catalog,evidence_texts={obs.evidence_id:raw},candidates={obs.observation_id:(_hit(obs,preference,.5),_hit(obs,aesthetics,.4),_hit(obs,unrelated,.9))},multilingual=True)
+    assert {m.slot_id for m in result.memberships}=={preference.production_id,aesthetics.production_id}
+    assert obs.hlm_resolution.resolver_version==MULTILINGUAL_RESOLVER_VERSION
+    snap=aggregate_approved(result.observations,result.memberships,result.unassigned,selection_version="multilingual",crosswalk_version=MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,start_utc=datetime(2026,1,6,tzinfo=timezone.utc),end_utc=datetime(2026,1,7,tzinfo=timezone.utc))
+    assert sorted(display_brightness(c.brightness) for c in snap.cell_states)==[40,50]

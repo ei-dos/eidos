@@ -21,6 +21,7 @@ from eidos.hlm import (
 from eidos.ingestion.parser import EvidenceSpan, IngestedMessage, validate_evidence_span
 
 MULTI_SIMILARITY_CROSSWALK_VERSION = "pdm-crosswalk:approved-catalog-resemblance:v4"
+MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION = "pdm-crosswalk:approved-catalog-resemblance:v5"
 MAX_RESEMBLANCE_CELLS = 10
 RELATIVE_RESEMBLANCE_FLOOR = 0.80
 
@@ -337,7 +338,7 @@ def validate_memberships(
             membership.crosswalk_version,
         )
         weights[version_pair].append(float(membership.weight))
-        if membership.crosswalk_version == MULTI_SIMILARITY_CROSSWALK_VERSION:
+        if membership.crosswalk_version in {MULTI_SIMILARITY_CROSSWALK_VERSION, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION}:
             if membership.weight != 1.0 or membership.cosine_similarity is None or round(100 * membership.cosine_similarity) <= 0:
                 raise ValueError("multi-resemblance requires an independent positive similarity")
             resemblance_scores[version_pair].append(membership.cosine_similarity)

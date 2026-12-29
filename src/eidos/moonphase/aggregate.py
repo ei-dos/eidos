@@ -32,8 +32,8 @@ from eidos.pdm.approved_bridge import (
     BRIDGE_OBSERVATION_VERSION,
 )
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
-from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, CATALOG_OBSERVATION_VERSION, SEMANTIC_CROSSWALK_VERSION, SEMANTIC_OBSERVATION_VERSION, SEMANTIC_REASON, SIMILARITY_CROSSWALK_VERSIONS, SIMILARITY_REASON
-from eidos.hlm.resolver import SEMANTIC_CATALOG_VERSION, SEMANTIC_RESOLVER_VERSION, SEMANTIC_CONCEPT
+from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, CATALOG_OBSERVATION_VERSION, SEMANTIC_CROSSWALK_VERSION, SEMANTIC_OBSERVATION_VERSION, SEMANTIC_REASON, SIMILARITY_CROSSWALK_VERSIONS, SIMILARITY_REASON, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION, MULTILINGUAL_OBSERVATION_VERSION
+from eidos.hlm.resolver import SEMANTIC_CATALOG_VERSION, SEMANTIC_RESOLVER_VERSION, SEMANTIC_CONCEPT, MULTILINGUAL_CATALOG_VERSION, MULTILINGUAL_RESOLVER_VERSION
 from eidos.hlm.embedding import MODEL_REVISION, EMBEDDING_VERSION
 from eidos.hlm.resolver import CATALOG_STATEMENT_VERSION, CATALOG_RESOLVER_VERSION, SELF_REPORT_CONCEPT
 from eidos.pdm.approved_bridge import MIN_COSINE_SIMILARITY
@@ -195,13 +195,17 @@ def _aggregate(
             observation = observations_by_id[item.observation_id]
             resolution = observation.hlm_resolution
             if crosswalk_version in {SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS}:
+                multilingual = crosswalk_version == MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION
+                expected_catalog = MULTILINGUAL_CATALOG_VERSION if multilingual else SEMANTIC_CATALOG_VERSION
+                expected_resolver = MULTILINGUAL_RESOLVER_VERSION if multilingual else SEMANTIC_RESOLVER_VERSION
+                expected_observation = MULTILINGUAL_OBSERVATION_VERSION if multilingual else SEMANTIC_OBSERVATION_VERSION
                 if (resolution is None or resolution.decision != "broader"
-                        or resolution.catalog_version != SEMANTIC_CATALOG_VERSION
-                        or resolution.resolver_version != SEMANTIC_RESOLVER_VERSION
+                        or resolution.catalog_version != expected_catalog
+                        or resolution.resolver_version != expected_resolver
                         or resolution.concept_id != SEMANTIC_CONCEPT
                         or resolution.reason_code != "authored_semantic_utterance"
                         or resolution.evidence_id != observation.evidence_id
-                        or observation.observation_version != SEMANTIC_OBSERVATION_VERSION
+                        or observation.observation_version != expected_observation
                         or observation.observation_type != "direct_user" or observation.source_role != "user"
                         or observation.attributed_speaker is not None or observation.user_adopted
                         or item.reason != (SIMILARITY_REASON if crosswalk_version in SIMILARITY_CROSSWALK_VERSIONS else SEMANTIC_REASON) or item.weight != 1.0

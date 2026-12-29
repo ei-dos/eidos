@@ -20,7 +20,7 @@ from eidos.pdm.approved_bridge import APPROVED_MEANING_ID, ApprovedMeaningHit, M
 from eidos.pdm.crosswalk import CrosswalkProjection
 from eidos.pdm.domain import (
     Membership, Observation, Unassigned, validate_memberships,
-    MULTI_SIMILARITY_CROSSWALK_VERSION, MAX_RESEMBLANCE_CELLS, RELATIVE_RESEMBLANCE_FLOOR,
+    MULTI_SIMILARITY_CROSSWALK_VERSION, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION, MAX_RESEMBLANCE_CELLS, RELATIVE_RESEMBLANCE_FLOOR,
 )
 from eidos.pdm.meaning_catalog import ApprovedCatalog, ApprovedMeaning, load_approved_catalog
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
@@ -201,13 +201,19 @@ def project_semantic_catalog(observations, catalog, *, evidence_texts, candidate
 # the assertion that a composed condition is true or a fixed personality trait.
 SINGLE_SIMILARITY_CROSSWALK_VERSION = "pdm-crosswalk:approved-catalog-resemblance:v3"
 SIMILARITY_CROSSWALK_VERSION = MULTI_SIMILARITY_CROSSWALK_VERSION
-SIMILARITY_CROSSWALK_VERSIONS = frozenset({SINGLE_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION})
+SIMILARITY_CROSSWALK_VERSIONS = frozenset({SINGLE_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION})
+MULTILINGUAL_OBSERVATION_VERSION = "pdm-observation-rule:approved-catalog-ko-en:v3"
+MULTILINGUAL_SELECTION_VERSION = "pdm-selection:approved-catalog-resemblance:v5"
 SIMILARITY_SELECTION_VERSION = "pdm-selection:approved-catalog-resemblance:v4"
 SIMILARITY_REASON = "authored_text_semantic_resemblance_not_trait"
 MIN_VISIBLE_SIMILARITY = 0.005
 
-def project_similarity_catalog(observations,catalog,*,evidence_texts,candidates):
-    from eidos.hlm.resolver import resolve_semantic_statement, semantic_axes, SEMANTIC_CONCEPT
+def project_similarity_catalog(observations,catalog,*,evidence_texts,candidates,multilingual=False):
+    from eidos.hlm.resolver import resolve_semantic_statement, semantic_axes, resolve_multilingual_statement, multilingual_semantic_axes, SEMANTIC_CONCEPT
+    resolver = resolve_multilingual_statement if multilingual else resolve_semantic_statement
+    axis_resolver = multilingual_semantic_axes if multilingual else semantic_axes
+    observation_version = MULTILINGUAL_OBSERVATION_VERSION if multilingual else SEMANTIC_OBSERVATION_VERSION
+    crosswalk_version = MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION if multilingual else SIMILARITY_CROSSWALK_VERSION
     meanings={m.production_id:m for m in catalog.meanings}
     if catalog!=load_approved_catalog(ONTOLOGY_CATALOG_ROOT) or len(meanings)!=10800:
         raise ValueError("complete approved meaning catalog required")
@@ -215,11 +221,11 @@ def project_similarity_catalog(observations,catalog,*,evidence_texts,candidates)
     for obs in observations:
         raw=evidence_texts.get(obs.evidence_id,""); resolution=obs.hlm_resolution
         if (obs.source_role!="user" or obs.observation_type!="direct_user" or obs.attributed_speaker is not None or obs.user_adopted
-                or obs.observation_version!=SEMANTIC_OBSERVATION_VERSION or not raw
+                or obs.observation_version!=observation_version or not raw
                 or len(raw)!=obs.evidence_end-obs.evidence_start or sha256(raw.encode("utf-8")).hexdigest()!=obs.evidence_sha256_utf8
-                or resolution!=resolve_semantic_statement(obs.evidence_id,raw,EvidenceContext(speaker="user",observation_type="direct_user",source_time_utc=obs.source_time_utc))):
+                or resolution!=resolver(obs.evidence_id,raw,EvidenceContext(speaker="user",observation_type="direct_user",source_time_utc=obs.source_time_utc))):
             raise ValueError("semantic resemblance evidence identity mismatch")
-        selected=[]; axes=semantic_axes(raw)
+        selected=[]; axes=axis_resolver(raw)
         if resolution.decision=="broader" and resolution.concept_id==SEMANTIC_CONCEPT:
             for hit in candidates.get(obs.observation_id,()):
                 meaning=meanings.get(hit.meaning_id)
@@ -237,7 +243,7 @@ def project_similarity_catalog(observations,catalog,*,evidence_texts,candidates)
                 if hit.meaning_id in seen:
                     continue
                 seen.add(hit.meaning_id)
-                memberships.append(Membership(obs.observation_id,hit.meaning_id,catalog.map_version,SIMILARITY_CROSSWALK_VERSION,SIMILARITY_REASON,1.0,hit.cosine_similarity,MODEL_REVISION,EMBEDDING_VERSION,meaning.rule_sha256))
+                memberships.append(Membership(obs.observation_id,hit.meaning_id,catalog.map_version,crosswalk_version,SIMILARITY_REASON,1.0,hit.cosine_similarity,MODEL_REVISION,EMBEDDING_VERSION,meaning.rule_sha256))
         else:
             unassigned.append(Unassigned(obs.observation_id,"ambiguous" if resolution.reason_code in ("ambiguous","conflicting") else "unsupported"))
     validate_memberships(memberships,unassigned=unassigned)
