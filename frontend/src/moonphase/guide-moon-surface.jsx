@@ -1,0 +1,81 @@
+import React,{useLayoutEffect,useRef} from "react";
+import moonMap from "../assets/lroc_color_2k.jpg";
+import {cameraVector,rotate} from "./guide-geometry.js";
+
+// Orthographic, texture-mapped 3D sphere. The NASA/LROC albedo map is a
+// decorative public guide backdrop; no user content or evidence values.
+const vertex = `
+attribute vec2 a_pos;
+varying vec2 v_pos;
+void main(){v_pos=a_pos;gl_Position=vec4(a_pos,0.0,1.0);}
+`;
+const fragment=`
+precision mediump float;
+varying vec2 v_pos;
+uniform sampler2D u_map;
+uniform vec3 u_basisX;
+uniform vec3 u_basisY;
+uniform vec3 u_basisZ;
+void main(){
+ vec2 p=v_pos/0.85714;
+ float r2=dot(p,p);
+ if(r2>=1.0){gl_FragColor=vec4(0.0);return;}
+ float z=sqrt(max(0.0,1.0-r2));
+ vec3 n=vec3(p,z);
+ vec3 world=normalize(vec3(dot(n,u_basisX),dot(n,u_basisY),dot(n,u_basisZ)));
+ vec2 uv=vec2(atan(world.y,world.x)/6.2831853+0.5,asin(clamp(world.z,-1.0,1.0))/3.14159265+0.5);
+ vec3 tex=texture2D(u_map,uv).rgb;
+ float albedo=dot(tex,vec3(0.299,0.587,0.114));
+ float relief=smoothstep(0.08,0.83,albedo);
+ float shade=0.35+0.65*max(dot(n,normalize(vec3(-0.42,0.45,1.0))),0.0);
+ vec3 color=mix(vec3(0.19,0.22,0.27),vec3(0.67,0.68,0.70),relief)*shade;
+ float edge=smoothstep(0.01,0.28,z);
+ gl_FragColor=vec4(color,0.24*edge);
+}
+`;
+function shader(gl,type,source){
+ const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){gl.deleteShader(s);return null;}return s;
+}
+export default function GuideMoonSurface({rotation,active}){
+ const canvas=useRef(null),latest=useRef(rotation),draw=useRef(null);
+ latest.current=rotation;
+ useLayoutEffect(()=>{
+  if(!active||!canvas.current)return;
+  const node=canvas.current,gl=node.getContext("webgl",{alpha:true,premultipliedAlpha:false,antialias:false});
+  if(!gl)return; // No fake terrain fallback. The public dots remain available.
+  let alive=true,loaded=false;
+  const vs=shader(gl,gl.VERTEX_SHADER,vertex),fs=shader(gl,gl.FRAGMENT_SHADER,fragment);
+  if(!vs||!fs){if(vs)gl.deleteShader(vs);if(fs)gl.deleteShader(fs);return;}
+  const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);return;}
+  const buffer=gl.createBuffer(),texture=gl.createTexture();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  gl.useProgram(program);const pos=gl.getAttribLocation(program,"a_pos");gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+  const uniforms=["u_basisX","u_basisY","u_basisZ"].map(n=>gl.getUniformLocation(program,n));
+  gl.activeTexture(gl.TEXTURE0);gl.uniform1i(gl.getUniformLocation(program,"u_map"),0);
+  gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  function render(){
+   if(!alive||!loaded||!node.clientWidth||!node.clientHeight)return;
+   const dpr=Math.min(1.5,window.devicePixelRatio||1),w=Math.round(node.clientWidth*dpr),h=Math.round(node.clientHeight*dpr);
+   if(node.width!==w||node.height!==h){node.width=w;node.height=h;}
+   gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+   [[1,0,0],[0,1,0],[0,0,1]].forEach((v,i)=>gl.uniform3fv(uniforms[i],rotate(latest.current,cameraVector(v))));
+   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  }
+  draw.current=render;
+  const image=new Image();
+  image.onload=()=>{
+   if(!alive)return;
+   gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);loaded=true;render();
+  };
+  image.src=moonMap;
+  const observer=new ResizeObserver(render);observer.observe(node);
+  return()=>{alive=false;observer.disconnect();image.onload=null;draw.current=null;
+   gl.deleteTexture(texture);gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);};
+ },[active]);
+ useLayoutEffect(()=>{draw.current?.();},[rotation,active]);
+ return <canvas ref={canvas} className="guide-moon-surface" aria-hidden="true" />;
+}

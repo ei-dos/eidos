@@ -35,6 +35,7 @@ await build({
   outfile: resolve(output, "app.js"),
   bundle: true,
   plugins: [guideCellsPlugin],
+  loader: {".jpg":"dataurl"},
   minify: true,
   format: "esm",
   target: ["es2022"],

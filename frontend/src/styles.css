@@ -707,3 +707,7 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 @media(max-width:680px){.welcome-grid{grid-template-areas:"axes" "orbit" "guide";}.guide-axis-nav{padding:6px 0;}.guide-axis-nav>.eyebrow{display:none;}.guide-axis-row{min-width:95px;}.guide-axis-row .axis-glyph{width:28px;height:26px;}}
 
 .guide-dots {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+
+.guide-moon-surface {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+.guide-credit {font-size:.60rem;color:#717986;text-decoration:none;}
+.guide-credit:hover {text-decoration:underline;}
