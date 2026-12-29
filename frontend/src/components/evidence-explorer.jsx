@@ -933,8 +933,11 @@ export default function EvidenceExplorer() {
     {phase === "loading" && <p className="e83-state" role="status">Loading available conversations…</p>}
     {identity && phase === "empty" && <p className="e83-state" role="status">No eligible conversations are available.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{error}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>Retry loading conversations</button></div>}
-    {identity?.kind === "pilot" && <PilotImportProgress />}
-    {identity && phase === "ready" && <div className="e83-form">
+    {identity?.kind === "pilot" && <section className="records-files" aria-label="My imported files"><h3>Files</h3>
+      <p className="records-file-note">File-level management will appear here after M7 is integrated. The import status below is server-reported.</p>
+      <PilotImportProgress />
+    </section>}
+    {identity && phase === "ready" && <details className="records-query-details"><summary>{"Search records"}</summary><div className="e83-form">
       <div className="e83-field"><label htmlFor="e83-conversation">Conversation</label><select id="e83-conversation" value={conversationChoice} onChange={(event) => onChoiceChange(event.target.value)}>
         <option value="">Choose an available conversation</option>
         {identity.kind === "pilot" && wholeAnchor && <option value="all">All conversations · current Moonphase</option>}
@@ -963,7 +966,7 @@ export default function EvidenceExplorer() {
         <p className="e102-search-help">Search all currently authorized records, or narrow by the conversation and time selected above. Results can include direct matches and semantic candidates.</p>
         <button className="button button-primary" type="submit" disabled={searching || selectionGeneration == null || !query.trim()}>{searching ? "Searching…" : "Search my records"}</button>
       </form>}
-    </div>}
+    </div></details>}
     {searching && <p className="e83-state" role="status">Checking current authorized evidence…</p>}
     {error && phase === "ready" && <p className="e83-state e83-error" role="alert">{error}</p>}
     {result && <section className="e83-result" aria-live="polite">

@@ -563,3 +563,11 @@ html[data-screen="account"] .results-panel > .cell-details { width:100%; }
 @media (max-width:680px) {
   html[data-screen="account"] #main.layout { grid-template-columns:minmax(0,1fr); grid-template-areas:"settings" "records" "coverage"; }
 }
+
+/* Records starts with file management; search and filters are on demand. */
+.records-files { margin:14px 0; padding:14px 0; border-top:1px solid #ffffff12; }
+.records-files h3 { font-size:1rem; margin:0 0 8px; }
+.records-file-note { color:var(--muted); font-size:.82rem; margin:0 0 10px; }
+.records-query-details { border:1px solid #ffffff16; border-radius:10px; padding:12px; margin-top:14px; }
+.records-query-details > summary { cursor:pointer; color:var(--ink); font-size:.9rem; }
+.records-query-details[open] > summary { margin-bottom:14px; }
