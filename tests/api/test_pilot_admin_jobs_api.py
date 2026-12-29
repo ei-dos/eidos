@@ -1015,3 +1015,28 @@ def test_guarded_admin_child_projects_exact_evidence_lineage_and_measures_runner
                     )
         finally:
             cleanup_engine.dispose()
+
+
+def test_operator_cli_reads_recovers_and_respects_role(monkeypatch) -> None:
+    from eidos.operator_cli import execute_action, parser, OperatorError
+    import pytest
+    app, _identity, jobs = _api_app(monkeypatch)
+    job=jobs.register_job(tenant_id="eidos-v08-user-synthetic-a",profile_id=APPROVED_PILOT_PROFILE_ID,idempotency_key="cli-test",intent={"kind":"native_import"})
+    calls=[]
+    from eidos.application import admin_jobs
+    monkeypatch.setattr(admin_jobs,"run_import_job",lambda *args:calls.append(args))
+    with TestClient(app,base_url="http://127.0.0.1",client=("127.0.0.1",43122)) as client:
+        client.headers.update({"Origin":"http://127.0.0.1"})
+        def request(method,path,body):
+            response=client.request(method,path,json=body)
+            if response.status_code>=400: raise OperatorError(str(response.status_code))
+            return response.json() if response.content else None
+        client.cookies.set("eidos_pilot_session","synthetic-admin-session")
+        def action(name,*extra):
+            return execute_action(parser().parse_args(["--operator","synthetic-admin-e99",name,"synthetic-user-a",*extra]),request)
+        assert action("list")["jobs"][0]["job_id"]==str(job.job_id)
+        assert action("status",str(job.job_id))["state"]=="pending"
+        assert action("recover")=={"scheduled_jobs":1}
+        assert len(calls)==1 and calls[0][3]==job.job_id
+        client.cookies.set("eidos_pilot_session","synthetic-user-a-session")
+        with pytest.raises(OperatorError,match="403"): action("recover")

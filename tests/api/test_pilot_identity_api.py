@@ -371,3 +371,23 @@ def test_create_app_registers_the_shared_pilot_identity_store(monkeypatch) -> No
     paths = {route.path for route in app.routes if hasattr(route, "path")}
     assert app.state.pilot_identity_store is store
     assert {"/v1/session/login", "/v1/session/logout", "/v1/admin/pilot-users"} <= paths
+
+
+def test_operator_cli_issues_account_through_authorized_api() -> None:
+    from eidos.operator_cli import execute_action, parser, OperatorError
+    app, identity, *_ = _pilot_api_app()
+    # The CLI uses the service auth boundary, not a DB mutation.
+    args = parser().parse_args(["--operator","pilot-developer-admin","issue","cli-disposable-user"])
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 43122)) as client:
+        client.headers.update({"Origin":"http://127.0.0.1"})
+        def request(method,path,body):
+            reply=client.request(method,path,json=body)
+            if reply.status_code>=400: raise OperatorError(str(reply.status_code))
+            return reply.json() if reply.content else None
+        client.post("/v1/session/login",json={"user_id":"pilot-developer-admin","password":"correct synthetic Admin password"})
+        assert execute_action(args, request, lambda _: "disposable synthetic password") == {"user_id":"cli-disposable-user"}
+        client.post("/v1/session/logout")
+        client.post("/v1/session/login",json={"user_id":"pilot-user-a","password":"correct synthetic password A"})
+        import pytest
+        with pytest.raises(OperatorError,match="403"):
+            execute_action(args,request,lambda _: "disposable synthetic password")

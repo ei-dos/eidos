@@ -44,7 +44,7 @@ test("animal detail clears on selection changes and remains responsive", () => {
 });
 
 test("pilot search reveal reauthorizes from its stored request without requiring Moonphase scope", () => {
-  const disclosure = explorer.slice(explorer.indexOf("function CurrentEvidenceDisclosure"), explorer.indexOf("function AdminJobConsole"));
+  const disclosure = explorer.slice(explorer.indexOf("function CurrentEvidenceDisclosure"), explorer.indexOf("export default function EvidenceExplorer"));
   assert.match(disclosure, /const canRevealSearch = result\.kind === "search" && result\.searchRequest/);
   assert.match(disclosure, /if \(\(!scope && !canRevealSearch\) \|\| !\["cell", "search"\]\.includes\(result\.kind\)\)/);
   assert.match(disclosure, /fetch\("\/v1\/evidence\/search"/);

@@ -8,6 +8,7 @@ export default function RecordFilesPanel({ files = null, onUpload, onDeleteFile,
     <div className="records-files-header"><div><h3 id="files-heading">Files</h3><p>ChatGPT · Claude · Gemini</p></div>
       <button className="button button-secondary" type="button" disabled={!onUpload} onClick={onUpload}>+ Upload files</button>
     </div>
+    <details className="records-export-guide"><summary>대화 파일 내보내기 방법</summary><label>지원 서비스 선택 <select aria-label="내보내기 서비스 선택" defaultValue="ChatGPT"><option>ChatGPT</option><option disabled>Claude (지원 예정)</option><option disabled>Gemini (지원 예정)</option></select></label><p>ChatGPT 설정 → 데이터 제어 → 데이터 내보내기를 선택하세요. 내려받은 압축 파일에서 conversations JSON 파일을 등록합니다. 이용 권한이 있는 자료만 제출하세요.</p></details>
     <div className="records-file-table-wrap"><table className="records-file-table">
       <thead><tr><th>File</th><th>Source</th><th>Status</th><th>Added</th><th>Actions</th></tr></thead>
       <tbody>{available && files.length ? files.map(file => <tr key={file.id}>
