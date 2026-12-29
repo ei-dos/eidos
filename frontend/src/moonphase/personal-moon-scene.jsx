@@ -39,7 +39,7 @@ function compile(gl,type,code){
  const shader=gl.createShader(type);gl.shaderSource(shader,code);gl.compileShader(shader);
  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){gl.deleteShader(shader);return null;}return shader;
 }
-export default function PersonalMoonScene({markers,focusRequest,active,interactive,onReady}){
+export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,active,interactive,onReady}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const canvas=useRef(null),renderer=useRef(null),latest=useRef(getGalleryRotation()),data=useRef(null),keyboard=useRef(null),moving=useRef(false);
  const points=useMemo(()=>markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[markers]);
@@ -78,6 +78,14 @@ export default function PersonalMoonScene({markers,focusRequest,active,interacti
   return()=>{observer.disconnect();node.removeEventListener("webglcontextlost",lost);renderer.current=null;gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);};
  },[active,onReady]);
  useLayoutEffect(()=>{renderer.current?.();},[rotation,points]);
+ const lastFront=useRef(null);
+ useEffect(()=>{
+  if(!active||!interactive||!onFrontAxis){lastFront.current=null;return;}
+  let best=null,depth=-Infinity;
+  for(const axis of axis_centers){const z=rotate(rotation,cameraVector(axis.coordinates))[2];if(z>depth){depth=z;best=axis.axis_id;}}
+  if(best!==lastFront.current){lastFront.current=best;onFrontAxis(best);}
+ },[rotation,active,interactive,onFrontAxis]);
+
  useEffect(()=>{
   if(!active||!ready||!interactive||!focusRequest)return;
   const target=axis_centers.find(axis=>axis.axis_id===focusRequest.axisId)?.coordinates;

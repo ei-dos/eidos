@@ -125,7 +125,7 @@ export default function MoonphasePanel() {
   const [gpuReady, setGpuReady] = useState(false);
   useEffect(() => {
     const root = document.documentElement;
-    const sync = () => setSignedIn(root.dataset.auth === "signed-in");
+    const sync = () => { const on=root.dataset.auth === "signed-in"; setSignedIn(on); if(!on){setSelectedAxis(null);setAutoAxis(null);setFocusRequest(null);} };
     const observer = new MutationObserver(sync);
     observer.observe(root, { attributes:true, attributeFilter:["data-auth"] });
     sync();
@@ -139,6 +139,8 @@ export default function MoonphasePanel() {
   const [selectedAxes, setSelectedAxes] = useState(allAxisIds);
   const displayAxes = screen === "moonphase" ? null : selectedAxes;
   const [selectedAxis, setSelectedAxis] = useState(null);
+  const [autoAxis, setAutoAxis] = useState(null);
+  const effectiveAxis = selectedAxis || autoAxis;
   const [focusRequest, setFocusRequest] = useState(null);
   const [message, setMessage] = useState("Choose a conversation and time to load the current Moonphase.");
   const [animalDetail, setAnimalDetail] = useState(null);
@@ -172,7 +174,7 @@ export default function MoonphasePanel() {
   }, []);
   const profileAxisIds = orderedProfileAxisIds(snapshot?.profiles);
   const profiles = useMemo(() => profileAxisIds.map((axisId) => snapshot?.profiles?.find((profile) => profile.axis_id === axisId) || { axis_id: axisId }), [snapshot, profileAxisIds]);
-  const selectedProfile = profiles.find((profile) => profile.axis_id === selectedAxis);
+  const selectedProfile = profiles.find((profile) => profile.axis_id === effectiveAxis);
   const { cells, observedCells, markers, geometryMatches } = useMemo(() => {
     const knownSlots = new Map();
     const geometry = geometryState?.geometry;
@@ -190,9 +192,9 @@ export default function MoonphasePanel() {
     return { cells, observedCells: observed, markers: buildMoonphaseMarkers(knownSlots, observed, displayAxes).markers, geometryMatches: matches };
   }, [snapshot, selectedAxes, displayAxes, geometryState]);
   const emptyPath = useMemo(() => screen !== "moonphase" ? emptySlotPath(markers) : "", [screen, markers]);
-  const detail = { id: selectedAxis, projected: Boolean(snapshot), cells: selectedAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxis)) : observedCells,
+  const detail = { id: effectiveAxis, projected: Boolean(snapshot), cells: effectiveAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, effectiveAxis)) : observedCells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
-  const selectedAnimalDetail = animalDetail?.axisId === selectedAxis ? animalDetail : null;
+  const selectedAnimalDetail = animalDetail?.axisId === effectiveAxis ? animalDetail : null;
   const focusAxis = (axisId) => {
     setSelectedAxis(axisId);
     setAnimalDetail(null);
@@ -201,17 +203,17 @@ export default function MoonphasePanel() {
   const exploreAxis = (axisId) => { focusAxis(axisId); setFocusRequest({axisId}); };
   const selectAxis = (axisId) => setSelectedAxes(current => toggleAxisSelection(current, axisId));
   const selectAll = () => setSelectedAxes(current => toggleAllAxes(current));
-  const requestAnimalDetail = (axisId) => document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } }));
+  const requestAnimalDetail = (axisId) => { setSelectedAxis(axisId); document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } })); };
   return <section id="moonphase" data-projected={Boolean(snapshot)} className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
     <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail}/></section>
     <div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
-    <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={selectedAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} toggleAll={selectAll} profiles={profiles}/></nav>
+    <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} toggleAll={selectAll} profiles={profiles}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
-        {signedIn && <PersonalMoonScene markers={markers} focusRequest={focusRequest} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
+        {signedIn && <PersonalMoonScene markers={markers} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
         <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>
