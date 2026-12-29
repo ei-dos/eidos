@@ -42,7 +42,7 @@ function appleMask(id){
   const sx=Math.round((x-42)/scale+centerX),sy=Math.round((y-32)/scale+centerY);
   if(sx<0||sy<0||sx>=160||sy>=160)return [0,0];
   const i=(sy*160+sx)*4;
-  return [rgba[i+3],rgba[i]*.299+rgba[i+1]*.587+rgba[i+2]*.114];
+  return [rgba[i+3],rgba[i]*.299+rgba[i+1]*.587+rgba[i+2]*.114,rgba[i],rgba[i+1],rgba[i+2]];
  };
 }
 function fallbackMask(shape){
@@ -62,22 +62,30 @@ function stipple(id,shape){
  const apple=Boolean(mask);mask=mask||fallbackMask(shape);
  const dim=[],middle=[],bright=[];
  if(mask){
-  const spacing=2.6,samples=[];
+  const spacing=2.2,samples=[];
   for(let y=3;y<62;y+=spacing)for(let x=3;x<82;x+=spacing){
-   const px=x+Math.sin(x*2.1+y)*.65,py=y+Math.cos(y*1.9+x)*.65;
+   const px=x+Math.sin(x*2.1+y)*.38,py=y+Math.cos(y*1.9+x)*.38;
    if(Math.hypot(px-42,py-32)>39)continue;
-   const [alpha,luma]=mask(px,py);if(alpha<110)continue;
-   const neighbors=[[px-1.8,py],[px+1.8,py],[px,py-1.8],[px,py+1.8]].map(([a,b])=>mask(a,b));
-   const edge=neighbors.some(([a])=>a<100),contrast=apple&&neighbors.some(([a,l])=>a>130&&Math.abs(l-luma)>32);
-   samples.push({px,py,luma,edge,contrast});
+   const source=mask(px,py),[alpha,luma]=source;if(alpha<110)continue;
+   const neighbors=[[px-1.5,py],[px+1.5,py],[px,py-1.5],[px,py+1.5],[px-1.5,py-1.5],[px+1.5,py+1.5]].map(([a,b])=>mask(a,b));
+   const present=neighbors.filter(([a])=>a>130);
+   const edge=present.length<neighbors.length;
+   const mean=present.length?present.reduce((sum,p)=>sum+p[1],0)/present.length:luma;
+   const colorDetail=apple&&present.some(p=>Math.max(...[2,3,4].map(i=>Math.abs((p[i]??0)-(source[i]??0))))>42);
+   samples.push({px,py,luma,edge,local:luma-mean,colorDetail});
   }
-  const min=Math.min(...samples.map(p=>p.luma)),max=Math.max(...samples.map(p=>p.luma)),range=Math.max(30,max-min);
-  for(const {px,py,luma,edge,contrast} of samples){
+  const tones=samples.map(p=>p.luma).sort((a,b)=>a-b),lo=tones[Math.floor(tones.length*.08)]??0,hi=tones[Math.floor(tones.length*.92)]??255,range=Math.max(35,hi-lo);
+  for(const {px,py,luma,edge,local,colorDetail} of samples){
    const seed=Math.abs(Math.sin(px*43.17+py*21.56)*43758.5453)%1;
-   const tone=(luma-min)/range;
-   if(edge){if(seed<.40)bright.push([px,py]);else middle.push([px,py]);}
-   else if(contrast){if(seed<.24)bright.push([px,py]);else middle.push([px,py]);}
-   else if(seed<.18+tone*.56){if(tone>.68&&seed>.5)bright.push([px,py]);else if(tone>.34)middle.push([px,py]);else dim.push([px,py]);}
+   const tone=Math.max(0,Math.min(1,(luma-lo)/range));
+   // Dark eyes, beaks and feather markings retain negative space; light
+   // detail is built from the same fixed dots, never a contour or raster.
+   if(edge){if(seed<.28)bright.push([px,py]);else if(seed<.9)middle.push([px,py]);}
+   else if(local< -18){if(seed<.22)dim.push([px,py]);}
+   else if(local>18 || (colorDetail&&tone>.6)){if(seed<.56)bright.push([px,py]);else if(seed<.83)middle.push([px,py]);}
+   else if(seed<.20+tone*.65){
+    if(tone>.72&&seed>.48)bright.push([px,py]);else if(tone>.38)middle.push([px,py]);else dim.push([px,py]);
+   }
   }
  }
  const paths={apple,dim:dotPath(dim),middle:dotPath(middle),bright:dotPath(bright)};
