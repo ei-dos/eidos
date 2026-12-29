@@ -30,7 +30,7 @@ test("selected animal detail is fetched only on request and displays the authori
   assert.match(explorer, /\/v1\/moonphase\/current\/animals\/\$\{encodeURIComponent\(axisId\)\}\/detail/);
   assert.match(explorer, /credentials: "same-origin"/);
   assert.match(explorer, /eidos:animal-detail-result/);
-  assert.match(panel, /animalDetail\.response\.summary/);
+  assert.match(panel, /conciseObservationDetail\(animalDetail\.response\)/);
 });
 
 test("animal detail clears on selection changes and remains responsive", () => {

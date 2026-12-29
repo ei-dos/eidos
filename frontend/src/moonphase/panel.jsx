@@ -7,25 +7,25 @@ import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values } from "./guide-values.js";
 import PersonalMoonScene from "./personal-moon-scene.jsx";
 import meaningLabels,{mapVersion as labelMapVersion} from "eidos:meaning-labels";
-import {representativeContexts} from "./representative-contexts.js";
+import {representativeContexts,conciseObservationDetail} from "./representative-contexts.js";
 import {axisLitRatios,moonHaloIntensity,animalAxisMuted} from "./animal-color.js";
 
-function AxisDetail({ detail, profile, animalDetail, onRequest }) {
+function AxisDetail({ detail, profile, animalDetail, onRequest, onCollapse }) {
   const axis=axes.find(([id])=>id===detail.id);
   const contexts=detail.projected&&detail.mapVersion===labelMapVersion?representativeContexts(detail.cells,meaningLabels):[];
   const observed=Boolean(detail.projected&&detail.cells.length);
-  const personal=axis&&animalDetail?.state==="result"&&animalDetail.response.status==="generated"?animalDetail.response.summary:null;
+  const personal=axis&&animalDetail?.state==="result"?conciseObservationDetail(animalDetail.response):[];
   return <>
     <div className="reflection-copy personal-reflection-copy">
       {!detail.projected?<p>로그인하여 나의 월상을 살펴보세요.</p>
        :!axis?<p>동물을 선택하여 나의 대화를 다양한 관점에서 들여다보세요.</p>
-       :personal?<p>{personal}</p>
-       :contexts.length?<p>나의 대화에는 {contexts.map(label=>"‘"+label+"’").join(", ")}와 가까운 문맥이 관찰됩니다.</p>
+       :personal.length?<p>{personal.join(" ")}</p>
+       :contexts.length?<><h2 className="representative-context-title">{contexts[0]}</h2><p className="reflection-perspective">나의 대화와 가장 가까운 문맥입니다.</p></>
        :!observed?<p>이 기간에는 관련 근거가 관측되지 않았습니다. 그 가치가 없다는 뜻은 아닙니다.</p>
        :<p>이 관점과 가까운 문맥이 관찰되었습니다.</p>}
     </div>
     <h3 className="guide-perspective-name">{axis?(values[axis[0]]?values[axis[0]][3]+" · "+values[axis[0]][0]:profile?.name||axis[1]):"나의 월상"}</h3>
-    {axis&&observed&&!personal&&<button className="welcome-entry-link animal-detail-request" type="button" aria-label="개인화 설명 요청" onClick={()=>onRequest(axis[0])}>조금 더 알아보기</button>}
+    {axis&&observed&&<button className="welcome-entry-link animal-detail-request" type="button" aria-label={personal.length?"간략히 보기":"개인화 설명 요청"} disabled={animalDetail?.state==="pending"} onClick={personal.length?onCollapse:()=>onRequest(axis[0])}>{personal.length?"간략히 보기":"조금 더 알아보기"}</button>}
     {axis&&animalDetail?.state==="pending"&&<p className="reflection-status" role="status">대화의 문맥을 살펴보는 중…</p>}
     {axis&&animalDetail?.state==="error"&&<p className="reflection-status animal-detail-error" role="alert">{messageKo(animalDetail.message)}</p>}
   </>;
@@ -193,12 +193,13 @@ export default function MoonphasePanel() {
   const selectAxis = (axisId) => setSelectedAxes(current => toggleAxisSelection(current, axisId));
   const selectAll = () => setSelectedAxes(current => toggleAllAxes(current));
   const allLightsOn=allAxisIds().every(id=>selectedAxes.includes(id));
+  const collapseAnimalDetail = () => { setAnimalDetail(null); document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail")); };
   const requestAnimalDetail = (axisId) => { setSelectedAxis(axisId); document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } })); };
   return <section id="moonphase" data-projected={Boolean(snapshot)} className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
-    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail}/></section>
+    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></section>
     <div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
     <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} profiles={profiles} animalRatios={animalRatios}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
