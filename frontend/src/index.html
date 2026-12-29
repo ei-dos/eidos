@@ -1,17 +1,17 @@
 <!doctype html>
-<html lang="en" data-screen="moon">
+<html lang="en" data-screen="moonphase">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>EIDOS · Lunar Constellation</title>
-    <link rel="stylesheet" href="/ui/styles.css?v=reflection-account-nav-20261229">
-    <script type="module" src="/ui/app.js?v=reflection-account-nav-20261229"></script>
+    <link rel="stylesheet" href="/ui/styles.css?v=moonphase-account-home-20261229">
+    <script type="module" src="/ui/app.js?v=moonphase-account-home-20261229"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to constellation</a>
-    <nav class="top-nav" aria-label="Primary"><span class="brand" aria-label="EIDOS">EIDOS</span><a href="#main" data-screen-link="moon" aria-current="page">Reflection</a><div id="account-nav"></div></nav>
+    <nav class="top-nav" aria-label="Primary"><span class="brand" aria-label="EIDOS">EIDOS</span><a href="#moonphase" data-screen-link="moonphase" aria-current="page">Moonphase</a><a href="#main" data-screen-link="moon">Reflection</a><a href="#account-app" data-screen-link="account">Account</a></nav>
     <header class="site-header">
       <p class="eyebrow">Lunar Constellation</p>
       <h1>Moonphase</h1>
@@ -20,7 +20,7 @@
 
     <main id="main" class="layout">
       <div id="eidos-app" class="layout" style="display: contents"></div>
-      <div id="account-app"></div><div id="admin-app"></div>
+      <div id="account-app"><div id="account-content"></div><div id="account-auth-slot"></div></div><div id="admin-app"></div>
     </main>
     <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#sphere-heading">Moon</a><a href="#axis-nav">Axes</a><a href="#axis-detail">Detail</a><a href="#e83-heading">Records</a></nav>
     <footer class="site-footer">EIDOS · Your reflection, in light</footer>

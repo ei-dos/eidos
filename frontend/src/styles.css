@@ -523,3 +523,26 @@ html[data-screen="admin"] #main.layout { width:min(1120px,calc(100% - 32px)); }
 
 /* No emitted light: a subtle fixed-position map only when all animals are off. */
 .empty-slot-grid { stroke:#8492a9; stroke-width:.46; opacity:.34; pointer-events:none; }
+
+/* v0.8 previews the final three destinations with a still current moon.
+   The v0.9 temporal replay is intentionally not implemented here. */
+html[data-screen="moonphase"] #evidence-explorer,
+html[data-screen="moonphase"] .results-panel > .axis-nav,
+html[data-screen="moonphase"] .results-panel > #axis-detail,
+html[data-screen="moonphase"] .results-panel > #summary,
+html[data-screen="moonphase"] .results-panel > .cell-details { display:none; }
+html[data-screen="moonphase"] .results-panel { display:grid; grid-template-columns:minmax(0,1fr); grid-template-areas:"moon"; grid-template-rows:auto; min-height:calc(100svh - 90px); align-items:center; }
+html[data-screen="moonphase"] .sphere-section { height:auto; display:grid; place-items:center; }
+html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,680px,calc(100svh - 110px)); }
+html[data-screen="moonphase"] .sphere-slot-target { pointer-events:none; }
+.account-profile { padding:14px 0 8px; border-bottom:1px solid #ffffff12; }
+.account-links { margin:14px 0; display:grid; gap:9px; }
+.account-page .account-link { position:relative; display:grid; gap:4px; margin:0; padding:14px 32px 14px 13px; border:1px solid #ffffff16; border-radius:9px; text-decoration:none; color:var(--ink); }
+.account-link strong { font-size:.98rem; font-weight:600; }
+.account-link span:not(.account-arrow) { color:var(--muted); font-size:.82rem; }
+.account-arrow { position:absolute; right:13px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:1.15rem; }
+.account-link:hover { background:#25283a; }
+.account-signout { margin-top:22px; }
+#account-auth-slot { margin-top:12px; }
+#account-auth-slot:empty { display:none; }
+#account-auth-slot .e98-login-wrap { padding:16px; background:#101725; border-radius:12px; }

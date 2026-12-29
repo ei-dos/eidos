@@ -3,7 +3,9 @@ import test from "node:test";
 import { screenForHash, installNavigation } from "../src/navigation.js";
 
 test("Moonphase and Records route independently without rewriting evidence scope", () => {
-  for (const hash of ["", "#main", "#axis-nav", "#axis-detail", "#sphere-heading"]) assert.equal(screenForHash(hash), "moon");
+  assert.equal(screenForHash(""), "moonphase");
+  assert.equal(screenForHash("#moonphase"), "moonphase");
+  for (const hash of ["#main", "#axis-nav", "#axis-detail", "#sphere-heading"]) assert.equal(screenForHash(hash), "moon");
   for (const hash of ["#evidence-explorer", "#e83-heading", "#e83-query"]) assert.equal(screenForHash(hash), "records");
   assert.equal(screenForHash("#account-app"), "account");
   assert.equal(screenForHash("#admin-app"), "admin");
@@ -12,7 +14,7 @@ test("Moonphase and Records route independently without rewriting evidence scope
   const win = { location: { hash: "" }, addEventListener: (name, callback) => events.set(name, callback), requestAnimationFrame: (callback) => callback() };
   const doc = { documentElement: {dataset:{}}, querySelectorAll:()=>[], addEventListener: (name, callback) => events.set(name, callback), getElementById:()=>null };
   installNavigation(doc, win);
-  assert.equal(doc.documentElement.dataset.screen, "moon");
+  assert.equal(doc.documentElement.dataset.screen, "moonphase");
   events.get("eidos:open-current-cell")({detail:{slotId:"original-id"}});
   assert.equal(win.location.hash, "#evidence-explorer");
   assert.equal(doc.documentElement.dataset.screen, "records");

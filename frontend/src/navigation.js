@@ -5,13 +5,15 @@ const RECORDS = new Set(["#evidence-explorer", "#e83-heading", "#e83-query", "#d
 export function screenForHash(hash) {
   if (hash === "#account-app") return "account";
   if (hash === "#admin-app" || hash === "#developer-tools") return "admin";
-  return RECORDS.has(hash) ? "records" : "moon";
+  if (RECORDS.has(hash)) return "records";
+  return hash === "" || hash === "#moonphase" ? "moonphase" : "moon";
 }
 
 export function installNavigation(doc = document, win = window) {
   const apply = () => {
     const screen = screenForHash(win.location.hash);
     doc.documentElement.dataset.screen = screen;
+    doc.dispatchEvent?.(new CustomEvent("eidos:screen-changed", { detail: { screen } }));
     for (const link of doc.querySelectorAll("[data-screen-link]")) {
       if (link.dataset.screenLink === screen) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");

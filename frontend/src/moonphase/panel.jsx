@@ -79,7 +79,7 @@ function AxisDetail({ detail, profile, animalDetail, onRequest }) {
   </>;
 }
 
-function MoonParticles({ markers }) {
+function MoonParticles({ markers, interactive = true }) {
   // Only authorized observed cells emit light. The fixed catalog geometry is
   // retained for coordinates/focus, but decorative dust and inactive fills
   // must not obscure the actual personal result.
@@ -94,11 +94,11 @@ function MoonParticles({ markers }) {
     const active = point.brightness != null;
     const classes = ["sphere-slot-target", !active && "sphere-slot-dim", !point.emphasized && "sphere-slot-axis-muted"].filter(Boolean).join(" ");
     return <g key={point.slotId} className={classes} data-axis-emphasized={point.emphasized ? "true" : "false"}
-      role={active ? "button" : undefined} tabIndex={active ? 0 : undefined}
-      aria-label={active ? `Request direct evidence for ${point.label}` : undefined}
-      aria-hidden={active ? undefined : "true"}
-      onClick={active ? () => openCurrentCellEvidence(point.slotId) : undefined}
-      onKeyDown={active ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } } : undefined}>
+      role={active && interactive ? "button" : undefined} tabIndex={active && interactive ? 0 : undefined}
+      aria-label={active && interactive ? `Request direct evidence for ${point.label}` : undefined}
+      aria-hidden={active && interactive ? undefined : "true"}
+      onClick={active && interactive ? () => openCurrentCellEvidence(point.slotId) : undefined}
+      onKeyDown={active && interactive ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } } : undefined}>
       <circle className={`${active ? "sphere-slot" : "sphere-slot sphere-slot-inactive"}${point.emphasized ? " sphere-slot-axis-focused" : ""}`} cx={point.cx} cy={point.cy} r="1.28" fillOpacity={point.opacity}
         data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}>
         <title>{active ? `${point.label}; brightness ${point.brightness}` : `${point.label}; no active observations`}</title>
@@ -151,7 +151,14 @@ function CellList({ cells, selectedAxis, projected }) {
 export default function MoonphasePanel() {
   const [snapshot, setSnapshot] = useState(null);
   const [geometryState, setGeometryState] = useState(() => getApprovedMoonphaseGeometry());
+  const [screen, setScreen] = useState(() => document.documentElement.dataset.screen || "moonphase");
+  useEffect(() => {
+    const listener = event => setScreen(event.detail?.screen || "moonphase");
+    document.addEventListener("eidos:screen-changed", listener);
+    return () => document.removeEventListener("eidos:screen-changed", listener);
+  }, []);
   const [selectedAxes, setSelectedAxes] = useState(allAxisIds);
+  const displayAxes = screen === "moonphase" ? null : selectedAxes;
   const [selectedAxis, setSelectedAxis] = useState(null);
   const [message, setMessage] = useState("Choose a conversation and time to load the current Moonphase.");
   const [animalDetail, setAnimalDetail] = useState(null);
@@ -192,7 +199,7 @@ export default function MoonphasePanel() {
     if (!snapshot) {
       const geometryVersion = updateApprovedSlotCoordinates(knownSlots, null, geometry);
       const geometryMatches = geometryVersion === geometry?.geometry_version;
-      return { cells: [], markers: geometryMatches ? buildMoonphaseMarkers(knownSlots, [], selectedAxes).markers : [], geometryMatches };
+      return { cells: [], markers: geometryMatches ? buildMoonphaseMarkers(knownSlots, [], displayAxes).markers : [], geometryMatches };
     }
     const sameGeometry = geometry?.geometry_version === snapshot.geometry_version && geometry?.map_version === snapshot.map_version;
     const geometryVersion = sameGeometry ? updateApprovedSlotCoordinates(knownSlots, null, geometry) : null;
@@ -200,9 +207,9 @@ export default function MoonphasePanel() {
     if (!matches) updateKnownSlotCoordinates(knownSlots, null, snapshot);
     const observed = snapshot.cell_states.filter((cell) => Number.isInteger(cell.observation_count) && cell.observation_count > 0);
     const cells = observed.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxes));
-    return { cells, markers: buildMoonphaseMarkers(knownSlots, observed, selectedAxes).markers, geometryMatches: matches };
-  }, [snapshot, selectedAxes, geometryState]);
-  const emptyPath = useMemo(() => selectedAxes.length === 0 ? emptySlotPath(markers) : "", [selectedAxes, markers]);
+    return { cells, markers: buildMoonphaseMarkers(knownSlots, observed, displayAxes).markers, geometryMatches: matches };
+  }, [snapshot, selectedAxes, displayAxes, geometryState]);
+  const emptyPath = useMemo(() => screen !== "moonphase" && selectedAxes.length === 0 ? emptySlotPath(markers) : "", [screen, selectedAxes, markers]);
   const detail = { id: selectedAxis, projected: Boolean(snapshot), cells: selectedAxis ? cells.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxis)) : cells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
   const selectedAnimalDetail = animalDetail?.axisId === selectedAxis ? animalDetail : null;
@@ -219,7 +226,7 @@ export default function MoonphasePanel() {
   };
   const selectAll = () => { setSelectedAxes(toggleAllAxes(selectedAxes)); focusAxis(null); };
   const requestAnimalDetail = (axisId) => document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } }));
-  return <section className="panel results-panel" aria-labelledby="results-heading">
+  return <section id="moonphase" className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">Snapshot detail</p><h2 id="results-heading">Cells and evidence</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "Not projected" : snapshot.status === "empty" ? "Current range is empty" : "Current Moonphase"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{message}</p>
@@ -244,10 +251,10 @@ export default function MoonphasePanel() {
               <stop offset="100%" stopColor="#ffd16b" stopOpacity="0"/>
             </radialGradient>
           </defs>
-          {selectedAxes.length > 0 && <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" aria-hidden="true" pointerEvents="none"/>}
+          {(screen === "moonphase" || selectedAxes.length > 0) && <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" aria-hidden="true" pointerEvents="none"/>}
           <circle className="sphere-body" cx="140" cy="140" r="124"/>
           {emptyPath && <path className="empty-slot-grid" d={emptyPath} fill="none" strokeLinecap="round" aria-hidden="true" pointerEvents="none"/>}
-          <g id="sphere-slots"><MoonParticles markers={markers}/></g>
+          <g id="sphere-slots"><MoonParticles markers={markers} interactive={screen !== "moonphase"}/></g>
         </svg>
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error || (geometryMatches ? "10,800 approved fixed positions loaded. Project a date range to show period brightness." : "Project a date range to show its fixed slots.") : geometryState?.error ? geometryState.error : !geometryMatches ? "Approved fixed-slot geometry is unavailable or does not match this snapshot; only API-reported active positions are shown." : `${cells.length} observed cells in the selected period.`}</p>
       </div>

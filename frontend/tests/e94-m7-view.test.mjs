@@ -113,13 +113,13 @@ test("E94 loads approved geometry and API profiles without activating inactive-s
   assert.match(explorer, /credentials:\s*["']same-origin["']/);
   assert.match(panel, /snapshot\?\.profiles/);
   assert.match(panel, /orderedProfileAxisIds\(snapshot\?\.profiles\)/);
-  assert.match(panel, /geometryMatches \? buildMoonphaseMarkers\(knownSlots, \[\], selectedAxes\)/);
+  assert.match(panel, /geometryMatches \? buildMoonphaseMarkers\(knownSlots, \[\], displayAxes\)/);
   assert.match(panel, /profile\.perspective/);
   assert.match(panel, /Aggregated brightness · raw/);
   assert.match(panel, /role=\{active \? "button" : undefined\}/);
   assert.match(panel, /tabIndex=\{active \? 0 : undefined\}/);
   assert.match(panel, /data-axis-emphasized=/);
-  assert.match(panel, /buildMoonphaseMarkers\(knownSlots, observed, selectedAxes\)/);
+  assert.match(panel, /buildMoonphaseMarkers\(knownSlots, observed, displayAxes\)/);
 });
 
 test("E94 mobile profile rows clear the fixed bottom navigation and safe area", () => {

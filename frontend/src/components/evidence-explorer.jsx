@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import AccountShell from "./account-shell.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { clearVisibleMoonphase, publishApprovedMoonphaseGeometry, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
@@ -913,7 +914,7 @@ export default function EvidenceExplorer() {
         </div> : <span className="pill pill-muted">Pilot access</span>}
     </div>
     <p className="e83-help">Explore the conversations behind your Moonphase and choose the time shown.</p>
-    {!identity && phase !== "loading" && <div className="e98-login-wrap">
+    {!identity && phase !== "loading" && createPortal(<div className="e98-login-wrap">
       <form className="e98-login" onSubmit={signIn}>
         <div className="e83-field"><label htmlFor="e98-user-id">Pilot user ID</label><input id="e98-user-id" name="user_id" value={userId} onChange={(event) => setUserId(event.target.value)} autoComplete="username" required /></div>
         <div className="e83-field"><label htmlFor="e98-password">Password</label><input id="e98-password" name="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></div>
@@ -922,7 +923,8 @@ export default function EvidenceExplorer() {
       {error && <p className="e83-state e83-error" role="alert">{error}</p>}
       {logoutUnconfirmed && <button className="button button-secondary" type="button" onClick={() => void retryServerLogout()}>Retry server sign-out</button>}
       <button className="button button-secondary" type="button" disabled={logoutUnconfirmed} onClick={() => void beginSession("demo")}>Continue with synthetic demo</button>
-    </div>}
+    </div>, document.getElementById("account-auth-slot"))}
+    {!identity && <p className="e83-state"><a href="#account-app">Sign in through Account</a> to access your records.</p>}
     {identity?.kind === "demo" && <div className="e83-mode" role="group" aria-label="Evidence mode">
       <button type="button" aria-pressed={mode === "direct"} onClick={() => { setMode("direct"); setResult(null); setError(""); }}>Direct evidence</button>
       <button type="button" aria-pressed={mode === "semantic"} onClick={() => { setMode("semantic"); setResult({ kind: "semantic-unavailable" }); setError(""); }}>Semantic · unavailable</button>

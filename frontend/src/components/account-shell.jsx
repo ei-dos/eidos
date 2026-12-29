@@ -25,22 +25,19 @@ export default function AccountShell({ identity, onSignOut, adminContent }) {
     return () => { active = false; controller.abort(); };
   }, [identity]);
   const canAdmin = identity?.kind === "pilot" && verifiedSession?.user_id === identity.userId && verifiedSession.can_admin === true;
-  const close = event => event.currentTarget.closest("details")?.removeAttribute("open");
-  const logout = event => { close(event); window.location.hash = "#evidence-explorer"; void onSignOut(); };
+  const logout = () => { window.location.hash = "#account-app"; void onSignOut(); };
   return <>
-    {createPortal(identity ? <details className="account-menu"><summary>Account</summary>
-      <div className="account-menu-items">
-        <a href="#account-app" onClick={close}>My account</a>
-        <a href="#evidence-explorer" onClick={close}>Records</a>
-        {canAdmin && <a href="#admin-app" onClick={close}>Admin</a>}
-        <button type="button" onClick={logout}>Log out</button>
-      </div>
-    </details> : <a href="#evidence-explorer">Account</a>, document.getElementById("account-nav"))}
-    {createPortal(<section className="account-page panel"><h2>My account</h2>
-      {identity ? <><p className="eyebrow">Signed in as</p><p className="account-name">{identity.kind === "pilot" ? identity.userId : "Synthetic demo"}</p>
-        <a href="#evidence-explorer">Manage your records</a>
-        <button type="button" className="button button-secondary" onClick={logout}>Log out</button></> : <a href="#evidence-explorer">Sign in to continue</a>}
-    </section>, document.getElementById("account-app"))}
+    {createPortal(<section className="account-page panel">
+      <p className="eyebrow">Your space</p><h2>Account</h2>
+      {identity ? <>
+        <div className="account-profile"><p className="eyebrow">Signed in as</p><p className="account-name">{identity.kind === "pilot" ? identity.userId : "Synthetic demo"}</p></div>
+        <div className="account-links">
+          <a className="account-link" href="#evidence-explorer"><strong>Records</strong><span>Search and manage your conversations and files.</span><span className="account-arrow" aria-hidden="true">›</span></a>
+          {canAdmin && <a className="account-link" href="#admin-app"><strong>Admin</strong><span>Developer-only pilot management.</span><span className="account-arrow" aria-hidden="true">›</span></a>}
+        </div>
+        <button type="button" className="button button-secondary account-signout" onClick={logout}>Log out</button>
+      </> : <p className="account-intro">Sign in to access your own Moonphase and records.</p>}
+    </section>, document.getElementById("account-content"))}
     {createPortal(canAdmin ? <section className="admin-page panel"><h2>Admin</h2>
       {adminContent}
       <details className="developer-tools" id="developer-tools"><summary>Developer diagnostics</summary><BatchOperations/><AnalyticsExplorer/></details>
