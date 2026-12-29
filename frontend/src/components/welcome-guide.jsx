@@ -1,12 +1,15 @@
-import React, {useEffect,useRef,useState} from "react";
+import React, {useEffect,useMemo,useRef,useState} from "react";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import GuideDots from "../moonphase/guide-dots.jsx";
+import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
+import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
 import { axisClearance } from "eidos:guide-cells";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
 import { values } from "../moonphase/guide-values.js";
 import { getGalleryRotation, setGalleryRotation, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation, publicSpinAxis } from "../moonphase/guide-geometry.js";
 
+const emptyEvidencePoints=[];
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
 function WelcomeDescription(){
@@ -84,6 +87,8 @@ export default function WelcomeGuide(){
   }
   function returnToAll(){stopSpin();cancel();setSelected(null);setPreview(null);setPlaying(true);}
   const displayed=selected||preview;
+  const [animalGpuReady,setAnimalGpuReady]=useState(false);
+  const animalAnchors=useMemo(()=>screen==="moon"?buildAnimalAnchorParticles(displayed):[],[screen,displayed]);
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
@@ -110,8 +115,9 @@ export default function WelcomeGuide(){
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
           <GuideMoonSurface rotation={rotation} active={visible}/>
           <GuideDots rotation={rotation} active={visible}/>
-          {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][0]} style={{left:x+"%",top:y+"%",width:(axisClearance[id]?.artworkPercent||8.3)+"%",padding:0,zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
-            <AxisGlyph id={id} shape={shape}/>
+          <LunarPointCanvas rotation={rotation} active={visible} points={emptyEvidencePoints} anchors={animalAnchors} onReady={setAnimalGpuReady} className="guide-animal-points"/>
+          {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" data-gpu-anchor={animalGpuReady} tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][0]} style={{left:x+"%",top:y+"%",width:(axisClearance[id]?.artworkPercent||8.3)+"%",padding:0,zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
+            {!animalGpuReady&&<AxisGlyph id={id} shape={shape}/>}
           </button>)}
         </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>setIntro(v=>!v)}>{intro?"감추기":"드러내기"}</button></div>
       </div>
