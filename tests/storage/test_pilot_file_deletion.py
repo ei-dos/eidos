@@ -159,8 +159,42 @@ def test_file_delete_preserves_overlap_and_fences_replay_and_restore(
         selected_before = repo.set_active_import_selection(
             tenant_id, [(request_id, 0), (request_id, 1), (request_id, 2)],
         )
+        preview = repo.preview_file_deletion(tenant_id, source_sha256=file_a_sha256)
+        assert preview is not None
+        assert preview.file_count == 1
+        assert preview.request_item_count == 2
+        assert preview.import_count == 2
+        assert preview.retained_import_count == 1
+        assert preview.quarantine_count == 0
+        assert preview.active_item_count == 2
+        assert preview.job_count == 1
+        assert preview.pending_outbox_count == 1
+        assert repo.preview_file_deletion(
+            f"{tenant_id}-foreign", source_sha256=file_a_sha256,
+        ) is None
+        assert not repo.confirm_file_deletion(
+            f"{tenant_id}-foreign", source_sha256=file_a_sha256,
+            expected_generation=preview.confirmation_generation,
+        )
+        assert ExternalDeletionLedger(ledger_path).generation(f"{tenant_id}-foreign") == 0
+        stale_generation = preview.confirmation_generation
+        repo.set_active_import_selection(tenant_id, [(request_id, 2)])
+        assert not repo.confirm_file_deletion(
+            tenant_id, source_sha256=file_a_sha256, expected_generation=stale_generation,
+        )
+        assert ExternalDeletionLedger(ledger_path).generation(tenant_id) == 0
+        assert repo.get_request_import(tenant_id, request_id, 0) is not None
+        assert repo.get_request_import(tenant_id, request_id, 2) is not None
+        repo.set_active_import_selection(
+            tenant_id, [(request_id, 0), (request_id, 1), (request_id, 2)],
+        )
+        preview = repo.preview_file_deletion(tenant_id, source_sha256=file_a_sha256)
+        assert preview is not None
         # The first file is deleted; B's alias from the other file remains.
-        assert repo.delete_file(tenant_id, source_sha256=file_a_sha256)
+        assert repo.confirm_file_deletion(
+            tenant_id, source_sha256=file_a_sha256,
+            expected_generation=preview.confirmation_generation,
+        )
         selected_after = repo.get_active_import_selection(tenant_id)
         assert selected_after is not None
         assert selected_after.generation > selected_before.generation
@@ -169,6 +203,7 @@ def test_file_delete_preserves_overlap_and_fences_replay_and_restore(
         ]
         assert repo.get_request_import(tenant_id, request_id, 0) is None
         assert repo.get_request_import(tenant_id, request_id, 1) is None
+        assert repo.preview_file_deletion(tenant_id, source_sha256=file_a_sha256) is None
         survivor = repo.get_request_import(tenant_id, request_id, 2)
         assert survivor is not None and survivor["import"]["conversation_id"] == raw_b["id"]
         pending_events = repo.pending_import_events(tenant_id)
@@ -269,7 +304,35 @@ def test_all_data_delete_is_tenant_scoped_and_irreversible(repo, engine, tmp_pat
     try:
         repo.prepare_native_request(tenant_id, request_id, items)
         assert repo.process_native_request(tenant_id, request_id, items).status == "completed"
-        assert repo.delete_all_data(tenant_id)
+        repo.set_active_import_selection(tenant_id, [(request_id, 0)])
+        preview = repo.preview_all_data_deletion(tenant_id)
+        assert preview.file_count == 1
+        assert preview.request_count == 1
+        assert preview.request_item_count == 1
+        assert preview.import_count == 1
+        assert preview.retained_import_count == 0
+        assert preview.active_item_count == 1
+        assert preview.job_count == 1
+        assert preview.pending_outbox_count == 1
+        foreign_preview = repo.preview_all_data_deletion(f"{tenant_id}-foreign")
+        assert foreign_preview.file_count == 0
+        assert foreign_preview.request_count == 0
+        assert foreign_preview.request_item_count == 0
+        assert not repo.confirm_all_data_deletion(
+            f"{tenant_id}-foreign", expected_generation=preview.confirmation_generation,
+        )
+        assert ExternalDeletionLedger.from_environment().generation(f"{tenant_id}-foreign") == 0
+        repo.set_active_import_selection(tenant_id, [])
+        assert not repo.confirm_all_data_deletion(
+            tenant_id, expected_generation=preview.confirmation_generation,
+        )
+        assert ExternalDeletionLedger.from_environment().generation(tenant_id) == 0
+        assert repo.get_request_import(tenant_id, request_id, 0) is not None
+        preview = repo.preview_all_data_deletion(tenant_id)
+        assert preview.active_item_count == 0
+        assert repo.confirm_all_data_deletion(
+            tenant_id, expected_generation=preview.confirmation_generation,
+        )
         assert not repo.delete_all_data(tenant_id)
         assert repo.get_request_import(tenant_id, request_id, 0) is None
         assert repo.pending_import_events(tenant_id) == []

@@ -1,7 +1,10 @@
 """Tenant-scoped file and all-data deletion fences for the local pilot."""
 from __future__ import annotations
 
+import hashlib
+import json
 import re
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -13,6 +16,22 @@ from eidos.storage.repositories.common import _required_tenant, _set_tenant
 
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_CONFIRMATION_GENERATION = re.compile(r"^[0-9a-f]{64}$")
+
+
+@dataclass(frozen=True)
+class DeletionImpactPreview:
+    scope: str
+    file_count: int
+    request_count: int
+    request_item_count: int
+    import_count: int
+    retained_import_count: int
+    quarantine_count: int
+    active_item_count: int
+    job_count: int
+    pending_outbox_count: int
+    confirmation_generation: str
 
 
 def _lock_tenant_deletion_scope(connection: Any, tenant_id: str) -> None:
@@ -24,11 +43,187 @@ def _lock_tenant_deletion_scope(connection: Any, tenant_id: str) -> None:
 class PilotDeletionRepository:
     """Methods composed into the single PostgreSQL repository facade."""
 
-    def delete_file(self, tenant_id: str, *, source_sha256: str) -> bool:
+    def preview_file_deletion(
+        self, tenant_id: str, *, source_sha256: str,
+    ) -> DeletionImpactPreview | None:
+        """Return owner-scoped file impact and an opaque current-state confirmation token."""
+        tenant_id = _required_tenant(tenant_id)
+        if not isinstance(source_sha256, str) or not _SHA256.fullmatch(source_sha256):
+            raise ValueError("source_sha256 must be a lowercase SHA-256 digest")
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            _lock_tenant_deletion_scope(connection, tenant_id)
+            preview = self._deletion_impact_preview(
+                connection, tenant_id, scope="file", source_sha256=source_sha256,
+            )
+        return preview if preview.file_count else None
+
+    def preview_all_data_deletion(self, tenant_id: str) -> DeletionImpactPreview:
+        """Return tenant-only all-data impact and an opaque current-state token."""
+        tenant_id = _required_tenant(tenant_id)
+        with self._engine.begin() as connection:
+            _set_tenant(connection, tenant_id)
+            _lock_tenant_deletion_scope(connection, tenant_id)
+            return self._deletion_impact_preview(connection, tenant_id, scope="all_data")
+
+    def confirm_file_deletion(
+        self, tenant_id: str, *, source_sha256: str, expected_generation: str,
+    ) -> bool:
+        """Delete a file only while its preview generation still matches."""
+        if not isinstance(expected_generation, str) or not _CONFIRMATION_GENERATION.fullmatch(
+            expected_generation
+        ):
+            return False
+        return self.delete_file(
+            tenant_id, source_sha256=source_sha256, expected_generation=expected_generation,
+        )
+
+    def confirm_all_data_deletion(self, tenant_id: str, *, expected_generation: str) -> bool:
+        """Delete tenant data only while its preview generation still matches."""
+        if not isinstance(expected_generation, str) or not _CONFIRMATION_GENERATION.fullmatch(
+            expected_generation
+        ):
+            return False
+        return self.delete_all_data(tenant_id, expected_generation=expected_generation)
+
+    def _deletion_impact_preview(
+        self, connection: Any, tenant_id: str, *, scope: str, source_sha256: str | None = None,
+    ) -> DeletionImpactPreview:
+        file_filter = " AND source_sha256=:digest" if scope == "file" else ""
+        item_parameters: dict[str, Any] = {"tenant": tenant_id}
+        if source_sha256 is not None:
+            item_parameters["digest"] = source_sha256
+        item_rows = connection.execute(text(
+            "SELECT request_id,item_order,source_id,source_revision,source_sha256,import_id,quarantine_record_id "
+            "FROM eidos_import_request_items WHERE tenant_id=:tenant" + file_filter +
+            " ORDER BY request_id,item_order"
+        ), item_parameters).mappings().all()
+        if scope == "file":
+            imports = connection.execute(text(
+                "SELECT import_id,source_id,source_revision,source_sha256 FROM eidos_imports "
+                "WHERE tenant_id=:tenant AND source_sha256=:digest ORDER BY import_id"
+            ), {"tenant": tenant_id, "digest": source_sha256}).mappings().all()
+            quarantines = connection.execute(text(
+                "SELECT quarantine_record_id,source_id,source_revision,source_sha256_utf8 "
+                "FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant AND source_sha256_utf8=:digest "
+                "ORDER BY quarantine_record_id"
+            ), {"tenant": tenant_id, "digest": source_sha256}).mappings().all()
+            request_ids = sorted({row["request_id"] for row in item_rows})
+            import_ids_for_file = sorted({
+                row["import_id"] for row in (*item_rows, *imports) if row["import_id"]
+            }, key=str)
+            retained_aliases = connection.execute(text(
+                "SELECT request_id,item_order,source_sha256,import_id FROM eidos_import_request_items "
+                "WHERE tenant_id=:tenant AND import_id=ANY(:imports) AND source_sha256<>:digest "
+                "ORDER BY request_id,item_order"
+            ), {"tenant": tenant_id, "imports": import_ids_for_file, "digest": source_sha256}
+            ).mappings().all() if import_ids_for_file else []
+        else:
+            imports = connection.execute(text(
+                "SELECT import_id,source_id,source_revision,source_sha256 FROM eidos_imports "
+                "WHERE tenant_id=:tenant ORDER BY import_id"
+            ), {"tenant": tenant_id}).mappings().all()
+            quarantines = connection.execute(text(
+                "SELECT quarantine_record_id,source_id,source_revision,source_sha256_utf8 "
+                "FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant ORDER BY quarantine_record_id"
+            ), {"tenant": tenant_id}).mappings().all()
+            request_ids = connection.execute(text(
+                "SELECT request_id FROM eidos_import_requests WHERE tenant_id=:tenant ORDER BY request_id"
+            ), {"tenant": tenant_id}).scalars().all()
+            retained_aliases = []
+        requests = connection.execute(text(
+            "SELECT request_id,status FROM eidos_import_requests WHERE tenant_id=:tenant "
+            "AND request_id=ANY(:requests) ORDER BY request_id"
+        ), {"tenant": tenant_id, "requests": request_ids}).mappings().all() if request_ids else []
+        jobs = connection.execute(text(
+            "SELECT request_id,state,attempt,lease_token,lease_expires_at,result_ids "
+            "FROM eidos_import_jobs WHERE tenant_id=:tenant AND request_id=ANY(:requests) ORDER BY request_id"
+        ), {"tenant": tenant_id, "requests": request_ids}).mappings().all() if request_ids else []
+        outbox = connection.execute(text(
+            "SELECT request_id,state,outcome_status,result_ids FROM eidos_import_outbox "
+            "WHERE tenant_id=:tenant AND request_id=ANY(:requests) ORDER BY request_id"
+        ), {"tenant": tenant_id, "requests": request_ids}).mappings().all() if request_ids else []
+        if scope == "file":
+            selected = connection.execute(text(
+                "SELECT r.request_id,r.item_order,r.import_id FROM eidos_active_import_selection_refs r "
+                "JOIN eidos_import_request_items i USING(tenant_id,request_id,item_order,import_id) "
+                "WHERE r.tenant_id=:tenant AND i.source_sha256=:digest ORDER BY r.request_id,r.item_order"
+            ), {"tenant": tenant_id, "digest": source_sha256}).mappings().all()
+        else:
+            selected = connection.execute(text(
+                "SELECT request_id,item_order,import_id FROM eidos_active_import_selection_refs "
+                "WHERE tenant_id=:tenant ORDER BY request_id,item_order"
+            ), {"tenant": tenant_id}).mappings().all()
+        selection_generation = connection.execute(text(
+            "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant"
+        ), {"tenant": tenant_id}).scalar_one_or_none() or 0
+        ledger_generation = ExternalDeletionLedger.from_environment().generation(tenant_id)
+        source_files = {row["source_sha256"] for row in item_rows}
+        source_files.update(row["source_sha256_utf8"] for row in quarantines)
+        if scope == "all_data":
+            aliased_import_ids = {
+                str(row["import_id"]) for row in item_rows if row["import_id"] is not None
+            }
+            source_files.update(
+                row["source_sha256"] for row in imports
+                if str(row["import_id"]) not in aliased_import_ids
+            )
+        file_count = (
+            int(bool(item_rows or quarantines or (imports and not retained_aliases)))
+            if scope == "file"
+            else len(source_files)
+        )
+        import_ids = {str(row["import_id"]) for row in imports}
+        import_ids.update(str(row["import_id"]) for row in item_rows if row["import_id"] is not None)
+        quarantine_ids = {str(row["quarantine_record_id"]) for row in quarantines}
+        quarantine_ids.update(
+            str(row["quarantine_record_id"]) for row in item_rows
+            if row["quarantine_record_id"] is not None
+        )
+        payload = {
+            "tenant_id": tenant_id,
+            "scope": scope,
+            "source_sha256": source_sha256,
+            "ledger_generation": ledger_generation,
+            "selection_generation": selection_generation,
+            "items": [dict(row) for row in item_rows],
+            "retained_aliases": [dict(row) for row in retained_aliases],
+            "imports": [dict(row) for row in imports],
+            "quarantines": [dict(row) for row in quarantines],
+            "requests": [dict(row) for row in requests],
+            "jobs": [dict(row) for row in jobs],
+            "outbox": [dict(row) for row in outbox],
+            "selected": [dict(row) for row in selected],
+        }
+        generation = hashlib.sha256(json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), default=str,
+        ).encode("utf-8")).hexdigest()
+        return DeletionImpactPreview(
+            scope=scope,
+            file_count=file_count,
+            request_count=len(requests),
+            request_item_count=len(item_rows),
+            import_count=len(import_ids),
+            retained_import_count=len({str(row["import_id"]) for row in retained_aliases}),
+            quarantine_count=len(quarantine_ids),
+            active_item_count=len(selected),
+            job_count=len(jobs),
+            pending_outbox_count=sum(row["state"] == "pending" for row in outbox),
+            confirmation_generation=generation,
+        )
+
+    def delete_file(
+        self, tenant_id: str, *, source_sha256: str, expected_generation: str | None = None,
+    ) -> bool:
         """Revoke every alias of one exact file while preserving other-file aliases."""
         tenant_id = _required_tenant(tenant_id)
         if not isinstance(source_sha256, str) or not _SHA256.fullmatch(source_sha256):
             raise ValueError("source_sha256 must be a lowercase SHA-256 digest")
+        if expected_generation is not None and (
+            not isinstance(expected_generation, str)
+            or not _CONFIRMATION_GENERATION.fullmatch(expected_generation)
+        ):
+            return False
 
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
@@ -42,8 +237,6 @@ class PilotDeletionRepository:
         if not has_source:
             return False
 
-        # Record outside the restorable DB before changing its rows.
-        ExternalDeletionLedger.from_environment().record_file_deletion(tenant_id, source_sha256)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             _lock_tenant_deletion_scope(connection, tenant_id)
@@ -96,6 +289,13 @@ class PilotDeletionRepository:
             if any(row["state"] == "claimed" for row in jobs):
                 raise ValueError("file deletion cannot race an active import lease")
 
+            if expected_generation is not None:
+                current_preview = self._deletion_impact_preview(
+                    connection, tenant_id, scope="file", source_sha256=source_sha256,
+                )
+                if current_preview.confirmation_generation != expected_generation:
+                    return False
+
             lock_refs = [
                 {"import_id": row["import_id"], "quarantine_record_id": row["quarantine_record_id"]}
                 for row in observed_items
@@ -115,6 +315,21 @@ class PilotDeletionRepository:
                 for r in observed_items
             ]:
                 raise RuntimeError("file deletion raced with request provenance; retry deletion")
+            if request_ids:
+                connection.execute(text(
+                    "SELECT event_id FROM eidos_import_outbox WHERE tenant_id=:tenant "
+                    "AND request_id=ANY(:requests) ORDER BY request_id FOR UPDATE"
+                ), {"tenant": tenant_id, "requests": request_ids}).all()
+
+            if expected_generation is not None:
+                current_preview = self._deletion_impact_preview(
+                    connection, tenant_id, scope="file", source_sha256=source_sha256,
+                )
+                if current_preview.confirmation_generation != expected_generation:
+                    return False
+
+            # Record outside the restorable DB before changing its rows.
+            ExternalDeletionLedger.from_environment().record_file_deletion(tenant_id, source_sha256)
 
             deletion_id = connection.execute(text(
                 "INSERT INTO eidos_deletion_ledger (tenant_id,deletion_id,scope,source_sha256) "
@@ -188,10 +403,14 @@ class PilotDeletionRepository:
                 self._clear_empty_fence(connection, tenant_id, source_id, source_revision)
             return True
 
-    def delete_all_data(self, tenant_id: str) -> bool:
+    def delete_all_data(self, tenant_id: str, *, expected_generation: str | None = None) -> bool:
         """Irreversibly revoke and remove all tenant imports in one transaction."""
         tenant_id = _required_tenant(tenant_id)
-        ExternalDeletionLedger.from_environment().record_all_data_deletion(tenant_id)
+        if expected_generation is not None and (
+            not isinstance(expected_generation, str)
+            or not _CONFIRMATION_GENERATION.fullmatch(expected_generation)
+        ):
+            return False
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             _lock_tenant_deletion_scope(connection, tenant_id)
@@ -206,9 +425,19 @@ class PilotDeletionRepository:
             request_ids = connection.execute(text(
                 "SELECT request_id FROM eidos_import_requests WHERE tenant_id=:tenant ORDER BY request_id FOR UPDATE"
             ), {"tenant": tenant_id}).scalars().all()
-            connection.execute(text(
+            jobs = connection.execute(text(
                 "SELECT request_id,state FROM eidos_import_jobs WHERE tenant_id=:tenant ORDER BY request_id FOR UPDATE"
+            ), {"tenant": tenant_id}).mappings().all()
+            connection.execute(text(
+                "SELECT event_id FROM eidos_import_outbox WHERE tenant_id=:tenant ORDER BY request_id FOR UPDATE"
             ), {"tenant": tenant_id}).all()
+            if expected_generation is not None:
+                current_preview = self._deletion_impact_preview(connection, tenant_id, scope="all_data")
+                if current_preview.confirmation_generation != expected_generation:
+                    return False
+            # The external ledger remains outside the restorable database and is
+            # written only after the confirmation generation has been rechecked.
+            ExternalDeletionLedger.from_environment().record_all_data_deletion(tenant_id)
             deletion_id = connection.execute(text(
                 "INSERT INTO eidos_deletion_ledger (tenant_id,deletion_id,scope,source_sha256) "
                 "VALUES (:tenant,:id,'all_data',NULL) ON CONFLICT DO NOTHING RETURNING deletion_id"
