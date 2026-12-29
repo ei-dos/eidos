@@ -99,8 +99,7 @@ export default function WelcomeGuide(){
       </div><div className="guide-hint"><a className="welcome-entry-link" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></div></div>
       <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>
     </div>:<div className="welcome-grid">
-      <nav className="guide-axis-nav" aria-label="열두 동물 목록">
-        <p className="eyebrow">열두 가지 관점</p>
+      <nav className="guide-axis-nav" aria-label="열두 동물 목록" data-concealed={intro?"true":"false"} aria-hidden={intro?true:undefined}>
         <div className="guide-axis-list" ref={list}>
           {axes.map(([id,ego,animal,shape])=><button key={id} type="button" className="guide-axis-row" data-guide-axis={id} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/><span><strong>{values[id][3]}</strong></span>

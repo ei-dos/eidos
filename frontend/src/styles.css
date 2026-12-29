@@ -729,7 +729,7 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .welcome-entry-link:hover,.welcome-entry-link:focus-visible{color:#e8d9bd;text-decoration-color:currentColor;}
 .welcome-entry-link::after{content:"";position:absolute;inset:-10px -12px;}
 .welcome-axis-spacer{grid-area:axes;visibility:hidden;pointer-events:none;}
-@media(min-width:681px) and (max-width:940px){.welcome-axis-spacer{height:80px;}}
+@media(min-width:681px) and (max-width:940px){.welcome-axis-spacer{height:58px;}}
 @media(max-width:680px){.welcome-axis-spacer{height:54px;}.welcome-guide .guide-plane{width:min(96%,max(140px,calc(100svh - 218px)));}.welcome-quote{justify-self:end;max-width:100%;text-align:center;margin:10px 20px 24px;padding:0;}}
 .account-credits{margin-top:24px;color:var(--muted);font-size:.75rem;}
 .account-credits summary{cursor:pointer;width:max-content;}
@@ -835,3 +835,6 @@ html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login inpu
 .guide-onboarding-steps strong{font:500 .83rem/1.4 system-ui,sans-serif;color:#e8dec8;}
 .guide-onboarding-steps span{font:400 .76rem/1.6 system-ui,sans-serif;color:#aeb6c4;word-break:keep-all;overflow-wrap:break-word;}
 .guide-pilot-note{color:#8f99a8;font-size:.7rem;line-height:1.5;margin:16px 0 12px;}
+
+/* The onboarding disclosure keeps the moon geometry but hides the animal index. */
+.guide-axis-nav[data-concealed="true"]{visibility:hidden;pointer-events:none;}
