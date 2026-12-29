@@ -19,7 +19,8 @@ from eidos.storage.pilot_backup_fence import restored_scratch_database_allowed
 from eidos.storage.pilot_backup_manifest import TrustedBackupManifest, verify_backup_manifest
 
 
-_POINTER_FORMAT = "eidos-pilot-current-backup-v1"
+_POINTER_FORMAT = "eidos-pilot-current-backup-v2"
+_LEGACY_POINTER_FORMAT = "eidos-pilot-current-backup-v1"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -28,6 +29,7 @@ class StoredPilotBackup:
     manifest: TrustedBackupManifest
     manifest_bytes: bytes
     archive_bytes: bytes
+    scratch_membership_sha256: str | None = None
 
 
 class PilotBackupArchiveStore:
@@ -60,8 +62,11 @@ class PilotBackupArchiveStore:
         tenant_id: str,
         archive_bytes: bytes,
         manifest_bytes: bytes | None,
+        scratch_engine: Engine | None = None,
     ) -> bool:
-        """Promote only a signed, ledger-eligible newer backup; failed input writes nothing."""
+        """Promote only a signed backup matching verified scratch membership."""
+        if scratch_engine is None:
+            return False
         manifest = verify_backup_manifest(
             manifest_bytes,
             archive_bytes=archive_bytes,
@@ -70,6 +75,16 @@ class PilotBackupArchiveStore:
         )
         if manifest is None or not self._ledger_allows(manifest):
             return False
+        if not restored_scratch_database_allowed(
+            scratch_engine,
+            self.ledger,
+            manifest_bytes=manifest_bytes,
+            archive_bytes=archive_bytes,
+            expected_tenant_id=tenant_id,
+            trusted_signing_key=self.trusted_signing_key,
+        ):
+            return False
+        membership_sha256 = self._membership_sha256(manifest.source_digests)
 
         if self.root.is_symlink():
             return False
@@ -85,10 +100,14 @@ class PilotBackupArchiveStore:
                 if manifest.backup_generation < current.manifest.backup_generation:
                     return False
                 if manifest.backup_generation == current.manifest.backup_generation:
-                    return (
+                    same_backup = (
                         manifest.archive_sha256 == current.manifest.archive_sha256
                         and manifest_bytes == current.manifest_bytes
                     )
+                    if not same_backup:
+                        return False
+                    if current.scratch_membership_sha256 == membership_sha256:
+                        return True
 
             archive_path = self._archive_path(manifest.archive_sha256)
             manifest_path = self._manifest_path(manifest.archive_sha256)
@@ -96,7 +115,17 @@ class PilotBackupArchiveStore:
                 return False
             if not self._write_immutable(manifest_path, manifest_bytes):
                 return False
-            if not self._ledger_allows(manifest):
+            if (
+                not self._ledger_allows(manifest)
+                or not restored_scratch_database_allowed(
+                    scratch_engine,
+                    self.ledger,
+                    manifest_bytes=manifest_bytes,
+                    archive_bytes=archive_bytes,
+                    expected_tenant_id=tenant_id,
+                    trusted_signing_key=self.trusted_signing_key,
+                )
+            ):
                 return False
 
             pointer = {
@@ -105,6 +134,7 @@ class PilotBackupArchiveStore:
                 "backup_generation": manifest.backup_generation,
                 "archive_sha256": manifest.archive_sha256,
                 "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+                "scratch_membership_sha256": membership_sha256,
             }
             self._atomic_write(self.current_path, self._canonical(pointer) + b"\n")
             return True
@@ -145,7 +175,12 @@ class PilotBackupArchiveStore:
         with self._locked():
             try:
                 current = self._read_current_unlocked()
-                if current is None or not self._ledger_allows(current.manifest):
+                if (
+                    current is None
+                    or current.scratch_membership_sha256
+                    != self._membership_sha256(current.manifest.source_digests)
+                    or not self._ledger_allows(current.manifest)
+                ):
                     return 0
                 ledger_generation = self.ledger.generation(current.manifest.tenant_id)
             except (OSError, ValueError, RuntimeError, json.JSONDecodeError):
@@ -213,11 +248,20 @@ class PilotBackupArchiveStore:
             raise RuntimeError("current backup pointer is not a regular file")
         pointer_bytes = self.current_path.read_bytes()
         pointer = json.loads(pointer_bytes)
-        if not isinstance(pointer, dict) or set(pointer) != {
-            "format", "tenant_id", "backup_generation", "archive_sha256", "manifest_sha256",
-        }:
+        if not isinstance(pointer, dict):
             raise RuntimeError("current backup pointer is malformed")
-        if pointer_bytes != self._canonical(pointer) + b"\n" or pointer["format"] != _POINTER_FORMAT:
+        pointer_format = pointer.get("format")
+        base_fields = {"format", "tenant_id", "backup_generation", "archive_sha256", "manifest_sha256"}
+        expected_fields = (
+            base_fields | {"scratch_membership_sha256"}
+            if pointer_format == _POINTER_FORMAT
+            else base_fields
+        )
+        if set(pointer) != expected_fields:
+            raise RuntimeError("current backup pointer is malformed")
+        if pointer_bytes != self._canonical(pointer) + b"\n" or pointer_format not in {
+            _POINTER_FORMAT, _LEGACY_POINTER_FORMAT,
+        }:
             raise RuntimeError("current backup pointer is not canonical")
         if not isinstance(pointer["tenant_id"], str) or not pointer["tenant_id"].strip():
             raise RuntimeError("current backup tenant is invalid")
@@ -233,6 +277,11 @@ class PilotBackupArchiveStore:
             raise RuntimeError("current backup archive digest is invalid")
         if not isinstance(manifest_sha256, str) or not _SHA256.fullmatch(manifest_sha256):
             raise RuntimeError("current backup manifest digest is invalid")
+        membership_sha256 = pointer.get("scratch_membership_sha256")
+        if pointer_format == _POINTER_FORMAT and (
+            not isinstance(membership_sha256, str) or not _SHA256.fullmatch(membership_sha256)
+        ):
+            raise RuntimeError("current backup scratch membership digest is invalid")
         archive_bytes = self._read_regular(self._archive_path(archive_sha256))
         manifest_bytes = self._read_regular(self._manifest_path(archive_sha256))
         if hashlib.sha256(manifest_bytes).hexdigest() != manifest_sha256:
@@ -249,7 +298,15 @@ class PilotBackupArchiveStore:
             or manifest.backup_generation != pointer["backup_generation"]
         ):
             raise RuntimeError("current backup manifest does not match its pointer")
-        return StoredPilotBackup(manifest, manifest_bytes, archive_bytes)
+        if pointer_format == _POINTER_FORMAT and membership_sha256 != self._membership_sha256(
+            manifest.source_digests
+        ):
+            raise RuntimeError("current backup scratch membership does not match its manifest")
+        return StoredPilotBackup(manifest, manifest_bytes, archive_bytes, membership_sha256)
+
+    @classmethod
+    def _membership_sha256(cls, source_digests: tuple[str, ...]) -> str:
+        return hashlib.sha256(cls._canonical({"source_digests": list(source_digests)})).hexdigest()
 
     @staticmethod
     def _read_regular(path: Path) -> bytes:

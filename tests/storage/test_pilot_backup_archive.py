@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from contextlib import contextmanager
 
 from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
@@ -58,10 +59,17 @@ def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) 
         source_digests=[digest_a, digest_b],
         signing_key=signing_key,
     )
+    assert not store.promote(
+        tenant_id=tenant_id,
+        archive_bytes=stale_archive,
+        manifest_bytes=stale_manifest,
+    )
+    assert store.current_backup() is None
     assert store.promote(
         tenant_id=tenant_id,
         archive_bytes=stale_archive,
         manifest_bytes=stale_manifest,
+        scratch_engine=_ScratchEngine((digest_a, digest_b)),
     )
     old_archive_path = store.root / "archives" / f"{store.current_backup().manifest.archive_sha256}.backup"
     assert store.restore_preflight(
@@ -83,10 +91,24 @@ def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) 
         source_digests=[digest_b],
         signing_key=signing_key,
     )
+    previous_current = store.current_backup()
+    assert previous_current is not None
+    assert not store.promote(
+        tenant_id=tenant_id,
+        archive_bytes=current_archive,
+        manifest_bytes=current_manifest,
+        scratch_engine=_ScratchEngine((digest_a, digest_b)),
+    )
+    assert store.current_backup() == previous_current
+    assert old_archive_path.read_bytes() == stale_archive
+    assert not (
+        store.root / "archives" / f"{hashlib.sha256(current_archive).hexdigest()}.backup"
+    ).exists()
     assert store.promote(
         tenant_id=tenant_id,
         archive_bytes=current_archive,
         manifest_bytes=current_manifest,
+        scratch_engine=_ScratchEngine((digest_b,)),
     )
     retained_current = store.current_backup()
     assert retained_current is not None
@@ -106,12 +128,14 @@ def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) 
         tenant_id=tenant_id,
         archive_bytes=b"unmanifested synthetic archive",
         manifest_bytes=None,
+        scratch_engine=_ScratchEngine((digest_b,)),
     )
     assert store.current_backup() == retained_current
     assert not store.promote(
         tenant_id=tenant_id,
         archive_bytes=stale_archive,
         manifest_bytes=stale_manifest,
+        scratch_engine=_ScratchEngine((digest_a, digest_b)),
     )
     assert not store.restore_preflight(
         tenant_id=tenant_id,
@@ -147,6 +171,7 @@ def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) 
         tenant_id=tenant_id,
         archive_bytes=newer_archive,
         manifest_bytes=newer_manifest,
+        scratch_engine=_ScratchEngine((digest_b,)),
     )
     assert store.current_backup().archive_bytes == newer_archive
     assert store.restore_preflight(
