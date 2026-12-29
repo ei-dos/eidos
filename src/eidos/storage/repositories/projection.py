@@ -540,6 +540,7 @@ class ProjectionRepository:
         start_utc: datetime | None = None,
         end_utc: datetime | None = None,
         crosswalk_version: str | None = None,
+        preferred_crosswalk_versions: tuple[str, ...] | None = None,
     ) -> str | None:
         """Resolve one current snapshot for an exact selected alias and optional bounds.
 
@@ -588,18 +589,24 @@ class ProjectionRepository:
             if start_utc is not None and end_utc is not None:
                 bounds_sql = "AND snapshot.start_utc=:start AND snapshot.end_utc=:end"
                 params.update({"start": start_utc, "end": end_utc})
-            if crosswalk_version is not None:
-                bounds_sql += " AND snapshot.crosswalk_version=:crosswalk"
-                params["crosswalk"] = crosswalk_version
-            matches = connection.execute(text(
-                "SELECT snapshot.stored_snapshot_id FROM eidos_moonphase_snapshots snapshot "
-                "JOIN eidos_moonphase_selection_refs ref ON ref.tenant_id=snapshot.tenant_id "
-                "AND ref.stored_snapshot_id=snapshot.stored_snapshot_id "
-                "WHERE snapshot.tenant_id=:tenant AND snapshot.active_selection_generation=:generation "
-                "AND ref.request_id=:request AND ref.item_order=:item_order AND ref.import_id=:import_id "
-                f"{bounds_sql} ORDER BY snapshot.stored_snapshot_id LIMIT 2"
-            ), params).scalars().all()
-            return str(matches[0]) if len(matches) == 1 else None
+            if preferred_crosswalk_versions is not None and (crosswalk_version is not None or not preferred_crosswalk_versions or len(set(preferred_crosswalk_versions)) != len(preferred_crosswalk_versions)):
+                raise ValueError("invalid crosswalk preference")
+            versions = preferred_crosswalk_versions if preferred_crosswalk_versions is not None else (crosswalk_version,)
+            for version in versions:
+                version_sql = " AND snapshot.crosswalk_version=:crosswalk" if version is not None else ""
+                query_params = dict(params, crosswalk=version) if version is not None else params
+                matches = connection.execute(text(
+                    "SELECT snapshot.stored_snapshot_id FROM eidos_moonphase_snapshots snapshot "
+                    "JOIN eidos_moonphase_selection_refs ref ON ref.tenant_id=snapshot.tenant_id "
+                    "AND ref.stored_snapshot_id=snapshot.stored_snapshot_id "
+                    "WHERE snapshot.tenant_id=:tenant AND snapshot.active_selection_generation=:generation "
+                    "AND ref.request_id=:request AND ref.item_order=:item_order AND ref.import_id=:import_id "
+                    f"{bounds_sql}{version_sql} ORDER BY snapshot.stored_snapshot_id LIMIT 2"
+                ), query_params).scalars().all()
+                # Do not fall back to older semantics if the preferred version is ambiguous.
+                if matches:
+                    return str(matches[0]) if len(matches) == 1 else None
+            return None
 
     def get_snapshot_cell_evidence(
         self,
@@ -608,6 +615,7 @@ class ProjectionRepository:
         request_id: str,
         item_order: int,
         slot_id: str,
+        *, all_selected: bool = False,
     ) -> list[dict[str, Any]] | None:
         """Read one active cell's exact user evidence under the source locks.
 
@@ -654,6 +662,7 @@ class ProjectionRepository:
             if cell is None:
                 return []
 
+            alias_join = "cell_ref.import_id" if all_selected else ":selected_import"
             rows = connection.execute(text(
                 "SELECT cell_ref.observation_id,cell_ref.import_id AS cell_import_id, "
                 "cell_alias.observation_row_id AS cell_observation_row_id, "
@@ -670,7 +679,7 @@ class ProjectionRepository:
                 "JOIN eidos_pdm_import_observation_refs cell_alias ON cell_alias.tenant_id=cell_ref.tenant_id "
                 "AND cell_alias.import_id=cell_ref.import_id AND cell_alias.observation_id=cell_ref.observation_id "
                 "LEFT JOIN eidos_pdm_import_observation_refs selected_alias ON selected_alias.tenant_id=cell_ref.tenant_id "
-                "AND selected_alias.import_id=:selected_import AND selected_alias.observation_id=cell_ref.observation_id "
+                f"AND selected_alias.import_id={alias_join} AND selected_alias.observation_id=cell_ref.observation_id "
                 "AND selected_alias.observation_row_id=cell_alias.observation_row_id "
                 "LEFT JOIN eidos_pdm_observations o ON o.tenant_id=cell_alias.tenant_id "
                 "AND o.observation_row_id=cell_alias.observation_row_id "
@@ -699,6 +708,9 @@ class ProjectionRepository:
             }).mappings().all()
 
             evidence: list[dict[str, Any]] = []
+            refs_by_import = {}
+            for ref in refs:
+                refs_by_import.setdefault(str(ref["import_id"]), (ref["request_id"], ref["item_order"]))
             for row in rows:
                 # A snapshot cell can belong to another selected alias. Expose it
                 # through this request only if both aliases point to the same
@@ -745,6 +757,11 @@ class ProjectionRepository:
                     "text_sha256": row["text_sha256"],
                     "exact_text": exact_text,
                 })
+                if all_selected:
+                    owner_alias = refs_by_import.get(str(row["cell_import_id"]))
+                    if owner_alias is None:
+                        raise ValueError("cell source is outside snapshot selection")
+                    evidence[-1].update(request_id=owner_alias[0], item_order=owner_alias[1])
             return evidence
 
     def get_snapshot_cell_lineage(

@@ -146,9 +146,11 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             str(selected_import_id),
             start_utc=start_utc,
             end_utc=end_utc,
-            crosswalk_version=(SEMANTIC_CROSSWALK_VERSION
-                               if stored.get("request_provenance", {}).get("source_sha256")
-                               == application.E92_SOURCE_SHA256 else None),
+            preferred_crosswalk_versions=((SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION)
+                if stored.get("request_provenance", {}).get("source_sha256") == application.E92_SOURCE_SHA256
+                else (SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION, BRIDGE_CROSSWALK_VERSION)
+                if isinstance(source_id, str) and source_id.startswith("chatgpt-native:") and not synthetic_allowed
+                else None),
         )
         if stored_snapshot_id is None:
             raise HTTPException(404, "current Moonphase snapshot is unavailable")
@@ -166,6 +168,24 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 source_locator=stored.get("request_provenance", {}).get("source_locator"),
             ):
                 raise HTTPException(404, "current visible evidence is unavailable")
+            if snapshot.crosswalk_version == SEMANTIC_CROSSWALK_VERSION:
+                # The aggregated result covers all selected aliases, not just the
+                # selected conversation. Recheck each current grant using metadata
+                # before summary release; exact source slices are checked on drill-down.
+                for alias_request, alias_order, alias_import in selection.aliases:
+                    alias_meta = repository.get_request(principal.tenant_id, alias_request)
+                    alias_item = next((r for r in alias_meta["items"] if r["item_order"] == alias_order), None) if alias_meta else None
+                    if (alias_item is None or str(alias_item.get("import_id")) != str(alias_import)
+                            or alias_item.get("item_status") != "accepted"):
+                        raise HTTPException(404, "current visible evidence is unavailable")
+                    alias_synthetic = (application.is_authorized_native_source(rights_bytes, alias_item)
+                                       or native_span_source_allowed(rights_bytes, "query", alias_item.get("source_sha256")))
+                    if not alias_synthetic and not current_owner_local_operation_allowed(
+                            owner_provider, tenant_id=principal.tenant_id, source_id=alias_item.get("source_id"),
+                            source_sha256=alias_item.get("source_sha256"), operation="read", request_id=alias_request,
+                            source_locator=alias_item.get("source_locator")):
+                        raise HTTPException(404, "current visible evidence is unavailable")
+                return stored_snapshot_id, request_id, item_order, snapshot
             for cell in snapshot.cell_states:
                 if not synthetic_allowed and not current_owner_local_operation_allowed(
                     owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
@@ -353,12 +373,18 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> VisibleMoonphaseCellEvidenceResponse:
-        stored_snapshot_id, request_id, item_order, _ = resolve_visible_moonphase_snapshot(
+        stored_snapshot_id, request_id, item_order, snapshot = resolve_visible_moonphase_snapshot(
             principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
         )
+        whole_snapshot = snapshot.crosswalk_version == SEMANTIC_CROSSWALK_VERSION
         evidence = repository.get_snapshot_cell_evidence(
             principal.tenant_id, stored_snapshot_id, request_id, item_order, slot_id,
+            **({"all_selected": True} if whole_snapshot else {}),
         )
+        if whole_snapshot and evidence is not None:
+            cell = next((c for c in snapshot.cell_states if c.slot_id == slot_id), None)
+            if cell is not None and tuple(sorted(item["evidence_id"] for item in evidence)) != cell.evidence_ids:
+                raise HTTPException(404, "current Moonphase cell is unavailable")
         if evidence is None:
             raise HTTPException(404, "current Moonphase cell is unavailable")
         if not evidence:
@@ -366,7 +392,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 status="unobserved", reason=None, evidence=(),
             )
         lineages = [repository.get_snapshot_cell_lineage(
-            principal.tenant_id, stored_snapshot_id, request_id, item_order,
+            principal.tenant_id, stored_snapshot_id, item.get("request_id", request_id), item.get("item_order", item_order),
             slot_id, item["evidence_id"],
         ) for item in evidence]
         if any(lineage is None for lineage in lineages):
