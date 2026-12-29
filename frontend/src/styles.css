@@ -905,9 +905,7 @@ html[data-auth="signed-in"][data-screen="account"] .settings-danger .button{colo
  html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:none;border-top:1px solid #cbb99622;padding:20px 0 0;}
 }
 
-/* Restrained engraved emblems: gold for the current perspective, silver for the rest. */
-.axis-silhouette{opacity:.92;}
-.axis-engraving{stroke:#111722;stroke-width:1.45;opacity:.82;}
+/* Constellation emblems: gold for the current perspective, silver for the rest. */
 .guide-animal .axis-glyph{filter:drop-shadow(0 0 3px #d3b16f36);}
 html[data-auth="signed-in"] .axis-button .axis-glyph,.guide-axis-row .axis-glyph{width:40px;height:32px;}
 html[data-auth="signed-in"] .axis-button[aria-pressed="false"] .axis-glyph,.guide-axis-row:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph{opacity:.72;color:#a3aab5;}
