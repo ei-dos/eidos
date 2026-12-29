@@ -131,7 +131,7 @@ export default function WelcomeGuide(){
     <div className="welcome-grid">
       <div className="welcome-orbit">
         <div className="guide-plane" ref={plane} role="group" aria-label="열두 동물의 관점, 드래그하여 회전" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={e=>{if(drag.current&&!drag.current.moved)up(e);}}>
-          <svg className="guide-wireframe" viewBox="0 0 100 100" aria-hidden="true">{poly.edges.map((edge,i)=>{const a=projectAxis(rotation,edge.a),b=projectAxis(rotation,edge.b);const front=edge.faces.some(normal=>projectAxis(rotation,normal).depth>=0);return <line key={i} className={front?"front-edge":"back-edge"} x1={a.x} y1={a.y} x2={b.x} y2={b.y}/>;})}</svg>
+          <svg className="guide-wireframe" viewBox="0 0 100 100" aria-hidden="true">{poly.edges.map((edge,i)=>{const a=projectAxis(rotation,edge.a),b=projectAxis(rotation,edge.b);const front=edge.faces.some(normal=>projectAxis(rotation,normal).depth>=0);return <line key={i} className={front?"front-edge":"back-edge"} x1={a.x+(b.x-a.x)*.25} y1={a.y+(b.y-a.y)*.25} x2={a.x+(b.x-a.x)*.75} y2={a.y+(b.y-a.y)*.75}/>;})}</svg>
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":.70+(.30*(depth+1)/2),"--depth-scale":.86+.14*(depth+1)/2}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/><span>{values[id][3]}</span>
           </button>)}
