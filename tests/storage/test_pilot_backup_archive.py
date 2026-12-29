@@ -1,8 +1,41 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
 from eidos.storage.pilot_backup_archive import PilotBackupArchiveStore
 from eidos.storage.pilot_backup_manifest import create_backup_manifest
+
+
+class _Result:
+    def __init__(self, values=()):
+        self.values = values
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return list(self.values)
+
+
+class _Connection:
+    def __init__(self, membership):
+        self.membership = membership
+
+    def execute(self, statement, parameters):
+        if "set_config" in str(statement):
+            return _Result()
+        assert parameters["tenant"] == "e103-archive-policy-synthetic"
+        return _Result(self.membership)
+
+
+class _ScratchEngine:
+    def __init__(self, membership):
+        self.membership = membership
+
+    @contextmanager
+    def begin(self):
+        yield _Connection(self.membership)
 
 
 def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) -> None:
@@ -11,12 +44,36 @@ def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) 
     signing_key = b"eidos-synthetic-backup-archive-key-32-bytes"
     ledger = ExternalDeletionLedger(tmp_path / "external-deletions.json")
     ledger.initialize()
-    ledger.record_file_deletion(tenant_id, digest_a)
     store = PilotBackupArchiveStore(
         tmp_path / "backup-store",
         ledger=ledger,
         trusted_signing_key=signing_key,
     )
+
+    stale_archive = b"synthetic stale backup with A and B"
+    stale_manifest = create_backup_manifest(
+        stale_archive,
+        tenant_id=tenant_id,
+        backup_generation=0,
+        source_digests=[digest_a, digest_b],
+        signing_key=signing_key,
+    )
+    assert store.promote(
+        tenant_id=tenant_id,
+        archive_bytes=stale_archive,
+        manifest_bytes=stale_manifest,
+    )
+    old_archive_path = store.root / "archives" / f"{store.current_backup().manifest.archive_sha256}.backup"
+    assert store.restore_preflight(
+        tenant_id=tenant_id,
+        archive_bytes=stale_archive,
+        manifest_bytes=stale_manifest,
+        scratch_engine=_ScratchEngine((digest_a, digest_b)),
+    )
+
+    ledger.record_file_deletion(tenant_id, digest_a)
+    assert store.prune_affected_archives() == 0
+    assert old_archive_path.read_bytes() == stale_archive
 
     current_archive = b"synthetic current backup with B"
     current_manifest = create_backup_manifest(
@@ -37,6 +94,13 @@ def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) 
         tenant_id=tenant_id,
         archive_bytes=current_archive,
         manifest_bytes=current_manifest,
+        scratch_engine=_ScratchEngine((digest_b,)),
+    )
+    assert not store.restore_preflight(
+        tenant_id=tenant_id,
+        archive_bytes=current_archive,
+        manifest_bytes=current_manifest,
+        scratch_engine=_ScratchEngine((digest_a, digest_b)),
     )
     assert not store.promote(
         tenant_id=tenant_id,
@@ -44,15 +108,6 @@ def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) 
         manifest_bytes=None,
     )
     assert store.current_backup() == retained_current
-
-    stale_archive = b"synthetic stale backup with A and B"
-    stale_manifest = create_backup_manifest(
-        stale_archive,
-        tenant_id=tenant_id,
-        backup_generation=0,
-        source_digests=[digest_a, digest_b],
-        signing_key=signing_key,
-    )
     assert not store.promote(
         tenant_id=tenant_id,
         archive_bytes=stale_archive,
@@ -62,17 +117,23 @@ def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) 
         tenant_id=tenant_id,
         archive_bytes=stale_archive,
         manifest_bytes=stale_manifest,
+        scratch_engine=_ScratchEngine((digest_a, digest_b)),
     )
     assert store.current_backup() == retained_current
     assert store.current_backup().archive_bytes == current_archive
+    assert store.prune_affected_archives() == 1
+    assert not old_archive_path.exists()
+    assert store.current_backup().archive_bytes == current_archive
 
-    # A newer verified backup may become current; the older archive remains
-    # on disk for recovery and is never pruned by promotion.
+    # A later tombstone blocks pruning until a verified successor exists.
     ledger.record_file_deletion(tenant_id, "c" * 64)
+    assert store.prune_affected_archives() == 0
+    assert store.current_backup().archive_bytes == current_archive
     assert not store.restore_preflight(
         tenant_id=tenant_id,
         archive_bytes=current_archive,
         manifest_bytes=current_manifest,
+        scratch_engine=_ScratchEngine((digest_b,)),
     )
     newer_archive = b"synthetic newer backup with B"
     newer_manifest = create_backup_manifest(
@@ -92,6 +153,9 @@ def test_stale_archive_is_not_promoted_and_current_backup_is_retained(tmp_path) 
         tenant_id=tenant_id,
         archive_bytes=newer_archive,
         manifest_bytes=newer_manifest,
+        scratch_engine=_ScratchEngine((digest_b,)),
     )
-    retained_path = store.root / "archives" / f"{retained_current.manifest.archive_sha256}.backup"
-    assert retained_path.read_bytes() == current_archive
+    old_current_path = store.root / "archives" / f"{retained_current.manifest.archive_sha256}.backup"
+    assert store.prune_affected_archives() == 1
+    assert not old_current_path.exists()
+    assert store.current_backup().archive_bytes == newer_archive

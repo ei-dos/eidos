@@ -12,7 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
+from sqlalchemy.engine import Engine
+
 from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
+from eidos.storage.pilot_backup_fence import restored_scratch_database_allowed
 from eidos.storage.pilot_backup_manifest import TrustedBackupManifest, verify_backup_manifest
 
 
@@ -121,15 +124,80 @@ class PilotBackupArchiveStore:
         tenant_id: str,
         archive_bytes: bytes,
         manifest_bytes: bytes | None,
+        scratch_engine: Engine | None = None,
     ) -> bool:
-        """Check signed archive identity and current external tombstones before restore."""
-        manifest = verify_backup_manifest(
-            manifest_bytes,
+        """Check signed identity, actual scratch membership and external tombstones."""
+        if scratch_engine is None:
+            return False
+        return restored_scratch_database_allowed(
+            scratch_engine,
+            self.ledger,
+            manifest_bytes=manifest_bytes,
             archive_bytes=archive_bytes,
             expected_tenant_id=tenant_id,
             trusted_signing_key=self.trusted_signing_key,
         )
-        return manifest is not None and self._ledger_allows(manifest)
+
+    def prune_affected_archives(self) -> int:
+        """Prune only tombstoned archives after the current backup is verified."""
+        if self.root.is_symlink() or not self.root.exists():
+            return 0
+        with self._locked():
+            try:
+                current = self._read_current_unlocked()
+                if current is None or not self._ledger_allows(current.manifest):
+                    return 0
+                ledger_generation = self.ledger.generation(current.manifest.tenant_id)
+            except (OSError, ValueError, RuntimeError, json.JSONDecodeError):
+                return 0
+
+            manifest_directory = self.root / "manifests"
+            archive_directory = self.root / "archives"
+            if (
+                manifest_directory.is_symlink()
+                or archive_directory.is_symlink()
+                or not manifest_directory.is_dir()
+                or not archive_directory.is_dir()
+            ):
+                return 0
+
+            removed = 0
+            for manifest_path in sorted(manifest_directory.glob("*.json")):
+                digest = manifest_path.stem
+                if digest == current.manifest.archive_sha256 or not _SHA256.fullmatch(digest):
+                    continue
+                if manifest_path.is_symlink() or not manifest_path.is_file():
+                    continue
+                archive_path = self._archive_path(digest)
+                if archive_path.is_symlink() or not archive_path.is_file():
+                    continue
+                manifest_bytes = manifest_path.read_bytes()
+                try:
+                    raw = json.loads(manifest_bytes)
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(raw, dict) or not isinstance(raw.get("tenant_id"), str):
+                    continue
+                if raw["tenant_id"] != current.manifest.tenant_id:
+                    continue
+                archive_bytes = archive_path.read_bytes()
+                manifest = verify_backup_manifest(
+                    manifest_bytes,
+                    archive_bytes=archive_bytes,
+                    expected_tenant_id=current.manifest.tenant_id,
+                    trusted_signing_key=self.trusted_signing_key,
+                )
+                if (
+                    manifest is None
+                    or manifest.archive_sha256 != digest
+                    or manifest.backup_generation > ledger_generation
+                    or self._ledger_allows(manifest)
+                ):
+                    continue
+                manifest_path.unlink()
+                archive_path.unlink()
+                removed += 1
+            return removed
 
     def _ledger_allows(self, manifest: TrustedBackupManifest) -> bool:
         return self.ledger.is_archive_restore_allowed(
