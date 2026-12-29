@@ -192,8 +192,17 @@ def _current_fixture(repo, server, monkeypatch):
     model = Model()
     monkeypatch.setitem(server.app.state._state, "qwen_embedder", model)
     monkeypatch.setitem(server.app.state._state, "synthetic_rights_manifest", manifest)
-    monkeypatch.setattr(projection, "_search_approved_meanings",
-        lambda *_: (MeaningVectorSearchHit(APPROVED_MEANING_ID, .87),))
+    # V5 retrieves candidates through the reusable, axis-scoped searcher.
+    # Keep the candidate deterministic without invoking a model or requiring
+    # the complete production vector catalog in the disposable test DB.
+    def search_control(_self, query_vector, *, top_k, allowed_axes, min_similarity):
+        assert len(query_vector) == 1024
+        assert 1 <= top_k <= 100
+        if "preferences" not in allowed_axes or .87 < min_similarity:
+            return ()
+        return (MeaningVectorSearchHit(APPROVED_MEANING_ID, .87),)
+
+    monkeypatch.setattr(projection.ApprovedMeaningVectorSearcher, "search", search_control)
     return req, {"conversation_choice":1,"selection_generation":selection.generation,
         "start_date":"2026-01-06","end_date":"2026-01-06","timezone_name":"UTC"}, model
 
