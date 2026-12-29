@@ -972,6 +972,7 @@ html[data-auth="signed-out"] #main.layout{display:none;}
 #account-dialog{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-items:start;width:min(420px,100%);max-height:calc(100svh - 40px);overflow:auto;padding:26px;border:1px solid #cbb99636;border-radius:12px;background:#0d121b;box-shadow:0 12px 48px #0006;color:#e8dec8;}
 #account-close-slot{position:sticky;top:0;z-index:2;height:0;grid-column:1/-1;}
 #account-close-slot .auth-modal-close{top:-12px;right:-12px;background:#0d121be6;}
+html[data-screen="account"] #account-dialog #account-app{grid-area:auto;}
 html[data-auth="signed-out"][data-screen="account"] #account-app{width:100%;max-height:none;overflow:visible;padding:0;border:0;background:transparent;box-shadow:none;}
 html[data-auth="signed-out"] #account-records{display:none;}
 html[data-auth="signed-in"] #account-dialog{width:min(690px,100%);grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:16px 22px;}
