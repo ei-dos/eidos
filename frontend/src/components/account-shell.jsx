@@ -21,9 +21,9 @@ export default function AccountShell({ identity, onSignOut }) {
       if(next===open)return;
       open=next;
       if(open){
-        previousFocus=document.activeElement;setMode("login");panel.dataset.authMode="login";
+        previousFocus=document.activeElement;const initialMode=window.location.hash==="#account-signup"?"signup":"login";setMode(initialMode);panel.dataset.authMode=initialMode;
         panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-labelledby","account-dialog-title");panel.tabIndex=-1;welcome.inert=true;
-        frame=requestAnimationFrame(()=>{(panel.querySelector("#e98-user-id")||panel).focus();});
+        frame=requestAnimationFrame(()=>{(panel.querySelector(initialMode==="signup"?".auth-mode-switch button:nth-child(2)":"#e98-user-id")||panel).focus();});
       }else{
         cancelAnimationFrame(frame);clear();
         if(root.dataset.auth==="signed-out"){frame=requestAnimationFrame(()=>{(previousFocus?.isConnected&&previousFocus!==document.body?previousFocus:welcome.querySelector(".welcome-signin"))?.focus();});}
