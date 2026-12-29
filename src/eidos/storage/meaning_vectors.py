@@ -128,48 +128,39 @@ def sync_approved_meaning_vectors(
     )
 
 
-def search_approved_meaning_vectors(
-    engine: Engine,
-    query_vector: Sequence[float],
-    *,
-    top_k: int = 10,
-) -> tuple[MeaningVectorSearchHit, ...]:
-    """Search only exact approved meaning vectors using raw cosine similarity."""
-    if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 100:
-        raise ValueError("top_k must be an integer from 1 through 100")
-    query = validated_embedding(query_vector)
-    catalog_root = ONTOLOGY_CATALOG_ROOT
-    catalog = load_approved_catalog(catalog_root)
-    meanings = _validated_approved_catalog(catalog)
-    rows = []
-    with engine.connect() as connection:
-        result = connection.execute(text(
-            "WITH approved(meaning_id,definition_sha256) AS ("
-            "SELECT * FROM unnest(CAST(:meaning_ids AS text[]),CAST(:definition_hashes AS text[]))"
-            ") SELECT v.meaning_id,1.0-(v.embedding <=> CAST(:query_vector AS vector(1024))) "
-            "AS cosine_similarity FROM eidos_meaning_vectors AS v "
-            "JOIN approved AS a ON a.meaning_id=v.meaning_id "
-            "AND a.definition_sha256=v.definition_sha256 "
-            "WHERE v.map_version=:map_version AND v.model_revision=:model_revision "
-            "AND 1.0-(v.embedding <=> CAST(:query_vector AS vector(1024))) >= :min_similarity "
-            "ORDER BY cosine_similarity DESC,v.meaning_id ASC LIMIT :top_k"
-        ), {
-            "meaning_ids": [meaning.production_id for meaning in meanings],
-            "definition_hashes": [meaning.definition_sha256 for meaning in meanings],
-            "query_vector": "[" + ",".join(format(value, ".17g") for value in query) + "]",
-            "map_version": catalog.map_version,
-            "model_revision": MODEL_REVISION,
-            "min_similarity": _MIN_APPROVED_COSINE_SIMILARITY,
-            "top_k": top_k,
-        })
-        rows = result.mappings().all()
-    return tuple(
-        MeaningVectorSearchHit(
-            meaning_id=row["meaning_id"],
-            cosine_similarity=float(row["cosine_similarity"]),
-        )
-        for row in rows
-    )
+class ApprovedMeaningVectorSearcher:
+    """Reuse one byte-verified approved public catalog for a bounded projection."""
+    def __init__(self, engine: Engine):
+        self.engine = engine
+        catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
+        meanings = _validated_approved_catalog(catalog)
+        self._params = {"meaning_ids": [m.production_id for m in meanings],
+                        "definition_hashes": [m.definition_sha256 for m in meanings],
+                        "map_version": catalog.map_version, "model_revision": MODEL_REVISION,
+                        "min_similarity": _MIN_APPROVED_COSINE_SIMILARITY}
+
+    def search(self, query_vector: Sequence[float], *, top_k: int = 10) -> tuple[MeaningVectorSearchHit, ...]:
+        if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 100:
+            raise ValueError("top_k must be an integer from 1 through 100")
+        query = validated_embedding(query_vector)
+        with self.engine.connect() as connection:
+            result = connection.execute(text(
+                "WITH approved(meaning_id,definition_sha256) AS ("
+                "SELECT * FROM unnest(CAST(:meaning_ids AS text[]),CAST(:definition_hashes AS text[]))"
+                ") SELECT v.meaning_id,1.0-(v.embedding <=> CAST(:query_vector AS vector(1024))) "
+                "AS cosine_similarity FROM eidos_meaning_vectors AS v "
+                "JOIN approved AS a ON a.meaning_id=v.meaning_id "
+                "AND a.definition_sha256=v.definition_sha256 "
+                "WHERE v.map_version=:map_version AND v.model_revision=:model_revision "
+                "AND 1.0-(v.embedding <=> CAST(:query_vector AS vector(1024))) >= :min_similarity "
+                "ORDER BY cosine_similarity DESC,v.meaning_id ASC LIMIT :top_k"
+            ), dict(self._params, query_vector="["+",".join(format(v,".17g") for v in query)+"]",top_k=top_k)).mappings().all()
+        return tuple(MeaningVectorSearchHit(meaning_id=r["meaning_id"],cosine_similarity=float(r["cosine_similarity"])) for r in result)
+
+
+def search_approved_meaning_vectors(engine: Engine, query_vector: Sequence[float], *, top_k: int = 10) -> tuple[MeaningVectorSearchHit, ...]:
+    """One-shot exact approved catalog search; batch callers reuse the searcher."""
+    return ApprovedMeaningVectorSearcher(engine).search(query_vector, top_k=top_k)
 
 
 def _sync_meaning_definitions(

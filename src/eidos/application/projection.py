@@ -35,7 +35,7 @@ from eidos.storage.evidence import (
     _rehydrate_stored_evidence,
     _validate_native_selection,
 )
-from eidos.storage.meaning_vectors import search_approved_meaning_vectors
+from eidos.storage.meaning_vectors import ApprovedMeaningVectorSearcher, search_approved_meaning_vectors
 
 @dataclass(frozen=True)
 class NativeProjectionResult:
@@ -69,6 +69,7 @@ def _project_verified_native_import(
     require_selected: bool = True,
     component_support: SemanticComponentSupport | None = None,
     resume_checkpoint: bool = False,
+    meaning_searcher: ApprovedMeaningVectorSearcher | None = None,
 ):
     """Rebuild one verified import's HLM/PDM projection using stored evidence."""
     if not rights_are_current():
@@ -144,7 +145,7 @@ def _project_verified_native_import(
     evidence_vectors = {}
     for (observation, evidence_id, _), vector in zip(eligible_vectors, vectors, strict=True):
         evidence_vectors[observation.observation_id] = vector
-        hits = _search_approved_meanings(meaning_vector_engine, vector)
+        hits = meaning_searcher.search(vector, top_k=100) if meaning_searcher is not None else _search_approved_meanings(meaning_vector_engine, vector)
         candidates[observation.observation_id] = tuple(
             ApprovedMeaningHit(
                 observation.observation_id, evidence_id, hit.meaning_id,
@@ -434,6 +435,7 @@ def project_selected_native_batch(
     all_unassigned = []
     staged_projections = []
     component_support = SemanticComponentSupport(embedding)
+    meaning_searcher = ApprovedMeaningVectorSearcher(meaning_vector_engine)
     for completed_count, alias in enumerate(authorized, start=1):
         request_id, item_order, import_id_text, source_id, revision, digest, _locator, _grant_digest = alias
         import_id = UUID(import_id_text)
@@ -448,7 +450,7 @@ def project_selected_native_batch(
             source_id=source_id, source_revision=revision, source_sha256=digest,
             catalog=catalog, meanings_by_id=meanings_by_id, embedding=embedding,
             meaning_vector_engine=meaning_vector_engine, rights_are_current=lambda: alias_rights_are_current(alias),
-            require_selected=not staged, component_support=component_support, resume_checkpoint=checkpoint_projections,
+            require_selected=not staged, component_support=component_support, resume_checkpoint=checkpoint_projections, meaning_searcher=meaning_searcher,
         )
         if not alias_rights_are_current(alias):
             raise LookupError("approved current native selection is unavailable")
