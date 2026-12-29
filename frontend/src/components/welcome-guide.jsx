@@ -4,7 +4,7 @@ import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import GuideDots from "../moonphase/guide-dots.jsx";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
 import { values } from "../moonphase/guide-values.js";
-import { guideInitial, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation, publicSpinAxis } from "../moonphase/guide-geometry.js";
+import { guideInitial, getGalleryRotation, setGalleryRotation, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation, publicSpinAxis } from "../moonphase/guide-geometry.js";
 
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
@@ -20,12 +20,12 @@ function WelcomeDescription(){
   </>;
 }
 export default function WelcomeGuide(){
-  const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(guideInitial),[intro,setIntro]=useState(false);
+  const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(getGalleryRotation),[intro,setIntro]=useState(false);
   const [screen,setScreen]=useState(()=>document.documentElement.dataset.publicScreen||"moonphase");
   const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(null);
   const [visible,setVisible]=useState(false),[motionAllowed,setMotionAllowed]=useState(()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const latest=useRef(guideInitial),anim=useRef(0),spin=useRef(0),list=useRef(null);
-  const setView=q=>{latest.current=q;setRotation(q);};
+  const latest=useRef(getGalleryRotation()),anim=useRef(0),spin=useRef(0),list=useRef(null);
+  const setView=q=>{latest.current=q;setGalleryRotation(q);setRotation(q);};
   const cancel=()=>{if(anim.current)cancelAnimationFrame(anim.current);anim.current=0;};
   const stopSpin=()=>{if(spin.current)cancelAnimationFrame(spin.current);spin.current=0;};
   function face(id,duration=1000,onDone=()=>{}){
@@ -37,7 +37,8 @@ export default function WelcomeGuide(){
   }
   useEffect(()=>{
     const root=document.documentElement,media=window.matchMedia("(prefers-reduced-motion: reduce)");
-    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&!document.hidden;setScreen(root.dataset.screen==="account"?(root.dataset.publicScreen||"moonphase"):(root.dataset.screen||"moonphase"));setVisible(active);if(!active){stopSpin();cancel();setPlaying(true);}};
+    let wasActive=false;
+    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&!document.hidden;setScreen(root.dataset.screen==="account"?(root.dataset.publicScreen||"moonphase"):(root.dataset.screen||"moonphase"));if(active&&!wasActive)setView(getGalleryRotation());wasActive=active;setVisible(active);if(!active){stopSpin();cancel();setPlaying(true);}};
     const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopSpin();cancel();setPlaying(true);}};
     const observer=new MutationObserver(refresh);observer.observe(root,{attributes:true,attributeFilter:["data-auth","data-screen"]});
     document.addEventListener("visibilitychange",refresh);media.addEventListener("change",motion);refresh();

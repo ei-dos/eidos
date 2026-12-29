@@ -1,6 +1,7 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import GuideMoonSurface from "./guide-moon-surface.jsx";
-import { identity, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
+import { slotLabelKo } from "../ui-ko.js";
+import { identity, getGalleryRotation, setGalleryRotation, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
 import { openCurrentCellEvidence } from "./current-evidence.js";
 
 // The stored slot coordinates and brightness are inputs, not recomputed.
@@ -38,8 +39,8 @@ function compile(gl,type,code){
  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){gl.deleteShader(shader);return null;}return shader;
 }
 export default function PersonalMoonScene({markers,active,interactive,onReady}){
- const [rotation,setRotation]=useState(identity),[ready,setReady]=useState(false);
- const canvas=useRef(null),renderer=useRef(null),latest=useRef(identity),data=useRef(null),keyboard=useRef(null);
+ const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
+ const canvas=useRef(null),renderer=useRef(null),latest=useRef(getGalleryRotation()),data=useRef(null),keyboard=useRef(null);
  const points=useMemo(()=>markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[markers]);
  data.current=points;latest.current=rotation;
  useLayoutEffect(()=>{
@@ -85,7 +86,7 @@ export default function PersonalMoonScene({markers,active,interactive,onReady}){
    else if(previous===null){previous=now;}
    else if(now-previous>=1000/30){
     const step=Math.min(100,now-previous)*2*Math.PI/60000;previous=now;
-    setRotation(q=>quatMultiply(axisRotation(publicSpinAxis,step),q));
+    const next=quatMultiply(axisRotation(publicSpinAxis,step),latest.current);latest.current=next;setGalleryRotation(next);setRotation(next);
    }
    frame=requestAnimationFrame(tick);
   };
@@ -112,12 +113,12 @@ export default function PersonalMoonScene({markers,active,interactive,onReady}){
   const index=current.findIndex(p=>p.slotId===keyboard.current);
   const next=current[(Math.max(0,index)+(e.key==="ArrowRight"?1:current.length-1))%current.length];
   keyboard.current=next.slotId;
-  e.currentTarget.setAttribute("aria-label",next.label+" · brightness "+next.brightness+" · Enter to view original evidence");
+  e.currentTarget.setAttribute("aria-label",slotLabelKo(next.slotId)+" · 밝기 "+next.brightness+" · Enter 키로 원문 확인");
  };
  return <>
   <GuideMoonSurface rotation={active&&ready?rotation:identity} active={active} className="moonphase-sphere personal-moon-surface"/>
   <canvas ref={canvas} className="moonphase-sphere personal-moon-points" width={280} height={280}
    data-ready={ready} data-interactive={interactive} aria-hidden={!interactive||!ready} tabIndex={interactive&&ready?0:-1}
-   aria-label="3D Moonphase. Use arrow keys to explore visible lights and Enter to view evidence." onClick={click} onKeyDown={key}/>
+   aria-label="3D 월상. 방향키로 빛을 탐색하고 Enter 키로 원문을 확인하세요." onClick={click} onKeyDown={key}/>
  </>;
 }

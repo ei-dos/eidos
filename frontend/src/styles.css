@@ -861,3 +861,12 @@ html[data-auth="signed-out"][data-screen="account"] #account-app :is(input,butto
 html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary{background:#cbb99616;border:1px solid #cbb99666;color:#e8dec8;font-weight:500;box-shadow:none;}
 html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary:hover:not(:disabled){background:#cbb99626;border-color:#e8cf98;}
 html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary:disabled{opacity:.43;}
+
+/* Shared gallery viewport, matching public and authenticated stage. */
+html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel{align-content:stretch;}
+@media(min-width:681px) and (max-width:940px){
+ html[data-auth="signed-in"][data-screen="moonphase"] .results-panel::before{height:58px;}
+}
+@media(max-width:680px){
+ html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) #main.layout{width:calc(100% - 28px);}
+}
