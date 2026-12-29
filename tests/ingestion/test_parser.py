@@ -196,6 +196,24 @@ def test_native_multimodal_text_keeps_text_evidence_and_abstains_from_media_part
     assert "asset_pointer" not in conversation.messages[0].content_parts[1]
 
 
+def test_native_media_only_multimodal_envelope_remains_unsupported():
+    document = json.loads((NATIVE_FIXTURES / "export-a" / "conversations.json").read_bytes())
+    content = document[0]["mapping"]["msg-a-user"]["message"]["content"]
+    content["content_type"] = "multimodal_text"
+    content["parts"] = [{"content_type": "image", "asset_pointer": "invented-image-asset"}]
+    payload = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    batch = parse_native_exports(
+        [("synthetic/media-only.json", payload)],
+        export_namespace="eidos-101-media-only",
+        import_intent="eidos-101-native-local",
+    )
+
+    assert batch.accepted_count == 0
+    assert batch.abstained_count == 1
+    assert batch.outcomes[0].reason_code == "native_conversation_unsupported"
+
+
 def test_native_user_utterance_has_stable_evidence_id_and_exact_text_span():
     path = NATIVE_FIXTURES / "export-a" / "conversations.json"
     document = json.loads(path.read_bytes())

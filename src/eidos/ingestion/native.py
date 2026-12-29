@@ -229,6 +229,10 @@ def _convert_native_conversation(
         native_parts = content.get("parts")
         if not isinstance(native_parts, list) or not native_parts:
             raise ContractError("native text parts are missing or ambiguous")
+        if content["content_type"] == "multimodal_text" and not any(
+            isinstance(part, str) for part in native_parts
+        ):
+            raise ContractError("native text parts are missing or ambiguous")
         parts: list[dict[str, object]] = []
         parse_parts: list[dict[str, object]] = []
         for part_index, text in enumerate(native_parts):
