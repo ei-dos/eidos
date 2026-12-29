@@ -93,13 +93,11 @@ const values={
 };
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
-function WelcomeDescription({intro,onStart,onBack}){
-  return intro?<><p className="eyebrow">나의 첫 월상</p><h2>당신의 대화에서 시작합니다.</h2>
+function WelcomeDescription({onBack}){
+  return <><p className="eyebrow">나의 첫 월상</p><h2>당신의 대화에서 시작합니다.</h2>
     <p className="reflection-copy">EIDOS는 대화 속에 드러나는 여러 관점을 하나의 달로 표현합니다. 당신을 정해진 유형으로 단정하지 않으며, 근거가 된 대화는 직접 확인할 수 있습니다.</p>
     <p className="reflection-perspective">현재는 발급받은 계정으로 로그인할 수 있는 로컬 파일럿입니다. 지원하는 대화 파일만 분석하며 기록은 본인이 관리합니다. 이 안내에는 개인 자료가 포함되지 않습니다.</p>
     <a className="guide-cta" href="#account-app">로그인으로 계속</a><button type="button" className="guide-back" onClick={onBack}>안내로 돌아가기</button>
-  </>:<><p className="welcome-tagline">언어는 존재의 흔적이다.</p>
-    <button className="guide-cta" type="button" onClick={onStart}>들여다보기</button>
   </>;
 }
 export default function WelcomeGuide(){
@@ -158,12 +156,12 @@ export default function WelcomeGuide(){
       <nav className="welcome-navigation" aria-label="로그인 전 탐색"><a href="#moonphase" aria-current={screen==="moonphase"?"page":undefined} onClick={()=>setIntro(false)}>Moonphase</a><a href="#main" aria-current={screen==="moon"?"page":undefined} onClick={()=>setIntro(false)}>Reflection</a></nav>
       <a className="welcome-signin" href="#account-app">로그인</a>
     </header>
-    {screen==="moonphase"?<div className="welcome-grid welcome-moonphase" data-intro={intro?"true":"false"}>
+    {screen==="moonphase"?<div className="welcome-grid welcome-moonphase" data-intro="false">
       <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
         <GuideMoonSurface rotation={guideInitial} active={visible}/>
         <GuideDots rotation={guideInitial} active={visible}/>
       </div></div>
-      <aside className="guide-detail welcome-overview-copy"><WelcomeDescription intro={intro} onStart={()=>setIntro(true)} onBack={()=>setIntro(false)}/><a className="guide-credit" href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer" title="NASA SVS / LROC lunar color map">달 표면: NASA/LROC</a></aside>
+      <aside className="guide-detail welcome-overview-copy"><p className="welcome-tagline">언어는 존재의 흔적이다.</p><a className="guide-cta" href="#main" onClick={()=>setIntro(false)}>들여다보기</a><a className="guide-credit" href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer" title="NASA SVS / LROC lunar color map">달 표면: NASA/LROC</a></aside>
     </div>:<div className="welcome-grid">
       <nav className="guide-axis-nav" aria-label="열두 동물 목록">
         <p className="eyebrow">열두 가지 관점</p>
@@ -183,12 +181,12 @@ export default function WelcomeGuide(){
         </div><div className="guide-hint"><span>동물을 선택하세요</span><a className="guide-credit" href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer" title="NASA SVS / LROC lunar color map">달 표면: NASA/LROC</a></div>
       </div>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
-        {intro ? <WelcomeDescription intro={true} onBack={()=>setIntro(false)}/> : <>
+        {intro ? <WelcomeDescription onBack={()=>setIntro(false)}/> : <>
           <p className="eyebrow">{axis?selectedValue[0]:"열두 가지 관점"}</p>
           <h2>{axis?selectedValue[3]+" · "+selectedValue[4]:"당신만의 달."}</h2>
           <p className="reflection-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           <p className="guide-question">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</p>
-          <button className="guide-cta" type="button" onClick={()=>{stopTimer();cancel();setIntro(true);}}>들여다보기</button>
+          <button className="guide-cta" type="button" onClick={()=>{stopTimer();cancel();setIntro(true);}}>나의 달 만들기</button>
           {selected&&<button type="button" className="guide-back" onClick={returnToAll}>모든 관점으로 돌아가기</button>}
         </>}
       </aside>
