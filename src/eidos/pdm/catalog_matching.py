@@ -122,3 +122,73 @@ def project_catalog(
                                          "ambiguous" if reason in ("ambiguous", "conflicting") else "unsupported"))
     validate_memberships(memberships, unassigned=unassigned)
     return CrosswalkProjection(tuple(observations), tuple(memberships), tuple(unassigned))
+
+# A versioned interpretation of the same approved definitions: similarity and
+# independent target/condition support replace literal phrase coincidence.
+SEMANTIC_CROSSWALK_VERSION = "pdm-crosswalk:approved-catalog-semantic:v2"
+SEMANTIC_OBSERVATION_VERSION = "pdm-observation-rule:approved-catalog-semantic:v2"
+SEMANTIC_SELECTION_VERSION = "pdm-selection:approved-catalog-semantic:v2"
+SEMANTIC_REASON = "authored_semantic_similarity_with_supported_components"
+
+
+class SemanticComponentSupport:
+    """Reuse the same local model and memoize catalog-only component vectors."""
+    def __init__(self, embedder):
+        self.embedder = embedder
+        self._vectors = {}
+
+    def supports(self, vector, meaning):
+        from eidos.hlm.embedding import cosine_similarity
+        if meaning.target_or_focus is None and meaning.qualifying_condition is None:
+            return True  # Atomic definition: whole-meaning score is its support.
+        if not meaning.target_or_focus or not meaning.qualifying_condition:
+            return False
+        condition = meaning.definition.split("관찰이다:",1)[-1].strip() if "관찰이다:" in meaning.definition else meaning.qualifying_condition
+        parts = (meaning.target_or_focus, condition)
+        missing = tuple(dict.fromkeys(p for p in parts if p not in self._vectors))
+        if missing:
+            embed_many = getattr(self.embedder,"embed_many",None)
+            encoded = embed_many(missing) if callable(embed_many) else tuple(self.embedder.embed(p) for p in missing)
+            if len(encoded)!=len(missing): raise ValueError("semantic component batch mismatch")
+            self._vectors.update(zip(missing,encoded,strict=True))
+        return all(cosine_similarity(vector,self._vectors[p]) >= MIN_COSINE_SIMILARITY for p in parts)
+
+
+def project_semantic_catalog(observations, catalog, *, evidence_texts, candidates, evidence_vectors, component_support):
+    """Keep one best source-grounded semantic link or an explicit abstention."""
+    from eidos.hlm.resolver import resolve_semantic_statement, semantic_axes, SEMANTIC_CONCEPT
+    meanings = {item.production_id:item for item in catalog.meanings}
+    if catalog != load_approved_catalog(ONTOLOGY_CATALOG_ROOT) or len(meanings)!=10800:
+        raise ValueError("the complete approved meaning catalog is required")
+    memberships=[]; unassigned=[]
+    for observation in observations:
+        raw=evidence_texts.get(observation.evidence_id,""); resolution=observation.hlm_resolution
+        if (observation.source_role!="user" or observation.observation_type!="direct_user"
+                or observation.attributed_speaker is not None or observation.user_adopted
+                or observation.observation_version!=SEMANTIC_OBSERVATION_VERSION or not raw
+                or len(raw)!=observation.evidence_end-observation.evidence_start
+                or sha256(raw.encode('utf-8')).hexdigest()!=observation.evidence_sha256_utf8
+                or resolution!=resolve_semantic_statement(observation.evidence_id,raw,EvidenceContext(speaker="user",observation_type="direct_user",source_time_utc=observation.source_time_utc))):
+            raise ValueError("semantic projection evidence identity mismatch")
+        accepted=None
+        vector=evidence_vectors.get(observation.observation_id)
+        if resolution.decision=="broader" and resolution.concept_id==SEMANTIC_CONCEPT and vector is not None:
+            axes=semantic_axes(raw); eligible=[]
+            for hit in candidates.get(observation.observation_id,()):
+                meaning=meanings.get(hit.meaning_id)
+                if (meaning is None or _axis(meaning) not in axes or hit.evidence_id!=observation.evidence_id
+                        or hit.observation_id!=observation.observation_id or hit.map_version!=catalog.map_version
+                        or hit.model_revision!=MODEL_REVISION or hit.definition_sha256!=meaning.definition_sha256
+                        or hit.cosine_similarity<MIN_COSINE_SIMILARITY): continue
+                eligible.append((hit,meaning))
+            # Bound costly component checks while using the original similarity.
+            for hit,meaning in sorted(eligible,key=lambda pair:(-pair[0].cosine_similarity,pair[0].meaning_id))[:5]:
+                if component_support.supports(vector,meaning):
+                    accepted=Membership(observation.observation_id,hit.meaning_id,catalog.map_version,
+                                        SEMANTIC_CROSSWALK_VERSION,SEMANTIC_REASON,1.0,hit.cosine_similarity,
+                                        MODEL_REVISION,EMBEDDING_VERSION,meaning.rule_sha256)
+                    break
+        if accepted is not None: memberships.append(accepted)
+        else: unassigned.append(Unassigned(observation.observation_id,"ambiguous" if resolution.reason_code in ("ambiguous","conflicting") else "unsupported"))
+    validate_memberships(memberships,unassigned=unassigned)
+    return CrosswalkProjection(tuple(observations),tuple(memberships),tuple(unassigned))

@@ -17,14 +17,15 @@ from eidos.application.owner_local_rights import (
     owner_local_operation_allowed,
 )
 from eidos.hlm.embedding import MODEL_REVISION, EmbeddingModel
-from eidos.hlm.resolver import EvidenceContext, resolve_catalog_statement
+from eidos.hlm.resolver import EvidenceContext, resolve_semantic_statement
 from eidos.moonphase import Snapshot
 from eidos.moonphase.aggregate import aggregate_approved
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import ApprovedMeaningHit
 from eidos.pdm.catalog_matching import (
-    CATALOG_CROSSWALK_VERSION, CATALOG_OBSERVATION_VERSION,
-    CATALOG_SELECTION_VERSION, project_catalog,
+    SEMANTIC_CROSSWALK_VERSION as CATALOG_CROSSWALK_VERSION,
+    SEMANTIC_OBSERVATION_VERSION as CATALOG_OBSERVATION_VERSION,
+    SEMANTIC_SELECTION_VERSION as CATALOG_SELECTION_VERSION, SemanticComponentSupport, project_semantic_catalog,
 )
 from eidos.pdm.domain import observation_from_evidence
 from eidos.pdm.meaning_catalog import load_approved_catalog
@@ -66,6 +67,7 @@ def _project_verified_native_import(
     meaning_vector_engine: Engine,
     rights_are_current: Callable[[], bool],
     require_selected: bool = True,
+    component_support: SemanticComponentSupport | None = None,
 ):
     """Rebuild one verified import's HLM/PDM projection using stored evidence."""
     if not rights_are_current():
@@ -99,14 +101,14 @@ def _project_verified_native_import(
         message = messages[span.source_message_id]
         if message.role != "user" or not evidence_id.startswith("native-evidence:"):
             continue
-        resolution = resolve_catalog_statement(
+        resolution = resolve_semantic_statement(
             evidence_id, span.text,
             EvidenceContext(speaker=message.role, observation_type="direct_user",
                             source_time_utc=message.source_time_utc),
         )
         observation = observation_from_evidence(
             message, span,
-            observation_id=f"pdm-observation:approved-catalog-v1:{evidence_id}",
+            observation_id=f"pdm-observation:approved-catalog-semantic-v2:{evidence_id}",
             observation_type="direct_user", observation_version=CATALOG_OBSERVATION_VERSION,
             source_id=source_id, source_revision=source_revision, resolver=None,
             precomputed_resolution=resolution,
@@ -127,7 +129,9 @@ def _project_verified_native_import(
     vectors = batch_embed(texts) if callable(batch_embed) and texts else tuple(embedding.embed(t) for t in texts)
     if len(vectors) != len(eligible_vectors) or not rights_are_current():
         raise LookupError("approved current native selection is unavailable")
+    evidence_vectors = {}
     for (observation, evidence_id, _), vector in zip(eligible_vectors, vectors, strict=True):
+        evidence_vectors[observation.observation_id] = vector
         hits = _search_approved_meanings(meaning_vector_engine, vector)
         candidates[observation.observation_id] = tuple(
             ApprovedMeaningHit(
@@ -136,8 +140,9 @@ def _project_verified_native_import(
                 MODEL_REVISION, hit.cosine_similarity, "candidate",
             ) for hit in hits if hit.meaning_id in meanings_by_id
         )
-    projected = project_catalog(
+    projected = project_semantic_catalog(
         observations, catalog, candidates=candidates, evidence_texts=evidence_texts,
+        evidence_vectors=evidence_vectors, component_support=component_support or SemanticComponentSupport(embedding),
     )
     return imported, projected
 
@@ -306,6 +311,7 @@ def project_selected_native_batch(
     rights_manifest_bytes: bytes | None,
     owner_local_rights_provider: Callable[[], OwnerLocalGrant | None] | None = None,
     replacement_aliases: tuple[tuple[str, int], ...] | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> NativeProjectionResult:
     """Project every alias in the current import selection into one snapshot."""
     if (selection_generation is not None and (isinstance(selection_generation, bool)
@@ -414,7 +420,8 @@ def project_selected_native_batch(
     all_memberships = []
     all_unassigned = []
     staged_projections = []
-    for alias in authorized:
+    component_support = SemanticComponentSupport(embedding)
+    for completed_count, alias in enumerate(authorized, start=1):
         request_id, item_order, import_id_text, source_id, revision, digest, _locator, _grant_digest = alias
         import_id = UUID(import_id_text)
         request = repository.get_request(tenant_id, request_id)
@@ -428,7 +435,7 @@ def project_selected_native_batch(
             source_id=source_id, source_revision=revision, source_sha256=digest,
             catalog=catalog, meanings_by_id=meanings_by_id, embedding=embedding,
             meaning_vector_engine=meaning_vector_engine, rights_are_current=lambda: alias_rights_are_current(alias),
-            require_selected=not staged,
+            require_selected=not staged, component_support=component_support,
         )
         if not alias_rights_are_current(alias):
             raise LookupError("approved current native selection is unavailable")
@@ -442,6 +449,8 @@ def project_selected_native_batch(
         all_observations.extend(projected.observations)
         all_memberships.extend(projected.memberships)
         all_unassigned.extend(projected.unassigned)
+        if progress_callback is not None:
+            progress_callback(completed_count, len(authorized))
 
     if not rights_are_current():
         raise LookupError("approved current native selection is unavailable")

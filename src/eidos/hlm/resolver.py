@@ -194,3 +194,64 @@ def resolve_catalog_statement(evidence_id: str, utterance: str, context: Evidenc
     return _resolution(evidence_id, "broader", SELF_REPORT_CONCEPT, (SELF_REPORT_CONCEPT,),
                        "explicit_self_report", catalog_version=CATALOG_STATEMENT_VERSION,
                        resolver_version=CATALOG_RESOLVER_VERSION)
+
+# Actual conversation evidence: questions and requests convey observed inquiry
+# and interests without claiming an enduring trait. No assistant text is scored.
+SEMANTIC_CATALOG_VERSION = "hlm-catalog:authored-utterance:v2"
+SEMANTIC_RESOLVER_VERSION = "hlm-resolver:authored-utterance:v2"
+SEMANTIC_CONCEPT = "hlm:concept:authored-utterance"
+_SEMANTIC_NOISE = re.compile(r"^(?:네|예|응|아니요|좋아요|좋습니다|알겠어요|알겠습니다|그래요|고마워요|감사합니다|ㅇㅋ|ok|yes|no|thanks|thank you|음|흠|맞아요|맞습니다|계속|진행해주세요|부탁해요|해주세요)[\s.!?~…😊👍]*$", re.I)
+_SEMANTIC_QUESTION = re.compile(r"[?？]|(?:인가요|나요|까요|는지|알려주세요|설명해|알아봐|궁금|찾아봐|확인해|추천해)")
+_SEMANTIC_AXES = {
+    "preferences": re.compile(r"좋아|선호|마음에|즐겨|취향|싫어|원해"),
+    "goals_aspirations": re.compile(r"목표|이루고|달성|완성|출시|희망|되고 싶|하고 싶|원합니다"),
+    "interest_topics": re.compile(r"관심|궁금|알고 싶|알아봐|알려"),
+    "inquiry_depth": re.compile(r"왜|어떻게|이유|차이|원리|구조|자세히|설명|비교|확인|분석|왜냐"),
+    "aesthetics_expression": re.compile(r"아름답|미적|표현|디자인|문장|창작|분위기|색상|시각"),
+    "core_values": re.compile(r"가치|소중|중요|원칙|신념|정직|조화|책임"),
+    "decision_criteria": re.compile(r"선택|결정|기준|방식|최소화|우선|비용|효율|적합|판단"),
+    "motivation_drivers": re.compile(r"동기|의욕|욕구|목적으로|이유로|때문에"),
+    "thinking_style": re.compile(r"생각|추론|가설|논리|판단|구조|원인|설계|문제|분석"),
+    "emotional_responses": re.compile(r"느껴|느꼈|기분|기쁘|슬퍼|불안|걱정|답답|아쉽|감동"),
+    "behavior_patterns": re.compile(r"매일|반복|습관|꾸준|실행했|진행했|사용했|하고 있|했어요|했습니다"),
+    "relationship_style": re.compile(r"함께|관계|소통|협력|가족|친구|여자친구|팀|협업"),
+}
+
+def semantic_axes(utterance: str) -> frozenset[str]:
+    """Speech-act constrained axes, not personality classifications."""
+    value = utterance.strip()
+    if len(re.findall(r"[\w가-힣]", value)) < 5 or _SEMANTIC_NOISE.fullmatch(value):
+        return frozenset()
+    query = bool(_SEMANTIC_QUESTION.search(value))
+    # Questions are evidence of inquiry, not affirmative claims about traits.
+    if query:
+        return frozenset({"interest_topics", "inquiry_depth"})
+    axes = {axis for axis, pattern in _SEMANTIC_AXES.items() if pattern.search(value)}
+    return frozenset(axes or {"interest_topics"})
+
+
+def resolve_semantic_statement(evidence_id: str, utterance: str, context: EvidenceContext) -> ResolverResult:
+    """Qualify authored meaningful utterances while preserving exclusions."""
+    if not evidence_id or not isinstance(utterance, str) or not utterance.strip():
+        raise ValueError("nonempty exact user evidence is required")
+    if context.speaker != "user":
+        return HLMExclusion(evidence_id, SEMANTIC_CATALOG_VERSION, SEMANTIC_RESOLVER_VERSION, "non_user_authored")
+    value = utterance.strip()
+    axes = semantic_axes(value)
+    reason = "authored_semantic_utterance"
+    if context.conflicting:
+        reason = "conflicting"
+    elif context.uncertain or _HYPOTHETICAL.search(value):
+        reason = "ambiguous"
+    elif context.negated or context.observation_type == "negated_user" or (_NEGATION.search(value) and not _SEMANTIC_QUESTION.search(value)):
+        reason = "negated"
+    elif context.observation_type != "direct_user" or context.attributed_speaker or context.user_adopted or (value.startswith(('"','“')) and value.endswith(('"','”'))) or re.search(r"(?:라고|이라고)\s*(?:말|했|한)",value):
+        reason = "quoted"
+    elif re.match(r"^(?:타인은|다른 사람은|그 사람은|그는|그녀는|AI는|챗봇은)\s", value) and not _SEMANTIC_QUESTION.search(value):
+        reason = "quoted"
+    elif not axes:
+        reason = "unsupported"
+    supported = reason == "authored_semantic_utterance"
+    return _resolution(evidence_id, "broader" if supported else "abstain", SEMANTIC_CONCEPT if supported else None,
+                       (SEMANTIC_CONCEPT,) if supported else (), reason,
+                       catalog_version=SEMANTIC_CATALOG_VERSION, resolver_version=SEMANTIC_RESOLVER_VERSION)

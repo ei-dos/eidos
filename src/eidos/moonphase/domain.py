@@ -15,6 +15,7 @@ from eidos.pdm.domain import Unassigned
 from eidos.pdm.meaning_catalog import load_approved_catalog
 
 FORMULA_VERSION = "moonphase-formula:m2-fixture:v0.1.0"
+SEMANTIC_FORMULA_VERSION = "moonphase-formula:accepted-cosine-mean-cap99:v2"
 GEOMETRY_VERSION = "moonphase-geometry:m2-fixture:v0.1.0"
 ALTERNATE_GEOMETRY_VERSION = "moonphase-geometry:m2-fixture:v0.2.0"
 

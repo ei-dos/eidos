@@ -86,3 +86,38 @@ def test_composed_meaning_requires_both_literal_parts_in_context(catalog):
         result = project_catalog((o,),catalog,evidence_texts={o.evidence_id:text},
                                 candidates={o.observation_id:(_hit(o,meaning),)})
         assert bool(result.memberships) is expected
+
+
+def test_semantic_user_text_without_literal_self_prefix_and_similarity_brightness(catalog):
+    from eidos.hlm.resolver import resolve_semantic_statement
+    from eidos.pdm.catalog_matching import SEMANTIC_OBSERVATION_VERSION, SEMANTIC_CROSSWALK_VERSION, SemanticComponentSupport, project_semantic_catalog
+    from dataclasses import replace
+    text="쉽고 명확하게 말하는 표현이 좋아요."
+    old=_observation(text,"semantic")
+    obs=replace(old, observation_version=SEMANTIC_OBSERVATION_VERSION,
+                hlm_resolution=resolve_semantic_statement(old.evidence_id,text,EvidenceContext(speaker="user",observation_type="direct_user",source_time_utc=old.source_time_utc)))
+    meaning=next(m for m in catalog.meanings if m.production_id=="pdm:v0.7-m4/aesthetics_expression/r01/m001")
+    vec=(1.0,)+(0.0,)*1023
+    class Fixed:
+        def embed_many(self,texts): return tuple(vec for _ in texts)
+    result=project_semantic_catalog((obs,),catalog,evidence_texts={obs.evidence_id:text},candidates={obs.observation_id:(_hit(obs,meaning,.83),)},evidence_vectors={obs.observation_id:vec},component_support=SemanticComponentSupport(Fixed()))
+    assert len(result.memberships)==1 and result.memberships[0].cosine_similarity==.83
+    snapshot=aggregate_approved(result.observations,result.memberships,result.unassigned,selection_version="semantic",crosswalk_version=SEMANTIC_CROSSWALK_VERSION,start_utc=datetime(2026,1,6,tzinfo=timezone.utc),end_utc=datetime(2026,1,7,tzinfo=timezone.utc))
+    assert snapshot.active_cell_count==1 and snapshot.cell_states[0].brightness==.83 and snapshot.cell_states[0].evidence_ids==(obs.evidence_id,)
+
+
+def test_semantic_components_both_required_and_acknowledgment_not_evidence(catalog):
+    from eidos.hlm.resolver import resolve_semantic_statement
+    from eidos.pdm.catalog_matching import SEMANTIC_OBSERVATION_VERSION,SemanticComponentSupport,project_semantic_catalog
+    from dataclasses import replace
+    text="속도를 조절하여 쓰는 것을 선호합니다."
+    old=_observation(text,"component")
+    obs=replace(old,observation_version=SEMANTIC_OBSERVATION_VERSION,hlm_resolution=resolve_semantic_statement(old.evidence_id,text,EvidenceContext(speaker="user",observation_type="direct_user",source_time_utc=old.source_time_utc)))
+    meaning=next(m for m in catalog.meanings if m.production_id=="pdm:v0.7-m4/preferences/r01/m003")
+    a=(1.0,)+(0.0,)*1023; b=(0.0,1.0)+(0.0,)*1022
+    class Mismatch:
+        def embed_many(self,texts): return tuple(a if i==0 else b for i,_ in enumerate(texts))
+    r=project_semantic_catalog((obs,),catalog,evidence_texts={obs.evidence_id:text},candidates={obs.observation_id:(_hit(obs,meaning,.91),)},evidence_vectors={obs.observation_id:a},component_support=SemanticComponentSupport(Mismatch()))
+    assert not r.memberships and len(r.unassigned)==1
+    assert resolve_semantic_statement("e","좋아요",EvidenceContext(speaker="user",observation_type="direct_user")).decision=="abstain"
+    assert resolve_semantic_statement("e","아름다운 환경을 좋아합니다",EvidenceContext(speaker="assistant",observation_type="direct_user")).reason_code=="non_user_authored"

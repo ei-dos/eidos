@@ -33,7 +33,7 @@ from eidos.moonphase.geometry import (
 from eidos.moonphase.profiles import ordered_profiles
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
-from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION
+from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
@@ -146,7 +146,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             str(selected_import_id),
             start_utc=start_utc,
             end_utc=end_utc,
-            crosswalk_version=(CATALOG_CROSSWALK_VERSION
+            crosswalk_version=(SEMANTIC_CROSSWALK_VERSION
                                if stored.get("request_provenance", {}).get("source_sha256")
                                == application.E92_SOURCE_SHA256 else None),
         )
@@ -158,7 +158,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         if snapshot is None:
             raise HTTPException(404, "current Moonphase snapshot is unavailable")
         if (snapshot.map_version == APPROVED_MAP_VERSION
-                and snapshot.crosswalk_version in {BRIDGE_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION}
+                and snapshot.crosswalk_version in {BRIDGE_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION}
                 and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION):
             if not synthetic_allowed and not current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=source_id,

@@ -280,8 +280,10 @@ class ProjectionRepository:
             refs = connection.execute(text(
                 "SELECT r.observation_id AS alias_id,r.evidence_id,r.source_message_locator,r.hlm_resolution_id,o.* "
                 "FROM eidos_pdm_import_observation_refs r JOIN eidos_pdm_observations o USING(tenant_id,observation_row_id) "
-                "WHERE r.tenant_id=:tenant AND r.import_id=:import_id ORDER BY r.observation_id"
-            ), {"tenant": tenant_id, "import_id": import_id}).mappings().all()
+                "WHERE r.tenant_id=:tenant AND r.import_id=:import_id AND ("
+                "EXISTS (SELECT 1 FROM eidos_pdm_memberships m WHERE m.tenant_id=r.tenant_id AND m.observation_row_id=r.observation_row_id AND m.map_version=:map AND m.crosswalk_version=:crosswalk) OR "
+                "EXISTS (SELECT 1 FROM eidos_pdm_unassigned u WHERE u.tenant_id=r.tenant_id AND u.observation_row_id=r.observation_row_id AND u.map_version=:map AND u.crosswalk_version=:crosswalk)) ORDER BY r.observation_id"
+            ), {"tenant": tenant_id, "import_id": import_id, "map": map_version, "crosswalk": crosswalk_version}).mappings().all()
             observations: list[Observation] = []
             memberships: list[Membership] = []
             unassigned: list[Unassigned] = []

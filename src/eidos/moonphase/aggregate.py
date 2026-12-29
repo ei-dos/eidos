@@ -15,7 +15,7 @@ from eidos.hlm.resolver import (
     CONTROL_PREFERENCE_RESOLVER_VERSION,
 )
 from eidos.moonphase.domain import (
-    FORMULA_VERSION,
+    FORMULA_VERSION, SEMANTIC_FORMULA_VERSION,
     CellState,
     Snapshot,
 )
@@ -32,7 +32,8 @@ from eidos.pdm.approved_bridge import (
     BRIDGE_OBSERVATION_VERSION,
 )
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
-from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, CATALOG_OBSERVATION_VERSION
+from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, CATALOG_OBSERVATION_VERSION, SEMANTIC_CROSSWALK_VERSION, SEMANTIC_OBSERVATION_VERSION, SEMANTIC_REASON
+from eidos.hlm.resolver import SEMANTIC_CATALOG_VERSION, SEMANTIC_RESOLVER_VERSION, SEMANTIC_CONCEPT
 from eidos.hlm.embedding import MODEL_REVISION, EMBEDDING_VERSION
 from eidos.hlm.resolver import CATALOG_STATEMENT_VERSION, CATALOG_RESOLVER_VERSION, SELF_REPORT_CONCEPT
 from eidos.pdm.approved_bridge import MIN_COSINE_SIMILARITY
@@ -63,6 +64,7 @@ def _snapshot_id(
     unassigned: tuple[Unassigned, ...],
     map_version: str,
     geometry_version: str,
+    formula_version: str = FORMULA_VERSION,
 ) -> str:
     manifest = {
         "selection_version": selection_version,
@@ -70,7 +72,7 @@ def _snapshot_id(
         "end_utc": end_utc.isoformat(),
         "timezone_name": timezone_name,
         "map_version": map_version,
-        "formula_version": FORMULA_VERSION,
+        "formula_version": formula_version,
         "geometry_version": geometry_version,
         "observations": sorted(
             (
@@ -192,6 +194,21 @@ def _aggregate(
         for item in links:
             observation = observations_by_id[item.observation_id]
             resolution = observation.hlm_resolution
+            if crosswalk_version == SEMANTIC_CROSSWALK_VERSION:
+                if (resolution is None or resolution.decision != "broader"
+                        or resolution.catalog_version != SEMANTIC_CATALOG_VERSION
+                        or resolution.resolver_version != SEMANTIC_RESOLVER_VERSION
+                        or resolution.concept_id != SEMANTIC_CONCEPT
+                        or resolution.reason_code != "authored_semantic_utterance"
+                        or resolution.evidence_id != observation.evidence_id
+                        or observation.observation_version != SEMANTIC_OBSERVATION_VERSION
+                        or observation.observation_type != "direct_user" or observation.source_role != "user"
+                        or observation.attributed_speaker is not None or observation.user_adopted
+                        or item.reason != SEMANTIC_REASON or item.weight != 1.0
+                        or item.cosine_similarity is None or item.cosine_similarity < MIN_COSINE_SIMILARITY
+                        or item.model_revision != MODEL_REVISION or item.embedding_version != EMBEDDING_VERSION):
+                    raise ValueError("semantic aggregation requires supported authored evidence")
+                continue
             if crosswalk_version == CATALOG_CROSSWALK_VERSION:
                 control_supported = (resolution is not None
                     and resolution.decision == "mapped"
@@ -248,6 +265,8 @@ def _aggregate(
         for item in links
         if observations_by_id[item.observation_id].source_time_state == "unknown" and item.weight > 0
     }
+    formula_version = SEMANTIC_FORMULA_VERSION if crosswalk_version == SEMANTIC_CROSSWALK_VERSION else FORMULA_VERSION
+    cosine_by_observation = {(link.slot_id,link.observation_id):link.cosine_similarity for link in links}
     frequencies: dict[str, list[tuple[str, float]]] = {}
     for membership in links:
         if membership.weight <= 0:
@@ -276,7 +295,7 @@ def _aggregate(
         memberships=normalized_memberships,
         unassigned=normalized_unassigned,
         map_version=map_version,
-        geometry_version=geometry_version,
+        geometry_version=geometry_version, formula_version=formula_version,
     )
     cells: list[CellState] = []
     for slot_id, contributions in sorted(frequencies.items()):
@@ -289,14 +308,15 @@ def _aggregate(
                 slot_id=slot_id,
                 coordinates=coordinates[slot_id],
                 frequency=frequency,
-                brightness=round(frequency / (frequency + 1.0), 4),
+                brightness=(round(min(.99, math.fsum(cosine_by_observation[(slot_id,oid)] for oid in observation_ids)/len(observation_ids)),4)
+                            if crosswalk_version == SEMANTIC_CROSSWALK_VERSION else round(frequency / (frequency + 1.0), 4)),
                 observation_count=len(observation_ids),
                 observation_ids=observation_ids,
                 selection_version=selection_version,
                 snapshot_id=snapshot_id,
                 map_version=map_version,
                 crosswalk_version=crosswalk_version,
-                formula_version=FORMULA_VERSION,
+                formula_version=formula_version,
                 geometry_version=geometry_version,
                 evidence_ids=(tuple(sorted(observations_by_id[observation_id].evidence_id
                                            for observation_id in observation_ids)) if approved else ()),
@@ -307,7 +327,7 @@ def _aggregate(
         selection_version=selection_version,
         map_version=map_version,
         crosswalk_version=crosswalk_version,
-        formula_version=FORMULA_VERSION,
+        formula_version=formula_version,
         geometry_version=geometry_version,
         start_utc=start,
         end_utc=end,
@@ -339,7 +359,7 @@ def aggregate_approved(
     """
     catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
     geometry = load_approved_geometry(catalog)
-    if crosswalk_version == CATALOG_CROSSWALK_VERSION:
+    if crosswalk_version in {CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION}:
         coordinates = {slot.production_id: slot.coordinates for slot in geometry.slots}
         rules = {meaning.production_id: meaning.rule_sha256 for meaning in catalog.meanings}
         memberships = tuple(memberships)
