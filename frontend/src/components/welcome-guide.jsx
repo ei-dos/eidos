@@ -120,8 +120,8 @@ export default function WelcomeGuide(){
     function advance(){
       const id=axes[nextIndex.current][0];
       nextIndex.current=(nextIndex.current+1)%axes.length;
-      setPreview(id);face(id,1400);
-      timer.current=setTimeout(advance,4600);
+      setPreview(id);face(id,900);
+      timer.current=setTimeout(advance,3000);
     }
     timer.current=setTimeout(advance,1800);
     return stopTimer;
@@ -142,7 +142,8 @@ export default function WelcomeGuide(){
     if(playing){stopTimer();cancel();setPlaying(false);}else{setPlaying(true);}
   }
   function returnToAll(){stopTimer();cancel();setSelected(null);setPreview(null);setView(guideInitial);nextIndex.current=0;setPlaying(true);}
-  const axis=axes.find(a=>a[0]===selected),selectedValue=values[selected];
+  const displayed=selected||preview;
+  const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
     <header className="welcome-top"><h1 id="welcome-heading">EIDOS</h1><a className="welcome-signin" href="#account-app">로그인</a></header>
@@ -158,12 +159,12 @@ export default function WelcomeGuide(){
       <div className="welcome-orbit">
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
           <GuideDots rotation={rotation} active={visible}/>
-          {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":.70+(.30*(depth+1)/2),"--depth-scale":.86+.14*(depth+1)/2}} onClick={()=>choose(id)}>
+          {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/><span>{values[id][3]}</span>
           </button>)}
         </div><div className="guide-hint"><span>동물을 선택하세요</span>{!selected&&motionAllowed&&<button type="button" className="guide-motion-toggle" onClick={toggleMotion}>{playing?"자동 이동 멈추기":"자동 이동 시작"}</button>}</div>
       </div>
-      <aside className="guide-detail" aria-live="polite">
+      <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
         {intro ? <>
           <p className="eyebrow">나의 첫 월상</p><h2>당신의 대화에서 시작합니다.</h2>
           <p className="reflection-copy">EIDOS는 대화 속에 드러나는 여러 관점을 하나의 달로 표현합니다. 당신을 정해진 유형으로 단정하지 않으며, 근거가 된 대화는 직접 확인할 수 있습니다.</p>
@@ -175,7 +176,7 @@ export default function WelcomeGuide(){
           <p className="reflection-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           <p className="guide-question">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</p>
           <button className="guide-cta" type="button" onClick={()=>{stopTimer();cancel();setIntro(true);}}>나의 달 발견하기</button>
-          {axis&&<button type="button" className="guide-back" onClick={returnToAll}>모든 관점으로 돌아가기</button>}
+          {selected&&<button type="button" className="guide-back" onClick={returnToAll}>모든 관점으로 돌아가기</button>}
         </>}
       </aside>
     </div>
