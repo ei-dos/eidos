@@ -169,13 +169,13 @@ export default function WelcomeGuide(){
       <nav className="welcome-navigation" aria-label="로그인 전 탐색"><a href="#moonphase" aria-current={screen==="moonphase"?"page":undefined} onClick={()=>setIntro(false)}>Moonphase</a><a href="#main" aria-current={screen==="moon"?"page":undefined} onClick={()=>setIntro(false)}>Reflection</a></nav>
       <a className="welcome-signin" href="#account-app">로그인</a>
     </header>
-    {screen==="moonphase"?<div className="welcome-grid welcome-moonphase" data-intro="false">
+    {screen==="moonphase"?<div className="welcome-grid welcome-moonphase">
+      <div className="welcome-axis-spacer" aria-hidden="true"/>
       <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
         <GuideMoonSurface rotation={rotation} active={visible}/>
         <GuideDots rotation={rotation} active={visible}/>
-      </div></div>
+      </div><div className="guide-hint"><a className="welcome-entry-link" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></div></div>
       <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>
-      <div className="guide-detail welcome-overview-copy"><a className="guide-cta" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></div>
     </div>:<div className="welcome-grid">
       <nav className="guide-axis-nav" aria-label="열두 동물 목록">
         <p className="eyebrow">열두 가지 관점</p>
