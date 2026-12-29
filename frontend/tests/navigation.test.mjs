@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { screenForHash, installNavigation } from "../src/navigation.js";
+
+test("Moonphase and Records route independently without rewriting evidence scope", () => {
+  for (const hash of ["", "#main", "#axis-nav", "#axis-detail", "#sphere-heading"]) assert.equal(screenForHash(hash), "moon");
+  for (const hash of ["#evidence-explorer", "#e83-heading", "#e83-query", "#developer-tools"]) assert.equal(screenForHash(hash), "records");
+  const events = new Map();
+  const win = { location: { hash: "" }, addEventListener: (name, callback) => events.set(name, callback), requestAnimationFrame: (callback) => callback() };
+  const doc = { documentElement: {dataset:{}}, querySelectorAll:()=>[], addEventListener: (name, callback) => events.set(name, callback), getElementById:()=>null };
+  installNavigation(doc, win);
+  assert.equal(doc.documentElement.dataset.screen, "moon");
+  events.get("eidos:open-current-cell")({detail:{slotId:"original-id"}});
+  assert.equal(win.location.hash, "#evidence-explorer");
+  assert.equal(doc.documentElement.dataset.screen, "records");
+  win.location.hash="#main"; events.get("hashchange")();
+  assert.equal(doc.documentElement.dataset.screen, "moon");
+});

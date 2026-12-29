@@ -453,3 +453,33 @@ body { background: radial-gradient(ellipse at 50% 34%, #131a29 0, #090e19 56%, #
   .axis-overview-button { flex:0 0 112px; position:static; margin:0; min-height:58px; }
   .results-panel > #axis-detail { max-height:none; }
 }
+
+/* Separate destinations; both mounted panels retain the same authorized state. */
+.top-nav { position:sticky; top:0; z-index:30; }
+html { scroll-padding-top:70px; }
+html[data-screen="moon"] #evidence-explorer,
+html[data-screen="moon"] .developer-tools,
+html[data-screen="moon"] .results-panel > #summary,
+html[data-screen="moon"] .results-panel > .cell-details { display:none; }
+html[data-screen="moon"] .results-panel { grid-template-areas:"heading" "status" "moon" "axes" "detail"; }
+html[data-screen="records"] #main.layout { width:min(980px,calc(100% - 32px)); }
+html[data-screen="records"] #evidence-explorer { order:-1; min-width:0; }
+html[data-screen="records"] .e83-explorer { margin-top:0; }
+html[data-screen="records"] .results-panel { display:flex; flex-direction:column; align-items:stretch; gap:10px; }
+html[data-screen="records"] .results-panel > .axis-nav,
+html[data-screen="records"] .results-panel > #axis-detail,
+html[data-screen="records"] .results-panel > .sphere-section { display:none; }
+html[data-screen="records"] .results-panel > #summary[hidden] { display:none; }
+html[data-screen="records"] .results-panel > #summary,
+html[data-screen="records"] .results-panel > .cell-details { width:100%; }
+@media (min-width:941px) {
+  html[data-screen="moon"] .results-panel { grid-template-areas:"heading heading heading" "status status status" "axes moon detail"; grid-template-rows:auto auto var(--reflection-height); }
+}
+@media (min-width:681px) and (max-width:940px) {
+  html[data-screen="moon"] .results-panel { grid-template-areas:"heading heading" "status status" "axes moon" "detail detail"; }
+}
+@media (max-width:680px) {
+  .mobile-nav { display:none; }
+  body { padding-bottom:0; }
+  html { scroll-padding-bottom:0; }
+}
