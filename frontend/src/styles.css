@@ -748,7 +748,19 @@ html[data-auth="signed-out"][data-screen="moon"] .guide-moon-surface,
 html[data-auth="signed-out"][data-screen="moon"] .guide-dots,
 html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-moon-surface,
 html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-dots{opacity:.5;}
-html[data-auth="signed-in"][data-screen="moon"] .moonphase-sphere .sphere-body{fill-opacity:.5;}
+/* The same LROC texture sits behind the fixed, interactive evidence layer. */
+html[data-auth="signed-in"] .sphere-layout > .personal-moon-surface,
+html[data-auth="signed-in"] .sphere-layout > .personal-moon-points,
+html[data-auth="signed-in"] .sphere-layout > #moonphase-sphere{grid-area:1/1;position:relative;inset:auto;aspect-ratio:1;}
+html[data-auth="signed-in"] .sphere-layout > .personal-moon-surface{z-index:0;pointer-events:none;height:auto;align-self:center;}
+html[data-auth="signed-in"] .sphere-layout > #moonphase-sphere{z-index:1;}
+html[data-auth="signed-in"] .sphere-layout > .personal-moon-points{z-index:2;pointer-events:none;height:auto;align-self:center;}
+html[data-auth="signed-in"] .personal-moon-points[data-ready="false"]{visibility:hidden;}
+html[data-auth="signed-in"] .personal-moon-points[data-ready="true"][data-interactive="true"]{pointer-events:auto;cursor:pointer;}
+html[data-auth="signed-in"] #moonphase-sphere[data-gpu-ready="true"] :is(#sphere-slots,.empty-slot-grid){display:none;}
+
+html[data-auth="signed-in"] .moonphase-sphere .sphere-body{fill:none;}
+html[data-auth="signed-in"][data-screen="moon"] .personal-moon-surface{opacity:.5;}
 
 
 /* Shared gallery dimensions and quiet typographic hierarchy for authorized views.

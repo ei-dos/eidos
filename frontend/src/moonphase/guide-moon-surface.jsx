@@ -3,7 +3,7 @@ import moonMap from "../assets/lroc_color_2k.jpg";
 import {cameraVector,rotate} from "./guide-geometry.js";
 
 // Orthographic, texture-mapped 3D sphere. The NASA/LROC albedo map is a
-// decorative public guide backdrop; no user content or evidence values.
+// decorative shared lunar backdrop; no user content or evidence values.
 const vertex = `
 attribute vec2 a_pos;
 varying vec2 v_pos;
@@ -13,11 +13,12 @@ const fragment=`
 precision mediump float;
 varying vec2 v_pos;
 uniform sampler2D u_map;
+uniform float u_radius;
 uniform vec3 u_basisX;
 uniform vec3 u_basisY;
 uniform vec3 u_basisZ;
 void main(){
- vec2 p=v_pos/0.85714;
+ vec2 p=v_pos/u_radius;
  float r2=dot(p,p);
  if(r2>=1.0){gl_FragColor=vec4(0.0);return;}
  float z=sqrt(max(0.0,1.0-r2));
@@ -37,7 +38,7 @@ function shader(gl,type,source){
  const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){gl.deleteShader(s);return null;}return s;
 }
-export default function GuideMoonSurface({rotation,active}){
+export default function GuideMoonSurface({rotation,active,radius=0.85714,className=""}){
  const canvas=useRef(null),latest=useRef(rotation),draw=useRef(null);
  latest.current=rotation;
  useLayoutEffect(()=>{
@@ -54,6 +55,7 @@ export default function GuideMoonSurface({rotation,active}){
   gl.useProgram(program);const pos=gl.getAttribLocation(program,"a_pos");gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
   const uniforms=["u_basisX","u_basisY","u_basisZ"].map(n=>gl.getUniformLocation(program,n));
   gl.activeTexture(gl.TEXTURE0);gl.uniform1i(gl.getUniformLocation(program,"u_map"),0);
+  gl.uniform1f(gl.getUniformLocation(program,"u_radius"),radius);
   gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   function render(){
@@ -75,7 +77,7 @@ export default function GuideMoonSurface({rotation,active}){
   const observer=new ResizeObserver(render);observer.observe(node);
   return()=>{alive=false;observer.disconnect();image.onload=null;draw.current=null;
    gl.deleteTexture(texture);gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);};
- },[active]);
+ },[active,radius]);
  useLayoutEffect(()=>{draw.current?.();},[rotation,active]);
- return <canvas ref={canvas} className="guide-moon-surface" aria-hidden="true" />;
+ return <canvas ref={canvas} width={280} height={280} className={`guide-moon-surface ${className}`} aria-hidden="true" />;
 }

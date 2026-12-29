@@ -4,6 +4,7 @@ import { allAxisIds, toggleAxisSelection, toggleAllAxes, emptySlotPath, buildMoo
 
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values } from "./guide-values.js";
+import PersonalMoonScene from "./personal-moon-scene.jsx";
 
 function AxisDetail({ detail, profile, animalDetail, onRequest }) {
   const axis = axes.find(([id]) => id === detail.id);
@@ -114,6 +115,16 @@ export default function MoonphasePanel() {
   const [snapshot, setSnapshot] = useState(null);
   const [geometryState, setGeometryState] = useState(() => getApprovedMoonphaseGeometry());
   const [screen, setScreen] = useState(() => document.documentElement.dataset.screen || "moonphase");
+  const [signedIn, setSignedIn] = useState(() => document.documentElement.dataset.auth === "signed-in");
+  const [gpuReady, setGpuReady] = useState(false);
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => setSignedIn(root.dataset.auth === "signed-in");
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes:true, attributeFilter:["data-auth"] });
+    sync();
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const listener = event => setScreen(event.detail?.screen || "moonphase");
     document.addEventListener("eidos:screen-changed", listener);
@@ -197,9 +208,10 @@ export default function MoonphasePanel() {
     <nav className="axis-nav" id="axis-nav" aria-label="12 PDM axes"><AxisNavigation selected={selectedAxes} toggleAxis={selectAxis} toggleAll={selectAll} profiles={profiles}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
-        <svg id="moonphase-sphere" className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
+        {signedIn && <PersonalMoonScene markers={markers} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
+        <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">Moonphase fixed-slot sphere</title>
-          <desc id="sphere-description">The sphere shows the approved API positions. Inactive positions do not emit light. Active opacity shows period display brightness; positions and base marker size stay fixed.</desc>
+          <desc id="sphere-description">The sphere shows the approved API positions. Inactive positions do not emit light. Active opacity shows period display brightness; stored positions and base marker size stay fixed; the camera rotates around the sphere.</desc>
           <defs>
             <radialGradient id="moonphase-slot-glow">
               <stop offset="0%" stopColor="#fff2b5" stopOpacity=".70"/>
