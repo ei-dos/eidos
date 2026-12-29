@@ -1,6 +1,6 @@
 # M1 local environment
 
-The Python runtime has been checked on CPython 3.14.7. `pyproject.toml` constrains the supported minor line to Python 3.14; `uv.lock` pins the resolved packages and artifacts. The lock was generated with uv 0.13.13. The M1 stack uses FastAPI, Pydantic, SQLAlchemy/Alembic, Psycopg 3, pgvector 0.8.7 and pytest. The default product profile remains PostgreSQL-only (no Airflow); its pinned local image is `pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782`. The guarded bootstrap creates the `vector` extension in the disposable test database. The database was run using Docker 29.8.2 and Compose 5.6.0. Node was observed at 24.21.0, but the repository has no `package.json`, frontend, or Node dependency in M1; Node is therefore not part of this runtime and no Node lock/version pin is introduced.
+The Python runtime has been checked on CPython 3.14.7. `pyproject.toml` constrains the supported minor line to Python 3.14; `uv.lock` pins the resolved packages and artifacts. The lock was generated with uv 0.13.13. The test stack uses FastAPI, Pydantic, SQLAlchemy/Alembic, Psycopg 3, pgvector 0.8.7 and pytest. The default product profile remains PostgreSQL-only (no Airflow); its pinned local image is `pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782`. The guarded bootstrap creates the `vector` extension in the disposable test database. The database was run using Docker 29.8.2 and Compose 5.6.0. Build the React frontend with the pinned `frontend/package-lock.json`.
 
 ## Clean install and checks
 
@@ -11,7 +11,7 @@ uv sync --locked --python 3.14.7 --no-install-project
 uv run --locked --no-sync pytest tests/environment
 ```
 
-`--no-install-project` is needed while the source package is being created by the other M1 tasks. It installs the exact locked runtime and development dependencies into the project-local `.venv`.
+`--no-install-project` installs the exact locked runtime and development dependencies into the project-local `.venv`.
 
 ## Isolated PostgreSQL lifecycle
 
@@ -28,66 +28,9 @@ uv run --locked --no-sync python tests/environment/db.py reset
 
 The guard accepts only Compose project `eidos_m1`, database `eidos_m1_test`, non-superuser app role `eidos_m1_app`, port `55439`, and a loopback `EIDOS_DATABASE_URL` matching those values. It rejects any other host, database, role, port, or Compose project before invoking Compose. Docker operations require a local Docker context, clear external Compose/Docker target overrides, and inspect the exact volume before use. A pre-existing volume is reusable/removable only when both the EIDOS owner/project/volume labels and matching Compose project/volume labels are present; unlabeled or foreign volumes are refused before `up` or `reset`. The bootstrap administrator is available only inside the container; the app role owns the disposable database but is not a superuser. The pgvector PostgreSQL image is pinned to `pgvector/pgvector:0.8.7-pg18-bookworm` and its multi-architecture manifest digest `sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782`; the init script creates the extension as the bootstrap administrator. `stop` retains the disposable named volume; `reset` removes only the project-scoped EIDOS M1 volume and containers.
 
-`migrate` runs Alembic with the validated loopback URL in both `EIDOS_DATABASE_URL` and `DATABASE_URL`. It becomes runnable after EIDOS-4 supplies `migrations/alembic.ini`; until then no migration result is claimed.
+`migrate` runs Alembic with the validated loopback URL in both `EIDOS_DATABASE_URL` and `DATABASE_URL`. It applies the existing immutable migration chain.
 
 The values in `.env.example` are local placeholders, not credentials. Keep `.env` untracked and never use personal data or a personal database in this environment.
-
-## M7 disposable Airflow batch profile
-
-The normal `eidos_m1` product profile remains PostgreSQL-only. Airflow is started
-only by the guarded M7 helper below. It uses a distinct Compose project,
-loopback port `55440`, two fresh labeled volumes, PostgreSQL 18.7, and the
-official Airflow 3.2.1 Python 3.12 image pinned to its multi-platform manifest
-digest. The image adds only the pinned psycopg 3 driver needed by the batch SQL
-index. No scheduler or web/API service is started; `airflow dags test` executes
-the frozen local synthetic DAG once.
-
-From the repository root:
-
-```sh
-uv run --locked --no-sync python tests/environment/batch.py up
-uv run --locked --no-sync python tests/environment/batch.py airflow-migrate
-uv run --locked --no-sync python tests/environment/batch.py product-migrate
-uv run --locked --no-sync python tests/environment/batch.py run
-uv run --locked --no-sync python tests/environment/batch.py query
-uv run --locked --no-sync python tests/environment/batch.py cleanup
-```
-
-`run` uses the approved immutable `tests/fixtures/batch_release.json` plus its
-manifest, checked into the repository. Airflow validates those exact bytes and
-the DAG publishes the artifact and then projects its lineage into the isolated
-SQL database. `query` prints release/revision/run/attempt/transform and artifact
-digest so the SQL reverse lookup can be compared with the output volume's
-`current.json`, `batches/`, and `lineage/` files. The artifact digest is
-`3586b7f4b20080ffa273ca01e5290bcc34b109732ae4fb2238d2902c3214702a` for the
-fixture and current `transform_source`; the fixture digest is
-`020254e2cbe07419fdd51b01939c0df7a0a2f933477684b7d44bf6f287e38dee`. The run
-ID is generated by Airflow. Do not edit or replace the approved fixture during
-this exercise.
-
-`airflow-migrate` initializes only Airflow's metadata database. The separate
-`product-migrate` action runs the repository's existing Alembic chain through
-head against `eidos_m7_batch`, including migration `0008_batch_artifact_lineage`;
-the DAG run also requires both migration services to complete successfully.
-No product table is created by profile-specific SQL.
-
-The guarded helper sets `EIDOS_BATCH_CODE_VERSION` from the current worktree's
-exact `git rev-parse HEAD` at invocation. Direct Compose use must provide
-`EIDOS_M7_CODE_VERSION`; otherwise it remains empty and batch publication fails
-closed. The Compose file has no stale SHA fallback, and normal M1 Compose use
-does not require the M7 variable.
-
-The helper clears Docker/Compose target overrides, requires a local Docker
-context, and checks exact owner/project/volume labels before using or deleting
-any pre-existing M7 volume. `cleanup` removes only containers labeled as the
-five declared M7 services, the four exact M7-tagged profile images when no
-non-M7 container references them, the two exact owned M7 volumes, and the exact
-labeled `eidos_m7_batch_default` network. It refuses unknown containers carrying
-the same Compose project label and verifies the declared resources are gone.
-Airflow metadata is stored in its separate database inside the PostgreSQL
-volume; the one-shot Airflow task container and its logs are disposable. To
-start with fresh state, run `cleanup` before `up`; `up` refuses to reuse any
-existing M7 container or volume, even one with valid EIDOS ownership labels.
 
 ## v0.8 local Native pilot
 

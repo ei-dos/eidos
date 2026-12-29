@@ -230,7 +230,7 @@ test("opt-in local browser: issued user previews A+B, confirms A, and reads back
   const browserDir = path.join(tempDir, "browser-profile");
   const childEnv = { ...process.env };
   for (const key of [
-    "EIDOS_API_DEMO_SESSION_TOKEN", "EIDOS_API_DEMO_TENANT", "EIDOS_ANALYTICS_TOKENS_JSON",
+    "EIDOS_API_DEMO_SESSION_TOKEN", "EIDOS_API_DEMO_TENANT",
     "EIDOS_QWEN_SNAPSHOT", "EIDOS_SYNTHETIC_RIGHTS_MANIFEST", "EIDOS_OWNER_LOCAL_RIGHTS_PATH",
     "EIDOS_OWNER_LOCAL_RIGHTS_SHA256", "EIDOS_OWNER_PILOT_TENANT_ID",
   ]) delete childEnv[key];

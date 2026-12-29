@@ -311,59 +311,6 @@ class NativeImportResponse(BaseModel):
     outcomes: tuple[NativeImportOutcomeResponse, ...]
 
 
-class BatchOperationsStatusResponse(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    availability: Literal["available", "unavailable"]
-    reason: str | None
-    release_id: str | None
-    run_id: str | None
-    run_state: str | None
-    task_state: str | None
-    attempt: int | None
-    failed_task_id: str | None
-    failed_task_attempt: int | None
-    published: bool | None
-    published_run_id: str | None
-    published_attempt: int | None
-    artifact_sha256: str | None
-    lineage_index: Literal["available", "unavailable", "unknown"]
-    lineage_index_reason: str | None
-    actions: tuple[Literal["retry", "rerun"], ...]
-    unavailable_action_reasons: dict[str, str]
-
-
-class AnalyticsMetric(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    metric_id: str
-    period_start_utc: datetime
-    period_end_utc: datetime
-    dimension_id: str
-    value: int | float | None
-    value_state: str
-    numerator: int | float | None
-    denominator: int | float | None
-
-
-class AnalyticsAggregateResponse(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    status: str
-    profile: str
-    profile_version: str
-    source: str
-    source_revision: str
-    rights_manifest_version: str
-    contract_version: str
-    m4_manifest_sha256: str
-    aggregate_sha256: str
-    filters: dict[str, str | None]
-    code_version: str
-    duckdb_version: str
-    metrics: tuple[AnalyticsMetric, ...]
-
-
 class EvidenceSpanResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 

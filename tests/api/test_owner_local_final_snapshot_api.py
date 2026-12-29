@@ -68,7 +68,6 @@ def test_two_file_local_job_creates_one_current_snapshot_for_issued_user(monkeyp
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({user_token: tenant_id}))
     monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
     monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
-    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
     monkeypatch.delenv("EIDOS_OWNER_LOCAL_RIGHTS_PATH", raising=False)
     monkeypatch.delenv("EIDOS_OWNER_LOCAL_RIGHTS_SHA256", raising=False)
     monkeypatch.delenv("EIDOS_OWNER_PILOT_TENANT_ID", raising=False)

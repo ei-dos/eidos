@@ -1,4 +1,4 @@
-"""Local synthetic session creation (not production login)."""
+"""Authenticated local pilot sessions; optional synthetic fixture session for tests."""
 from __future__ import annotations
 
 import secrets
@@ -37,26 +37,25 @@ class SessionMeResponse(BaseModel):
 
 
 def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> None:
-    @app.post("/v1/session", status_code=204)
-    def create_demo_session(request: Request) -> Response:
-        if not is_same_origin_loopback_request(request):
-            raise HTTPException(403, "same-origin local session required")
-        if demo_principal is None:
-            raise HTTPException(503, "synthetic demo session is not configured")
-        now = time.monotonic()
-        for expired_id, (_, expires_at) in tuple(app.state.demo_sessions.items()):
-            if expires_at <= now:
-                app.state.demo_sessions.pop(expired_id, None)
-        if len(app.state.demo_sessions) >= 128:
-            raise HTTPException(503, "synthetic demo session capacity is full")
-        session_id = secrets.token_urlsafe(32)
-        app.state.demo_sessions[session_id] = (demo_principal, now + 3600)
-        response = Response(status_code=204)
-        response.set_cookie(
-            "eidos_demo_session", session_id, max_age=3600, path="/v1",
-            httponly=True, secure=request.url.scheme == "https", samesite="strict",
-        )
-        return response
+    if demo_principal is not None:
+        @app.post("/v1/session", status_code=204)
+        def create_demo_session(request: Request) -> Response:
+            if not is_same_origin_loopback_request(request):
+                raise HTTPException(403, "same-origin local session required")
+            now = time.monotonic()
+            for expired_id, (_, expires_at) in tuple(app.state.demo_sessions.items()):
+                if expires_at <= now:
+                    app.state.demo_sessions.pop(expired_id, None)
+            if len(app.state.demo_sessions) >= 128:
+                raise HTTPException(503, "synthetic demo session capacity is full")
+            session_id = secrets.token_urlsafe(32)
+            app.state.demo_sessions[session_id] = (demo_principal, now + 3600)
+            response = Response(status_code=204)
+            response.set_cookie(
+                "eidos_demo_session", session_id, max_age=3600, path="/v1",
+                httponly=True, secure=request.url.scheme == "https", samesite="strict",
+            )
+            return response
 
     @app.post("/v1/session/login", status_code=204)
     def login_pilot_user(body: PilotLoginRequest, request: Request) -> Response:

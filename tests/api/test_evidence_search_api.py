@@ -991,7 +991,7 @@ def test_visible_scope_search_denies_deleted_source_while_rights_active(repo, ap
 
 @pytest.mark.parametrize(
     ("configured_tenant", "client_host", "expected_status"),
-    [(_TENANT_A, "203.0.113.8", 403), (None, "127.0.0.1", 503), (_TENANT_B, "127.0.0.1", 503)],
+    [(_TENANT_A, "203.0.113.8", 403), (None, "127.0.0.1", 404), (_TENANT_B, "127.0.0.1", 404)],
 )
 def test_demo_session_requires_loopback_peer_and_matching_synthetic_tenant(
     monkeypatch, database_url, configured_tenant, client_host, expected_status,

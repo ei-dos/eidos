@@ -125,7 +125,6 @@ def _api_app(monkeypatch):
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: "personal-tenant"}))
     monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
     monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
-    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
     monkeypatch.delenv("EIDOS_QWEN_SNAPSHOT", raising=False)
     monkeypatch.delenv("EIDOS_SYNTHETIC_RIGHTS_MANIFEST", raising=False)
 
@@ -455,7 +454,6 @@ def test_guarded_postgres_delete_revokes_native_results_and_fences_replay(monkey
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: "unused-personal-tenant"}))
     monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
     monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
-    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
     module = importlib.import_module("eidos.api.app")
     monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, rights))
     app = module.create_app()
@@ -554,7 +552,6 @@ def test_guarded_postgres_four_item_job_resumes_deletes_and_blocks_revoked_retry
     )
     monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
     monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
-    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
     module = importlib.import_module("eidos.api.app")
     monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, rights))
     app = module.create_app()
@@ -729,7 +726,6 @@ def test_guarded_two_file_batch_import_and_delete_preserve_native_lineage(monkey
     }))
     monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
     monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
-    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
     module = importlib.import_module("eidos.api.app")
     monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, rights))
     app = module.create_app()
@@ -847,7 +843,6 @@ def test_guarded_admin_child_projects_exact_evidence_lineage_and_measures_runner
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({user_token: tenant_id}))
     monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
     monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
-    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
     module = importlib.import_module("eidos.api.app")
     monkeypatch.setattr(
         module, "load_projection_runtime", lambda: (StructuralEmbedding(), rights),

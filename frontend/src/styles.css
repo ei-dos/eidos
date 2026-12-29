@@ -234,14 +234,11 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .e83-field input, .e83-field select { width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--surface-soft); }
 .e83-query { grid-column: 1 / -1; }
 .e83-form > button { justify-self: start; min-height: 44px; }
-.e83-project-form { grid-column: 1 / -1; display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
-.e83-form, .e83-field, .e83-project-form, .e83-query-form { min-width: 0; max-width: 100%; }
+.e83-form, .e83-field, .e83-query-form { min-width: 0; max-width: 100%; }
 .e83-query-form { display: grid; gap: 8px; margin-top: 10px; }
 .e83-query-form input { width: 100%; min-width: 0; min-height: 44px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--surface-soft); }
 .e83-query-form > .button { justify-self: start; min-height: 44px; }
 .e102-search-help { margin: 0; color: var(--muted); font-size: .84rem; }
-.e83-project-form .form-row { margin: 0; }
-.e83-project-form > button { justify-self: start; min-height: 44px; }
 .e83-state { margin: 12px 0 0; color: var(--muted); }
 .e83-error { color: var(--danger); font-weight: 700; }
 .e83-error-wrap { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
@@ -300,7 +297,6 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .e83-form > button { width: 100%; }
   .e83-query-form > .button { width: 100%; }
   .animal-detail-result { padding: 10px; }
-  .e83-project-form > button { width: 100%; }
   .e103-deletion-heading, .e103-file-row { align-items: stretch; flex-direction: column; }
   .e103-deletion-heading > .button, .e103-file-row > .button, .e103-deletion-actions > .button, .e103-impact > .button { width: 100%; }
   .e103-impact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -779,7 +775,6 @@ html[data-auth="signed-out"] #account-content h2{font:400 1.5rem/1.4 var(--font-
 html[data-auth="signed-out"] #account-auth-slot{margin-top:12px;}
 html[data-auth="signed-out"] .account-intro{color:#aeb6c4;font-size:.84rem;margin:12px 0;}
 html[data-auth="signed-out"] #account-app[data-auth-mode="signup"] #account-auth-slot{display:none;}
-html[data-auth="signed-out"] #account-app .e98-demo-login{display:none;}
 .auth-signup-preview label{font-size:.8rem;color:#aeb6c4;}
 .auth-signup-preview input:disabled{opacity:.5;background:#0d121b;color:#aeb6c4;border-color:#ffffff16;}
 .auth-signup-preview .button{width:100%;margin-top:4px;}

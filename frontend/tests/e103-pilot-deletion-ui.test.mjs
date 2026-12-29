@@ -34,7 +34,7 @@ test("stale or denied preview clears confirmation and refreshes remaining pilot 
   assert.match(deletionPanel, /quiet = false/);
   assert.match(deletionPanel, /confirmDeletion/);
   assert.match(explorer, /async function refreshAfterDeletion/);
-  assert.match(explorer, /loadIdentityOptions\(identityGeneration\.current, "pilot"\)/);
+  assert.match(explorer, /loadIdentityOptions\(identityGeneration\.current\)/);
   assert.match(explorer, /clearSelection\(/);
   assert.match(styles, /\.e103-deletion-panel/);
   assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.e103-impact-grid/);

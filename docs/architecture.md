@@ -21,14 +21,14 @@ An authorized native import through API or CLI uses the same application service
 | Location | Responsibility |
 | --- | --- |
 | `src/eidos/api/app.py` | Compose FastAPI, configuration, authentication state, connection lifetime, middleware and static assets. |
-| `src/eidos/api/routes/` | Import and deletion, Moonphase/evidence, search, authenticated pilot session, operator jobs, separate synthetic analytics and operations routes. |
+| `src/eidos/api/routes/` | Import and deletion, Moonphase/evidence, search, authenticated pilot session, operator jobs. |
 | `src/eidos/application/` | Shared import/deletion and projection use cases, source policy, shared local runtime configuration. No historical processing entry point. |
 | `src/eidos/ingestion/` | Native export adapter, strict input schema, source identity and exact evidence models. |
 | `src/eidos/hlm/` | Interpretation result and context contracts, bounded resolver rules, local versioned embedding. |
 | `src/eidos/pdm/` | Observation, membership, approved meaning catalog and mapping policy. |
 | `src/eidos/moonphase/` | Period selection, immutable snapshot state, aggregation and frozen geometry. |
 | `src/eidos/search.py` | Pure lexical/vector fusion policy, distinct from SQL retrieval and source authorization. |
-| `src/eidos/storage/` | One repository facade and connection pool; ingestion writes, request readback, generic index/search, compatibility music search, PDM persistence, Moonphase snapshot persistence, exact lineage, selection and deletion modules. |
+| `src/eidos/storage/` | One repository facade and connection pool; ingestion writes, request readback, generic index/search, fixture-only compatibility search, PDM persistence, Moonphase snapshot persistence, exact lineage, selection and deletion modules. |
 | `src/eidos/cli.py` | Command parsing and dispatch through the same shared application use cases; `operator_cli.py` consumes existing authenticated, loopback-only operator endpoints. |
 | `src/eidos/cli_output.py` | CLI serialization only. |
 | `src/eidos/paths.py` | Repository-local approved artifact locations shared across modules. |
@@ -46,12 +46,11 @@ The frozen geometry artifact remains the canonical position table. Search and pe
 - `moonphase/`: shared GPU lunar surface and particle scene, immutable catalog coordinates, animal anchor presentation, saved snapshot and selection state, and representative context.
 - Navigation is Moonphase, Reflection and Account; no separate Admin or Analytics web mount. The operator uses the authenticated CLI. Original evidence remains in Account Records, not the decorative layer or reflection cell clicks.
 
-The build serves only HTML, bundled JavaScript and the stylesheet. State owners preserve authorization, cancellation and stale-selection checks. Existing API/CLI and compatibility readback paths remain supported; no parallel personal-data runtime or second storage pool is added. The fixture harness is for synthetic regression and does not imply real-data authorization.
+The build serves only HTML, bundled JavaScript and the stylesheet. State owners preserve authorization, cancellation and stale-selection checks. Existing user-facing API/CLI and exact lineage readback paths remain supported; no parallel personal-data runtime or second storage pool is added. The old fixed music search is registered only for explicitly configured synthetic regression sessions and is never called by ordinary-user keyword/vector fusion. The fixture harness is for synthetic regression and does not imply real-data authorization.
 
-## Separate engineering profiles
+## Durable contracts
 
-- `analytics/`: source/rights binding, calculation, quality decisions, aggregate publication, Iceberg and read-only queries. It is a distinct authorized synthetic aggregate path, not personal Moonphase processing.
-- `batch/`, `dags/`, `airflow/`: frozen-release orchestration, quality, status, publication and lineage. The product DB runs without Airflow.
+- Retired standalone analytics and Airflow experiments are available in Git history (`060e40c`), not shipped with the product. The current product DB and application import queue require neither.
 - `migrations/`: immutable migration files and checksums. Schema changes require a new migration; never rewrite historical versions.
 - `docs/ontology/`: approved data contract and meaning catalog. `tests/` mirrors functional responsibility, separate from the application runtime.
 

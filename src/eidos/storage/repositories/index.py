@@ -500,12 +500,16 @@ class EvidenceIndexRepository(MusicPreferenceSearchRepository):
 
             owner_local_rights_provider = stable_grant
 
-        keyword = self.search_music_preference_evidence(
-            tenant_id, request_id, item_order, source_id=source_id,
-            source_revision=source_revision, source_sha256=source_sha256,
-            start_utc=start_utc, end_utc=end_utc,
-            owner_local_rights_provider=owner_local_rights_provider,
-        )
+        # The old fixed music lookup exists solely for frozen synthetic
+        # compatibility tests. Real accounts use generic lexical/vector search.
+        keyword = None
+        if rights_manifest_bytes is not None:
+            keyword = self.search_music_preference_evidence(
+                tenant_id, request_id, item_order, source_id=source_id,
+                source_revision=source_revision, source_sha256=source_sha256,
+                start_utc=start_utc, end_utc=end_utc,
+                owner_local_rights_provider=owner_local_rights_provider,
+            )
         keyword_rows = (
             () if keyword is None or keyword.decision != "supported" else
             (*keyword.evidence, *keyword.unknown_time_evidence) if start_utc is None else keyword.evidence

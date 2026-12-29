@@ -21,7 +21,7 @@ test("E83 exposes visible evidence choices without developer identifiers", () =>
   assert.match(app, /열람 가능한 대화 기록이 없습니다/);
   assert.match(app, /일치 결과 없음/);
   assert.match(app, /판별 사유와 원문 보기/);
-  assert.match(app, /의미 검색 · 지원 예정/);
+  assert.doesNotMatch(app, /의미 검색 · 지원 예정/);
   assert.match(app, /\/v1\/moonphase\/current\?/);
   assert.match(app, /\/v1\/moonphase\/current\/cells/);
   assert.match(app, /index === "" \? null : timeOptions\[Number\(index\)\]/);

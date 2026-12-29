@@ -1,9 +1,7 @@
 """Single FastAPI composition root for all EIDOS interfaces."""
 from __future__ import annotations
 
-import json
 import os
-import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path as FilePath
 
@@ -16,7 +14,6 @@ from starlette.staticfiles import StaticFiles
 from eidos.api.auth import Principal, load_principals
 from eidos.api.routes.ingestion import register_import_routes
 from eidos.api.routes.moonphase import register_moonphase_routes
-from eidos.api.routes.operations import register_operations_routes
 from eidos.api.routes.pilot_deletion import register_pilot_deletion_routes
 from eidos.api.routes.search import register_search_routes
 from eidos.api.routes.session import register_session_routes
@@ -64,6 +61,8 @@ def create_app() -> FastAPI:
     app.state.pilot_admin_job_store = PilotAdminJobStore(engine)
     app.state.qwen_embedder, app.state.synthetic_rights_manifest = load_projection_runtime()
     app.state.owner_local_rights_config = load_owner_local_rights_config()
+    if app.state.owner_local_rights_config is not None and app.state.synthetic_rights_manifest is not None:
+        raise RuntimeError("owner-local and synthetic source rights cannot share a service")
     metrics_setting = os.environ.get("EIDOS_SEARCH_METRICS_ENABLED", "true").strip().casefold()
     if metrics_setting not in {"true", "false"}:
         raise RuntimeError("EIDOS_SEARCH_METRICS_ENABLED must be true or false")
@@ -76,27 +75,11 @@ def create_app() -> FastAPI:
         if configured_demo_principal is not None
         and configured_demo_tenant == configured_demo_principal.tenant_id else None
     )
+    if app.state.owner_local_rights_config is not None and (demo_session_token or configured_demo_tenant):
+        raise RuntimeError("owner-local service cannot enable synthetic sessions")
     app.state.demo_principal = demo_principal
     app.state.demo_sessions = {}
     demo_embedding_version = os.environ.get("EIDOS_API_SYNTHETIC_EMBEDDING_VERSION", "synthetic-sha-v1")
-    analytics_raw = os.environ.get("EIDOS_ANALYTICS_TOKENS_JSON")
-    try:
-        analytics_tokens = json.loads(analytics_raw) if analytics_raw else None
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("EIDOS_ANALYTICS_TOKENS_JSON is invalid") from exc
-    if analytics_tokens is not None and (not isinstance(analytics_tokens, list)
-            or any(not isinstance(token, str) or not token.isascii() or len(token) < 32
-                   for token in analytics_tokens)
-            or len(set(analytics_tokens)) != len(analytics_tokens)
-            or any(any(secrets.compare_digest(token, personal) for personal in principals)
-                   for token in analytics_tokens)):
-        raise RuntimeError("EIDOS_ANALYTICS_TOKENS_JSON must be a token list")
-    app.state.analytics_tokens = analytics_tokens
-    batch_metadata_url = os.environ.get("EIDOS_BATCH_AIRFLOW_METADATA_URL")
-    batch_output_root = os.environ.get("EIDOS_BATCH_OUTPUT_ROOT")
-    batch_manifest = os.environ.get("EIDOS_BATCH_MANIFEST")
-    batch_payload = os.environ.get("EIDOS_BATCH_PAYLOAD")
-
     @app.middleware("http")
     async def no_store(request: Request, call_next):
         measure_search = (
@@ -126,11 +109,9 @@ def create_app() -> FastAPI:
     register_session_routes(app, demo_principal)
     register_pilot_deletion_routes(app)
     register_admin_job_routes(app, engine)
-    register_operations_routes(app, engine, principals, analytics_tokens, batch_metadata_url,
-                               batch_output_root, batch_manifest, batch_payload)
     register_import_routes(app)
     register_moonphase_routes(app, engine, demo_embedding_version)
-    register_search_routes(app, demo_embedding_version)
+    register_search_routes(app, demo_embedding_version, enable_legacy_fixture=demo_principal is not None)
 
     app.mount(
         "/ui",

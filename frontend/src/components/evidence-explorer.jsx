@@ -82,7 +82,7 @@ function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
       <EvidenceSpans spans={fresh.evidence || []} />
     </>}
     {state === "ready" && result.kind === "search" && <>
-      <p><strong>출처:</strong> {fresh.source === "owner_local_pilot" ? "나의 대화 기록" : "테스트 근거"}</p>
+      <p><strong>출처:</strong> 나의 대화 기록</p>
       {fresh.reason && <p><strong>검색 사유:</strong> {statusKo(fresh.reason)}</p>}
       {matches.map((match, index) => <section className="e84-source-result" key={`${match.match_number || index}`}>
         <h4>{match.direct_match ? "직접 일치" : "유사 후보"} · 원문</h4>
@@ -105,11 +105,7 @@ export default function EvidenceExplorer() {
   const [conversationChoice, setConversationChoice] = useState("");
   const [timeIndex, setTimeIndex] = useState("");
   const [query, setQuery] = useState("");
-  const [projectStartDate, setProjectStartDate] = useState("");
-  const [projectEndDate, setProjectEndDate] = useState("");
-  const [projecting, setProjecting] = useState(false);
   const [pilotDataGeneration, setPilotDataGeneration] = useState(0);
-  const [mode, setMode] = useState("direct");
   const [currentScope, setCurrentScope] = useState(null);
   const [currentSnapshot, setCurrentSnapshot] = useState(null);
   const [moonphaseState, setMoonphaseState] = useState("Choose a conversation and time to load the current Moonphase.");
@@ -164,21 +160,17 @@ export default function EvidenceExplorer() {
     setConversationChoice("");
     setTimeIndex("");
     setQuery("");
-    setProjectStartDate("");
-    setProjectEndDate("");
-    setMode("direct");
     setCurrentScope(null);
     setCurrentSnapshot(null);
     setResult(null);
     setError("");
     setSearching(false);
     setLoadingSnapshot(false);
-    setProjecting(false);
     setMoonphaseState(message);
     clearVisibleMoonphase(message, false);
   }
 
-  async function loadIdentityOptions(generation, kind = identity?.kind) {
+  async function loadIdentityOptions(generation) {
     optionsController.current?.abort();
     const controller = new AbortController();
     optionsController.current = controller;
@@ -210,7 +202,7 @@ export default function EvidenceExplorer() {
       clearVisibleMoonphase();
       setMoonphaseState("Choose a conversation and time to load the current Moonphase.");
       setPhase(options.conversations?.length ? "ready" : "empty");
-      const anchor = kind === "pilot" ? wholeMoonphaseAnchor(options) : null;
+      const anchor = wholeMoonphaseAnchor(options);
       if (anchor) {
         setConversationChoice("all");
         setTimeIndex("0");
@@ -226,7 +218,7 @@ export default function EvidenceExplorer() {
     }
   }
 
-  async function beginSession(kind, credentials = null) {
+  async function beginSession(credentials) {
     if (logoutUnconfirmed) return;
     clearIdentityState();
     const generation = identityGeneration.current;
@@ -235,22 +227,17 @@ export default function EvidenceExplorer() {
     const controller = new AbortController();
     optionsController.current = controller;
     try {
-      const response = kind === "pilot"
-        ? await fetch("/v1/session/login", {
-          method: "POST", credentials: "same-origin",
-          headers: { Accept: "application/json", "Content-Type": "application/json" },
-          body: JSON.stringify({ user_id: credentials.user_id, password: credentials.password }),
-          cache: "no-store", signal: controller.signal,
-        })
-        : await fetch("/v1/session", {
-          method: "POST", credentials: "same-origin", headers: { Accept: "application/json" },
-          cache: "no-store", signal: controller.signal,
-        });
-      if (!response.ok) throw new Error(kind === "pilot" ? "Pilot sign-in failed. Check the account details and try again." : "A local synthetic session is unavailable.");
+      const response = await fetch("/v1/session/login", {
+        method: "POST", credentials: "same-origin",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: credentials.user_id, password: credentials.password }),
+        cache: "no-store", signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("Pilot sign-in failed. Check the account details and try again.");
       if (generation !== identityGeneration.current) return;
-      setIdentity({ kind, userId: kind === "pilot" ? credentials.user_id : null });
+      setIdentity({ kind: "pilot", userId: credentials.user_id });
       setPassword("");
-      const hasMoonphase = await loadIdentityOptions(generation, kind);
+      const hasMoonphase = await loadIdentityOptions(generation);
       if (hasMoonphase && generation === identityGeneration.current && window.location.hash === "#account-app") window.location.hash = "#moonphase";
     } catch (sessionError) {
       if (sessionError.name === "AbortError" || generation !== identityGeneration.current) return;
@@ -266,7 +253,7 @@ export default function EvidenceExplorer() {
   async function signIn(event) {
     event.preventDefault();
     if (!userId.trim() || !password) return;
-    await beginSession("pilot", { user_id: userId.trim(), password });
+    await beginSession({ user_id: userId.trim(), password });
   }
 
   async function signOut() {
@@ -334,7 +321,7 @@ export default function EvidenceExplorer() {
     clearSelection("Deletion completed. Refreshing your current records.");
     setQuery("");
     setPhase("loading");
-    await loadIdentityOptions(identityGeneration.current, "pilot");
+    await loadIdentityOptions(identityGeneration.current);
   }
 
   async function loadCurrentSnapshot(choice, time, requestedGeneration = selectionGeneration, whole = false) {
@@ -386,69 +373,8 @@ export default function EvidenceExplorer() {
     }
   }
 
-  async function projectVisibleSelection(event) {
-    event.preventDefault();
-    if (identity?.kind !== "demo" || !currentConversation || selectionGeneration == null || !projectStartDate || !projectEndDate) return;
-    if (projectEndDate < projectStartDate) {
-      setError("End date must be the same as or later than start date.");
-      return;
-    }
-    requestGeneration.current += 1;
-    const localGeneration = requestGeneration.current;
-    snapshotController.current?.abort();
-    evidenceController.current?.abort();
-    const controller = new AbortController();
-    snapshotController.current = controller;
-    setCurrentScope(null);
-    setCurrentSnapshot(null);
-    setResult(null);
-    setError("");
-    setProjecting(true);
-    setLoadingSnapshot(true);
-    setMoonphaseState("Projecting the selected conversation and period…");
-    clearVisibleMoonphase("Projecting the selected conversation and period…", true);
-    try {
-      await readJson(await fetch("/v1/snapshots/project", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({
-          conversation_choice: currentConversation.choice,
-          selection_generation: selectionGeneration,
-          start_date: projectStartDate,
-          end_date: projectEndDate,
-          timezone_name: "UTC",
-        }),
-        cache: "no-store",
-        signal: controller.signal,
-      }));
-      if (localGeneration !== requestGeneration.current) return;
-      setProjecting(false);
-      const endExclusive = new Date(`${projectEndDate}T00:00:00.000Z`);
-      endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
-      await loadCurrentSnapshot(currentConversation.choice, {
-        start_utc: `${projectStartDate}T00:00:00Z`,
-        end_utc: endExclusive.toISOString().replace(".000Z", "Z"),
-      });
-    } catch (projectError) {
-      if (projectError.name === "AbortError" || localGeneration !== requestGeneration.current) return;
-      clearSelection(projectError.message || "The selected conversation or period is unavailable.");
-      setError(projectError.message || "The selected conversation or period is unavailable.");
-    } finally {
-      if (localGeneration === requestGeneration.current) {
-        setProjecting(false);
-        if (snapshotController.current === controller) snapshotController.current = null;
-      }
-    }
-  }
-
   async function openCell(slotId) {
     const scope = currentScope;
-    if (mode === "semantic") {
-      clearEvidence();
-      setResult({ kind: "semantic-unavailable" });
-      return;
-    }
     if (!scope || !currentSnapshot) {
       setResult({ kind: "message", text: "Choose a current conversation and time before requesting cell evidence." });
       return;
@@ -503,14 +429,11 @@ export default function EvidenceExplorer() {
       document.removeEventListener("eidos:open-current-cell", listener);
       document.removeEventListener("eidos:clear-visible-moonphase", clear);
     };
-  }, [currentScope, currentSnapshot, mode]);
+  }, [currentScope, currentSnapshot]);
 
   async function submit(event) {
     event.preventDefault();
-    const pilotSearch = identity?.kind === "pilot";
-    const searchGeneration = pilotSearch ? selectionGeneration : currentScope?.selectionGeneration;
-    if ((!pilotSearch && identity?.kind !== "demo") || searchGeneration == null
-        || (!pilotSearch && !currentScope) || (!pilotSearch && mode !== "direct") || !query.trim()) return;
+    if (!identity || selectionGeneration == null || !query.trim()) return;
     evidenceController.current?.abort();
     const controller = new AbortController();
     evidenceController.current = controller;
@@ -518,16 +441,8 @@ export default function EvidenceExplorer() {
     setSearching(true);
     setError("");
     setResult(null);
-    const body = pilotSearch
-      ? { selection_generation: searchGeneration, query_text: query.trim() }
-      : {
-        conversation_choice: currentScope.choice,
-        selection_generation: currentScope.selectionGeneration,
-        query_text: query.trim(),
-      };
-    if (pilotSearch) {
-      if (currentConversation && conversationChoice !== "all") body.conversation_choice = currentConversation.choice;
-    }
+    const body = { selection_generation: selectionGeneration, query_text: query.trim() };
+    if (currentConversation && conversationChoice !== "all") body.conversation_choice = currentConversation.choice;
     if (currentScope?.startUtc && currentScope?.endUtc) {
       body.start_utc = currentScope.startUtc;
       body.end_utc = currentScope.endUtc;
@@ -625,7 +540,7 @@ export default function EvidenceExplorer() {
   return <section className="panel e83-explorer" aria-labelledby="e83-heading">
     <div className="e83-heading">
       <div><p className="eyebrow">나의 데이터</p><h2 id="e83-heading">기록</h2></div>
-      {identity ? <div className="e98-session"><span className="pill pill-muted">{identity.kind === "pilot" ? "로그인됨" : "테스트 계정"}</span>
+      {identity ? <div className="e98-session"><span className="pill pill-muted">로그인됨</span>
         </div> : <span className="pill pill-muted">파일럿 이용</span>}
     </div>
     <p className="e83-help">월상을 이루는 대화 기록을 찾아볼 수 있습니다.</p>
@@ -637,14 +552,8 @@ export default function EvidenceExplorer() {
       </form>
       {error && <p className="e83-state e83-error" role="alert">{messageKo(error)}</p>}
       {logoutUnconfirmed && <button className="button button-secondary" type="button" onClick={() => void retryServerLogout()}>로그아웃 다시 시도</button>}
-      <button className="button button-secondary e98-demo-login" type="button" disabled={logoutUnconfirmed} onClick={() => void beginSession("demo")}>테스트 계정으로 시작</button>
     </div>, document.getElementById("account-auth-slot"))}
     {!identity && <p className="e83-state"><a href="#account-app">로그인</a>하여 기록을 확인하세요.</p>}
-    {identity?.kind === "demo" && <div className="e83-mode" role="group" aria-label="근거 검색 방식">
-      <button type="button" aria-pressed={mode === "direct"} onClick={() => { setMode("direct"); setResult(null); setError(""); }}>직접 근거</button>
-      <button type="button" aria-pressed={mode === "semantic"} onClick={() => { setMode("semantic"); setResult({ kind: "semantic-unavailable" }); setError(""); }}>의미 검색 · 지원 예정</button>
-      <span>이 테스트에서는 의미 검색을 지원하지 않습니다. 검색은 관측값에 영향을 주지 않습니다.</span>
-    </div>}
     {phase === "loading" && <p className="e83-state" role="status">대화 기록을 불러오는 중…</p>}
     {identity && phase === "empty" && <p className="e83-state" role="status">열람 가능한 대화 기록이 없습니다.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{messageKo(error)}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>다시 불러오기</button></div>}
@@ -665,19 +574,8 @@ export default function EvidenceExplorer() {
         <option value="">기간 선택</option>
         {timeOptions.map((item, index) => <option key={`${item.label}-${index}`} value={index}>{optionKo(item.label)}</option>)}
       </select></div>
-      {identity.kind === "demo" ? <form className="e83-project-form" onSubmit={projectVisibleSelection}>
-        <p className="support-note">선택한 테스트 대화를 월상에 표시합니다.</p>
-        <div className="form-row">
-          <div className="e83-field"><label htmlFor="e92-start-date">시작일 · UTC 포함</label><input id="e92-start-date" type="date" value={projectStartDate} onChange={(event) => { setProjectStartDate(event.target.value); clearSelection("Projection period changed. Project again to view the current Moonphase."); }} required /></div>
-          <div className="e83-field"><label htmlFor="e92-end-date">종료일 · UTC 포함</label><input id="e92-end-date" type="date" value={projectEndDate} onChange={(event) => { setProjectEndDate(event.target.value); clearSelection("Projection period changed. Project again to view the current Moonphase."); }} required /></div>
-        </div>
-        <button className="button button-primary" type="submit" disabled={!currentConversation || selectionGeneration == null || projecting || loadingSnapshot}>{projecting ? "월상 생성 중…" : "선택한 대화 표시"}</button>
-      </form> : <p className="e98-readonly-note">저장된 월상을 살펴보세요. 빛을 선택하면 근거를 확인할 수 있습니다.</p>}
+      <p className="e98-readonly-note">저장된 월상을 살펴보세요. 빛을 선택하면 근거를 확인할 수 있습니다.</p>
       <p className={`e83-moonphase-state${error ? " e83-error" : ""}`} role={error ? "alert" : "status"}>{loadingSnapshot ? "현재 월상을 불러오는 중…" : messageKo(error || moonphaseState)}</p>
-      {identity.kind === "demo" && <form className="e83-query-form" onSubmit={submit}>
-        <label htmlFor="e83-query">근거 검색어</label><input id="e83-query" value={query} onChange={(event) => { clearEvidence(); setQuery(event.target.value); }} maxLength={512} autoComplete="off" />
-        <button className="button button-primary" type="submit" disabled={searching || mode !== "direct" || !currentScope || !query.trim()}>{searching ? "확인 중…" : "직접 근거 확인"}</button>
-      </form>}
       {identity.kind === "pilot" && <form className="e83-query-form e102-pilot-search" onSubmit={submit}>
         <label htmlFor="e83-query">내 기록 검색</label>
         <input id="e83-query" value={query} onChange={(event) => { clearEvidence(); setQuery(event.target.value); }} maxLength={512} autoComplete="off" />
@@ -688,8 +586,7 @@ export default function EvidenceExplorer() {
     {searching && <p className="e83-state" role="status">열람 가능한 근거를 확인하는 중…</p>}
     {error && phase === "ready" && <p className="e83-state e83-error" role="alert">{messageKo(error)}</p>}
     {result && <section className="e83-result" aria-live="polite">
-      <h3>{result.kind === "semantic-unavailable" ? "의미 검색 결과 없음" : result.kind === "message" ? "대화 선택 필요" : cellResult ? cellResult.status === "observed" ? "셀의 직접 근거" : "선택 기간에 관측 없음" : searchResult?.decision === "direct" ? "직접 일치 근거" : searchResult?.decision === "candidate" ? identity?.kind === "pilot" ? "의미상 유사한 결과" : "근거 후보" : searchResult?.decision === "abstain" ? "일치 결과 없음" : "직접 근거 결과"}</h3>
-      {result.kind === "semantic-unavailable" && <p>현재 테스트에서는 의미 검색 결과를 제공하지 않습니다.</p>}
+      <h3>{result.kind === "message" ? "대화 선택 필요" : cellResult ? cellResult.status === "observed" ? "셀의 직접 근거" : "선택 기간에 관측 없음" : searchResult?.decision === "direct" ? "직접 일치 근거" : searchResult?.decision === "candidate" ? "의미상 유사한 결과" : searchResult?.decision === "abstain" ? "일치 결과 없음" : "직접 근거 결과"}</h3>
       {result.kind === "message" && <p>{messageKo(result.text)}</p>}
       {cellResult?.status === "unobserved" && <p>선택 기간에는 해당 셀의 직접 근거가 없습니다.</p>}
       {searchResult?.decision === "abstain" && <p>직접 일치하거나 유사한 기록이 없습니다.</p>}

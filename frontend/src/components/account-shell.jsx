@@ -48,7 +48,7 @@ export default function AccountShell({ identity, onSignOut }) {
     {createPortal(<section className="account-page panel">
       <h2 id="account-dialog-title">{identity ? "설정" : mode==="signup"?"회원가입":"로그인"}</h2>
       {identity ? <>
-        <div className="account-profile"><p className="eyebrow">로그인 계정</p><p className="account-name">{identity.kind === "pilot" ? identity.userId : "테스트 계정"}</p></div>
+        <div className="account-profile"><p className="eyebrow">로그인 계정</p><p className="account-name">{identity.userId}</p></div>
         <div className="settings-row"><label className="setting-label" htmlFor="account-language">언어</label><select id="account-language" defaultValue="ko" disabled><option value="en">영어</option><option value="ko">한국어</option></select></div>
         <div className="settings-row"><span className="setting-label">비밀번호</span><button type="button" className="button button-secondary" disabled>변경</button></div>
         <p className="settings-note">언어와 비밀번호 변경은 추후 지원합니다.</p>

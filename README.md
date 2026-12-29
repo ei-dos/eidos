@@ -4,9 +4,7 @@ EIDOS is a personal data engineering project that turns conversation exports int
 
 **Current local pilot: v0.8.** The 10,800 approved meaning positions are displayed on a shared 3D lunar surface. Local, explicitly authorized conversation processing uses multilingual embeddings and versioned evidence memberships. The interface shows a saved current Moonphase, twelve selectable perspectives and account-scoped records; it does not diagnose personality or measure a person’s worth. No public deployment or unrestricted personal-data processing is enabled.
 
-## Try the local demo
-
-Use a fresh clone and a local Docker context. The demo uses a disposable PostgreSQL database and binds the API to loopback. It refuses to reuse an existing EIDOS demo container or volume; do not point it at a personal database.
+## Local setup and regression
 
 Tested toolchain: Python 3.14.7, uv 0.13.13, Docker 29.8.2 / Compose 5.6.0, and Node 24.21.0. Python and frontend dependencies are pinned in the lockfiles.
 
@@ -14,17 +12,11 @@ Tested toolchain: Python 3.14.7, uv 0.13.13, Docker 29.8.2 / Compose 5.6.0, and 
 git clone https://github.com/ei-dos/eidos.git
 cd eidos
 uv sync --locked --group embedding --python 3.14.7
-# Configure the installed pinned Qwen model as described in the local runbook.
-cp .env.example .env
-uv run --locked python tests/environment/db.py up
-uv run --locked python tests/environment/db.py migrate
-(cd frontend && npm ci && npm run build)
-uv run --locked --group embedding python tests/environment/native_demo.py
+(cd frontend && npm ci && npm run build && npm test)
+uv run --locked pytest tests/hlm tests/ingestion tests/pdm tests/moonphase tests/application
 ```
 
-The command starts the guarded synthetic harness at `http://127.0.0.1:8000/ui/`. This fixture is for development and regression, not a substitute for the separately authorized owner-local pilot account. Ctrl-C stops the service; use the guarded reset only for the disposable demo database. See the runbook for the current pilot entry and operator commands.
-
-For manual setup, API endpoints, cumulative replay scenarios, and the guarded test command, see the [local runbook](docs/local-runtime.md).
+The product UI accepts an authorized account only. Synthetic regression fixtures remain in `tests/`, with separate disposable PostgreSQL targets. See the [local runbook](docs/local-runtime.md) for the private pilot configuration, operator commands and guarded database tests.
 
 ## Local pilot boundary
 
@@ -45,7 +37,6 @@ Authorized conversation export → validation and quarantine → PostgreSQL
 - **Evidence stays traceable.** Imports retain source identity, message/content-part lineage, source time, and exact text offsets. Account Records requests excerpts on demand; snapshot summaries do not include source text.
 - **Replay and deletion have explicit checks.** The same request can be replayed without inflating the projection. The guarded regression tests check that deleting a request invalidates its old snapshot and evidence handles.
 - **One native service, separate authorization.** API and CLI share native import; selected projection uses a single current service with source authorization enforced before interpretation. Production permissions are deliberately not enabled. The runtime validates the exact approved geometry artifact without numerically regenerating it.
-- **Analytics is a separate path.** The aggregate analytics API and batch profile use authorized synthetic releases, not personal Moonphase data; there is no Analytics or Admin web page in the current product UI. DuckDB provides a SQL baseline, a bounded Spark run checks parity, and local Iceberg snapshots preserve publication history. Failed quality checks and older backfills must not replace the current valid result.
 
 ## Review the engineering work
 
@@ -56,7 +47,5 @@ See the [code architecture and module responsibilities](docs/architecture.md) fo
 | Product workflow | [Application service](src/eidos/application) — native import, selected projection and local runtime configuration shared by API/CLI; [Tests](tests/) — Native-format synthetic regression, separate from the runtime |
 | Evidence and search | [Stored evidence checks](src/eidos/storage/evidence.py), [pure search policy](src/eidos/search.py), [single PostgreSQL repository facade](src/eidos/storage/repository.py) ([import, deletion, selection, indexing and projection modules](src/eidos/storage/repositories)) |
 | Domain and UI | [HLM](src/eidos/hlm), [PDM](src/eidos/pdm), [Moonphase](src/eidos/moonphase), [API](src/eidos/api), [React source](frontend/src), [shared Moonphase view state](frontend/src/moonphase/view.js) and [API response handling](frontend/src/api/client.js) |
-| Batch publication and lineage | [Airflow runbook](airflow/README.md), [batch regression workflow](.github/workflows/batch-regression.yml) |
-| Synthetic analytics | [DuckDB, Spark and Iceberg verification](tests/analytics/README.md) |
 
-The v0.4 M8 integration checkpoint (`4a9b28e`) recorded **418 PostgreSQL regression tests passing** and browser validation of both the synthetic aggregate explorer and the separate personal Moonphase path using synthetic input. These are local acceptance results, not production or real-user evidence.
+Historical synthetic aggregate and Airflow experiments remain available in Git history at `060e40c`. They are not part of the current product or its regression suite.

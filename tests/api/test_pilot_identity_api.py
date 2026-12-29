@@ -386,7 +386,6 @@ def test_create_app_registers_the_shared_pilot_identity_store(monkeypatch) -> No
     monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: "synthetic-tenant"}))
     monkeypatch.delenv("EIDOS_API_DEMO_SESSION_TOKEN", raising=False)
     monkeypatch.delenv("EIDOS_API_DEMO_TENANT", raising=False)
-    monkeypatch.delenv("EIDOS_ANALYTICS_TOKENS_JSON", raising=False)
     monkeypatch.delenv("EIDOS_QWEN_SNAPSHOT", raising=False)
     monkeypatch.delenv("EIDOS_SYNTHETIC_RIGHTS_MANIFEST", raising=False)
     module = importlib.import_module("eidos.api.app")
@@ -401,6 +400,22 @@ def test_create_app_registers_the_shared_pilot_identity_store(monkeypatch) -> No
     paths = {route.path for route in app.routes if hasattr(route, "path")}
     assert app.state.pilot_identity_store is store
     assert {"/v1/session/login", "/v1/session/logout", "/v1/admin/pilot-users"} <= paths
+    assert not {"/v1/session", "/v1/analytics/current", "/v1/batch/operations", "/v1/evidence/music-preference"} & paths
+
+
+def test_owner_service_rejects_synthetic_session_configuration(monkeypatch) -> None:
+    import pytest
+
+    token = "synthetic-existing-bearer-token-1234567890"
+    monkeypatch.setenv("EIDOS_DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("EIDOS_API_PRINCIPALS_JSON", json.dumps({token: "synthetic-tenant"}))
+    monkeypatch.setenv("EIDOS_API_DEMO_SESSION_TOKEN", token)
+    monkeypatch.setenv("EIDOS_API_DEMO_TENANT", "synthetic-tenant")
+    module = importlib.import_module("eidos.api.app")
+    monkeypatch.setattr(module, "load_projection_runtime", lambda: (None, None))
+    monkeypatch.setattr(module, "load_owner_local_rights_config", lambda: object())
+    with pytest.raises(RuntimeError, match="cannot enable synthetic sessions"):
+        module.create_app()
 
 
 def test_expired_pilot_never_falls_back_to_a_valid_demo_cookie() -> None:

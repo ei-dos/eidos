@@ -16,7 +16,7 @@ test("pilot 내 기록 검색 uses the authorized hybrid endpoint with all-recor
   assert.match(explorer, /credentials:\s*["']same-origin["']/);
   assert.match(explorer, /direct_match/);
   assert.match(explorer, /유사 후보/);
-  assert.match(explorer, /const searchGeneration = pilotSearch \? selectionGeneration : currentScope\?\.selectionGeneration/);
+  assert.match(explorer, /const body = \{ selection_generation: selectionGeneration, query_text: query\.trim\(\) \}/);
   assert.match(explorer, /if \(currentConversation && conversationChoice !== "all"\) body\.conversation_choice = currentConversation\.choice/);
   assert.match(explorer, /disabled=\{searching \|\| selectionGeneration == null \|\| !query\.trim\(\)\}/);
   assert.match(explorer, /직접 일치와 의미상 유사한 결과를 함께 표시합니다/);

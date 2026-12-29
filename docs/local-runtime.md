@@ -49,7 +49,7 @@ uv run --locked --no-sync python tests/environment/db.py verify
 uv run --locked --no-sync python tests/environment/db.py migrate
 ```
 
-Use the current native demo described below or the native import CLI. All conversation fixtures use the native export format. The normalized evidence schema is internal to the native parser.
+Use the native import CLI or the guarded regression tests. All conversation fixtures use the native export format. The normalized evidence schema is internal to the native parser.
 
 ## Authenticated read-only API
 
@@ -66,24 +66,17 @@ uv run --locked uvicorn eidos.api.app:app --host 127.0.0.1 --port 8000 --no-acce
 
 Both endpoints are read-only and set `Cache-Control: no-store`. Missing, cross-tenant, and stale snapshot aliases return the same not-found response. A valid slot with no active observation returns `unobserved` without text. API-only checks do not provide browser acceptance.
 
-## Synthetic browser harness
-
-Build the authored same-origin React assets from the committed lockfile:
+## Frontend build and regression
 
 ```sh
 cd frontend
 npm ci
 npm run build
+npm test
 cd ..
 ```
 
-Set `EIDOS_QWEN_SNAPSHOT` to the installed pinned local model described above, migrate the guarded DB, then start the current approved native demo:
-
-```sh
-uv run --locked --group embedding python tests/environment/native_demo.py
-```
-
-The harness serves its isolated synthetic UI at `http://127.0.0.1:8000/ui/`. It is a development fixture, not the ordinary-user pilot login. The CLI can project its authorized selection through `--action project-native` using the same configured local embedding and rights manifest. Explicit source and version checks remain mandatory.
+Browser acceptance uses an isolated synthetic ordinary-user account, not a product-visible test-account entry or an alternate Moonphase calculation. The synthetic backend fixtures exercise the same authorized source and version checks without accessing any real conversation.
 
 ## Owner-local pilot (v0.8)
 
@@ -130,8 +123,7 @@ reset commands from historical checkouts against that profile.
 
 The deterministic core suite and synthetic integration suites have separate
 database profiles. See [environment setup](../tests/environment/README.md)
-for their guards. Analytics requires its [separate pinned environment](../tests/analytics/README.md)
-and must not be installed into the owner application runtime merely to run tests.
+for their guards. Retired synthetic aggregate experiments are preserved only in Git history, not in the current runtime.
 Do not invoke an unqualified full pytest suite on a live owner database.
 
 ```sh
