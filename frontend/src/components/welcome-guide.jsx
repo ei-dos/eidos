@@ -9,12 +9,11 @@ import { guideInitial, alignAxis, interpolate, projectAxis, quatMultiply, axisRo
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
 function WelcomeDescription(){
-  return <><h2 className="guide-question-heading">이용 방법</h2>
-    <p className="guide-perspective-copy">AI 대화 기록을 분석해 가치별 월상과 근거를 제공합니다.</p>
+  return <><p className="guide-perspective-copy">AI 대화 기록을 분석해 가치별 월상과 근거를 제공합니다.</p>
     <ol className="guide-onboarding-steps">
       <li><strong>로그인</strong><span>발급받은 계정으로 시작하세요.</span></li>
       <li><strong>대화 기록 준비</strong><span>AI 서비스에서 내보낸 대화 파일을 준비하세요.</span></li>
-      <li><strong>나의 월상 확인</strong><span>분석이 끝나면 당신의 달과 그 근거를 볼 수 있습니다.</span></li>
+      <li><strong>나의 모습 확인</strong><span>그 근거를 확인할 수 있습니다.</span></li>
     </ol>
     <p className="guide-pilot-note">현재 파일럿은 운영자를 통해 파일을 등록합니다.</p>
     <a className="guide-cta" href="#account-app">로그인</a>
