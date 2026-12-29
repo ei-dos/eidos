@@ -191,7 +191,8 @@ def fuse_keyword_vector_evidence(
         valid_similarity = finite_similarity and similarity >= minimum_similarity
         span_terms = set(_query_lexical_terms(span["exact_text"]))
         exact_lexical_match = bool(
-            query_terms and not has_music_term and query_terms.issubset(span_terms)
+            embedding_version == QWEN_EMBEDDING_VERSION
+            and query_terms and query_terms.issubset(span_terms)
         )
         music_direct = bool(
             keyword is not None and keyword.decision == "supported"

@@ -576,15 +576,25 @@ def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
     assert lexical["matches"][0]["slot_id"] is None
     assert lexical["matches"][0]["exact_text"] == evidence["exact_text"]
 
-    candidate_status, candidate_headers, candidate = _post_json_with_session(
+    lexical_music_status, lexical_music_headers, lexical_music = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,
         {**body, "query_text": "music"},
     )
-    assert candidate_status == 200 and candidate["decision"] == "candidate"
-    assert len(candidate["matches"]) == 1 and candidate["matches"][0]["direct_match"] is False
-    assert candidate_headers["x-eidos-search-status"] == "candidate"
-    assert float(candidate_headers["x-eidos-search-duration-ms"]) >= 0
-    assert candidate_headers["x-eidos-search-call-count"] == "1"
+    assert lexical_music_status == 200 and lexical_music["decision"] == "direct"
+    assert len(lexical_music["matches"]) == 1
+    assert lexical_music["matches"][0]["direct_match"] is True
+    assert lexical_music["matches"][0]["slot_id"] is None
+    assert lexical_music["matches"][0]["exact_text"] == evidence["exact_text"]
+    assert lexical_music_headers["x-eidos-search-status"] == "direct"
+    assert float(lexical_music_headers["x-eidos-search-duration-ms"]) >= 0
+    assert lexical_music_headers["x-eidos-search-call-count"] == "1"
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
+        index_rows_after_lexical_search = connection.execute(text(
+            "SELECT count(*) FROM eidos_native_span_index WHERE tenant_id=:tenant "
+            "AND request_id=:request AND embedding_version=:version"
+        ), {"tenant": _TENANT_A, "request": request_id, "version": version}).scalar_one()
+    assert index_rows_after_lexical_search == index_rows_before_search
 
     vector_status, vector_headers, vector_only = _post_json_with_session(
         api_server, "/v1/evidence/search", session_cookie.value,
