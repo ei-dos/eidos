@@ -8,7 +8,9 @@ import { installNavigation } from "./navigation.js";
 installNavigation();
 
 createRoot(document.querySelector("#eidos-app")).render(
-  <><MoonphasePanel/><div id="evidence-explorer"><EvidenceExplorer/></div></>
+  <MoonphasePanel/>
 );
+
+createRoot(document.querySelector("#evidence-explorer")).render(<EvidenceExplorer/>);
 
 createRoot(document.querySelector("#welcome-screen")).render(<WelcomeGuide/>);
