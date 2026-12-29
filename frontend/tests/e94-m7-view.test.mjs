@@ -16,10 +16,12 @@ function approvedGeometry() {
   for (const axis_id of axisIds) {
     for (let region_number = 1; region_number <= 9; region_number += 1) {
       for (let slot_number = 1; slot_number <= 100; slot_number += 1) {
+        const raw = [((slots.length % 11) / 5) - 1, ((slots.length % 13) / 6) - 1, ((slots.length % 17) / 8) - 1];
+        const norm = Math.hypot(...raw);
         slots.push({
           axis_id, region_number, slot_number,
           slot_id: `pdm:v0.7-m4/${axis_id}/r${String(region_number).padStart(2, "0")}/m${String(slot_number).padStart(3, "0")}`,
-        coordinates: [((slots.length % 11) / 5) - 1, ((slots.length % 13) / 6) - 1, ((slots.length % 17) / 8) - 1],
+        coordinates: norm ? raw.map(value => value / norm) : [0, 0, 1],
         });
       }
     }
@@ -79,14 +81,15 @@ test("E94 axis focus emphasizes one axis without removing any of the 10,800 posi
   assert.deepEqual([selected.cx, selected.cy, selected.radius], [stableSelected.cx, stableSelected.cy, stableSelected.radius]);
   assert.deepEqual([other.cx, other.cy, other.radius], [stableOther.cx, stableOther.cy, stableOther.radius]);
 
-  const selectedAxisMarkers = focused.markers.filter((marker) => axisIdForSlot(marker.slotId) === "preferences");
-  const center = selectedAxisMarkers.reduce((sum, marker) => [sum[0] + marker.cx, sum[1] + marker.cy], [0, 0])
-    .map((sum) => sum / selectedAxisMarkers.length);
-  assert.ok(Math.abs(center[0] - 140) < 1e-8 && Math.abs(center[1] - 140) < 1e-8, "selected axis is centered in the moon view");
+  const overview = buildMoonphaseMarkers(knownSlots, activeCells, null);
+  assert.deepEqual(focused.markers.map(({cx,cy,radius}) => [cx,cy,radius]), overview.markers.map(({cx,cy,radius}) => [cx,cy,radius]), "axis emphasis preserves whole-moon positions");
+  assert.equal(overview.markers.find(marker => marker.slotId === otherCell.slot_id).opacity, .67);
+  assert.match(panel, /Full Moonphase/);
+  assert.match(panel, /onClick=\{\(\) => setSelected\(null\)\}/);
   assert.ok(focused.markers.every((marker) => marker.cx >= 16 && marker.cx <= 264 && marker.cy >= 16 && marker.cy <= 264), "all fixed positions stay in view");
 });
 
-test("E94 keeps inactive positions on canvas and exposes only active SVG targets", () => {
+test("E94 retains inactive coordinates without decorative dots and exposes only active SVG targets", () => {
   const geometry = approvedGeometry();
   const knownSlots = new Map();
   updateApprovedSlotCoordinates(knownSlots, null, geometry);
@@ -98,7 +101,7 @@ test("E94 keeps inactive positions on canvas and exposes only active SVG targets
   assert.equal(inactiveCanvasPoints.length, 10_799);
   assert.equal(activeSvgTargets.length, 1);
   assert.equal(activeSvgTargets[0].slotId, activeId);
-  assert.match(panel, /<foreignObject/);
+  assert.doesNotMatch(panel, /<foreignObject|moonDust|moon-dust/);
   assert.match(panel, /activeSvgTargets\.map/);
   assert.doesNotMatch(panel, /inactiveCanvasPoints\.map/);
 });

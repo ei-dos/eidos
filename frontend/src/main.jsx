@@ -6,6 +6,7 @@ import BatchOperations from "./components/batch-operations.jsx";
 import MoonphasePanel from "./moonphase/panel.jsx";
 
 createRoot(document.querySelector("#eidos-app")).render(
-  <><MoonphasePanel/><div id="evidence-explorer"><EvidenceExplorer/></div><BatchOperations/></>
+  <><MoonphasePanel/><div id="evidence-explorer"><EvidenceExplorer/></div></>
 );
+createRoot(document.querySelector("#developer-app")).render(<BatchOperations/>);
 createRoot(document.querySelector("#analytics-app")).render(<AnalyticsExplorer/>);
