@@ -35,7 +35,7 @@ from eidos.storage.evidence import (
     _rehydrate_stored_evidence,
     _validate_native_selection,
 )
-from eidos.storage.meaning_vectors import ApprovedMeaningVectorSearcher, search_approved_meaning_vectors
+from eidos.storage.meaning_vectors import ApprovedMeaningVectorSearcher
 
 @dataclass(frozen=True)
 class NativeProjectionResult:
@@ -44,11 +44,6 @@ class NativeProjectionResult:
     stored_snapshot_id: str
     replayed: bool
     snapshot: Snapshot
-
-def _search_approved_meanings(meaning_vector_engine: Engine, query_vector):
-    """Search the existing approved Qwen/pgvector catalog without rescaling scores."""
-    return search_approved_meaning_vectors(meaning_vector_engine, query_vector, top_k=100)
-
 
 def _project_verified_native_import(
     repository: PostgresRepository,
@@ -188,9 +183,9 @@ def project_selected_native(
 
     Resolve selection and authorization first, then run the one approved
     HLM/PDM/Moonphase flow with exact stored evidence and the pinned catalog.
-    Source authorization is local-synthetic-only until a real-user policy is
-    approved. The complete catalog is eligible for retrieval; the conservative
-    explicit-evidence policy retains unsupported language as unassigned.
+    Only a pinned synthetic manifest or current owner-local grant authorizes
+    source access. The multilingual resemblance policy restricts eligible axes
+    and retains unsupported language as unassigned.
     """
     if (isinstance(conversation_choice, bool) or not isinstance(conversation_choice, int)
             or conversation_choice < 1 or isinstance(selection_generation, bool)

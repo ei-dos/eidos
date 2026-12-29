@@ -478,6 +478,28 @@ class EvidenceIndexRepository(MusicPreferenceSearchRepository):
         if query_vector is None:
             return KeywordVectorFusionResult("abstain", ())
 
+        # A single fusion request cannot regain authority after any constituent
+        # read observes the grant missing or replaced. The final check must
+        # bind all branches to the same current grant, not just the last read.
+        grant_lost = False
+        grant_digest = None
+        if (owner_local_rights_provider is not None
+                and source_sha256 not in _SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256):
+            original_provider = owner_local_rights_provider
+
+            def stable_grant():
+                nonlocal grant_lost, grant_digest
+                if grant_lost:
+                    return None
+                grant = original_provider()
+                if grant is None or (grant_digest is not None and grant.manifest_sha256 != grant_digest):
+                    grant_lost = True
+                    return None
+                grant_digest = grant.manifest_sha256
+                return grant
+
+            owner_local_rights_provider = stable_grant
+
         keyword = self.search_music_preference_evidence(
             tenant_id, request_id, item_order, source_id=source_id,
             source_revision=source_revision, source_sha256=source_sha256,
@@ -507,6 +529,8 @@ class EvidenceIndexRepository(MusicPreferenceSearchRepository):
             )
             by_evidence_id = {hit.evidence_id: hit for hit in (*vector_hits, *lexical_hits)}
             vector_hits = list(by_evidence_id.values())
+        if grant_lost:
+            return KeywordVectorFusionResult("abstain", ())
         request_evidence = self.get_request_evidence(tenant_id, request_id, item_order) or []
         stored_import = self.get_request_import(tenant_id, request_id, item_order)
         if stored_import is None:

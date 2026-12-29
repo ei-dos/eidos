@@ -813,7 +813,6 @@ def test_guarded_admin_child_projects_exact_evidence_lineage_and_measures_runner
     from eidos.hlm.embedding import EMBEDDING_VERSION, MODEL_REVISION
     from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
     from eidos.pdm.meaning_catalog import load_approved_catalog
-    from eidos.storage.meaning_vectors import MeaningVectorSearchHit
     from eidos.storage.pilot_identity import PilotUserTarget
 
     values = read_env_file(ROOT / "tests/environment/.env.v08.example")
@@ -853,10 +852,8 @@ def test_guarded_admin_child_projects_exact_evidence_lineage_and_measures_runner
     monkeypatch.setattr(
         module, "load_projection_runtime", lambda: (StructuralEmbedding(), rights),
     )
-    monkeypatch.setattr(
-        projection, "_search_approved_meanings",
-        lambda *_args: (MeaningVectorSearchHit(APPROVED_MEANING_ID, 0.87),),
-    )
+    from catalog_search_fixture import install_control_catalog_search
+    install_control_catalog_search(monkeypatch)
     app = module.create_app()
     app.state.pilot_identity_store = IdentityStore()
     repository = app.state.repository
@@ -970,7 +967,7 @@ def test_guarded_admin_child_projects_exact_evidence_lineage_and_measures_runner
             persisted = repository.get_pdm_projection(
                 tenant_id, status.import_id,
                 map_version=catalog.map_version,
-                crosswalk_version="pdm-crosswalk:approved-catalog-explicit:v1",
+                crosswalk_version=projection.CATALOG_CROSSWALK_VERSION,
             )
             assert persisted is not None and len(persisted.memberships) == 1
             assert lineage["pdm"]["membership_weight"] == persisted.memberships[0].weight

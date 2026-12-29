@@ -21,11 +21,9 @@ from v08_pilot import validate_values  # noqa: E402
 
 
 def test_two_file_local_job_creates_one_current_snapshot_for_issued_user(monkeypatch) -> None:
-    from eidos.application import admin_jobs, projection
+    from eidos.application import admin_jobs
     from eidos.application.admin_jobs import register_local_import_job, run_local_import_job
     from eidos.hlm.embedding import MODEL_REVISION
-    from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
-    from eidos.storage.meaning_vectors import MeaningVectorSearchHit
     from eidos.storage.pilot_identity import (
         APPROVED_PILOT_PROFILE_ID, PILOT_ADMIN_TENANT_ID, PilotUserTarget,
     )
@@ -76,10 +74,8 @@ def test_two_file_local_job_creates_one_current_snapshot_for_issued_user(monkeyp
     monkeypatch.delenv("EIDOS_OWNER_PILOT_TENANT_ID", raising=False)
     module = importlib.import_module("eidos.api.app")
     monkeypatch.setattr(module, "load_projection_runtime", lambda: (StructuralEmbedding(), rights))
-    monkeypatch.setattr(
-        projection, "_search_approved_meanings",
-        lambda *_args: (MeaningVectorSearchHit(APPROVED_MEANING_ID, 0.87),),
-    )
+    from catalog_search_fixture import install_control_catalog_search
+    install_control_catalog_search(monkeypatch)
     prepare_native_items = admin_jobs.prepare_native_export_items
 
     def prepare_mixed_native_items(exports, *, export_namespace, import_intent):

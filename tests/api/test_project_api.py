@@ -175,9 +175,6 @@ def _get(server: ProjectApiServer, path: str, token: str) -> tuple[int, dict[str
 
 def _current_fixture(repo, server, monkeypatch):
     from eidos import application
-    from eidos.application import projection
-    from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
-    from eidos.storage.meaning_vectors import MeaningVectorSearchHit
     source, manifest = authored_control_export()
     req = f"current-projection-{uuid4()}"
     result = application.import_native_exports(
@@ -192,17 +189,8 @@ def _current_fixture(repo, server, monkeypatch):
     model = Model()
     monkeypatch.setitem(server.app.state._state, "qwen_embedder", model)
     monkeypatch.setitem(server.app.state._state, "synthetic_rights_manifest", manifest)
-    # V5 retrieves candidates through the reusable, axis-scoped searcher.
-    # Keep the candidate deterministic without invoking a model or requiring
-    # the complete production vector catalog in the disposable test DB.
-    def search_control(_self, query_vector, *, top_k, allowed_axes, min_similarity):
-        assert len(query_vector) == 1024
-        assert 1 <= top_k <= 100
-        if "preferences" not in allowed_axes or .87 < min_similarity:
-            return ()
-        return (MeaningVectorSearchHit(APPROVED_MEANING_ID, .87),)
-
-    monkeypatch.setattr(projection.ApprovedMeaningVectorSearcher, "search", search_control)
+    from catalog_search_fixture import install_control_catalog_search
+    install_control_catalog_search(monkeypatch)
     return req, {"conversation_choice":1,"selection_generation":selection.generation,
         "start_date":"2026-01-06","end_date":"2026-01-06","timezone_name":"UTC"}, model
 
@@ -415,10 +403,8 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     from eidos.hlm.embedding import LocalQwenEmbedding, MODEL_REVISION
     from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
     from eidos.pdm.meaning_catalog import load_approved_catalog
-    from eidos.storage.meaning_vectors import (
-        MeaningVectorSearchHit,
-        sync_approved_meaning_vectors,
-    )
+    from eidos.pdm.catalog_matching import MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_REASON
+    from eidos.storage.meaning_vectors import sync_approved_meaning_vectors
 
     source_bytes, rights_manifest = authored_control_export()
     monkeypatch.setitem(api_server.app.state._state, "synthetic_rights_manifest", rights_manifest)
@@ -432,12 +418,8 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     catalog = load_approved_catalog(ROOT / "docs/ontology/base-meanings")
     if candidate_mode == "structural-stub":
         monkeypatch.setitem(api_server.app.state._state, "qwen_embedder", StructuralQwenStub())
-        from eidos.application import projection
-        monkeypatch.setattr(
-            projection,
-            "_search_approved_meanings",
-            lambda _repository, _vector: (MeaningVectorSearchHit(APPROVED_MEANING_ID, 0.87),),
-        )
+        from catalog_search_fixture import install_control_catalog_search
+        install_control_catalog_search(monkeypatch)
     else:
         snapshot = os.environ.get("EIDOS_QWEN_SNAPSHOT")
         if not snapshot:
@@ -502,15 +484,15 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     cells = {cell["slot_id"]: cell for cell in projected["summary"]["cell_states"]}
     assert APPROVED_MEANING_ID in cells
     assert cells[APPROVED_MEANING_ID]["observation_count"] == 1
-    assert cells[APPROVED_MEANING_ID]["brightness"] < 0.99
+    assert 0 < cells[APPROVED_MEANING_ID]["brightness"] <= 0.99
     assert projected["summary"]["map_version"] == catalog.map_version
-    assert projected["summary"]["crosswalk_version"] == "pdm-crosswalk:approved-catalog-explicit:v1"
+    assert projected["summary"]["crosswalk_version"] == MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION
     positive_status = repo.get_request_item_status(_TENANT_A, request_id, 0)
     assert positive_status is not None and positive_status.import_id is not None
     persisted_projection = repo.get_pdm_projection(
         _TENANT_A, positive_status.import_id,
         map_version=catalog.map_version,
-        crosswalk_version="pdm-crosswalk:approved-catalog-explicit:v1",
+        crosswalk_version=MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
     )
     assert persisted_projection is not None and len(persisted_projection.memberships) == 1
     assert persisted_projection.memberships[0].cosine_similarity is not None
@@ -524,10 +506,11 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
     lineage = repo.get_snapshot_cell_lineage(_TENANT_A, projected["stored_snapshot_id"], request_id, 0,
                                             APPROVED_MEANING_ID,evidence_id)
     assert lineage is not None
-    assert lineage["pdm"]["membership_reason"] == "supported_hlm_with_similarity_candidate"
+    assert lineage["pdm"]["membership_reason"] == SIMILARITY_REASON
     assert lineage["pdm"]["cosine_similarity"] == persisted_projection.memberships[0].cosine_similarity
     assert lineage["pdm"]["model_revision"] == MODEL_REVISION
-    assert cells[APPROVED_MEANING_ID]["display_brightness"] == 50
+    assert cells[APPROVED_MEANING_ID]["brightness"] == round(min(.99, persisted_projection.memberships[0].cosine_similarity), 4)
+    assert cells[APPROVED_MEANING_ID]["display_brightness"] == round(100 * cells[APPROVED_MEANING_ID]["brightness"])
     assert lineage["evidence"]["text_sha256"] == hashlib.sha256("저는 순서를 조절할 수 있어서 이 방식이 좋아요.".encode()).hexdigest()
     assert repo.get_snapshot_cell_lineage(_TENANT_B, projected["stored_snapshot_id"], request_id, 0,
                                            APPROVED_MEANING_ID,evidence_id) is None
@@ -622,7 +605,7 @@ def test_e92_native_selected_control_projects_approved_cell_and_abstains(
         abstained_projection = repo.get_pdm_projection(
             _TENANT_A, abstained_status.import_id,
             map_version=catalog.map_version,
-            crosswalk_version="pdm-crosswalk:approved-catalog-explicit:v1",
+            crosswalk_version=MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
         )
         assert abstained_projection is not None
         assert abstained_projection.memberships == ()
