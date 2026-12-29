@@ -3,11 +3,16 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
+const account = await readFile(new URL("../src/components/account-shell.jsx", import.meta.url), "utf8");
 const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
 
 test("E99 exposes job controls only after server-confirmed Admin access", () => {
   assert.match(explorer, /function AdminJobConsole/);
-  assert.match(explorer, /identity\?\.kind === "pilot" && <AdminJobConsole/);
+  assert.match(explorer, /adminContent=\{<AdminJobConsole/);
+  assert.match(account, /fetch\("\/v1\/session\/me"/);
+  assert.match(account, /verifiedSession\.can_admin === true/);
+  assert.match(account, /canAdmin && <a href="#admin-app"/);
+  assert.match(account, /canAdmin \? <section className="admin-page/);
   assert.match(explorer, /\/v1\/admin\/jobs/);
   assert.match(explorer, /setAllowed\(true\)/);
   assert.match(explorer, /allowed && loadedTarget === targetUserId\.trim\(\)/);

@@ -483,3 +483,25 @@ html[data-screen="records"] .results-panel > .cell-details { width:100%; }
   body { padding-bottom:0; }
   html { scroll-padding-bottom:0; }
 }
+
+/* Account and administrator destinations remain separate from personal records. */
+#account-nav { margin-left:12px; position:relative; flex-shrink:0; }
+.account-menu { position:relative; }
+.account-menu > summary { color:var(--ink); font-size:.83rem; cursor:pointer; padding:7px 3px; list-style:none; }
+.account-menu > summary::-webkit-details-marker { display:none; }
+.account-menu-items { position:absolute; right:0; top:100%; min-width:160px; padding:8px; display:grid; gap:3px; background:#101725; border:1px solid #35415a; border-radius:10px; box-shadow:0 10px 30px #0006; }
+.account-menu-items a, .account-menu-items button { display:block; color:var(--ink); padding:9px 12px; text-align:left; border:0; background:transparent; border-radius:6px; text-decoration:none; cursor:pointer; font-size:.83rem; }
+.account-menu-items a:hover, .account-menu-items button:hover { background:#25283a; }
+#account-app, #admin-app { display:none; min-width:0; }
+html[data-screen="account"] #account-app, html[data-screen="admin"] #admin-app { display:block; }
+html[data-screen="account"] #eidos-app, html[data-screen="admin"] #eidos-app { display:none !important; }
+html[data-screen="account"] #main.layout { width:min(600px,calc(100% - 32px)); }
+html[data-screen="admin"] #main.layout { width:min(1120px,calc(100% - 32px)); }
+.account-page, .admin-page { padding:24px; }
+.account-page a, .account-page .button { display:block; margin-top:12px; }
+.account-name { font-size:1.2rem; overflow-wrap:anywhere; }
+.admin-page .developer-tools { width:100%; }
+@media (max-width:680px) {
+  #account-nav { margin-left:0; }
+  .account-page,.admin-page { padding:16px; }
+}

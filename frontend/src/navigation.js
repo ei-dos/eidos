@@ -3,6 +3,8 @@
 const RECORDS = new Set(["#evidence-explorer", "#e83-heading", "#e83-query", "#developer-tools"]);
 
 export function screenForHash(hash) {
+  if (hash === "#account-app") return "account";
+  if (hash === "#admin-app" || hash === "#developer-tools") return "admin";
   return RECORDS.has(hash) ? "records" : "moon";
 }
 

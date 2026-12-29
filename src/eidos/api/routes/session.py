@@ -76,6 +76,18 @@ def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> N
         )
         return response
 
+    @app.get("/v1/session/me")
+    def read_pilot_session(
+        response: Response,
+        principal: PilotPrincipal = Depends(current_pilot_principal),
+    ) -> dict[str, str | bool]:
+        response.headers["Cache-Control"] = "no-store"
+        return {"user_id": principal.user_id, "can_admin": (
+            principal.role == "developer_admin"
+            and principal.tenant_id == PILOT_ADMIN_TENANT_ID
+            and principal.profile_id == APPROVED_PILOT_PROFILE_ID
+        )}
+
     @app.post("/v1/session/logout", status_code=204)
     def logout_pilot_user(request: Request) -> Response:
         if not is_same_origin_loopback_request(request):

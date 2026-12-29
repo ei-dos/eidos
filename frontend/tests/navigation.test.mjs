@@ -4,7 +4,10 @@ import { screenForHash, installNavigation } from "../src/navigation.js";
 
 test("Moonphase and Records route independently without rewriting evidence scope", () => {
   for (const hash of ["", "#main", "#axis-nav", "#axis-detail", "#sphere-heading"]) assert.equal(screenForHash(hash), "moon");
-  for (const hash of ["#evidence-explorer", "#e83-heading", "#e83-query", "#developer-tools"]) assert.equal(screenForHash(hash), "records");
+  for (const hash of ["#evidence-explorer", "#e83-heading", "#e83-query"]) assert.equal(screenForHash(hash), "records");
+  assert.equal(screenForHash("#account-app"), "account");
+  assert.equal(screenForHash("#admin-app"), "admin");
+  assert.equal(screenForHash("#developer-tools"), "admin");
   const events = new Map();
   const win = { location: { hash: "" }, addEventListener: (name, callback) => events.set(name, callback), requestAnimationFrame: (callback) => callback() };
   const doc = { documentElement: {dataset:{}}, querySelectorAll:()=>[], addEventListener: (name, callback) => events.set(name, callback), getElementById:()=>null };

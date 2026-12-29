@@ -1,3 +1,4 @@
+import AccountShell from "./account-shell.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { clearVisibleMoonphase, publishApprovedMoonphaseGeometry, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
 import { presentFusionMatch } from "./evidence-search-result.js";
@@ -909,7 +910,7 @@ export default function EvidenceExplorer() {
     <div className="e83-heading">
       <div><p className="eyebrow">Your data</p><h2 id="e83-heading">My records &amp; evidence</h2></div>
       {identity ? <div className="e98-session"><span className="pill pill-muted">{identity.kind === "pilot" ? "Signed in" : "Synthetic demo"}</span>
-        <button className="button button-secondary" type="button" onClick={signOut}>Log out</button></div> : <span className="pill pill-muted">Pilot access</span>}
+        </div> : <span className="pill pill-muted">Pilot access</span>}
     </div>
     <p className="e83-help">Explore the conversations behind your Moonphase and choose the time shown.</p>
     {!identity && phase !== "loading" && <div className="e98-login-wrap">
@@ -976,6 +977,6 @@ export default function EvidenceExplorer() {
       {(cellResult || searchResult) && <CurrentEvidenceDisclosure key={requestGeneration.current} result={result} scope={currentScope}
         onAccessLost={(accessError) => clearSelection(accessError.message)} />}
     </section>}
-    {identity?.kind === "pilot" && <AdminJobConsole />}
+    <AccountShell identity={identity} onSignOut={signOut} adminContent={<AdminJobConsole />} />
   </section>;
 }
