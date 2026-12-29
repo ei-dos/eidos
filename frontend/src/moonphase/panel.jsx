@@ -6,7 +6,7 @@ import { allAxisIds, toggleAxisSelection, toggleAllAxes, emptySlotPath, buildMoo
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values } from "./guide-values.js";
 import PersonalMoonScene from "./personal-moon-scene.jsx";
-import {axisLitRatios} from "./animal-color.js";
+import {axisLitRatios,moonHaloCoverage} from "./animal-color.js";
 
 function AxisDetail({ detail, profile, animalDetail, onRequest }) {
   const axis = axes.find(([id]) => id === detail.id);
@@ -192,6 +192,7 @@ export default function MoonphasePanel() {
     const cells = observed.filter(cell => isSlotOnAxis(cell.slot_id, selectedAxes));
     return { cells, observedCells: observed, markers: buildMoonphaseMarkers(knownSlots, observed, displayAxes).markers, geometryMatches: matches };
   }, [snapshot, selectedAxes, displayAxes, geometryState]);
+  const haloCoverage=useMemo(()=>snapshot&&geometryMatches?moonHaloCoverage(markers):0,[snapshot,geometryMatches,markers]);
   const animalRatios=useMemo(()=>snapshot&&geometryMatches?axisLitRatios(markers):null,[snapshot,geometryMatches,markers]);
   const emptyPath = useMemo(() => screen !== "moonphase" ? emptySlotPath(markers) : "", [screen, markers]);
   const detail = { id: effectiveAxis, projected: Boolean(snapshot), cells: effectiveAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, effectiveAxis)) : observedCells,
@@ -232,7 +233,7 @@ export default function MoonphasePanel() {
               <stop offset="100%" stopColor="#ffd16b" stopOpacity="0"/>
             </radialGradient>
           </defs>
-          {(screen === "moonphase" || selectedAxes.length > 0) && <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" aria-hidden="true" pointerEvents="none"/>}
+          <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" style={{opacity:haloCoverage}} aria-hidden="true" pointerEvents="none"/>
           <circle className="sphere-body" cx="140" cy="140" r="124"/>
           {emptyPath && <path className="empty-slot-grid" d={emptyPath} aria-hidden="true" pointerEvents="none"/>}
           <g id="sphere-slots"><MoonParticles markers={markers} interactive={screen !== "moonphase"}/></g>

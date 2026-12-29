@@ -931,3 +931,7 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
 
 /* Public axis focus uses the same white/gold convention in the list and the lunar guide. */
 .guide-axis-row:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph,.guide-animal:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph{color:#e8e7dd;}
+
+/* Decorative rim glow is the proportion of currently displayed positive cells. */
+.sphere-halo{transition:opacity .3s ease-out;}
+@media(prefers-reduced-motion:reduce){.sphere-halo{transition:none;}}

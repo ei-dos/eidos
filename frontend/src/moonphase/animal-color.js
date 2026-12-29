@@ -17,3 +17,14 @@ export function goldParticleIndices(count,ratio){
  const gold=Math.round(count*Math.max(0,Math.min(1,Number.isFinite(ratio)?ratio:0)));
  return Array.from({length:count},(_,i)=>Math.floor((i+1)*gold/count)>Math.floor(i*gold/count));
 }
+
+// Full moon catalog is the denominator, including cells on toggled-off axes.
+export function moonHaloCoverage(markers){
+ const seen=new Set();let lit=0;
+ for(const marker of markers){
+  if(!axisIdForSlot(marker.slotId)||seen.has(marker.slotId))continue;
+  seen.add(marker.slotId);
+  if(marker.emphasized&&Number.isInteger(marker.brightness)&&marker.brightness>0)lit++;
+ }
+ return seen.size?lit/seen.size:0;
+}
