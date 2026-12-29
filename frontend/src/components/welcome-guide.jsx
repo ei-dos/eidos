@@ -105,7 +105,7 @@ export default function WelcomeGuide(){
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
           <GuideMoonSurface rotation={rotation} active={visible}/>
           <GuideDots rotation={rotation} active={visible}/>
-          {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
+          {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][0]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/>
           </button>)}
         </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>{if(!intro){stopSpin();cancel();}setIntro(v=>!v);}}>{intro?"안내 닫기":"드러내기"}</button></div>
@@ -113,7 +113,7 @@ export default function WelcomeGuide(){
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
         {intro ? <WelcomeDescription/> : <>
           <h2 className="guide-question-heading">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>
-          <p className="guide-perspective-name">{axis?selectedValue[4]+" · "+selectedValue[0]:"열두 가지 관점"}</p>
+          <p className="guide-perspective-name">{axis?selectedValue[0]:"열두 가지 관점"}</p>
           <p className="guide-perspective-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
         </>}
       </aside>

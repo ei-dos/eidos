@@ -18,7 +18,7 @@ function AxisDetail({ detail, profile, animalDetail, onRequest }) {
         : <><p>Your recorded conversations contain evidence for this perspective.</p>
           {profile?.perspective && <p className="reflection-perspective">{profile.perspective}</p>}</>}
     </div>
-    <h3 className="guide-perspective-name">{axis ? (values[axis[0]]?.[4] || profile?.name || axis[1]) : "나의 월상"}</h3>
+    <h3 className="guide-perspective-name">{axis ? (values[axis[0]]?.[0] || profile?.name || axis[1]) : "나의 월상"}</h3>
     {axis && observed && !personal && <button className="button button-secondary animal-detail-request" type="button" aria-label="Request optional animal detail" onClick={() => onRequest(axis[0])}>Read my reflection</button>}
     {axis && animalDetail?.state === "pending" && <p className="reflection-status" role="status">Looking for the words behind this light…</p>}
     {axis && animalDetail?.state === "error" && <p className="reflection-status animal-detail-error" role="alert">{animalDetail.message}</p>}
@@ -73,7 +73,7 @@ function AxisNavigation({ selected, toggleAxis, toggleAll, profiles }) {
   const allOn = allAxisIds().every(id => selected.includes(id));
   return <><button className="button button-secondary axis-overview-button" type="button" aria-pressed={allOn} onClick={toggleAll}>Full Moonphase <span className="axis-toggle-label">{allOn ? "Turn all off" : "Turn all on"}</span></button>{profiles.map((profile, index) => {
     const [id, fallbackName, fallbackAnimal, shape] = axes.find(([axisId]) => axisId === profile.axis_id);
-    return <button className="axis-button" key={id} type="button" data-axis-id={id} aria-pressed={selected.includes(id)} onClick={() => toggleAxis(id)}><span className="axis-rank">{profile.active_cell_count > 0 ? String(index + 1).padStart(2, "0") : "–"}</span><AxisGlyph id={id} shape={shape} /><span className="axis-animal">{values[id]?.[3] || profile.animal || fallbackAnimal}</span><span className="axis-ego">{values[id]?.[4] || profile.name || fallbackName}</span>
+    return <button className="axis-button" key={id} type="button" data-axis-id={id} aria-pressed={selected.includes(id)} onClick={() => toggleAxis(id)}><span className="axis-rank">{profile.active_cell_count > 0 ? String(index + 1).padStart(2, "0") : "–"}</span><AxisGlyph id={id} shape={shape} /><span className="axis-animal">{values[id]?.[3] || profile.animal || fallbackAnimal}</span>
       {Number.isInteger(profile.active_cell_count) && <span className="axis-profile-count">{profile.active_cell_count} active</span>}
     </button>;
   })}</>;
