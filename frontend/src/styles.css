@@ -323,6 +323,25 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .e101-import-progress p { margin: 6px 0; overflow-wrap: anywhere; }
 .e101-partial-preview { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-soft); }
 .e101-partial-preview svg { display: block; width: min(100%, 280px); height: auto; margin: 8px auto 0; color: var(--accent); }
+.e103-deletion-panel { min-width: 0; margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.e103-deletion-heading { display: flex; min-width: 0; justify-content: space-between; align-items: start; gap: 12px; }
+.e103-deletion-heading h3 { margin: 0 0 5px; }
+.e103-deletion-heading p, .e103-deletion-message { margin: 5px 0; color: var(--muted); }
+.e103-deletion-actions { display: grid; min-width: 0; gap: 8px; margin-top: 12px; }
+.e103-file-row { display: flex; min-width: 0; justify-content: space-between; align-items: center; gap: 12px; padding: 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.e103-file-row > span { min-width: 0; overflow-wrap: anywhere; }
+.e103-impact { min-width: 0; margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.e103-impact h4 { margin: 0; }
+.e103-impact-grid { display: grid; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.e103-impact-grid > div { min-width: 0; padding: 8px; border-radius: 8px; background: var(--surface-soft); }
+.e103-impact-grid dt { color: var(--muted); font-size: .76rem; font-weight: 700; }
+.e103-impact-grid dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.e103-confirm-choice { display: flex; min-width: 0; align-items: start; gap: 9px; margin: 12px 0; line-height: 1.45; }
+.e103-confirm-choice input { flex: 0 0 auto; width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent-strong); }
+.e103-deletion-error { color: var(--danger); font-weight: 700; overflow-wrap: anywhere; }
+.e103-confirm-button { color: #111821; background: var(--danger); }
+.e103-confirm-button:hover:not(:disabled) { color: #111821; background: #ffb3b8; }
+.e103-deletion-panel button:focus-visible, .e103-confirm-choice input:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 @media (max-width: 680px) {
   .e83-explorer { padding: 16px; }
   .e83-heading { flex-direction: column; }
@@ -340,6 +359,9 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .e99-job-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .e101-finalize-fields, .e101-finalize-result { grid-template-columns: minmax(0, 1fr); }
   .e101-finalize-fields > .button { width: 100%; }
+  .e103-deletion-heading, .e103-file-row { align-items: stretch; flex-direction: column; }
+  .e103-deletion-heading > .button, .e103-file-row > .button, .e103-deletion-actions > .button, .e103-impact > .button { width: 100%; }
+  .e103-impact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 780px) {
   .mobile-nav a { padding-inline: 5px; font-size: .73rem; }
