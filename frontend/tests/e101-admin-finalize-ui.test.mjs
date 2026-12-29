@@ -26,8 +26,12 @@ test("finalize exposes pending, result, error, and job counts without stale Admi
   assert.match(explorer, /Finalizing local snapshot/);
   assert.match(explorer, /Snapshot finalization failed/);
   assert.match(explorer, /clearAdminAccess\([\s\S]{0,160}setJobs\(\[\]\)/);
-  assert.match(explorer, /setFinalizeResult\(null\)/);
-  assert.match(explorer, /setFinalizeResult\(\{ jobId: job\.job_id, response: result \}\)/);
+  assert.match(explorer, /const \[finalizeFeedbackByJob, setFinalizeFeedbackByJob\] = useState\(\{\}\)/);
+  assert.match(explorer, /const finalizeFeedback = finalizeFeedbackByJob\[job\.job_id\]/);
+  assert.match(explorer, /\[job\.job_id\]: \{ kind: "pending"/);
+  assert.match(explorer, /\[job\.job_id\]: \{ kind: "error"/);
+  assert.match(explorer, /\[job\.job_id\]: \{\n\s+kind: "result", response: result/);
+  assert.doesNotMatch(explorer, /const \[finalize(?:Message|Error|Result),/);
   assert.match(explorer, /\[401, 403, 404\]\.includes\(finalizeRequestError\.status\)/);
   assert.match(explorer, /accepted_items/);
   assert.match(explorer, /quarantined_items/);

@@ -97,9 +97,7 @@ function AdminJobConsole() {
   const [finalizeStartDate, setFinalizeStartDate] = useState("");
   const [finalizeEndDate, setFinalizeEndDate] = useState("");
   const [finalizeTimezone, setFinalizeTimezone] = useState("UTC");
-  const [finalizeResult, setFinalizeResult] = useState(null);
-  const [finalizeMessage, setFinalizeMessage] = useState("");
-  const [finalizeError, setFinalizeError] = useState("");
+  const [finalizeFeedbackByJob, setFinalizeFeedbackByJob] = useState({});
   const [message, setMessage] = useState("Enter an issued pilot user ID to verify Admin access and load jobs.");
   const [error, setError] = useState("");
   const controllerRef = useRef(null);
@@ -120,9 +118,7 @@ function AdminJobConsole() {
     setAllowed(false);
     setLoadedTarget("");
     setJobs([]);
-    setFinalizeResult(null);
-    setFinalizeMessage("");
-    setFinalizeError("");
+    setFinalizeFeedbackByJob({});
     setMessage(message);
   }
 
@@ -229,22 +225,16 @@ function AdminJobConsole() {
   async function finalizeJob(job) {
     if (!allowed || loadedTarget !== targetUserId.trim() || job.state !== "completed") return;
     if (!finalizeStartDate || !finalizeEndDate || !finalizeTimezone) {
-      setFinalizeError("Choose a start date, end date, and time zone.");
-      setFinalizeMessage("");
-      setFinalizeResult(null);
+      setFinalizeFeedbackByJob((current) => ({ ...current, [job.job_id]: { kind: "error", error: "Choose a start date, end date, and time zone." } }));
       return;
     }
     if (finalizeEndDate < finalizeStartDate) {
-      setFinalizeError("The end date must be on or after the start date.");
-      setFinalizeMessage("");
-      setFinalizeResult(null);
+      setFinalizeFeedbackByJob((current) => ({ ...current, [job.job_id]: { kind: "error", error: "The end date must be on or after the start date." } }));
       return;
     }
     const { controller, generation } = beginRequest();
     setBusy(`finalize:${job.job_id}`);
-    setFinalizeResult(null);
-    setFinalizeError("");
-    setFinalizeMessage("Finalizing local snapshot…");
+    setFinalizeFeedbackByJob((current) => ({ ...current, [job.job_id]: { kind: "pending", message: "Finalizing local snapshot…" } }));
     try {
       const result = await send(
         `/v1/admin/jobs/${encodeURIComponent(loadedTarget)}/${encodeURIComponent(job.job_id)}/finalize`,
@@ -258,13 +248,20 @@ function AdminJobConsole() {
         },
       );
       if (generation !== generationRef.current) return;
-      setFinalizeResult({ jobId: job.job_id, response: result });
-      setFinalizeMessage(result.replayed ? "Final snapshot already existed; the API returned the existing result." : "Final snapshot created.");
+      setFinalizeFeedbackByJob((current) => ({
+        ...current,
+        [job.job_id]: {
+          kind: "result", response: result,
+          message: result.replayed ? "Final snapshot already existed; the API returned the existing result." : "Final snapshot created.",
+        },
+      }));
       await loadJobs(null, loadedTarget);
     } catch (finalizeRequestError) {
       if (finalizeRequestError.name === "AbortError" || generation !== generationRef.current) return;
-      setFinalizeMessage("");
-      setFinalizeError(finalizeRequestError.message || "Snapshot finalization failed.");
+      setFinalizeFeedbackByJob((current) => ({
+        ...current,
+        [job.job_id]: { kind: "error", error: finalizeRequestError.message || "Snapshot finalization failed." },
+      }));
       if ([401, 403, 404].includes(finalizeRequestError.status)) {
         clearAdminAccess("Admin access or this completed job is no longer available.");
       }
@@ -328,9 +325,7 @@ function AdminJobConsole() {
     setLoadedTarget("");
     setAllowed(false);
     setJobs([]);
-    setFinalizeResult(null);
-    setFinalizeMessage("");
-    setFinalizeError("");
+    setFinalizeFeedbackByJob({});
     setError("");
     setBusy("");
     setMessage("Verify an issued pilot account before viewing job status or actions.");
@@ -351,7 +346,9 @@ function AdminJobConsole() {
         <div className="e83-field"><label htmlFor="e99-approved-file">Approved synthetic JSON file</label><input ref={fileInputRef} id="e99-approved-file" type="file" accept=".json,application/json" onChange={(event) => { setFile(event.target.files?.[0] || null); setError(""); }} /></div>
         <button className="button button-primary" type="submit" disabled={busy !== "" || !file}>Register file job</button>
       </form>
-      {jobs.length === 0 ? <p className="e99-empty">No durable jobs for this account.</p> : <div className="e99-job-list">{jobs.map((job) => <article className="e99-job-card" key={job.job_id}>
+      {jobs.length === 0 ? <p className="e99-empty">No durable jobs for this account.</p> : <div className="e99-job-list">{jobs.map((job) => {
+        const finalizeFeedback = finalizeFeedbackByJob[job.job_id];
+        return <article className="e99-job-card" key={job.job_id}>
         <h3>{job.state === "failed" ? "Job failed" : `Job ${job.state}`}</h3>
         <dl className="e99-job-fields">
           <div><dt>Attempt</dt><dd>{job.attempt}</dd></div>
@@ -366,9 +363,9 @@ function AdminJobConsole() {
               <fieldset disabled={busy !== ""}>
                 <legend>Finalize local snapshot</legend>
                 <div className="e101-finalize-fields">
-                  <div className="e83-field"><label htmlFor={`e101-start-${job.job_id}`}>Start date</label><input id={`e101-start-${job.job_id}`} type="date" value={finalizeStartDate} onChange={(event) => { setFinalizeStartDate(event.target.value); setFinalizeResult(null); setFinalizeMessage(""); setFinalizeError(""); }} required /></div>
-                  <div className="e83-field"><label htmlFor={`e101-end-${job.job_id}`}>End date</label><input id={`e101-end-${job.job_id}`} type="date" value={finalizeEndDate} onChange={(event) => { setFinalizeEndDate(event.target.value); setFinalizeResult(null); setFinalizeMessage(""); setFinalizeError(""); }} required /></div>
-                  <div className="e83-field"><label htmlFor={`e101-timezone-${job.job_id}`}>Time zone</label><select id={`e101-timezone-${job.job_id}`} value={finalizeTimezone} onChange={(event) => { setFinalizeTimezone(event.target.value); setFinalizeResult(null); setFinalizeMessage(""); setFinalizeError(""); }} required>
+                  <div className="e83-field"><label htmlFor={`e101-start-${job.job_id}`}>Start date</label><input id={`e101-start-${job.job_id}`} type="date" value={finalizeStartDate} onChange={(event) => { setFinalizeStartDate(event.target.value); setFinalizeFeedbackByJob((current) => ({ ...current, [job.job_id]: null })); }} required /></div>
+                  <div className="e83-field"><label htmlFor={`e101-end-${job.job_id}`}>End date</label><input id={`e101-end-${job.job_id}`} type="date" value={finalizeEndDate} onChange={(event) => { setFinalizeEndDate(event.target.value); setFinalizeFeedbackByJob((current) => ({ ...current, [job.job_id]: null })); }} required /></div>
+                  <div className="e83-field"><label htmlFor={`e101-timezone-${job.job_id}`}>Time zone</label><select id={`e101-timezone-${job.job_id}`} value={finalizeTimezone} onChange={(event) => { setFinalizeTimezone(event.target.value); setFinalizeFeedbackByJob((current) => ({ ...current, [job.job_id]: null })); }} required>
                     <option value="UTC">UTC</option>
                     {Intl.supportedValuesOf("timeZone").map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
                   </select></div>
@@ -376,17 +373,17 @@ function AdminJobConsole() {
                 </div>
               </fieldset>
             </form>
-            {(finalizeMessage || finalizeError) && <p className={finalizeError ? "e99-error" : "e101-finalize-status"} role={finalizeError ? "alert" : "status"}>{finalizeError || finalizeMessage}</p>}
-            {finalizeResult?.jobId === job.job_id && <dl className="e101-finalize-result" aria-label="Final snapshot result">
-              <div><dt>Snapshot state</dt><dd>{finalizeResult.response.summary?.status || "Unknown"}</dd></div>
-              <div><dt>Period</dt><dd>{finalizeResult.response.summary?.start_utc || "Unknown"} – {finalizeResult.response.summary?.end_utc || "Unknown"}</dd></div>
-              <div><dt>Time zone</dt><dd>{finalizeResult.response.summary?.timezone_name || "Unknown"}</dd></div>
-              <div><dt>Active cells</dt><dd>{finalizeResult.response.summary?.active_cell_count ?? "Unknown"}</dd></div>
-              <div><dt>Unknown-time observations</dt><dd>{finalizeResult.response.summary?.unknown_time_observation_count ?? "Unknown"}</dd></div>
-              <div><dt>Unassigned observations</dt><dd>{finalizeResult.response.summary?.unassigned_count ?? "Unknown"}</dd></div>
+            {finalizeFeedback && <p className={finalizeFeedback.kind === "error" ? "e99-error" : "e101-finalize-status"} role={finalizeFeedback.kind === "error" ? "alert" : "status"}>{finalizeFeedback.error || finalizeFeedback.message}</p>}
+            {finalizeFeedback?.kind === "result" && <dl className="e101-finalize-result" aria-label="Final snapshot result">
+              <div><dt>Snapshot state</dt><dd>{finalizeFeedback.response.summary?.status || "Unknown"}</dd></div>
+              <div><dt>Period</dt><dd>{finalizeFeedback.response.summary?.start_utc || "Unknown"} – {finalizeFeedback.response.summary?.end_utc || "Unknown"}</dd></div>
+              <div><dt>Time zone</dt><dd>{finalizeFeedback.response.summary?.timezone_name || "Unknown"}</dd></div>
+              <div><dt>Active cells</dt><dd>{finalizeFeedback.response.summary?.active_cell_count ?? "Unknown"}</dd></div>
+              <div><dt>Unknown-time observations</dt><dd>{finalizeFeedback.response.summary?.unknown_time_observation_count ?? "Unknown"}</dd></div>
+              <div><dt>Unassigned observations</dt><dd>{finalizeFeedback.response.summary?.unassigned_count ?? "Unknown"}</dd></div>
               <div><dt>Accepted job items</dt><dd>{job.accepted_items ?? "Unknown"}</dd></div>
               <div><dt>Quarantined job items</dt><dd>{job.quarantined_items ?? "Unknown"}</dd></div>
-              <div><dt>API result</dt><dd>{finalizeResult.response.replayed ? "Existing snapshot returned" : "New snapshot created"}</dd></div>
+              <div><dt>API result</dt><dd>{finalizeFeedback.response.replayed ? "Existing snapshot returned" : "New snapshot created"}</dd></div>
             </dl>}
           </div>}
         </dl>
@@ -395,7 +392,8 @@ function AdminJobConsole() {
           {["pending", "failed"].includes(job.state) && <button className="button button-secondary" type="button" onClick={() => void updateJob(job, "cancel")} disabled={busy !== ""}>Cancel</button>}
           {["completed", "failed", "cancelled"].includes(job.state) && <button className="button button-secondary" type="button" onClick={() => void updateJob(job, "delete")} disabled={busy !== ""}>Delete</button>}
         </div>
-      </article>)}</div>}
+        </article>;
+      })}</div>}
     </div>}
   </details>;
 }
