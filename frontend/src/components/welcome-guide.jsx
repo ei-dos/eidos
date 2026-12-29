@@ -1,7 +1,7 @@
 import React, {useEffect,useRef,useState} from "react";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
-import { guideInitial, buildIcosahedron, alignAxis, dragRotation, interpolate, projectAxis } from "../moonphase/guide-geometry.js";
+import { guideInitial, buildIcosahedron, alignAxis, interpolate, projectAxis } from "../moonphase/guide-geometry.js";
 
 const values={
  "interest_topics": [
@@ -93,49 +93,74 @@ const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 const poly=buildIcosahedron(axis_centers);
 export default function WelcomeGuide(){
   const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(guideInitial),[intro,setIntro]=useState(false);
-  const latest=useRef(guideInitial),anim=useRef(0),drag=useRef(null),suppressClick=useRef(false),plane=useRef(null);
+  const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(null);
+  const [visible,setVisible]=useState(false),[motionAllowed,setMotionAllowed]=useState(()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const latest=useRef(guideInitial),anim=useRef(0),timer=useRef(0),nextIndex=useRef(0),list=useRef(null);
   const setView=q=>{latest.current=q;setRotation(q);};
   const cancel=()=>{if(anim.current)cancelAnimationFrame(anim.current);anim.current=0;};
-  useEffect(()=>()=>cancel(),[]);
-  function choose(id){
-    if(suppressClick.current)return;
-    setSelected(id);setIntro(false);cancel();
-    const from=latest.current,to=alignAxis(from,coordinates.get(id));
+  const stopTimer=()=>{if(timer.current)clearTimeout(timer.current);timer.current=0;};
+  function face(id,duration=1000){
+    cancel();const from=latest.current,to=alignAxis(from,coordinates.get(id));
     if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setView(to);return;}
     const start=performance.now();
-    const frame=now=>{const t=Math.min(1,(now-start)/500);setView(interpolate(from,to,1-Math.pow(1-t,3)));if(t<1)anim.current=requestAnimationFrame(frame);else anim.current=0;};
+    const frame=now=>{const t=Math.min(1,(now-start)/duration);setView(interpolate(from,to,1-Math.pow(1-t,3)));if(t<1)anim.current=requestAnimationFrame(frame);else anim.current=0;};
     anim.current=requestAnimationFrame(frame);
   }
-  function down(e){
-    if(e.button!==0)return; cancel();suppressClick.current=false;
-    drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+  useEffect(()=>{
+    const root=document.documentElement,media=window.matchMedia("(prefers-reduced-motion: reduce)");
+    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&root.dataset.screen!=="account"&&!document.hidden;setVisible(active);if(!active){stopTimer();cancel();}};
+    const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopTimer();cancel();}};
+    const observer=new MutationObserver(refresh);observer.observe(root,{attributes:true,attributeFilter:["data-auth","data-screen"]});
+    document.addEventListener("visibilitychange",refresh);media.addEventListener("change",motion);refresh();
+    return()=>{observer.disconnect();document.removeEventListener("visibilitychange",refresh);media.removeEventListener("change",motion);stopTimer();cancel();};
+  },[]);
+  useEffect(()=>{
+    if(!visible||!motionAllowed||!playing||selected||intro)return;
+    function advance(){
+      const id=axes[nextIndex.current][0];
+      nextIndex.current=(nextIndex.current+1)%axes.length;
+      setPreview(id);face(id,1400);
+      timer.current=setTimeout(advance,4600);
+    }
+    timer.current=setTimeout(advance,1800);
+    return stopTimer;
+  },[visible,motionAllowed,playing,selected,intro]);
+  useEffect(()=>{
+    const active=selected||preview,box=list.current;
+    if(!active||!box)return;
+    const row=box.querySelector('[data-guide-axis="'+active+'"]');if(!row)return;
+    const b=box.getBoundingClientRect(),r=row.getBoundingClientRect();
+    if(r.top<b.top)box.scrollTop+=r.top-b.top;if(r.bottom>b.bottom)box.scrollTop+=r.bottom-b.bottom;
+    if(r.left<b.left)box.scrollLeft+=r.left-b.left;if(r.right>b.right)box.scrollLeft+=r.right-b.right;
+  },[selected,preview]);
+  function choose(id){
+    stopTimer();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
+    face(id,650);
   }
-  function move(e){
-    const d=drag.current;if(!d||d.id!==e.pointerId)return;
-    const dx=e.clientX-d.x,dy=e.clientY-d.y;
-    if(!d.moved&&Math.hypot(dx,dy)<5)return;
-    if(!d.moved){d.moved=true;plane.current.setPointerCapture(e.pointerId);}
-    d.x=e.clientX;d.y=e.clientY;setView(dragRotation(latest.current,dx,dy));
+  function toggleMotion(){
+    if(playing){stopTimer();cancel();setPlaying(false);}else{setPlaying(true);}
   }
-  function up(e){
-    if(!drag.current||drag.current.id!==e.pointerId)return;
-    suppressClick.current=drag.current.moved;
-    drag.current=null;
-    if(plane.current.hasPointerCapture(e.pointerId))plane.current.releasePointerCapture(e.pointerId);
-    setTimeout(()=>{suppressClick.current=false;},0);
-  }
+  function returnToAll(){stopTimer();cancel();setSelected(null);setPreview(null);setView(guideInitial);nextIndex.current=0;setPlaying(true);}
   const axis=axes.find(a=>a[0]===selected),selectedValue=values[selected];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
     <header className="welcome-top"><h1 id="welcome-heading">EIDOS</h1><a className="welcome-signin" href="#account-app">로그인</a></header>
     <div className="welcome-grid">
+      <nav className="guide-axis-nav" aria-label="열두 동물 목록">
+        <p className="eyebrow">열두 가지 관점</p>
+        <div className="guide-axis-list" ref={list}>
+          {axes.map(([id,ego,animal,shape])=><button key={id} type="button" className="guide-axis-row" data-guide-axis={id} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} onClick={()=>choose(id)}>
+            <AxisGlyph id={id} shape={shape}/><span><strong>{values[id][3]}</strong><small>{values[id][4]}</small></span>
+          </button>)}
+        </div>
+      </nav>
       <div className="welcome-orbit">
-        <div className="guide-plane" ref={plane} role="group" aria-label="열두 동물의 관점, 드래그하여 회전" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={e=>{if(drag.current&&!drag.current.moved)up(e);}}>
+        <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
           <svg className="guide-wireframe" viewBox="0 0 100 100" aria-hidden="true">{poly.edges.map((edge,i)=>{const a=projectAxis(rotation,edge.a),b=projectAxis(rotation,edge.b);const front=edge.faces.some(normal=>projectAxis(rotation,normal).depth>=0);return <line key={i} className={front?"front-edge":"back-edge"} x1={a.x+(b.x-a.x)*.25} y1={a.y+(b.y-a.y)*.25} x2={a.x+(b.x-a.x)*.75} y2={a.y+(b.y-a.y)*.75}/>;})}</svg>
-          {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":.70+(.30*(depth+1)/2),"--depth-scale":.86+.14*(depth+1)/2}} onClick={()=>choose(id)}>
+          {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":.70+(.30*(depth+1)/2),"--depth-scale":.86+.14*(depth+1)/2}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/><span>{values[id][3]}</span>
           </button>)}
-        </div><p className="guide-hint">드래그하여 회전 · 동물을 선택하세요</p>
+        </div><div className="guide-hint"><span>동물을 선택하세요</span>{!selected&&motionAllowed&&<button type="button" className="guide-motion-toggle" onClick={toggleMotion}>{playing?"자동 이동 멈추기":"자동 이동 시작"}</button>}</div>
       </div>
       <aside className="guide-detail" aria-live="polite">
         {intro ? <>
@@ -148,8 +173,8 @@ export default function WelcomeGuide(){
           <h2>{axis?selectedValue[3]+" · "+selectedValue[4]:"당신만의 달."}</h2>
           <p className="reflection-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           <p className="guide-question">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</p>
-          <button className="guide-cta" type="button" onClick={()=>setIntro(true)}>나의 달 발견하기</button>
-          {axis&&<button type="button" className="guide-back" onClick={()=>{setSelected(null);cancel();setView(guideInitial);}}>모든 관점으로 돌아가기</button>}
+          <button className="guide-cta" type="button" onClick={()=>{stopTimer();cancel();setIntro(true);}}>나의 달 발견하기</button>
+          {axis&&<button type="button" className="guide-back" onClick={returnToAll}>모든 관점으로 돌아가기</button>}
         </>}
       </aside>
     </div>

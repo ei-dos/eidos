@@ -684,3 +684,25 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .records-export-guide {color:var(--muted);font-size:.85rem;margin:12px 0;}
 .records-export-guide label {display:block;margin:10px 0;}
 @media(max-width:680px){.guide-animal{width:clamp(36px,11vw,58px);}.guide-animal span{font-size:.6rem;}}
+
+/* Welcome sequence: one unranked axis at a time, same Reflection side panel. */
+.welcome-grid {grid-template-areas:"axes orbit guide";}
+.guide-axis-nav {grid-area:axes;max-height:calc(100svh - 100px);overflow:hidden; padding:8px 4px;min-width:0;}
+.guide-axis-nav>.eyebrow {font-size:.69rem;padding:0 8px; margin:0 0 6px;}
+.guide-axis-list {display:flex;flex-direction:column; gap:3px; max-height:calc(100svh - 140px); overflow:auto; scrollbar-width:thin;}
+.guide-axis-row {display:flex; flex:0 0 auto; align-items:center; gap:7px; width:100%; min-height:42px; padding:3px 8px; background:transparent;border:1px solid transparent;border-radius:6px;text-align:left;color:#ced0cd;cursor:pointer;}
+.guide-axis-row .axis-glyph {width:36px;height:30px;flex:none;color:#d0b887;}
+.guide-axis-row .axis-glyph circle {fill:#e8d5a7;}
+.guide-axis-row span {min-width:0;display:grid;gap:2px;}
+.guide-axis-row strong {font:500 .86rem/1.25 system-ui,sans-serif;}
+.guide-axis-row small {font:400 .70rem/1.1 system-ui,sans-serif;color:#8f9ba9;}
+.guide-axis-row[data-preview="true"],.guide-axis-row:hover {background:#cbb9960b;border-color:#cbb99625;}
+.guide-axis-row[aria-pressed="true"] {border-color:#cbb99666;color:#ffe3a1;}
+.guide-axis-row:focus-visible {outline:1px solid #f3cd76;}
+.guide-plane {cursor:default;touch-action:pan-y;}
+.guide-plane:active {cursor:default;}
+.guide-animal[data-preview="true"] {color:#f6db9e;opacity:1;}
+.guide-hint {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;}
+.guide-motion-toggle {border:0;background:none;color:#c9bda6;text-decoration:underline;font:inherit;padding:4px 0;cursor:pointer;}
+@media(max-width:940px){.welcome-grid{grid-template-areas:"axes axes" "orbit guide";}.guide-axis-nav{max-height:none;}.guide-axis-list{flex-direction:row;max-height:none;overflow-x:auto;}.guide-axis-row{width:auto;min-width:104px;}}
+@media(max-width:680px){.welcome-grid{grid-template-areas:"axes" "orbit" "guide";}.guide-axis-nav{padding:6px 0;}.guide-axis-nav>.eyebrow{display:none;}.guide-axis-row{min-width:95px;}.guide-axis-row .axis-glyph{width:28px;height:26px;}}

@@ -32,9 +32,9 @@ function silhouettePoints(pathData) {
 }
 const animalPoints = new Map(axes.map((axis) => [axis[0], silhouettePoints(axis[3])]));
 
-export function AxisGlyph({ id, shape }) {
+export const AxisGlyph = React.memo(function AxisGlyph({ id, shape }) {
   return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false">
     <path d={shape} fill="none" stroke="currentColor" strokeWidth=".75" opacity=".72" />
     {animalPoints.get(id).map(([x, y], index) => <circle key={index} cx={x} cy={y} r={index % 11 === 0 ? .8 : .48} />)}
   </svg>;
-}
+});
