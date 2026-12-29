@@ -365,3 +365,44 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   html { scroll-padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
   body { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 }
+
+/* Quiet, fixed 2D presentation; coordinates and stored brightness are unchanged. */
+.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+body { background: radial-gradient(ellipse at 50% 34%, #131a29 0, #090e19 56%, #070b13 100%); }
+.top-nav { background:#090e18; border-color:#ffffff0c; justify-content:flex-start; }
+.top-nav .brand { margin-right:auto; }
+.top-nav a { font-weight:550; }
+.site-header { padding:24px 0 10px; }
+.site-header h1 { font-size:clamp(2rem,3vw,2.7rem); }
+.results-panel { align-items:start; gap:8px 20px; }
+.results-panel > .axis-nav, .results-panel > #axis-detail { background:#101725; border-color:#ffffff0e; }
+.results-panel > #axis-detail { border-radius:14px; }
+.axis-button { min-height:70px; }
+.axis-button[aria-pressed=true], .axis-overview-button[aria-pressed=true] { background:#25283a; border-color:#9c9aaf; }
+.axis-glyph { color:#c4c4d2; filter:none; }
+.axis-glyph circle { fill:#d7d7e0; }
+.axis-detail h3 { font-size:clamp(1.3rem,2vw,1.6rem); line-height:1.25; }
+.detail-animal { height:112px; border-bottom:0; margin:6px 0; }
+.detail-animal .axis-glyph { width:160px; height:108px; }
+.moonphase-sphere { filter:none; }
+.sphere-body { fill:#0b1220; stroke:#7e849738; stroke-width:.55; }
+.sphere-slot { r:1.28px; fill:#f0f2f9; stroke:transparent; stroke-width:1.8; filter:none; pointer-events:all; }
+.sphere-slot-axis-focused { stroke:transparent; }
+.sphere-slot-axis-muted > .sphere-slot { stroke:transparent; filter:none; }
+.sphere-slot-target:hover .sphere-slot, .sphere-slot-target:focus-visible .sphere-slot { stroke:#d3c8ff; stroke-width:.6; }
+.snapshot-provenance,.results-panel > .cell-details { background:transparent; border-color:#ffffff0e; }
+.snapshot-provenance-fields { grid-template-columns:1fr; gap:4px; }
+.snapshot-provenance .metric { margin:0; padding:5px 8px; border:0; background:transparent; }
+.snapshot-provenance .metric dd { font-weight:500; font-size:.82rem; }
+.e83-explorer { background:#101725; border-color:#ffffff0e; box-shadow:none; }
+.developer-tools { width:min(1120px,calc(100% - 32px)); margin:22px auto; color:var(--muted); font-size:.8rem; border-top:1px solid #ffffff0e; padding-top:10px; }
+.developer-tools > summary { cursor:pointer; }
+.developer-tools > div { margin-top:14px; }
+.site-footer { text-align:center; color:#8d97ac; }
+@media (max-width:680px) {
+  .top-nav { justify-content:space-between; }
+  .top-nav a:nth-of-type(2) { display:inline-flex; }
+  .site-header { padding:14px 0 6px; }
+  .results-panel > .sphere-section .moonphase-sphere { width:min(100%,380px); }
+  .axis-button { min-height:62px; }
+}

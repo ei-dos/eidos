@@ -56,7 +56,7 @@ test("pilot mode hides denied project/search actions while demo retains them", (
   assert.match(explorer, /identity\?\.kind !== "demo"/);
   assert.match(explorer, /identity\.kind === "demo" \? <form className="e83-project-form"/);
   assert.match(explorer, /identity\.kind === "demo" && <form className="e83-query-form"/);
-  assert.match(explorer, /Pilot access is read-only\. Projection and free-text search are unavailable/);
+  assert.match(explorer, /Your saved Moonphase is ready to explore/);
 });
 
 test("narrow layout lets navigation and account labels wrap within the viewport", () => {

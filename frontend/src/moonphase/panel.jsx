@@ -44,22 +44,21 @@ function AxisGlyph({ id, shape }) {
 function AxisDetail({ detail, profile }) {
   const axis = axes.find(([id]) => id === detail.id);
   return <>
-    <p className="eyebrow">Selected archetype</p>
-    <h3>{axis ? `${profile?.animal || axis[2]} · ${profile?.name || axis[1]}` : "Choose an archetype"}</h3>
+    <p className="eyebrow">{axis ? "Your reflection" : "Your Moonphase"}</p>
+    <h3>{axis ? `${profile?.animal || axis[2]} · ${profile?.name || axis[1]}` : "A moon of your own"}</h3>
     {axis && <div className="detail-animal"><AxisGlyph id={axis[0]} shape={axis[3]} /></div>}
     {!detail.projected
-      ? <p className="detail-state">Unknown until a date range is projected.</p>
+      ? <p className="detail-state">Sign in to explore your Moonphase.</p>
       : <><p className="detail-state">{detail.cells.length ? `${detail.cells.length} observed cell${detail.cells.length === 1 ? "" : "s"} in the selected period.` : "Unobserved in the selected period."}</p>
         {profile && <div className="profile-summary">
           <p>{profile.perspective}</p>
-          <p><strong>Tone:</strong> {profile.tone}</p>
-          <p><strong>Expansion topic:</strong> {profile.expansion_topic}</p>
+
           <p className="detail-counts">{profile.active_cell_count} mapped cells · {profile.observation_count} observations in this snapshot.</p>
         </div>}
-        <p className="detail-counts">{detail.activeCount} mapped overall · {detail.unknownTimeCount} unknown-time · {detail.unassignedCount} unassigned</p>
+        {!axis && <p className="detail-counts">Choose an animal to explore a different perspective on your conversations.</p>}
       </>}
     {axis && detail.cells.length === 1 && <button className="button button-secondary detail-evidence-button" type="button" onClick={() => openCurrentCellEvidence(detail.cells[0].slot_id)}>Request evidence</button>}
-    <p className="detail-note">Exact source evidence appears only after an explicit request.</p>
+    {axis && <p className="detail-note">Select a light to explore its supporting conversation.</p>}
   </>;
 }
 
@@ -110,7 +109,7 @@ function SnapshotSummary({ snapshot }) {
     ["Timezone", snapshot.timezone_name || "Unavailable"],
     ["Date window · half-open UTC", snapshot.start_utc + " → " + snapshot.end_utc],
   ];
-  return <details className="snapshot-provenance"><summary>Snapshot status and provenance</summary>
+  return <details className="snapshot-provenance"><summary>Data coverage</summary>
     <div className="snapshot-provenance-fields">{fields.map(([label, value]) =>
       <dl className="metric" key={label}><dt>{label}</dt><dd>{value}</dd></dl>)}</div>
   </details>;
@@ -182,7 +181,7 @@ export default function MoonphasePanel() {
     <div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
     <nav className="axis-nav" id="axis-nav" aria-label="12 PDM axes"><AxisNavigation selected={selectedAxis} setSelected={setSelectedAxis} profiles={profiles}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
-      <h3 id="sphere-heading">Fixed-slot Moonphase sphere</h3><div className="sphere-layout">
+      <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
         <svg id="moonphase-sphere" className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">Moonphase fixed-slot sphere</title>
           <desc id="sphere-description">The sphere shows the approved API positions. Inactive positions do not emit light. Active opacity shows period display brightness; positions and base marker size stay fixed.</desc>
@@ -192,6 +191,6 @@ export default function MoonphasePanel() {
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error || (geometryMatches ? "10,800 approved fixed positions loaded. Project a date range to show period brightness." : "Project a date range to show its fixed slots.") : geometryState?.error ? geometryState.error : !geometryMatches ? "Approved fixed-slot geometry is unavailable or does not match this snapshot; only API-reported active positions are shown." : `${cells.length} observed cells in the selected period.`}</p>
       </div>
     </section>
-    <details className="cell-details"><summary>Observed cell details and evidence controls</summary><div id="cells" className="cells" aria-live="polite"><CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/></div></details>
+    <details className="cell-details"><summary>Explore individual lights</summary><div id="cells" className="cells" aria-live="polite"><CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/></div></details>
   </section>;
 }

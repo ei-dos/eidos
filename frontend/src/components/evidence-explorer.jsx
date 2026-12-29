@@ -838,11 +838,11 @@ export default function EvidenceExplorer() {
   const searchResult = result?.kind === "search" ? result.search : null;
   return <section className="panel e83-explorer" aria-labelledby="e83-heading">
     <div className="e83-heading">
-      <div><p className="eyebrow">Authenticated evidence</p><h2 id="e83-heading">Explore source evidence</h2></div>
-      {identity ? <div className="e98-session"><span className="pill pill-muted">{identity.kind === "pilot" ? `Pilot account · ${identity.userId}` : "Synthetic demo"}</span>
+      <div><p className="eyebrow">Your data</p><h2 id="e83-heading">My records &amp; evidence</h2></div>
+      {identity ? <div className="e98-session"><span className="pill pill-muted">{identity.kind === "pilot" ? "Signed in" : "Synthetic demo"}</span>
         <button className="button button-secondary" type="button" onClick={signOut}>Log out</button></div> : <span className="pill pill-muted">Pilot access</span>}
     </div>
-    <p className="e83-help">Choose an available conversation and time. Moonphase and evidence use the same current server selection; no developer token or internal request/snapshot ID is needed.</p>
+    <p className="e83-help">Explore the conversations behind your Moonphase and choose the time shown.</p>
     {!identity && phase !== "loading" && <div className="e98-login-wrap">
       <form className="e98-login" onSubmit={signIn}>
         <div className="e83-field"><label htmlFor="e98-user-id">Pilot user ID</label><input id="e98-user-id" name="user_id" value={userId} onChange={(event) => setUserId(event.target.value)} autoComplete="username" required /></div>
@@ -853,7 +853,7 @@ export default function EvidenceExplorer() {
       {logoutUnconfirmed && <button className="button button-secondary" type="button" onClick={() => void retryServerLogout()}>Retry server sign-out</button>}
       <button className="button button-secondary" type="button" disabled={logoutUnconfirmed} onClick={() => void beginSession("demo")}>Continue with synthetic demo</button>
     </div>}
-    {identity && <div className="e83-mode" role="group" aria-label="Evidence mode">
+    {identity?.kind === "demo" && <div className="e83-mode" role="group" aria-label="Evidence mode">
       <button type="button" aria-pressed={mode === "direct"} onClick={() => { setMode("direct"); setResult(null); setError(""); }}>Direct evidence</button>
       <button type="button" aria-pressed={mode === "semantic"} onClick={() => { setMode("semantic"); setResult({ kind: "semantic-unavailable" }); setError(""); }}>Semantic · unavailable</button>
       <span>Semantic search is unavailable in M5. Mode changes never change observations.</span>
@@ -862,7 +862,6 @@ export default function EvidenceExplorer() {
     {identity && phase === "empty" && <p className="e83-state" role="status">No eligible conversations are available.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{error}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>Retry loading conversations</button></div>}
     {identity?.kind === "pilot" && <PilotImportProgress />}
-    {identity?.kind === "pilot" && <AdminJobConsole />}
     {identity && phase === "ready" && <div className="e83-form">
       <div className="e83-field"><label htmlFor="e83-conversation">Conversation</label><select id="e83-conversation" value={conversationChoice} onChange={(event) => onChoiceChange(event.target.value)}>
         <option value="">Choose an available conversation</option>
@@ -880,7 +879,7 @@ export default function EvidenceExplorer() {
           <div className="e83-field"><label htmlFor="e92-end-date">End date · inclusive UTC</label><input id="e92-end-date" type="date" value={projectEndDate} onChange={(event) => { setProjectEndDate(event.target.value); clearSelection("Projection period changed. Project again to view the current Moonphase."); }} required /></div>
         </div>
         <button className="button button-primary" type="submit" disabled={!currentConversation || selectionGeneration == null || projecting || loadingSnapshot}>{projecting ? "Projecting…" : "Project selected conversation"}</button>
-      </form> : <p className="e98-readonly-note">Pilot access is read-only. Projection and free-text search are unavailable for pilot accounts.</p>}
+      </form> : <p className="e98-readonly-note">Your saved Moonphase is ready to explore. Select a light for its evidence.</p>}
       <p className={`e83-moonphase-state${error ? " e83-error" : ""}`} role={error ? "alert" : "status"}>{loadingSnapshot ? "Loading the current Moonphase…" : error || moonphaseState}</p>
       {identity.kind === "demo" && <form className="e83-query-form" onSubmit={submit}>
         <label htmlFor="e83-query">Evidence question</label><input id="e83-query" value={query} onChange={(event) => { clearEvidence(); setQuery(event.target.value); }} maxLength={512} autoComplete="off" />
@@ -902,5 +901,6 @@ export default function EvidenceExplorer() {
       {(cellResult || searchResult) && <CurrentEvidenceDisclosure key={requestGeneration.current} result={result} scope={currentScope}
         onAccessLost={(accessError) => clearSelection(accessError.message)} />}
     </section>}
+    {identity?.kind === "pilot" && <AdminJobConsole />}
   </section>;
 }

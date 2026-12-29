@@ -6,23 +6,23 @@
     <meta name="color-scheme" content="light dark">
     <link rel="icon" href="data:,">
     <title>EIDOS · Lunar Constellation</title>
-    <link rel="stylesheet" href="/ui/styles.css?v=e55-lunar-2">
-    <script type="module" src="/ui/app.js?v=e55-lunar-2"></script>
+    <link rel="stylesheet" href="/ui/styles.css?v=e104-polish-1">
+    <script type="module" src="/ui/app.js?v=e104-polish-1"></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to constellation</a>
-    <nav class="top-nav" aria-label="Primary"><span class="brand" aria-label="EIDOS">EIDOS</span><a href="#main" aria-current="page">Moonphase</a><a href="#e83-heading">Evidence</a><a href="#analytics-heading">Aggregate</a><a href="#batch-operations">Batch operations</a></nav>
+    <nav class="top-nav" aria-label="Primary"><span class="brand" aria-label="EIDOS">EIDOS</span><a href="#main" aria-current="page">Moonphase</a><a href="#e83-heading">My records</a></nav>
     <header class="site-header">
       <p class="eyebrow">Lunar Constellation</p>
       <h1>Moonphase</h1>
-      <p class="intro">Select a conversation and time to view stored observations. Source evidence appears only after you request it for a cell.</p>
+      <p class="intro">A reflection of your recorded conversations.</p>
     </header>
 
     <main id="main" class="layout">
       <div id="eidos-app" class="layout" style="display: contents"></div>
     </main>
-    <div class="analytics-wrap"><div id="analytics-app"></div></div>
-    <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#sphere-heading">Moon</a><a href="#axis-nav">Axes</a><a href="#axis-detail">Detail</a><a href="#e83-heading">Evidence</a><a href="#analytics-heading">Aggregate</a></nav>
-    <footer class="site-footer">Exact source text appears only after an explicit evidence request.</footer>
+    <details class="developer-tools"><summary>Developer tools</summary><div id="developer-app"></div><div id="analytics-app"></div></details>
+    <nav class="mobile-nav" aria-label="Mobile navigation"><a href="#sphere-heading">Moon</a><a href="#axis-nav">Axes</a><a href="#axis-detail">Detail</a><a href="#e83-heading">Records</a></nav>
+    <footer class="site-footer">EIDOS · Your reflection, in light</footer>
   </body>
 </html>
