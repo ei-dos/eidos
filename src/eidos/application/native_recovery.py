@@ -1,6 +1,5 @@
 """Owner-authorized local retry of exact parser-abstained items."""
 import hashlib
-from dataclasses import replace
 
 from eidos.application.native_import import prepare_native_export_items
 from eidos.application.owner_local_rights import current_owner_local_operation_allowed

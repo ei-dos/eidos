@@ -1,6 +1,6 @@
 # EIDOS local runtime runbook
 
-Evidence-grounded exploration of language traces and their changes over time. The v0.1 runtime carries validated source bytes through PostgreSQL storage, HLM/PDM projection, Moonphase snapshots, and an authenticated read-only API. It preserves source identity, message/content-part lineage, exact evidence spans, and source-time provenance.
+Evidence-grounded exploration of language traces and their changes over time. The runtime carries validated source bytes through PostgreSQL storage, HLM/PDM projection, Moonphase snapshots, and an authenticated read-only API. It preserves source identity, message/content-part lineage, exact evidence spans, and source-time provenance.
 
 ## Verified local runtime
 
@@ -33,7 +33,7 @@ and config bytes before loading. It accepts nonempty text up to 4,096
 characters, tokenizes at most 512 tokens, uses the final non-padding token,
 and returns a finite L2-normalized 1,024-dimensional vector. Indexed text and
 queries use that same policy and version; cosine similarity is a candidate
-signal only. The current selected-native application service authorizes the source and its exact evidence before HLM interpretation, uses the approved PDM meaning catalog and persists the resulting Moonphase snapshot through a single repository. Unsupported or ambiguous evidence does not create a membership. Only the pinned synthetic source is authorized at this checkpoint.
+signal only. The current selected-native application service authorizes the source and its exact evidence before HLM interpretation, uses the approved PDM meaning catalog and persists the resulting Moonphase snapshot through a single repository. Unsupported or ambiguous evidence does not create a membership. The synthetic harness authorizes only its pinned fixture; the separate owner-local pilot requires explicit private source rights and a dedicated tenant.
 
 Use a local Docker context. The database helper accepts only the loopback `eidos_m1_test` database, the non-superuser `eidos_m1_app` role, and the project-owned `eidos_m1_pgdata` volume. It checks ownership labels before using or removing the volume. Do not point it at a personal database.
 
@@ -66,7 +66,7 @@ uv run --locked uvicorn eidos.api.app:app --host 127.0.0.1 --port 8000 --no-acce
 
 Both endpoints are read-only and set `Cache-Control: no-store`. Missing, cross-tenant, and stale snapshot aliases return the same not-found response. A valid slot with no active observation returns `unobserved` without text. API-only checks do not provide browser acceptance.
 
-## Browser UI (M5)
+## Synthetic browser harness
 
 Build the authored same-origin React assets from the committed lockfile:
 
@@ -83,9 +83,29 @@ Set `EIDOS_QWEN_SNAPSHOT` to the installed pinned local model described above, m
 uv run --locked --group embedding python tests/environment/native_demo.py
 ```
 
-Open `http://127.0.0.1:8000/ui/`. Choose the synthetic conversation and project January 6, 2026. The visible selection uses the same-origin local session, shared native projection service and verified readback. Select a cell to explicitly request evidence. No bearer token, request ID, source hash, or stored snapshot ID is needed in the product UI. The authorized sample covers one approved meaning and does not enable real-user data. The common catalog matcher accepts additional meanings only when their direct source conditions are supported; its deterministic multi-axis tests do not certify arbitrary conversation quality. Migrate to head before reprojecting the current synthetic selection; older snapshots are not silently changed or assigned fabricated scores.
+The harness serves its isolated synthetic UI at `http://127.0.0.1:8000/ui/`. It is a development fixture, not the ordinary-user pilot login. The CLI can project its authorized selection through `--action project-native` using the same configured local embedding and rights manifest. Explicit source and version checks remain mandatory.
 
-The CLI can project the same authorized selection via `--action project-native --conversation-choice N --selection-generation G --start-date YYYY-MM-DD --end-date YYYY-MM-DD --timezone UTC` using the same configured local embedding and rights manifest. The bearer-authenticated batch panel is separate read-only diagnostics, not the user journey.
+## Owner-local pilot (v0.8)
+
+The approved pilot uses a separate loopback-bound PostgreSQL database and volume, authenticated pilot account, and private source-rights grant. Never reuse or reset it through `tests/environment/db.py`; keep the synthetic and personal database targets distinct. Keep the database URL and API principals in private configuration, not Git, process arguments or logs. `EIDOS_OWNER_LOCAL_RIGHTS_PATH`, `EIDOS_OWNER_LOCAL_RIGHTS_SHA256` and `EIDOS_OWNER_PILOT_TENANT_ID` must be configured together. Set the pinned local embedding snapshot only when analysis is needed; loading an existing authorized current Moonphase must not re-run analysis.
+
+Before serving a candidate, verify the intended database and volume, current Alembic revision and immutable migration checksums, backup integrity, and the pinned frontend build. Apply new forward migrations only to the explicit authorized database after a verified recovery point; never use a synthetic reset or downgrade on personal data. M7 deletion fences require revision `0018_m7_deletion_ledger` with forced row-level security and three write-fence triggers. Check existing saved result counts before and after schema-only maintenance; do not delete or re-embed real records to test it.
+
+Run the single same-origin API/React service with the existing private configuration and a loopback host:
+
+```sh
+uv run --locked uvicorn eidos.api.app:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Use the operator CLI only with an explicitly authorized local operator account. The password is prompted; proxies are disabled for the loopback CLI.
+
+```sh
+uv run --locked python -m eidos.operator_cli --base-url http://127.0.0.1:8000 whoami
+uv run --locked python -m eidos.operator_cli --base-url http://127.0.0.1:8000 list-jobs --target-user USER_ID
+```
+
+The ordinary-user interface signs in and loads the saved current Moonphase, Reflection, and the Account Records/Settings modal. An authorized operator may issue accounts and inspect/recover jobs through the supported CLI commands; the Admin web interface is removed. Public deployment, direct public ports, and external handling of personal data are outside this local scope.
+
 
 ## Regression fixtures
 
@@ -105,4 +125,4 @@ Reset removes only the labeled EIDOS M1 test container and volume:
 uv run --locked --no-sync python tests/environment/db.py reset
 ```
 
-The runtime includes the current local selected-native browser UI described above; the assets are built from `frontend/src` using the pinned frontend lockfile and served by the same-origin API. Use only the approved synthetic fixture. Keep `.env`, bearer tokens, personal exports, and generated data out of Git. The runtime does not use external models or cloud services. API-only checks do not replace the required headless browser acceptance against the real loopback service.
+Build the assets from `frontend/src` using the pinned frontend lockfile. Run regressions only with explicitly validated disposable synthetic fixtures. Keep `.env`, bearer tokens, personal exports, and generated data out of Git. The runtime does not use external models or cloud services. API-only checks do not replace the required headless browser acceptance against the real loopback service.

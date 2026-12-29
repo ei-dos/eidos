@@ -15,6 +15,7 @@ dist/
 build/
 *.egg-info/
 
-# Local environment state
+# Local environment state (never commit runtime ledgers or local orchestration)
+.runtime/
 .worktrees/
 .DS_Store
