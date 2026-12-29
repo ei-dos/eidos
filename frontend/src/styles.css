@@ -385,11 +385,11 @@ body { background: radial-gradient(ellipse at 50% 34%, #131a29 0, #090e19 56%, #
 .detail-animal { height:112px; border-bottom:0; margin:6px 0; }
 .detail-animal .axis-glyph { width:160px; height:108px; }
 .moonphase-sphere { filter:none; }
-.sphere-body { fill:#0b1220; stroke:#7e849738; stroke-width:.55; }
-.sphere-slot { r:1.28px; fill:#f0f2f9; stroke:transparent; stroke-width:1.8; filter:none; pointer-events:all; }
+.sphere-body { fill:#0d1830; stroke:#9d8b7855; stroke-width:.55; }
+.sphere-slot { r:1.28px; fill:#f1d4b7; stroke:transparent; stroke-width:1.8; filter:none; pointer-events:all; }
 .sphere-slot-axis-focused { stroke:transparent; }
 .sphere-slot-axis-muted > .sphere-slot { stroke:transparent; filter:none; }
-.sphere-slot-target:hover .sphere-slot, .sphere-slot-target:focus-visible .sphere-slot { stroke:#d3c8ff; stroke-width:.6; }
+.sphere-slot-target:hover .sphere-slot, .sphere-slot-target:focus-visible .sphere-slot { stroke:#fff3de; stroke-width:.6; }
 .snapshot-provenance,.results-panel > .cell-details { background:transparent; border-color:#ffffff0e; }
 .snapshot-provenance-fields { grid-template-columns:1fr; gap:4px; }
 .snapshot-provenance .metric { margin:0; padding:5px 8px; border:0; background:transparent; }
