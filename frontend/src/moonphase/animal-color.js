@@ -34,4 +34,4 @@ export function moonHaloIntensity(markers){return Math.sqrt(moonHaloCoverage(mar
 export function animalAxisMuted(activeAxes,id){return Array.isArray(activeAxes)&&!activeAxes.includes(id);}
 
 // Muted shapes are a subtle white trace: 30% of inactive-cell opacity at full coverage.
-export function mutedAnimalIntensity(ratio){return .57*.30*Math.sqrt(Math.max(0,Math.min(1,Number.isFinite(ratio)?ratio:0)));}
+export function mutedAnimalIntensity(ratio,cap=.30){return .57*cap*Math.sqrt(Math.max(0,Math.min(1,Number.isFinite(ratio)?ratio:0)));}

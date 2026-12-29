@@ -35,4 +35,6 @@ test("muted animal white intensity is capped at 30 percent of inactive-cell opac
  assert.equal(mutedAnimalIntensity(0),0);
  assert.ok(Math.abs(mutedAnimalIntensity(.16)-.57*.3*.4)<1e-10);
  assert.equal(mutedAnimalIntensity(1),.57*.3);
+ assert.equal(mutedAnimalIntensity(1,1),.57);
+ assert.ok(Math.abs(mutedAnimalIntensity(.16,1)-.57*.4)<1e-10);
 });
