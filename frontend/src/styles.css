@@ -935,3 +935,49 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
 /* Decorative rim glow is the proportion of currently displayed positive cells. */
 .sphere-halo{transition:opacity .3s ease-out;}
 @media(prefers-reduced-motion:reduce){.sphere-halo{transition:none;}}
+
+
+/* One mobile gallery grid for public and authorized destinations.
+   Reserve an identical axis strip even in the moon-only view. */
+@media(max-width:680px){
+ html{--mobile-gallery-gutter:14px;--mobile-axis-strip:64px;--mobile-moon-width:min(96%,max(140px,calc(100svh - 218px)));--mobile-hint-height:44px;}
+ .welcome-guide,
+ html[data-auth="signed-in"] :is(.top-nav,#main.layout),
+ html[data-auth="signed-in"][data-screen="account"] #main.layout{width:calc(100% - 2*var(--mobile-gallery-gutter));}
+ .welcome-top,html[data-auth="signed-in"] .top-nav{height:64px;min-height:64px;padding:0 2px;}
+ .welcome-top h1,html[data-auth="signed-in"] .top-nav .brand{font-size:1.15rem;letter-spacing:.20em;white-space:nowrap;}
+ .welcome-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:var(--mobile-axis-strip) auto auto;grid-template-areas:"axes" "orbit" "guide";align-items:start;align-content:start;gap:0;}
+ html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel{grid-template-rows:var(--mobile-axis-strip) auto auto;align-items:start;align-content:start;gap:0;}
+ .welcome-axis-spacer,html[data-auth="signed-in"][data-screen="moonphase"] .results-panel::before{height:var(--mobile-axis-strip);}
+ .guide-axis-nav,html[data-auth="signed-in"][data-screen="moon"] .results-panel > .axis-nav{
+   box-sizing:border-box;height:var(--mobile-axis-strip);width:100%;min-width:0;max-height:none;
+   align-self:start;padding:6px 0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;
+ }
+ .guide-axis-list,html[data-auth="signed-in"][data-screen="moon"] .results-panel > .axis-nav{
+   display:flex;flex-flow:row nowrap;align-items:center;gap:4px;scrollbar-width:thin;overscroll-behavior-x:contain;
+ }
+ .guide-axis-list{height:100%;overflow-x:auto;overflow-y:hidden;}
+ .guide-axis-row{flex:0 0 100px;width:100px;min-height:44px;}
+ html[data-auth="signed-in"] .axis-row{width:132px;min-width:132px;flex:0 0 132px;}
+ html[data-auth="signed-in"] .axis-row .axis-button{min-height:44px;padding:3px 5px;gap:4px;}
+ html[data-auth="signed-in"] .axis-light-toggle{width:30px;height:44px;}
+ html[data-auth="signed-in"] .axis-overview-button{flex:0 0 105px;min-height:44px;margin:0;position:static;}
+ .welcome-guide .guide-plane,
+ html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .sphere-section .moonphase-sphere{
+   width:var(--mobile-moon-width);aspect-ratio:1;justify-self:center;
+ }
+ .welcome-orbit,html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .results-panel > .sphere-section{align-self:start;justify-items:center;}
+ .guide-hint,html[data-auth="signed-in"] :is(.moonphase-explore,.moonphase-hint){
+   min-height:var(--mobile-hint-height);margin:0;padding:0;display:flex;align-items:center;justify-content:center;
+ }
+ .welcome-quote{justify-self:stretch;text-align:center;margin:8px 0 24px;padding:0 10px;}
+ .guide-detail,html[data-auth="signed-in"][data-screen="moon"] .results-panel > #axis-detail{
+   width:100%;min-width:0;max-height:none;align-self:start;padding:8px 10px 24px;overflow-wrap:anywhere;
+ }
+ .guide-detail h2{font-size:1.38rem;line-height:1.45;margin:0 0 12px;word-break:keep-all;}
+ html[data-auth="signed-in"][data-screen="account"] #main.layout{margin:20px auto 28px;min-width:0;}
+ html[data-auth="signed-in"][data-screen="account"] .records-file-table-wrap{max-width:100%;overflow-x:auto;}
+ html[data-auth="signed-in"][data-screen="account"] :is(.account-page,.e83-explorer,.settings-row){min-width:0;overflow-wrap:anywhere;}
+ html[data-auth="signed-out"][data-screen="account"] #main.layout{padding:var(--mobile-gallery-gutter);}
+ html[data-auth="signed-out"][data-screen="account"] #account-app{max-height:calc(100svh - 2*var(--mobile-gallery-gutter));padding:22px 18px;}
+}
