@@ -1,5 +1,6 @@
 import React,{useLayoutEffect,useMemo,useRef,useState} from "react";
 import {rotate} from "./guide-geometry.js";
+import {bindWebGLContext} from "./webgl-context.js";
 // The stored slot coordinates and brightness are inputs, not recomputed.
 const vertex=`
 attribute vec3 a_xyz;
@@ -40,8 +41,8 @@ function compile(gl,type,code){
  const shader=gl.createShader(type);gl.shaderSource(shader,code);gl.compileShader(shader);
  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){gl.deleteShader(shader);return null;}return shader;
 }
-export default function LunarPointCanvas({rotation,active,points,anchors,onReady,className,interactive=false,onClick,onKeyDown}){
- const [ready,setReady]=useState(false);
+export default function LunarPointCanvas({rotation,active,points,anchors,onReady,className}){
+ const [ready,setReady]=useState(false),[contextEpoch,setContextEpoch]=useState(0);
  const canvas=useRef(null),renderer=useRef(null),latest=useRef(rotation),data=useRef(null);
  const renderData=useMemo(()=>({points,anchors}),[points,anchors]);
  data.current=renderData;latest.current=rotation;
@@ -59,9 +60,9 @@ export default function LunarPointCanvas({rotation,active,points,anchors,onReady
   }
   const matrix=gl.getUniformLocation(program,"u_rotation"),size=gl.getUniformLocation(program,"u_size");
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  let count=0,stored=null;
+  let count=0,stored=null,lost=false;
   function draw(){
-   if(!node.clientWidth||!node.clientHeight)return;
+   if(lost||gl.isContextLost()||!node.clientWidth||!node.clientHeight)return;
    const dpr=Math.min(1.5,window.devicePixelRatio||1),w=Math.round(node.clientWidth*dpr),h=Math.round(node.clientHeight*dpr);
    if(node.width!==w||node.height!==h){node.width=w;node.height=h;}
    gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -76,13 +77,11 @@ export default function LunarPointCanvas({rotation,active,points,anchors,onReady
    gl.uniform1f(size,w);gl.drawArrays(gl.POINTS,0,count);
   }
   renderer.current=draw;const observer=new ResizeObserver(draw);observer.observe(node);
-  const lost=e=>{e.preventDefault();renderer.current=null;setReady(false);onReady?.(false);};
-  node.addEventListener("webglcontextlost",lost);
+  const detach=bindWebGLContext(node,()=>{lost=true;renderer.current=null;setReady(false);onReady?.(false);},()=>setContextEpoch(value=>value+1));
   draw();setReady(true);onReady?.(true);
-  return()=>{observer.disconnect();node.removeEventListener("webglcontextlost",lost);renderer.current=null;gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);};
- },[active,onReady]);
+  return()=>{observer.disconnect();detach();renderer.current=null;if(!lost){gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);}};
+ },[active,onReady,contextEpoch]);
  useLayoutEffect(()=>{renderer.current?.();},[rotation,renderData]);
  return <canvas ref={canvas} className={className} width={280} height={280}
- data-ready={ready} data-interactive={interactive} aria-hidden={!interactive||!ready} tabIndex={interactive&&ready?0:-1}
- aria-label={interactive?"3D 월상. 방향키로 빛을 탐색하고 Enter 키로 원문을 확인하세요.":undefined} onClick={onClick} onKeyDown={onKeyDown}/>;
+ data-ready={ready} aria-hidden="true"/>;
 }

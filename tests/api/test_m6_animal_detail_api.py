@@ -29,6 +29,7 @@ def _detail_app(
     evidence: list[dict[str, object]] | None = None,
     configure_generator: bool = True,
     unknown_time_observation_count: int = 0,
+    separate_evidence_cells: bool = False,
 ):
     rights_path = Path(__file__).resolve().parents[1] / "storage/fixtures/native_span_rights_v2.json"
     rights_bytes = rights_path.read_bytes()
@@ -47,19 +48,29 @@ def _detail_app(
         "request_provenance": {"source_sha256": source["sha256"], "source_locator": source_locator},
     }
     cell_states = ()
+    by_slot = {}
     if evidence:
         geometry = load_approved_geometry(load_approved_catalog(ONTOLOGY_CATALOG_ROOT))
-        slot = next(item for item in geometry.slots if item.production_id == APPROVED_MEANING_ID)
-        evidence_ids = tuple(sorted(str(item["evidence_id"]) for item in evidence))
-        cell_states = (CellState(
-            slot_id=slot.production_id, coordinates=slot.coordinates,
-            frequency=1.0, brightness=0.5, observation_count=len(evidence_ids),
-            observation_ids=tuple(f"detail-observation-{index}" for index in range(len(evidence_ids))),
-            selection_version="detail-selection", snapshot_id="detail-snapshot",
-            map_version=APPROVED_MAP_VERSION, crosswalk_version=SIMILARITY_CROSSWALK_VERSION,
-            formula_version=SEMANTIC_FORMULA_VERSION, geometry_version=APPROVED_GEOMETRY_VERSION,
-            evidence_ids=evidence_ids,
-        ),)
+        if separate_evidence_cells:
+            slots=sorted((slot for slot in geometry.slots if "/preferences/" in slot.production_id),key=lambda slot:slot.production_id)
+            grouped=zip(slots,([row] for row in evidence))
+        else:
+            slot = next(item for item in geometry.slots if item.production_id == APPROVED_MEANING_ID)
+            grouped=[(slot,evidence)]
+        states=[]
+        for slot,rows in grouped:
+            by_slot[slot.production_id]=rows
+            evidence_ids=tuple(sorted(str(item["evidence_id"]) for item in rows))
+            states.append(CellState(
+                slot_id=slot.production_id, coordinates=slot.coordinates,
+                frequency=1.0, brightness=0.5, observation_count=len(evidence_ids),
+                observation_ids=tuple(f"detail-observation-{index}" for index in range(len(evidence_ids))),
+                selection_version="detail-selection", snapshot_id="detail-snapshot",
+                map_version=APPROVED_MAP_VERSION, crosswalk_version=SIMILARITY_CROSSWALK_VERSION,
+                formula_version=SEMANTIC_FORMULA_VERSION, geometry_version=APPROVED_GEOMETRY_VERSION,
+                evidence_ids=evidence_ids,
+            ))
+        cell_states=tuple(sorted(states,key=lambda cell:cell.slot_id))
     snapshot = Snapshot(
         snapshot_id="detail-snapshot", selection_version="detail-selection",
         map_version=APPROVED_MAP_VERSION, crosswalk_version=SIMILARITY_CROSSWALK_VERSION,
@@ -70,6 +81,7 @@ def _detail_app(
         unknown_time_observation_count=unknown_time_observation_count,
     )
 
+    evidence_reads=[]
     class Repository:
         def get_active_import_selection(self, _tenant):
             return SimpleNamespace(generation=7, aliases=((request_id, 0, import_id),))
@@ -88,8 +100,9 @@ def _detail_app(
         def get_moonphase_snapshot(self, *_args):
             return snapshot
 
-        def get_snapshot_cell_evidence(self, *_args, **_kwargs):
-            return evidence or []
+        def get_snapshot_cell_evidence(self, _tenant, _snapshot, _request, _order, slot_id, **_kwargs):
+            evidence_reads.append(slot_id)
+            return by_slot.get(slot_id, [])
 
     class Generator:
         calls = 0
@@ -102,6 +115,7 @@ def _detail_app(
             ),))
 
     app = FastAPI()
+    app.state.evidence_reads=evidence_reads
     tenant, token = "synthetic-detail-tenant", secrets.token_urlsafe(32)
     demo_principal = Principal(tenant_id=tenant, synthetic_demo=True)
     app.state.principals = {token: Principal(tenant_id=tenant)}
@@ -212,3 +226,19 @@ def test_animal_detail_returns_cited_meaning_fallback_without_local_generator():
         assert exact_text not in response.text
         app.state.synthetic_rights_manifest = b"withdrawn"
         assert client.get(path).status_code == 404
+
+
+def test_detail_reads_only_five_representative_cells_then_revalidates_each_once():
+    rows=[]
+    for i in range(12):
+        value=f"synthetic representative {i}"
+        rows.append({"evidence_id":f"synthetic-evidence-{i:02d}","source_role":"user","exact_text":value,"text_sha256":sha256(value.encode()).hexdigest()})
+    app,_=_detail_app(evidence=rows,separate_evidence_cells=True)
+    path="/v1/moonphase/current/animals/preferences/detail?"+urlencode({"conversation_choice":1,"selection_generation":7,"start_utc":"2026-01-01T00:00:00Z","end_utc":"2026-01-03T00:00:00Z"})
+    with TestClient(app,base_url="http://127.0.0.1:8765",client=("127.0.0.1",54321)) as client:
+        assert client.post("/v1/session",headers={"Origin":"http://127.0.0.1:8765"}).status_code==204
+        response=client.get(path)
+        assert response.status_code==200,response.text
+        assert len(response.json()["evidence"])==5
+        assert len(app.state.evidence_reads)==10
+        assert len(set(app.state.evidence_reads))==5

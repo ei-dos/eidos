@@ -61,8 +61,15 @@ class AnimalObservationDetailService:
         if isinstance(max_cached_details, bool) or not isinstance(max_cached_details, int) or max_cached_details < 1:
             raise ValueError("max_cached_details must be a positive integer")
         self._max_cached_details = max_cached_details
-        self._cache: OrderedDict[str, AnimalDetailResult] = OrderedDict()
+        self._cache: OrderedDict[tuple[str, str], AnimalDetailResult] = OrderedDict()
         self._lock = RLock()
+
+    def invalidate_tenant(self, tenant_id: str) -> None:
+        """Purge derived observations when this tenant loses any source rights."""
+        with self._lock:
+            for key in tuple(self._cache):
+                if key[0] == tenant_id:
+                    del self._cache[key]
 
     def detail(
         self,
@@ -108,7 +115,7 @@ class AnimalObservationDetailService:
             "generator": generator_version,
             "evidence": [(item.evidence_id, item.text_sha256) for item in selected],
         }, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        key = sha256(key_bytes).hexdigest()
+        key = (tenant_id, sha256(key_bytes).hexdigest())
 
         with self._lock:
             cached = self._cache.get(key)

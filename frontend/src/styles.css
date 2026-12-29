@@ -38,7 +38,6 @@ h3 { margin-bottom: 4px; font-size: 1rem; }
 .results-panel { display: grid; grid-template-columns: minmax(255px, .72fr) minmax(430px, 1.45fr) minmax(300px, 1fr); grid-template-areas: "heading heading heading" "status status status" "axes moon summary" "axes moon cells"; gap: 20px; }
 .results-panel > .section-heading { grid-area: heading; }
 .results-panel > #live-status { grid-area: status; }
-.results-panel > #summary { grid-area: summary; }
 .results-panel > .axis-nav { grid-area: axes; align-content: start; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .results-panel > .sphere-section { grid-area: moon; align-self: start; }
 .results-panel > #cells { grid-area: cells; }
@@ -151,8 +150,7 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
 .axis-button[aria-pressed="true"] { border-color:var(--accent); background:#292643; }
 .axis-glyph { color:#e8d6ba; font-size:1.7rem; line-height:1; filter:grayscale(1) sepia(.35); text-shadow:0 0 12px #e9d4af; }
 .axis-animal { color:var(--ink); font-size:.78rem; font-weight:700; }
-.mobile-nav { display:none; }
-@media(max-width:780px) { .axis-nav { grid-template-columns:repeat(3,minmax(0,1fr)); } .mobile-nav { position:sticky; z-index:5; bottom:0; display:flex; justify-content:space-around; padding:10px; border-top:1px solid var(--line); background:#111a2df2; } .mobile-nav a { color:var(--ink); padding:7px; font-weight:700; } body { padding-bottom:56px; } }
+@media(max-width:780px) { .axis-nav { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 
 /* The Moonphase stage follows the approved three-region Lunar Constellation composition. */
 :root {
@@ -207,9 +205,6 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .axis-glyph { display: block; width: min(100%, 100px); height: 47px; color: #d8c6b5; filter: drop-shadow(0 0 4px #e3cab055); }
 .axis-animal { font-size: .75rem; }
 .axis-button > span:last-child { color: var(--muted); font-size: .66rem; }
-.results-panel > #summary, .results-panel > .cell-details { min-width: 0; }
-.results-panel > #summary { padding: 0; border: 0; background: transparent; }
-.results-panel > .cell-details { grid-area: cells; padding: 10px 14px; border: 1px solid #24324e; border-radius: 12px; background: #131d32e8; }
 .cell-details > summary { color: var(--muted); cursor: pointer; font-size: .8rem; }
 .cell-details .cells { margin-top: 10px; }
 .snapshot-provenance { grid-column: 1 / -1; padding: 10px 14px; border: 1px solid #24324e; border-radius: 12px; background: #131d32e8; }
@@ -310,9 +305,6 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
   .e103-deletion-heading > .button, .e103-file-row > .button, .e103-deletion-actions > .button, .e103-impact > .button { width: 100%; }
   .e103-impact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 780px) {
-  .mobile-nav a { padding-inline: 5px; font-size: .73rem; }
-}
 @media (min-width: 941px) {
   .site-header { padding: 8px 0 4px; }
   .axis-button { min-height: 77px; padding: 4px 3px; }
@@ -323,24 +315,17 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 }
 @media (max-width: 940px) {
   .results-panel { grid-template-columns: minmax(175px, .7fr) minmax(0, 1.4fr); grid-template-areas: "heading heading" "status status" "axes moon" "detail detail" "summary summary" "cells cells"; }
-  .results-panel > #summary { border-radius: 16px; }
 }
 @media (max-width: 680px) {
   .top-nav { justify-content: space-between; gap: 10px; }
   .top-nav .brand { margin-right: 0; font-size: 1.05rem; }
   .top-nav a { font-size: .73rem; }
-  .top-nav a:nth-of-type(2) { display: none; }
   .results-panel { grid-template-columns: minmax(0, 1fr); grid-template-areas: "heading" "status" "moon" "axes" "detail" "summary" "cells"; }
   .results-panel > .sphere-section { min-height: 0; padding: 0 4px 12px; }
   .results-panel > .axis-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .results-panel > .sphere-section .moonphase-sphere { width: min(100%, 280px); }
-  .results-panel > .axis-nav { scroll-margin-bottom: calc(110px + env(safe-area-inset-bottom)); }
   .axis-button { min-height: 68px; }
   .axis-glyph { height: 35px; }
-  .mobile-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: space-around; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #111a2df7; }
-  .mobile-nav a { color: var(--ink); min-height: 42px; display: inline-flex; align-items: center; padding: 6px 10px; font-weight: 700; }
-  html { scroll-padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
-  body { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 }
 
 .e101-import-progress { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
@@ -392,7 +377,7 @@ body { background: radial-gradient(ellipse at 50% 34%, #131a29 0, #090e19 56%, #
 .sphere-slot-axis-focused { stroke:none; }
 .sphere-slot-axis-muted > .sphere-slot { stroke:none; filter:none; }
 .sphere-slot-target:hover .sphere-slot, .sphere-slot-target:focus-visible .sphere-slot { fill:#fff1b3; filter:none; }
-.snapshot-provenance,.results-panel > .cell-details { background:transparent; border-color:#ffffff0e; }
+.snapshot-provenance { background:transparent; border-color:#ffffff0e; }
 .snapshot-provenance-fields { grid-template-columns:1fr; gap:4px; }
 .snapshot-provenance .metric { margin:0; padding:5px 8px; border:0; background:transparent; }
 .snapshot-provenance .metric dd { font-weight:500; font-size:.82rem; }
@@ -442,8 +427,6 @@ body { background: radial-gradient(ellipse at 50% 34%, #131a29 0, #090e19 56%, #
 /* Separate destinations; both mounted panels retain the same authorized state. */
 .top-nav { position:sticky; top:0; z-index:30; }
 html { scroll-padding-top:70px; }
-html[data-public-screen="moon"] .results-panel > #summary,
-html[data-public-screen="moon"] .results-panel > .cell-details { display:none; }
 html[data-public-screen="moon"] .results-panel { grid-template-areas:"heading" "status" "moon" "axes" "detail"; }
 @media (min-width:941px) {
   html[data-public-screen="moon"] .results-panel { grid-template-areas:"heading heading heading" "status status status" "axes moon detail"; grid-template-rows:auto auto var(--reflection-height); }
@@ -451,21 +434,14 @@ html[data-public-screen="moon"] .results-panel { grid-template-areas:"heading" "
 @media (min-width:681px) and (max-width:940px) {
   html[data-public-screen="moon"] .results-panel { grid-template-areas:"heading heading" "status status" "axes moon" "detail detail"; }
 }
-@media (max-width:680px) {
-  .mobile-nav { display:none; }
-  body { padding-bottom:0; }
-  html { scroll-padding-bottom:0; }
-}
 
 /* Account modal and personal records. */
-#account-nav { margin-left:12px; position:relative; flex-shrink:0; }
 #account-app { display:none; min-width:0; }
 html[data-screen="account"] #account-app { display:block; }
 .account-page { padding:24px; }
 .account-page a, .account-page .button { display:block; margin-top:12px; }
 .account-name { font-size:1.2rem; overflow-wrap:anywhere; }
 @media (max-width:680px) {
-  #account-nav { margin-left:0; }
   .account-page { padding:16px; }
 }
 
@@ -490,9 +466,7 @@ html[data-screen="account"] #account-app { display:block; }
 /* v0.8 previews the final three destinations with a still current moon.
    The v0.9 temporal replay is intentionally not implemented here. */
 html[data-public-screen="moonphase"] .results-panel > .axis-nav,
-html[data-public-screen="moonphase"] .results-panel > #axis-detail,
-html[data-public-screen="moonphase"] .results-panel > #summary,
-html[data-public-screen="moonphase"] .results-panel > .cell-details { display:none; }
+html[data-public-screen="moonphase"] .results-panel > #axis-detail { display:none; }
 html[data-public-screen="moonphase"] .results-panel { display:grid; grid-template-columns:minmax(0,1fr); grid-template-areas:"moon"; grid-template-rows:auto; min-height:calc(100svh - 90px); align-items:center; }
 html[data-public-screen="moonphase"] .sphere-section { height:auto; display:grid; place-items:center; }
 html[data-public-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,680px,calc(100svh - 110px)); }
@@ -730,7 +704,6 @@ html[data-auth="signed-in"] .sphere-layout > .personal-moon-surface{z-index:0;po
 html[data-auth="signed-in"] .sphere-layout > #moonphase-sphere{z-index:1;}
 html[data-auth="signed-in"] .sphere-layout > .personal-moon-points{z-index:2;pointer-events:none;height:auto;align-self:center;}
 html[data-auth="signed-in"] .personal-moon-points[data-ready="false"]{visibility:hidden;}
-html[data-auth="signed-in"] .personal-moon-points[data-ready="true"][data-interactive="true"]{pointer-events:auto;cursor:pointer;}
 html[data-auth="signed-in"] #moonphase-sphere[data-gpu-ready="true"] :is(#sphere-slots,.empty-slot-grid){display:none;}
 
 html[data-auth="signed-in"] .moonphase-sphere .sphere-body{fill:none;}

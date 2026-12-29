@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from functools import lru_cache
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
 from sqlalchemy import Engine
 
 from eidos import application
@@ -15,7 +15,7 @@ from eidos.application.animal_observation_detail import (
 )
 from eidos.application.owner_local_rights import owner_local_grant_provider
 from eidos.application.owner_local_rights import current_owner_local_operation_allowed
-from eidos.api.auth import Principal, current_principal
+from eidos.api.auth import Principal, current_pilot_principal, current_principal
 from eidos.api.dependencies import _repository, _snapshot_summary
 from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
 from eidos.api.schemas import (
@@ -134,8 +134,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         start_utc: datetime | None,
         end_utc: datetime | None,
     ) -> tuple[str, str, int, Snapshot]:
-        if not principal.synthetic_demo:
-            raise HTTPException(403, "synthetic demo session required")
+        if not principal.visible_browser_session:
+            raise HTTPException(403, "authorized browser selection required")
         if (start_utc is None) != (end_utc is None):
             raise HTTPException(422, "invalid UTC bounds")
         if start_utc is not None and (
@@ -375,6 +375,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         response_model=AnimalObservationDetailResponse,
     )
     def read_animal_observation_detail(
+        request: Request,
         axis_id: str = Path(min_length=1, max_length=64, pattern=r"^[a-z0-9_]+$"),
         conversation_choice: int = Query(ge=1),
         selection_generation: int = Query(ge=1),
@@ -385,9 +386,14 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
     ) -> AnimalObservationDetailResponse:
         if axis_id not in {profile.axis_id for profile in EGO_PROFILES}:
             raise HTTPException(404, "current animal detail is unavailable")
-        stored_snapshot_id, request_id, item_order, snapshot = resolve_visible_moonphase_snapshot(
-            principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
-        )
+        try:
+            stored_snapshot_id, request_id, item_order, snapshot = resolve_visible_moonphase_snapshot(
+                principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
+            )
+        except HTTPException as error:
+            if error.status_code in {401, 403, 404}:
+                detail_service.invalidate_tenant(principal.tenant_id)
+            raise
         if (snapshot.map_version != APPROVED_MAP_VERSION
                 or snapshot.geometry_version != APPROVED_GEOMETRY_VERSION):
             raise HTTPException(404, "current animal detail is unavailable")
@@ -402,9 +408,14 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS,
         }
         spans: dict[str, DetailEvidence] = {}
+        evidence_slots: dict[str, str] = {}
         representatives: list[tuple[str, str]] = []
         representative_ids: set[str] = set()
         for cell in sorted(cells, key=lambda c: (-c.brightness, -c.observation_count, c.slot_id)):
+            # The current snapshot already verifies all source grants. Exact
+            # slices are needed only for the bounded representative citations.
+            if whole_snapshot and set(cell.evidence_ids) <= representative_ids:
+                continue
             try:
                 current = repository.get_snapshot_cell_evidence(
                     principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
@@ -430,11 +441,15 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 if existing is not None and existing != item:
                     raise HTTPException(404, "current animal evidence is unavailable")
                 spans[item.evidence_id] = item
+                evidence_slots.setdefault(item.evidence_id, cell.slot_id)
             representative_id = next((eid for eid in sorted(cell.evidence_ids)
                                       if eid in spans and eid not in representative_ids), None)
             if representative_id is not None and len(representatives) < 5:
                 representatives.append((cell.slot_id, representative_id))
                 representative_ids.add(representative_id)
+                evidence_slots[representative_id] = cell.slot_id
+                if len(representatives) == 5:
+                    break
 
         uncertainty = (
             "includes_unknown_time" if snapshot.unknown_time_observation_count
@@ -455,36 +470,50 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             start_utc=snapshot.start_utc.isoformat(),
             end_utc=snapshot.end_utc.isoformat(),
             uncertainty=uncertainty,
-            evidence=tuple(spans[eid] for _, eid in representatives) + tuple(
-                spans[eid] for eid in sorted(spans) if eid not in representative_ids),
+            evidence=(tuple(spans[eid] for _, eid in representatives) + tuple(
+                spans[eid] for eid in sorted(spans) if eid not in representative_ids))[:5],
             fallback_summary=fallback_summary,
             generator=getattr(app.state, "animal_detail_generator", None),
         )
 
-        current_snapshot_id, _, _, current_snapshot = resolve_visible_moonphase_snapshot(
-            principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
-        )
-        if current_snapshot_id != stored_snapshot_id or current_snapshot.snapshot_id != snapshot.snapshot_id:
-            raise HTTPException(404, "current animal detail is unavailable")
-        for evidence_id in result.evidence_ids:
-            still_current = False
-            for cell in current_snapshot.cell_states:
-                if cell.slot_id.split("/")[1] != axis_id:
-                    continue
-                try:
+        try:
+            if principal.pilot_user_session:
+                current_pilot = current_pilot_principal(request)
+                if current_pilot.tenant_id != principal.tenant_id or current_pilot.role != "user":
+                    raise HTTPException(403, "pilot user session required")
+            current_snapshot_id, _, _, current_snapshot = resolve_visible_moonphase_snapshot(
+                principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
+            )
+            if current_snapshot_id != stored_snapshot_id or current_snapshot.snapshot_id != snapshot.snapshot_id:
+                raise HTTPException(404, "current animal detail is unavailable")
+            current_cells = {cell.slot_id: cell for cell in current_snapshot.cell_states
+                             if cell.slot_id.split("/")[1] == axis_id}
+            readback = {}
+            for evidence_id in result.evidence_ids:
+                slot_id = evidence_slots.get(evidence_id)
+                cell = current_cells.get(slot_id)
+                if cell is None:
+                    raise HTTPException(404, "current animal evidence is unavailable")
+                if slot_id not in readback:
                     current = repository.get_snapshot_cell_evidence(
-                        principal.tenant_id, current_snapshot_id, request_id, item_order, cell.slot_id,
+                        principal.tenant_id, current_snapshot_id, request_id, item_order, slot_id,
                         **({"all_selected": True} if whole_snapshot else {}),
                     )
-                except ValueError as error:
-                    raise HTTPException(404, "current animal evidence is unavailable") from error
-                if current is None:
+                    if current is None or (whole_snapshot and tuple(sorted(row["evidence_id"] for row in current)) != cell.evidence_ids):
+                        raise HTTPException(404, "current animal evidence is unavailable")
+                    readback[slot_id] = {row["evidence_id"]: row for row in current}
+                row = readback[slot_id].get(evidence_id)
+                original = spans.get(evidence_id)
+                if (row is None or original is None or row.get("source_role") != "user"
+                        or row.get("text_sha256") != original.text_sha256 or row.get("exact_text") != original.exact_text):
                     raise HTTPException(404, "current animal evidence is unavailable")
-                if any(row.get("evidence_id") == evidence_id for row in current):
-                    still_current = True
-                    break
-            if not still_current:
-                raise HTTPException(404, "current animal evidence is unavailable")
+        except (HTTPException, ValueError, KeyError, TypeError) as error:
+            # A deletion/revocation concurrent with generation must not leave the
+            # stale in-memory result for that account. Other tenants are untouched.
+            detail_service.invalidate_tenant(principal.tenant_id)
+            if isinstance(error, HTTPException):
+                raise
+            raise HTTPException(404, "current animal evidence is unavailable") from error
         claims = result.claims
         if result.status == "fallback":
             # Explain observed meaning links without asserting a generated interpretation
@@ -515,8 +544,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
     def read_approved_moonphase_geometry(
         principal: Principal = Depends(current_principal),
     ) -> VisibleMoonphaseGeometryResponse:
-        if not principal.synthetic_demo:
-            raise HTTPException(403, "synthetic demo session required")
+        if not principal.visible_browser_session:
+            raise HTTPException(403, "authorized browser selection required")
         geometry = approved_geometry()
         return VisibleMoonphaseGeometryResponse(
             status="approved",

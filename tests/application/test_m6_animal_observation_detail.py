@@ -111,3 +111,17 @@ def test_invalid_or_non_user_evidence_fails_closed():
     with pytest.raises(ValueError, match="verified direct user text"):
         AnimalObservationDetailService().detail(**_request((invalid,), generator))
     assert generator.calls == 0
+
+
+def test_deletion_invalidates_only_affected_tenant_detail_cache():
+    generator=Generator()
+    service=AnimalObservationDetailService()
+    first=_request((_evidence(),),generator)
+    second={**first,"tenant_id":"other-synthetic-tenant"}
+    assert service.detail(**first).status=="generated"
+    assert service.detail(**second).status=="generated"
+    service.invalidate_tenant(first["tenant_id"])
+    assert service.detail(**second).status=="generated"
+    assert generator.calls==2
+    assert service.detail(**first).status=="generated"
+    assert generator.calls==3

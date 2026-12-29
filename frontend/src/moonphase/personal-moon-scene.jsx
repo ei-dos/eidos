@@ -50,6 +50,6 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
  },[active,ready]);
  return <>
   <GuideMoonSurface rotation={active&&ready?rotation:identity} active={active} className="moonphase-sphere personal-moon-surface"/>
-  <LunarPointCanvas rotation={rotation} active={active} points={points} anchors={anchors} onReady={readyChange} className="moonphase-sphere personal-moon-points" interactive={false}/>
+  <LunarPointCanvas rotation={rotation} active={active} points={points} anchors={anchors} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>
  </>;
 }

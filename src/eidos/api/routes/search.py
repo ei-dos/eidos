@@ -54,8 +54,8 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> EvidenceOptionsResponse:
-        if not principal.synthetic_demo:
-            raise HTTPException(403, "synthetic demo session required")
+        if not principal.visible_browser_session:
+            raise HTTPException(403, "authorized browser selection required")
         selection = repository.get_active_import_selection(principal.tenant_id)
         if selection is None:
             return EvidenceOptionsResponse(selection_generation=0, conversations=())

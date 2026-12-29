@@ -401,3 +401,33 @@ def test_create_app_registers_the_shared_pilot_identity_store(monkeypatch) -> No
     paths = {route.path for route in app.routes if hasattr(route, "path")}
     assert app.state.pilot_identity_store is store
     assert {"/v1/session/login", "/v1/session/logout", "/v1/admin/pilot-users"} <= paths
+
+
+def test_expired_pilot_never_falls_back_to_a_valid_demo_cookie() -> None:
+    from eidos.api.auth import Principal
+    app, store = _pilot_api_app(demo_principal=Principal("demo-tenant", synthetic_demo=True))
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 48133)) as client:
+        headers={"Origin": "http://127.0.0.1"}
+        assert client.post("/v1/session", headers=headers).status_code == 204
+        assert client.post("/v1/session/login", json={"user_id":"pilot-user-a", "password":"correct synthetic password A"}, headers=headers).status_code == 204
+        token=client.cookies.get("eidos_pilot_session")
+        store.sessions[token].expires_at=time.monotonic()-1
+        assert client.get("/v1/moonphase/geometry").status_code == 401
+
+
+def test_pilot_admin_cannot_use_ordinary_browser_evidence_routes() -> None:
+    app, _store = _pilot_api_app()
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1",48134)) as client:
+        headers={"Origin":"http://127.0.0.1"}
+        assert client.post("/v1/session/login",json={"user_id":"pilot-developer-admin","password":"correct synthetic Admin password"},headers=headers).status_code == 204
+        assert client.get("/v1/session/me").status_code == 200
+        assert client.get("/v1/moonphase/geometry").status_code == 403
+
+
+def test_pilot_cookie_does_not_authorize_legacy_storage_identifiers_or_invalid_header() -> None:
+    app,_store=_pilot_api_app()
+    with TestClient(app,base_url="http://127.0.0.1",client=("127.0.0.1",48135)) as client:
+        assert client.post("/v1/session/login",json={"user_id":"pilot-user-a","password":"correct synthetic password A"},headers={"Origin":"http://127.0.0.1"}).status_code == 204
+        assert client.get("/v1/moonphase/geometry").status_code == 200
+        assert client.get("/v1/snapshots/unavailable?request_id=request-a&item_order=0").status_code == 403
+        assert client.get("/v1/moonphase/geometry",headers={"Authorization":"Basic invalid"}).status_code == 401

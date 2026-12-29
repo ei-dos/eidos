@@ -237,6 +237,9 @@ def test_public_item_delete_is_absent_while_file_delete_remains_available():
 
 def test_file_and_all_data_confirmation_reject_stale_preview_and_preserve_other_file():
     app, repository = _app()
+    from types import SimpleNamespace
+    evicted=[]
+    app.state.animal_observation_detail_service=SimpleNamespace(invalidate_tenant=lambda tenant:evicted.append(tenant))
     file_a = _file_id(_TENANT, _A_SHA)
     headers = _headers()
     with TestClient(app, base_url="http://127.0.0.1:8765", client=("127.0.0.1", 54321)) as client:
@@ -250,6 +253,7 @@ def test_file_and_all_data_confirmation_reject_stale_preview_and_preserve_other_
             json={"confirmation_generation": generation},
         )
         assert stale.status_code == 409 and not repository.deleted
+        assert not evicted
 
         fresh = client.post(f"/v1/pilot/deletion/files/{file_a}/preview", headers=headers)
         confirmed = client.post(
@@ -262,6 +266,7 @@ def test_file_and_all_data_confirmation_reject_stale_preview_and_preserve_other_
             _file_id(_TENANT, _B_SHA),
         ]
         assert repository.deleted == [_A_SHA]
+        assert evicted == [_TENANT]
 
         all_data = client.post("/v1/pilot/deletion/all-data/preview", headers=headers)
         all_confirmed = client.post(
@@ -271,6 +276,7 @@ def test_file_and_all_data_confirmation_reject_stale_preview_and_preserve_other_
         assert all_confirmed.status_code == 204
         assert client.get("/v1/pilot/deletion/files", headers=headers).json()["files"] == []
         assert repository.deleted == [_A_SHA, _B_SHA]
+        assert evicted == [_TENANT, _TENANT]
 
 
 def test_stale_session_and_non_user_role_are_denied():

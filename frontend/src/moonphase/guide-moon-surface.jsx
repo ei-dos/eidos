@@ -1,4 +1,5 @@
-import React,{useLayoutEffect,useRef} from "react";
+import React,{useLayoutEffect,useRef,useState} from "react";
+import {bindWebGLContext} from "./webgl-context.js";
 import moonMap from "../assets/lroc_color_2k.jpg";
 import {cameraVector,rotate} from "./guide-geometry.js";
 
@@ -40,12 +41,13 @@ function shader(gl,type,source){
 }
 export default function GuideMoonSurface({rotation,active,radius=0.85714,className=""}){
  const canvas=useRef(null),latest=useRef(rotation),draw=useRef(null);
+ const [contextEpoch,setContextEpoch]=useState(0);
  latest.current=rotation;
  useLayoutEffect(()=>{
   if(!active||!canvas.current)return;
   const node=canvas.current,gl=node.getContext("webgl",{alpha:true,premultipliedAlpha:false,antialias:false});
   if(!gl)return; // No fake terrain fallback. The public dots remain available.
-  let alive=true,loaded=false;
+  let alive=true,loaded=false,lost=false;
   const vs=shader(gl,gl.VERTEX_SHADER,vertex),fs=shader(gl,gl.FRAGMENT_SHADER,fragment);
   if(!vs||!fs){if(vs)gl.deleteShader(vs);if(fs)gl.deleteShader(fs);return;}
   const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
@@ -59,7 +61,7 @@ export default function GuideMoonSurface({rotation,active,radius=0.85714,classNa
   gl.bindTexture(gl.TEXTURE_2D,texture);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   function render(){
-   if(!alive||!loaded||!node.clientWidth||!node.clientHeight)return;
+   if(!alive||lost||gl.isContextLost()||!loaded||!node.clientWidth||!node.clientHeight)return;
    const dpr=Math.min(1.5,window.devicePixelRatio||1),w=Math.round(node.clientWidth*dpr),h=Math.round(node.clientHeight*dpr);
    if(node.width!==w||node.height!==h){node.width=w;node.height=h;}
    gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -69,15 +71,16 @@ export default function GuideMoonSurface({rotation,active,radius=0.85714,classNa
   draw.current=render;
   const image=new Image();
   image.onload=()=>{
-   if(!alive)return;
+   if(!alive||lost||gl.isContextLost())return;
    gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);loaded=true;render();
   };
   image.src=moonMap;
   const observer=new ResizeObserver(render);observer.observe(node);
-  return()=>{alive=false;observer.disconnect();image.onload=null;draw.current=null;
-   gl.deleteTexture(texture);gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);};
- },[active,radius]);
+  const detach=bindWebGLContext(node,()=>{lost=true;draw.current=null;},()=>setContextEpoch(value=>value+1));
+  return()=>{alive=false;observer.disconnect();detach();image.onload=null;draw.current=null;
+   if(!lost){gl.deleteTexture(texture);gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);}};
+ },[active,radius,contextEpoch]);
  useLayoutEffect(()=>{draw.current?.();},[rotation,active]);
  return <canvas ref={canvas} width={280} height={280} className={`guide-moon-surface ${className}`} aria-hidden="true" />;
 }

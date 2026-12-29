@@ -32,7 +32,7 @@ function AxisDetail({ detail, profile, animalDetail, onRequest, onCollapse }) {
   </>;
 }
 
-function MoonParticles({ markers, interactive = true }) {
+function MoonParticles({ markers }) {
   // Only authorized observed cells emit light. The fixed catalog geometry is
   // retained for coordinates/focus, but decorative dust and inactive fills
   // must not obscure the actual personal result.
@@ -47,11 +47,7 @@ function MoonParticles({ markers, interactive = true }) {
     const active = point.brightness != null;
     const classes = ["sphere-slot-target", !active && "sphere-slot-dim", !point.emphasized && "sphere-slot-axis-muted"].filter(Boolean).join(" ");
     return <g key={point.slotId} className={classes} data-axis-emphasized={point.emphasized ? "true" : "false"}
-      role={active && interactive ? "button" : undefined} tabIndex={active && interactive ? 0 : undefined}
-      aria-label={active && interactive ? `직접 근거 확인: ${slotLabelKo(point.slotId)}` : undefined}
-      aria-hidden={active && interactive ? undefined : "true"}
-      onClick={active && interactive ? () => openCurrentCellEvidence(point.slotId) : undefined}
-      onKeyDown={active && interactive ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openCurrentCellEvidence(point.slotId); } } : undefined}>
+      aria-hidden="true" pointerEvents="none">
       <circle className={`${active ? "sphere-slot" : "sphere-slot sphere-slot-inactive"}${point.emphasized ? " sphere-slot-axis-focused" : ""}`} cx={point.cx} cy={point.cy} r="1.28" fillOpacity={point.opacity}
         data-slot-id={point.slotId} data-brightness={point.brightness ?? ""} data-coordinates={point.coordinates.join(",")}>
         <title>{active ? `${slotLabelKo(point.slotId)} · 밝기 ${point.brightness}` : `${slotLabelKo(point.slotId)} · 관측 없음`}</title>
@@ -105,10 +101,21 @@ function CellList({ cells, selectedAxis, projected }) {
   </article>)}</>;
 }
 
+function AccountCoverage({snapshot,cells,selectedAxis,selectedAxes}) {
+  // Thousands of observed cell cards are expensive even inside hidden details.
+  // Keep the coverage summary, and materialize technical evidence only on demand.
+  const [expanded,setExpanded]=useState(false);
+  return <><div id="summary" className="summary"><SnapshotSummary snapshot={snapshot}/></div>
+    <details className="cell-details" onToggle={event=>setExpanded(event.currentTarget.open)}><summary>개별 점등 확인</summary>
+      {expanded && <div id="cells" className="cells" aria-live="polite">{selectedAxes.length === 0 ? <p className="empty-state">모든 동물의 빛이 꺼져 있습니다. 동물을 선택해 근거를 확인하세요.</p> : <CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/>}</div>}
+    </details></>;
+}
+
 export default function MoonphasePanel() {
   const [snapshot, setSnapshot] = useState(null);
   const [geometryState, setGeometryState] = useState(() => getApprovedMoonphaseGeometry());
   const [screen, setScreen] = useState(() => document.documentElement.dataset.publicScreen || "moonphase");
+  const [accountOpen,setAccountOpen]=useState(()=>document.documentElement.dataset.screen==="account");
   const [signedIn, setSignedIn] = useState(() => document.documentElement.dataset.auth === "signed-in");
   const [gpuReady, setGpuReady] = useState(false);
   useEffect(() => {
@@ -120,7 +127,7 @@ export default function MoonphasePanel() {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    const listener = event => { if(event.detail?.screen !== "account") setScreen(event.detail?.screen || "moonphase"); };
+    const listener = event => { const next=event.detail?.screen || "moonphase";setAccountOpen(next==="account");if(next!=="account")setScreen(next); };
     document.addEventListener("eidos:screen-changed", listener);
     return () => document.removeEventListener("eidos:screen-changed", listener);
   }, []);
@@ -160,7 +167,7 @@ export default function MoonphasePanel() {
       document.removeEventListener("eidos:animal-detail-result", detail);
     };
   }, []);
-  const profileAxisIds = orderedProfileAxisIds(snapshot?.profiles);
+  const profileAxisIds = useMemo(() => orderedProfileAxisIds(snapshot?.profiles), [snapshot?.profiles]);
   const profiles = useMemo(() => profileAxisIds.map((axisId) => snapshot?.profiles?.find((profile) => profile.axis_id === axisId) || { axis_id: axisId }), [snapshot, profileAxisIds]);
   const selectedProfile = profiles.find((profile) => profile.axis_id === effectiveAxis);
   const { cells, observedCells, markers, geometryMatches } = useMemo(() => {
@@ -181,7 +188,8 @@ export default function MoonphasePanel() {
   }, [snapshot, selectedAxes, displayAxes, geometryState]);
   const haloCoverage=useMemo(()=>snapshot&&geometryMatches?moonHaloIntensity(markers):0,[snapshot,geometryMatches,markers]);
   const animalRatios=useMemo(()=>snapshot&&geometryMatches?axisLitRatios(markers):null,[snapshot,geometryMatches,markers]);
-  const emptyPath = useMemo(() => screen !== "moonphase" ? emptySlotPath(markers) : "", [screen, markers]);
+  const useFallback = !signedIn || !gpuReady;
+  const emptyPath = useMemo(() => useFallback && screen !== "moonphase" ? emptySlotPath(markers) : "", [useFallback, screen, markers]);
   const detail = { id: effectiveAxis, projected: Boolean(snapshot), mapVersion:snapshot?.map_version, cells: effectiveAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, effectiveAxis)) : observedCells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
   const selectedAnimalDetail = animalDetail?.axisId === effectiveAxis ? animalDetail : null;
@@ -224,13 +232,12 @@ export default function MoonphasePanel() {
           <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" style={{opacity:haloCoverage}} aria-hidden="true" pointerEvents="none"/>
           <circle className="sphere-body" cx="140" cy="140" r="124"/>
           {emptyPath && <path className="empty-slot-grid" d={emptyPath} aria-hidden="true" pointerEvents="none"/>}
-          <g id="sphere-slots"><MoonParticles markers={markers} interactive={false}/></g>
+          {useFallback && <g id="sphere-slots"><MoonParticles markers={markers}/></g>}
         </svg>
         {screen === "moonphase" ? <a className="moonphase-explore" href={snapshot ? "#main" : "#account-app"}>{snapshot ? "들여다보기" : "로그인"}</a> : <button className="moonphase-hint moonphase-all-toggle" type="button" aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</button>}
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error ? messageKo(geometryState.error) : (geometryMatches ? "10,800개 좌표를 불러왔습니다. 기간을 선택하여 월상을 확인하세요." : "기간을 선택하세요.") : geometryState?.error ? messageKo(geometryState.error) : !geometryMatches ? "전체 좌표를 확인할 수 없어 서버가 반환한 점등 셀만 표시합니다." : `${cells.length}개 셀 관측`}</p>
       </div>
     </section>
-    {createPortal(<><div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
-    <details className="cell-details"><summary>개별 점등 확인</summary><div id="cells" className="cells" aria-live="polite">{selectedAxes.length === 0 ? <p className="empty-state">모든 동물의 빛이 꺼져 있습니다. 동물을 선택해 근거를 확인하세요.</p> : <CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/>}</div></details></>, document.getElementById("account-coverage"))}
+    {accountOpen && signedIn && snapshot && createPortal(<AccountCoverage snapshot={snapshot} cells={cells} selectedAxis={selectedAxis} selectedAxes={selectedAxes}/>, document.getElementById("account-coverage"))}
   </section>;
 }

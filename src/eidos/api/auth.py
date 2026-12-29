@@ -21,6 +21,12 @@ class Principal:
 
     tenant_id: str
     synthetic_demo: bool = False
+    pilot_user_session: bool = False
+
+    @property
+    def visible_browser_session(self) -> bool:
+        """An authenticated browser selection, not a bearer/legacy storage identity."""
+        return self.synthetic_demo or self.pilot_user_session
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -89,28 +95,31 @@ def current_principal(
 ) -> Principal:
     """Authenticate without accepting tenant identity from request data."""
     if credentials is None:
+        # An explicit invalid Authorization header must never silently downgrade
+        # to a cookie identity. An expired pilot cookie must not fall through to
+        # a previously issued synthetic session from a different tenant.
+        if "authorization" in request.headers:
+            raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
         pilot_token = request.cookies.get("eidos_pilot_session")
-        store = getattr(request.app.state, "pilot_identity_store", None)
-        pilot = store.resolve_session(pilot_token) if pilot_token and store is not None else None
-        if pilot is not None:
+        if pilot_token is not None:
+            pilot = current_pilot_principal(request)
+            if pilot.role != "user":
+                raise HTTPException(403, "pilot user session required")
             pilot_safe_reads = (
                 (request.method == "GET" and (
                     request.url.path in {
                         "/v1/evidence/options",
-                        "/v1/evidence/music-preference",
                         "/v1/moonphase/current",
                         "/v1/moonphase/geometry",
                     }
                     or re.fullmatch(r"/v1/moonphase/current/animals/[a-z0-9_]+/detail", request.url.path)
                     or re.fullmatch(r"/v1/moonphase/current/cells/.+", request.url.path)
-                    or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
-                    or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)
                 ))
                 or (request.method == "POST" and request.url.path == "/v1/evidence/search")
             )
             if not pilot_safe_reads:
                 raise HTTPException(403, "pilot session cannot access this operation")
-            return Principal(tenant_id=pilot.tenant_id, synthetic_demo=True)
+            return Principal(tenant_id=pilot.tenant_id, pilot_user_session=True)
         session_id = request.cookies.get("eidos_demo_session")
         sessions = getattr(request.app.state, "demo_sessions", {})
         session = sessions.get(session_id) if session_id else None

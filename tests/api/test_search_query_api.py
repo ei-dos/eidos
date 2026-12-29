@@ -70,6 +70,10 @@ def test_visible_fusion_api_wires_one_query_embedding_and_read_only_index():
         def get_request(self, _tenant_id, _request_id):
             return {"items": [item]}
 
+        def native_span_source_withdrawn(self, tenant_id, digest):
+            assert tenant_id == "synthetic-e93-tenant" and digest == source_sha256
+            calls["rights_checks"] = calls.get("rights_checks", 0) + 1
+            return False
         def current_owner_local_selection_read_allowed(self, *_args, **_kwargs):
             return True
 
@@ -133,6 +137,7 @@ def test_visible_fusion_api_wires_one_query_embedding_and_read_only_index():
     assert calls["query_text"] == "songs are pleasant"
     assert calls.get("index_writes", []) == []
     assert calls["embedding_calls"] == 1
+    assert calls["rights_checks"] == 2
     assert calls.get("get_request_evidence_calls", 0) == 0
     assert len(calls["query_vector"]) == 1024
     assert calls["embedding_version"] == EMBEDDING_VERSION

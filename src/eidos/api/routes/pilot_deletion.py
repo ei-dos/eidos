@@ -84,6 +84,11 @@ def _require_same_origin(request: Request) -> None:
 
 
 def register_pilot_deletion_routes(app: FastAPI) -> None:
+    def invalidate_detail_cache(tenant_id: str) -> None:
+        service = getattr(app.state, "animal_observation_detail_service", None)
+        if service is not None:
+            service.invalidate_tenant(tenant_id)
+
     @app.get("/v1/pilot/deletion/files", response_model=PilotDeletionFilesResponse)
     def list_files(
         principal: PilotPrincipal = Depends(current_pilot_principal),
@@ -150,6 +155,7 @@ def register_pilot_deletion_routes(app: FastAPI) -> None:
             expected_generation=body.confirmation_generation,
         ):
             raise HTTPException(409, "deletion preview is stale")
+        invalidate_detail_cache(principal.tenant_id)
         return Response(status_code=204)
 
     @app.post("/v1/pilot/deletion/all-data/confirm", status_code=204)
@@ -165,4 +171,5 @@ def register_pilot_deletion_routes(app: FastAPI) -> None:
             principal.tenant_id, expected_generation=body.confirmation_generation,
         ):
             raise HTTPException(409, "deletion preview is stale")
+        invalidate_detail_cache(principal.tenant_id)
         return Response(status_code=204)

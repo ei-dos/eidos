@@ -33,15 +33,13 @@ function SearchMatches({ matches, onOpenCell }) {
   })}</div>;
 }
 
-function CurrentEvidenceDisclosure({ result, scope, onAccessLost, initialOpen = false }) {
-  const [fresh, setFresh] = useState(() => initialOpen ? result.evidence : null);
-  const [state, setState] = useState(initialOpen ? "ready" : "closed");
-  const firstOpen = useRef(initialOpen);
+function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
+  const [fresh, setFresh] = useState(null);
+  const [state, setState] = useState("closed");
   const controllerRef = useRef(null);
   useEffect(() => () => controllerRef.current?.abort(), []);
 
   async function onToggle(event) {
-    if(firstOpen.current){firstOpen.current=false;if(event.currentTarget.open)return;}
     controllerRef.current?.abort();
     setFresh(null);
     if (!event.currentTarget.open) {
@@ -75,7 +73,7 @@ function CurrentEvidenceDisclosure({ result, scope, onAccessLost, initialOpen = 
   }
 
   const matches = result.kind === "search" ? fresh?.matches || [] : [];
-  return <details className="e83-disclosure" open={initialOpen || undefined} onToggle={onToggle}>
+  return <details className="e83-disclosure" onToggle={onToggle}>
     <summary>판별 사유와 원문 보기</summary>
     {state === "checking" && <p role="status">원문 열람 권한을 확인하는 중…</p>}
     {state === "error" && <p role="alert">원문을 불러올 수 없습니다. 다시 요청해 주세요.</p>}

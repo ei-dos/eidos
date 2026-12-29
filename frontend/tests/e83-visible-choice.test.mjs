@@ -29,7 +29,7 @@ test("E83 exposes visible evidence choices without developer identifiers", () =>
   assert.match(app, /(?:controller|controllerRef\.current)\??\.abort\(\)/);
   assert.match(shared, /openCurrentCellEvidence\(slotId\)/);
   assert.match(panel, /openCurrentCellEvidence\(cell\.slot_id\)/);
-  assert.match(react, /openCurrentCellEvidence\(point\.slotId\)/);
+  assert.doesNotMatch(react, /openCurrentCellEvidence\(point\.slotId\)/);
   assert.doesNotMatch(app, /name=["'](?:request_id|item_order|source_id|source_revision|source_sha256|result_id)["']/);
   assert.doesNotMatch(app, /name=["'](?:api-token|dev-token|bearer-token)["']/);
 });
@@ -42,4 +42,12 @@ test("product UI has no duplicate manual snapshot/token display path", () => {
   assert.match(panel, /eidos:clear-visible-moonphase/);
   assert.doesNotMatch(panel, /fetch\(/);
   assert.match(panel, /openCurrentCellEvidence\(cell\.slot_id\)/);
+});
+
+
+test("the Account cell list stays lazy while the moon is in view",()=>{
+  assert.match(panel,/accountOpen && signedIn && snapshot && createPortal/);
+  assert.match(panel,/expanded && <div id="cells"/);
+  assert.match(panel,/onToggle=\{event=>setExpanded\(event.currentTarget.open\)\}/);
+  assert.match(panel,/openCurrentCellEvidence\(cell\.slot_id\)/);
 });

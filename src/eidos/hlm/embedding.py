@@ -12,6 +12,7 @@ import math
 from collections.abc import Sequence
 from hashlib import sha256
 from pathlib import Path
+from threading import Lock
 from typing import Protocol
 
 MODEL_ID = "Qwen/Qwen3-Embedding-0.6B"
@@ -84,21 +85,27 @@ class LocalQwenEmbedding:
         self.snapshot_dir = snapshot
         self._tokenizer = None
         self._model = None
+        self._load_lock = Lock()
 
     def load(self) -> None:
+        # FastAPI's synchronous routes can enter the same model concurrently.
+        # Publish both fully initialized objects once; failed loads remain retryable.
         if self._model is not None:
             return
-        from transformers import AutoModel, AutoTokenizer
+        with self._load_lock:
+            if self._model is not None:
+                return
+            from transformers import AutoModel, AutoTokenizer
 
-        tokenizer = AutoTokenizer.from_pretrained(
-            str(self.snapshot_dir), local_files_only=True, trust_remote_code=False
-        )
-        model = AutoModel.from_pretrained(
-            str(self.snapshot_dir), local_files_only=True, trust_remote_code=False
-        ).to("cpu").eval()
-        if model.config.hidden_size != DIMENSIONS:
-            raise ValueError("pinned model hidden size differs from 1024")
-        self._tokenizer, self._model = tokenizer, model
+            tokenizer = AutoTokenizer.from_pretrained(
+                str(self.snapshot_dir), local_files_only=True, trust_remote_code=False
+            )
+            model = AutoModel.from_pretrained(
+                str(self.snapshot_dir), local_files_only=True, trust_remote_code=False
+            ).to("cpu").eval()
+            if model.config.hidden_size != DIMENSIONS:
+                raise ValueError("pinned model hidden size differs from 1024")
+            self._tokenizer, self._model = tokenizer, model
 
     def embed(self, text: str) -> tuple[float, ...]:
         return self.embed_many((text,))[0]
