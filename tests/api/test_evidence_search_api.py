@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
 from eidos.api.search_metrics import SearchMetrics
-from eidos.hlm.embedding import EMBEDDING_VERSION
+from eidos.hlm.embedding import EMBEDDING_VERSION, LocalQwenEmbedding
 from eidos.ingestion import parse_native_exports
 from native_search_state import seed_native_search_snapshot
 from eidos.storage.repository import PostgresRepository
@@ -511,6 +511,19 @@ def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
     evidence = repo.get_request_evidence(_TENANT_A, request_id, 0)[0]
     rights_bytes = _NATIVE_RIGHTS_PATH.read_bytes()
     version = EMBEDDING_VERSION
+    local_embedder = LocalQwenEmbedding(Path(snapshot))
+    repo.index_evidence_span(
+        _TENANT_A, request_id, 0, evidence["evidence_id"],
+        embedding_version=version, vector=local_embedder.embed(evidence["exact_text"]),
+        rights_manifest_bytes=rights_bytes,
+    )
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
+        index_rows_before_search = connection.execute(text(
+            "SELECT count(*) FROM eidos_native_span_index WHERE tenant_id=:tenant "
+            "AND request_id=:request AND embedding_version=:version"
+        ), {"tenant": _TENANT_A, "request": request_id, "version": version}).scalar_one()
+    assert index_rows_before_search == 1
     status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
     assert status == 204 and session_cookie is not None
     selection = repo.get_active_import_selection(_TENANT_A)
@@ -658,6 +671,13 @@ def test_authenticated_visible_qwen_search_fuses_and_fails_closed(
     except HTTPError as error:
         foreign_response = error
     assert foreign_response.status == 403
+    with repo._engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"), {"tenant": _TENANT_A})
+        index_rows_after_search = connection.execute(text(
+            "SELECT count(*) FROM eidos_native_span_index WHERE tenant_id=:tenant "
+            "AND request_id=:request AND embedding_version=:version"
+        ), {"tenant": _TENANT_A, "request": request_id, "version": version}).scalar_one()
+    assert index_rows_after_search == index_rows_before_search
     repo.withdraw_native_span_rights(
         _TENANT_A, source["source_sha256"], rights_manifest_bytes=rights_bytes,
     )

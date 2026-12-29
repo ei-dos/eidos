@@ -106,6 +106,7 @@ def current_principal(
                     or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
                     or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)
                 ))
+                or (request.method == "POST" and request.url.path == "/v1/evidence/search")
             )
             if not pilot_safe_reads:
                 raise HTTPException(403, "pilot session cannot access this operation")

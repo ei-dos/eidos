@@ -11,7 +11,12 @@ from eidos.application.owner_local_rights import (
     current_owner_local_operation_allowed,
     owner_local_grant_provider as _owner_local_grant_provider,
 )
-from eidos.api.auth import Principal, current_principal
+from eidos.api.auth import (
+    Principal,
+    current_pilot_principal,
+    current_principal,
+    is_same_origin_loopback_request,
+)
 from eidos.api.dependencies import _repository
 from eidos.api.schemas import (
     EvidenceOptionsResponse,
@@ -27,6 +32,7 @@ from eidos.pdm.crosswalk import MUSIC_PREFERENCE_SLOT
 from eidos.hlm.embedding import EMBEDDING_VERSION
 from eidos.storage import PostgresRepository
 from eidos.storage.repositories.common import native_span_source_allowed
+from eidos.storage.pilot_identity import PilotPrincipal
 
 
 def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
@@ -34,6 +40,14 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
         return _owner_local_grant_provider(
             getattr(app.state, "owner_local_rights_config", None),
         )
+
+    def current_search_principal(
+        request: Request,
+        principal: Principal = Depends(current_principal),
+    ) -> Principal | PilotPrincipal:
+        if request.cookies.get("eidos_pilot_session") and not request.headers.get("authorization"):
+            return current_pilot_principal(request)
+        return principal
 
     @app.get("/v1/evidence/options", response_model=EvidenceOptionsResponse)
     def read_evidence_options(
@@ -280,17 +294,24 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
     def search_visible_synthetic_evidence(
         request: Request,
         request_body: VisibleFusionSearchRequest,
-        principal: Principal = Depends(current_principal),
+        principal: Principal | PilotPrincipal = Depends(current_search_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> VisibleFusionSearchResponse:
-        request.state.search_metrics_eligible = principal.synthetic_demo
-        if not principal.synthetic_demo:
-            raise HTTPException(403, "synthetic demo session required")
-        rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
+        is_pilot = isinstance(principal, PilotPrincipal)
+        is_demo = isinstance(principal, Principal) and principal.synthetic_demo
+        request.state.search_metrics_eligible = is_pilot or is_demo
+        if not is_pilot and not is_demo:
+            raise HTTPException(403, "authorized local search session required")
+        if is_pilot and principal.role != "user":
+            raise HTTPException(403, "pilot user session required")
+        if is_pilot and not is_same_origin_loopback_request(request):
+            raise HTTPException(403, "same-origin local search required")
+        tenant_id = principal.tenant_id
+        rights_bytes = getattr(app.state, "synthetic_rights_manifest", None) if is_demo else None
         owner_provider = current_owner_local_provider()
-        if rights_bytes is None and owner_provider is None:
-            raise HTTPException(503, "synthetic evidence search is not configured")
-        if request_body.conversation_choice < 1 or request_body.selection_generation < 1:
+        if (is_pilot and owner_provider is None) or (is_demo and rights_bytes is None and owner_provider is None):
+            raise HTTPException(503, "local evidence search is not configured")
+        if request_body.selection_generation < 1:
             raise HTTPException(422, "visible selection is invalid")
         start_utc, end_utc = request_body.start_utc, request_body.end_utc
         if (start_utc is None) != (end_utc is None):
@@ -300,103 +321,145 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str) -> None:
             or end_utc <= start_utc
         ):
             raise HTTPException(422, "invalid UTC bounds")
-        selection = repository.get_active_import_selection(principal.tenant_id)
+        selection = repository.get_active_import_selection(tenant_id)
         if selection is None or selection.generation != request_body.selection_generation:
             raise HTTPException(404, "visible selection is stale or unavailable")
-        if request_body.conversation_choice > len(selection.aliases):
+        if (request_body.conversation_choice is not None
+                and request_body.conversation_choice > len(selection.aliases)):
             raise HTTPException(404, "visible conversation is unavailable")
-        request_id, item_order, selected_import_id = selection.aliases[request_body.conversation_choice - 1]
-        request_meta = repository.get_request(principal.tenant_id, request_id)
-        item = next((row for row in request_meta["items"] if row["item_order"] == item_order), None) \
-            if request_meta is not None else None
-        if (request_meta is None or item is None
-                or str(item.get("import_id")) != str(selected_import_id)):
-            raise HTTPException(404, "visible conversation is unavailable")
-        source_id, source_revision = item.get("source_id"), item.get("source_revision")
-        source_sha256, source_locator = item.get("source_sha256"), item.get("source_locator")
-        if (not isinstance(source_id, str) or not source_id.startswith("chatgpt-native:")
-                or not isinstance(source_revision, str) or not isinstance(source_sha256, str)
-                or not isinstance(source_locator, str)):
-            raise HTTPException(404, "visible synthetic source is unavailable")
-        synthetic_allowed = (
-            native_span_source_allowed(rights_bytes, "index", source_sha256)
-            and native_span_source_allowed(rights_bytes, "query", source_sha256)
-        )
-        owner_read_allowed = current_owner_local_operation_allowed(
-            owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-            source_sha256=source_sha256, operation="read", request_id=request_id,
-            source_locator=source_locator,
-        )
-        owner_index_allowed = current_owner_local_operation_allowed(
-            owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-            source_sha256=source_sha256, operation="index", request_id=request_id,
-            source_locator=source_locator,
-        )
-        if not synthetic_allowed and not (owner_read_allowed and owner_index_allowed):
-            raise HTTPException(404, "visible evidence is unavailable")
-        stored = repository.get_request_import(principal.tenant_id, request_id, item_order)
-        if (stored is None or str(stored["import"]["import_id"]) != str(selected_import_id)
-                or stored.get("request_provenance", {}).get("source_sha256") != source_sha256
-                or stored.get("request_provenance", {}).get("source_locator") != source_locator):
-            raise HTTPException(404, "visible conversation is unavailable")
-        if not synthetic_allowed and not (
-            current_owner_local_operation_allowed(
-                owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                source_sha256=source_sha256, operation="read", request_id=request_id,
-                source_locator=source_locator,
+
+        if request_body.conversation_choice is None:
+            selected_aliases = tuple(enumerate(selection.aliases, start=1))
+        else:
+            choice = request_body.conversation_choice
+            selected_aliases = ((choice, selection.aliases[choice - 1]),)
+        authorized_items = []
+        for _choice, (request_id, item_order, selected_import_id) in selected_aliases:
+            request_meta = repository.get_request(tenant_id, request_id)
+            request_items = request_meta.get("items") if isinstance(request_meta, dict) else None
+            item = next((row for row in request_items
+                         if isinstance(row, dict) and row.get("item_order") == item_order), None) \
+                if isinstance(request_items, list) else None
+            if (item is None or item.get("item_status") != "accepted"
+                    or str(item.get("import_id")) != str(selected_import_id)):
+                if request_body.conversation_choice is not None:
+                    raise HTTPException(404, "visible conversation is unavailable")
+                continue
+            source_id, source_revision = item.get("source_id"), item.get("source_revision")
+            source_sha256, source_locator = item.get("source_sha256"), item.get("source_locator")
+            if (not isinstance(source_id, str) or not source_id.startswith("chatgpt-native:")
+                    or not isinstance(source_revision, str) or not source_revision
+                    or not isinstance(source_sha256, str) or not isinstance(source_locator, str)):
+                if request_body.conversation_choice is not None:
+                    raise HTTPException(404, "visible evidence is unavailable")
+                continue
+            synthetic_allowed = (
+                is_demo and native_span_source_allowed(rights_bytes, "index", source_sha256)
+                and native_span_source_allowed(rights_bytes, "query", source_sha256)
             )
-            and current_owner_local_operation_allowed(
-                owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                source_sha256=source_sha256, operation="index", request_id=request_id,
-                source_locator=source_locator,
+            owner_allowed = (
+                is_pilot and current_owner_local_operation_allowed(
+                    owner_provider, tenant_id=tenant_id, source_id=source_id,
+                    source_sha256=source_sha256, operation="read", request_id=request_id,
+                    source_locator=source_locator,
+                ) and repository.current_owner_local_selection_read_allowed(
+                    tenant_id, request_id, item_order,
+                    selection_generation=selection.generation,
+                    owner_local_rights_provider=owner_provider,
+                )
             )
-        ):
-            raise HTTPException(404, "visible evidence is unavailable")
+            if not (synthetic_allowed or owner_allowed):
+                if request_body.conversation_choice is not None:
+                    raise HTTPException(404, "visible evidence is unavailable")
+                continue
+            stored = repository.get_request_import(tenant_id, request_id, item_order)
+            stored_identity = stored.get("import") if isinstance(stored, dict) else None
+            provenance = stored.get("request_provenance") if isinstance(stored, dict) else None
+            if (not isinstance(stored_identity, dict) or not isinstance(provenance, dict)
+                    or str(stored_identity.get("import_id")) != str(selected_import_id)
+                    or stored_identity.get("source_id") != source_id
+                    or stored_identity.get("source_revision") != source_revision
+                    or provenance.get("source_sha256") != source_sha256
+                    or provenance.get("source_locator") != source_locator):
+                if request_body.conversation_choice is not None:
+                    raise HTTPException(404, "visible conversation is unavailable")
+                continue
+            authorized_items.append((
+                request_id, item_order, source_id, source_revision, source_sha256,
+                source_locator, synthetic_allowed,
+            ))
+
+        if not authorized_items:
+            request.state.search_metric_outcome = "abstain"
+            return VisibleFusionSearchResponse(
+                decision="abstain", source="owner_local_pilot" if is_pilot else "approved_synthetic",
+                reason="no_current_evidence", matches=(),
+            )
         embedding = getattr(app.state, "qwen_embedder", None)
         if embedding is None:
-            raise HTTPException(503, "local synthetic search is not configured")
+            raise HTTPException(503, "local evidence search is not configured")
         try:
             query_vector = embedding.embed(request_body.query_text)
         except ValueError as error:
             raise HTTPException(422, "query cannot be embedded") from error
-        evidence_rows = repository.get_request_evidence(principal.tenant_id, request_id, item_order)
-        if evidence_rows is None:
-            raise HTTPException(404, "visible evidence is stale or unavailable")
+        seen: set[tuple[str, str, str, str, int, int]] = set()
+        hits = []
         try:
-            for evidence_row in evidence_rows:
-                if evidence_row.get("source_role") != "user":
-                    continue
-                repository.index_evidence_span(
-                    principal.tenant_id, request_id, item_order,
-                    evidence_row["evidence_id"], embedding_version=EMBEDDING_VERSION,
-                    vector=lambda text=evidence_row["exact_text"]: embedding.embed(text),
+            for (request_id, item_order, source_id, source_revision, source_sha256,
+                 source_locator, synthetic_allowed) in authorized_items:
+                result = repository.search_keyword_vector_fusion(
+                    tenant_id, request_id, item_order,
+                    source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
+                    query_text=request_body.query_text, query_vector=query_vector,
+                    embedding_version=EMBEDDING_VERSION,
                     rights_manifest_bytes=rights_bytes if synthetic_allowed else None,
                     owner_local_rights_provider=(None if synthetic_allowed else owner_provider),
+                    start_utc=start_utc, end_utc=end_utc,
                 )
+                for hit in result.matches:
+                    identity = (source_id, source_revision, source_sha256,
+                                hit.source_message_id, hit.start_offset, hit.end_offset)
+                    if identity in seen:
+                        continue
+                    seen.add(identity)
+                    hits.append((hit, "approved_synthetic_evidence" if synthetic_allowed else "owner_local_evidence"))
         except ValueError as error:
             raise HTTPException(404, "visible evidence is stale or unavailable") from error
-        result = repository.search_keyword_vector_fusion(
-            principal.tenant_id, request_id, item_order,
-            source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
-            query_text=request_body.query_text, query_vector=query_vector,
-            embedding_version=EMBEDDING_VERSION,
-            rights_manifest_bytes=rights_bytes if synthetic_allowed else None,
-            owner_local_rights_provider=(None if synthetic_allowed else owner_provider),
-            start_utc=start_utc, end_utc=end_utc,
-        )
-        if not result.matches:
+        current_selection = repository.get_active_import_selection(tenant_id)
+        if current_selection is None or current_selection.generation != request_body.selection_generation:
+            raise HTTPException(404, "visible selection is stale or unavailable")
+        for (request_id, item_order, source_id, _source_revision, source_sha256,
+             source_locator, synthetic_allowed) in authorized_items:
+            if not synthetic_allowed and (
+                not current_owner_local_operation_allowed(
+                    owner_provider, tenant_id=tenant_id, source_id=source_id,
+                    source_sha256=source_sha256, operation="read", request_id=request_id,
+                    source_locator=source_locator,
+                ) or not repository.current_owner_local_selection_read_allowed(
+                    tenant_id, request_id, item_order,
+                    selection_generation=request_body.selection_generation,
+                    owner_local_rights_provider=owner_provider,
+                )
+            ):
+                raise HTTPException(404, "visible evidence is stale or unavailable")
+        hits.sort(key=lambda item: (not item[0].direct_match, -item[0].similarity, item[0].evidence_id))
+        hits = hits[:100]
+        if not hits:
             request.state.search_metric_outcome = "abstain"
             return VisibleFusionSearchResponse(
-                decision="abstain", source="approved_synthetic", reason=result.decision,
+                decision="abstain", source="owner_local_pilot" if is_pilot else "approved_synthetic",
+                reason="no_matches",
                 matches=(),
             )
-        request.state.search_metric_outcome = result.decision
+        decision = "direct" if any(hit.direct_match for hit, _ in hits) else "candidate"
+        request.state.search_metric_outcome = decision
         matches = tuple(VisibleFusionMatchResponse(
             match_number=index, slot_id=hit.slot_id, exact_text=hit.exact_text, source_role="user",
             start_offset=hit.start_offset, end_offset=hit.end_offset,
             direct_match=hit.direct_match, similarity=hit.similarity,
-            brightness=hit.brightness, reason="approved_synthetic_evidence",
-        ) for index, hit in enumerate(result.matches, start=1))
+            brightness=hit.brightness, reason=reason,
+        ) for index, (hit, reason) in enumerate(hits, start=1))
         return VisibleFusionSearchResponse(
-            decision=result.decision, source="approved_synthetic", reason=None, matches=matches,
+            decision=decision, source="owner_local_pilot" if is_pilot else "approved_synthetic",
+            reason=None, matches=matches,
         )

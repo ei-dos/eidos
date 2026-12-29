@@ -419,7 +419,7 @@ class EvidenceSearchResponse(BaseModel):
 
 
 class VisibleFusionMatchResponse(BaseModel):
-    """Safe display fields for one currently permitted synthetic evidence hit."""
+    """Safe display fields for one currently permitted evidence hit."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -432,14 +432,14 @@ class VisibleFusionMatchResponse(BaseModel):
     direct_match: bool
     similarity: float
     brightness: int = Field(ge=0, le=99)
-    reason: Literal["approved_synthetic_evidence"]
+    reason: Literal["approved_synthetic_evidence", "owner_local_evidence"]
 
 
 class VisibleFusionSearchResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     decision: Literal["direct", "candidate", "abstain"]
-    source: Literal["approved_synthetic"]
+    source: Literal["approved_synthetic", "owner_local_pilot"]
     reason: str | None
     matches: tuple[VisibleFusionMatchResponse, ...]
 
@@ -447,7 +447,7 @@ class VisibleFusionSearchResponse(BaseModel):
 class VisibleFusionSearchRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    conversation_choice: int = Field(ge=1)
+    conversation_choice: int | None = Field(default=None, ge=1)
     selection_generation: int = Field(ge=1)
     query_text: str = Field(min_length=1, max_length=512)
     start_utc: datetime | None = None

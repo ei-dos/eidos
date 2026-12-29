@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -13,10 +16,30 @@ from eidos.api.routes.search import register_search_routes
 from eidos.hlm.embedding import EMBEDDING_VERSION
 
 
-def test_visible_fusion_api_wires_local_query_embedding_and_index():
+def test_visible_fusion_api_wires_one_query_embedding_and_read_only_index():
     request_id = "private-storage-request-id"
     import_id = uuid4()
-    source_sha256 = "a" * 64
+    rights_path = Path(__file__).resolve().parents[1] / "storage/fixtures/native_span_rights_v2.json"
+    rights_bytes = rights_path.read_bytes()
+    source = next(
+        item for item in json.loads(rights_bytes)["sources"]
+        if item["path"].endswith("native_m1_music.json")
+    )
+    source_sha256 = source["sha256"]
+    source_id = "chatgpt-native:synthetic-e93"
+    source_revision = "synthetic-e93-v1"
+    source_locator = source["path"] + "#/conversations/0"
+    exact_text = "synthetic selected evidence"
+    text_sha256 = sha256(exact_text.encode("utf-8")).hexdigest()
+    item = {
+        "item_order": 0,
+        "import_id": import_id,
+        "item_status": "accepted",
+        "source_id": source_id,
+        "source_revision": source_revision,
+        "source_sha256": source_sha256,
+        "source_locator": source_locator,
+    }
     start_utc = datetime(2026, 1, 1, tzinfo=timezone.utc)
     end_utc = datetime(2026, 1, 2, tzinfo=timezone.utc)
     calls: dict[str, object] = {}
@@ -24,11 +47,8 @@ def test_visible_fusion_api_wires_local_query_embedding_and_index():
     class LocalQueryEmbedder:
         def embed(self, text: str):
             calls["query_text"] = text
+            calls["embedding_calls"] = calls.get("embedding_calls", 0) + 1
             return (1 / 32,) * 1024
-
-        def index_evidence(self, _repository, _tenant_id, _request_id, _item_order,
-                           evidence_id, exact_text, *, rights_manifest_bytes):
-            calls["indexed_evidence"] = (evidence_id, exact_text, rights_manifest_bytes)
 
     class SyntheticRepository:
         def get_active_import_selection(self, _tenant_id):
@@ -38,13 +58,26 @@ def test_visible_fusion_api_wires_local_query_embedding_and_index():
             return {
                 "import": {
                     "import_id": import_id,
-                    "source_id": "chatgpt-native:synthetic-e93",
-                    "source_revision": "synthetic-e93-v1",
+                    "source_id": source_id,
+                    "source_revision": source_revision,
                 },
-                "request_provenance": {"source_sha256": source_sha256},
+                "request_provenance": {
+                    "source_sha256": source_sha256,
+                    "source_locator": source_locator,
+                },
             }
 
+        def get_request(self, _tenant_id, _request_id):
+            return {"items": [item]}
+
+        def current_owner_local_selection_read_allowed(self, *_args, **_kwargs):
+            return True
+
+        def index_evidence_span(self, *_args, **_kwargs):
+            calls["index_writes"] = calls.get("index_writes", []) + [("write",)]
+
         def get_request_evidence(self, _tenant_id, _request_id, _item_order):
+            calls["get_request_evidence_calls"] = calls.get("get_request_evidence_calls", 0) + 1
             return [{
                 "evidence_id": "private-evidence-id",
                 "source_role": "user",
@@ -55,6 +88,8 @@ def test_visible_fusion_api_wires_local_query_embedding_and_index():
             calls.update(kwargs)
             match = SimpleNamespace(
                 slot_id=None,
+                evidence_id="private-evidence-id",
+                source_message_id="private-message-id",
                 exact_text="synthetic selected evidence",
                 start_offset=0,
                 end_offset=27,
@@ -65,7 +100,7 @@ def test_visible_fusion_api_wires_local_query_embedding_and_index():
             return SimpleNamespace(decision="candidate", matches=(match,))
 
     app = FastAPI()
-    app.state.synthetic_rights_manifest = b"approved local synthetic manifest"
+    app.state.synthetic_rights_manifest = rights_bytes
     app.state.qwen_embedder = LocalQueryEmbedder()
     session_id = "synthetic-e93-session"
     app.state.demo_sessions = {
@@ -93,12 +128,12 @@ def test_visible_fusion_api_wires_local_query_embedding_and_index():
         })
 
     assert unauthorized.status_code == 401
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert response.json()["decision"] == "candidate"
     assert calls["query_text"] == "songs are pleasant"
-    assert calls["indexed_evidence"] == (
-        "private-evidence-id", "synthetic selected evidence", b"approved local synthetic manifest",
-    )
+    assert calls.get("index_writes", []) == []
+    assert calls["embedding_calls"] == 1
+    assert calls.get("get_request_evidence_calls", 0) == 0
     assert len(calls["query_vector"]) == 1024
     assert calls["embedding_version"] == EMBEDDING_VERSION
     assert calls["start_utc"] == start_utc and calls["end_utc"] == end_utc
