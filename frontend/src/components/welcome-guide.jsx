@@ -3,94 +3,9 @@ import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.jso
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import GuideDots from "../moonphase/guide-dots.jsx";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
+import { values } from "../moonphase/guide-values.js";
 import { guideInitial, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation, publicSpinAxis } from "../moonphase/guide-geometry.js";
 
-const values={
- "interest_topics": [
-  "관심",
-  "반복해서 마음을 끄는 것들.",
-  "당신은 무엇을 자꾸 다시 찾게 되나요?",
-  "까마귀",
-  "수집가"
- ],
- "inquiry_depth": [
-  "탐구",
-  "답 너머를 알고 싶어 하는 호기심.",
-  "무엇이 궁금할 때 질문을 멈추지 않나요?",
-  "여우",
-  "탐험가"
- ],
- "preferences": [
-  "취향",
-  "나에게 의미 있는 선택과 세밀한 감각.",
-  "무엇이 당신에게 가장 당신답게 느껴지나요?",
-  "고양이",
-  "감식가"
- ],
- "aesthetics_expression": [
-  "표현",
-  "아름다움을 발견하고 생각에 형상을 부여하는 방식.",
-  "어떤 아름다움이 오래 마음에 남나요?",
-  "공작",
-  "창조자"
- ],
- "core_values": [
-  "신념",
-  "소중하게 여기고 지키려 하는 가치.",
-  "당신은 무엇을 끝까지 지키고 싶나요?",
-  "사자",
-  "수호자"
- ],
- "decision_criteria": [
-  "균형",
-  "선택의 순간에 무엇을 중요하게 여기는가.",
-  "결정해야 할 때 가장 중요한 것은 무엇인가요?",
-  "코끼리",
-  "조율자"
- ],
- "goals_aspirations": [
-  "방향",
-  "삶의 방향을 이끄는 희망과 목적.",
-  "당신은 어떤 방향으로 조용히 나아가고 있나요?",
-  "바다거북",
-  "항해자"
- ],
- "motivation_drivers": [
-  "열망",
-  "다시 움직이게 하는 마음의 이유.",
-  "무엇이 당신을 다시 시작하게 하나요?",
-  "말",
-  "추진자"
- ],
- "thinking_style": [
-  "성찰",
-  "질문하고 이해하며 생각을 풀어가는 방식.",
-  "아직 알지 못하는 것을 어떻게 이해하나요?",
-  "올빼미",
-  "사색가"
- ],
- "emotional_responses": [
-  "감응",
-  "마음을 움직이는 순간과 경험.",
-  "어떤 경험이 아직도 마음에 울림을 주나요?",
-  "사슴",
-  "공명자"
- ],
- "behavior_patterns": [
-  "습관",
-  "작은 일상의 반복 속에 형성되는 변화.",
-  "작은 습관들이 모여 어떤 당신이 되어가나요?",
-  "다람쥐",
-  "형성자"
- ],
- "relationship_style": [
-  "연결",
-  "타인과 관계를 맺고 거리를 조율하는 방식.",
-  "어떤 관계가 당신에게 의미 있게 느껴지나요?",
-  "늑대",
-  "연결자"
- ]
-};
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
 function WelcomeDescription(){
@@ -159,7 +74,7 @@ export default function WelcomeGuide(){
   function choose(id){
     if(selected===id){returnToAll();setIntro(false);return;}
     stopSpin();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
-    face(id,650,()=>setPlaying(true));
+    face(id,650,()=>{if(motionAllowed)setSelected(null);setPlaying(true);});
   }
   function returnToAll(){stopSpin();cancel();setSelected(null);setPreview(null);setPlaying(true);}
   const displayed=selected||preview;
@@ -193,12 +108,12 @@ export default function WelcomeGuide(){
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/>
           </button>)}
-        </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>{if(!intro){stopSpin();cancel();}setIntro(v=>!v);}}>{intro?"안내 닫기":"시작하기"}</button></div>
+        </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>{if(!intro){stopSpin();cancel();}setIntro(v=>!v);}}>{intro?"안내 닫기":"드러내기"}</button></div>
       </div>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
         {intro ? <WelcomeDescription/> : <>
           <h2 className="guide-question-heading">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>
-          <p className="guide-perspective-name">{axis?selectedValue[3]+" · "+selectedValue[4]+" · "+selectedValue[0]:"열두 가지 관점"}</p>
+          <p className="guide-perspective-name">{axis?selectedValue[4]+" · "+selectedValue[0]:"열두 가지 관점"}</p>
           <p className="guide-perspective-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
         </>}
       </aside>
