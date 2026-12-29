@@ -890,3 +890,27 @@ html[data-auth="signed-in"] .axis-row .axis-button[aria-pressed="true"]{backgrou
 .reflection-cell-evidence .e83-disclosure>summary{color:#c0ad87;font-weight:500;min-height:0;}
 .reflection-cell-evidence .e83-source-item{background:transparent;border-color:#cbb99628;padding:9px;border-radius:5px;}
 .reflection-cell-evidence .e83-source-item blockquote{border-color:#cbb99655;color:#e3dccb;padding-left:9px;white-space:pre-wrap;overflow-wrap:anywhere;}
+
+/* Account is a single quiet reading room, records first and settings alongside. */
+html[data-auth="signed-in"][data-screen="account"] #main.layout{
+ width:min(1180px,calc(100% - 48px));margin:clamp(22px,5vh,54px) auto 36px;
+ grid-template-columns:minmax(0,2.25fr) minmax(250px,1fr);
+ grid-template-areas:"records settings" "coverage settings";gap:12px clamp(24px,4vw,54px);align-items:start;
+}
+html[data-auth="signed-in"][data-screen="account"] :is(.e83-explorer,.account-page,.results-panel){
+ background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;min-width:0;
+}
+html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:1px solid #cbb99622;padding-left:clamp(24px,3vw,40px);}
+html[data-auth="signed-in"][data-screen="account"] .e83-heading h2,
+html[data-auth="signed-in"][data-screen="account"] .account-page h2{font-size:1.32rem;font-weight:400;letter-spacing:-.025em;color:#e8dec8;}
+html[data-auth="signed-in"][data-screen="account"] .e83-heading .eyebrow{display:none;}
+html[data-auth="signed-in"][data-screen="account"] .records-files{border-color:#cbb99622;}
+html[data-auth="signed-in"][data-screen="account"] .records-file-table-wrap{border-color:#cbb99622;border-radius:5px;}
+html[data-auth="signed-in"][data-screen="account"] .records-file-table th{background:#cbb99608;}
+html[data-auth="signed-in"][data-screen="account"] .settings-row{border-color:#cbb99622;}
+html[data-auth="signed-in"][data-screen="account"] :is(.settings-row .button,.records-files .button){border-color:#cbb99638;background:#cbb99608;color:#e6dcc9;}
+html[data-auth="signed-in"][data-screen="account"] .settings-danger .button{color:#e99b9e;}
+@media(max-width:760px){
+ html[data-auth="signed-in"][data-screen="account"] #main.layout{width:calc(100% - 32px);margin:24px auto;grid-template-columns:minmax(0,1fr);grid-template-areas:"records" "coverage" "settings";gap:20px;}
+ html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:none;border-top:1px solid #cbb99622;padding:20px 0 0;}
+}
