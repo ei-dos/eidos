@@ -13,7 +13,7 @@ function WelcomeDescription(){
     <ol className="guide-onboarding-steps">
       <li><strong>로그인</strong><span>발급받은 계정으로 로그인합니다.</span></li>
       <li><strong>대화 기록 준비</strong><span>AI 서비스에서 대화 기록을 내보냅니다.</span></li>
-      <li><strong>나의 흔적 확인</strong><span>분석 결과와 그 근거를 확인할 수 있습니다.</span></li>
+      <li><strong>나의 흔적 확인</strong><span>분석 결과와 그 변화를 확인할 수 있습니다.</span></li>
     </ol>
     <p className="guide-pilot-note">현재 파일럿은 운영자를 통해 파일을 등록합니다.</p>
     <a className="guide-cta" href="#account-app">로그인</a>
