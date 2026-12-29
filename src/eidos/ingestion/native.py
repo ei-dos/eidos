@@ -11,7 +11,12 @@ from typing import Iterable, Literal
 
 from .parser import ContractError, EvidenceSpan, IngestedConversation, parse_document
 
-_NATIVE_UNSUPPORTED_TYPE_LABELS = frozenset({"image", "audio", "video", "file"})
+_NATIVE_UNSUPPORTED_TYPE_LABELS = frozenset({
+    "image", "audio", "video", "file", "thoughts", "reasoning_recap",
+    "code", "execution_output", "tool_call", "tool_result", "user_editable_context",
+    "image_asset_pointer", "audio_asset_pointer", "video_asset_pointer",
+})
+_NATIVE_TEXT_ENVELOPES = frozenset({"text", "multimodal_text"})
 
 
 @dataclass(frozen=True)
@@ -224,15 +229,18 @@ def _convert_native_conversation(
         role = author.get("role")
         if role not in {"user", "assistant", "system", "developer", "tool"}:
             raise ContractError("native message author role is unsupported")
-        if not isinstance(content, dict) or content.get("content_type") not in {"text", "multimodal_text"}:
-            raise ContractError("native content type is unsupported")
-        native_parts = content.get("parts")
-        if not isinstance(native_parts, list) or not native_parts:
-            raise ContractError("native text parts are missing or ambiguous")
-        if content["content_type"] == "multimodal_text" and not any(
-            isinstance(part, str) for part in native_parts
-        ):
-            raise ContractError("native text parts are missing or ambiguous")
+        # The branch, identity and role are required; a content envelope is
+        # not. Preserve the message's structural lineage and redact unsupported
+        # payloads (including assistant thoughts/recaps) at the message boundary.
+        raw_content_type = content.get("content_type") if isinstance(content, dict) else None
+        content_type = (raw_content_type if isinstance(raw_content_type, str)
+                        and raw_content_type in (_NATIVE_TEXT_ENVELOPES | _NATIVE_UNSUPPORTED_TYPE_LABELS)
+                        else "unknown")
+        raw_parts = content.get("parts") if isinstance(content, dict) else None
+        supported_envelope = content_type in _NATIVE_TEXT_ENVELOPES and isinstance(raw_parts, list) and bool(raw_parts)
+        # A single opaque placeholder preserves an unknown envelope without
+        # inspecting its fields or accidentally interpreting strings as evidence.
+        native_parts = raw_parts if supported_envelope else [None]
         parts: list[dict[str, object]] = []
         parse_parts: list[dict[str, object]] = []
         for part_index, text in enumerate(native_parts):
@@ -246,16 +254,16 @@ def _convert_native_conversation(
                 "native_part_index": part_index,
                 "source_offsets_available": False,
             }
-            if isinstance(text, str):
+            if supported_envelope and isinstance(text, str):
                 part = {**lineage, "type": "text", "text": text,
-                        "native_content_type": content["content_type"]}
+                        "native_content_type": content_type}
                 parts.append(part)
                 parse_parts.append(part)
             else:
                 # Keep only bounded structural metadata for unsupported parts;
                 # never persist an image/audio payload or pointer as evidence.
                 has_unsupported_parts = True
-                raw_type = text.get("content_type") if isinstance(text, dict) else None
+                raw_type = (text.get("content_type") if isinstance(text, dict) else None) if supported_envelope else content_type
                 unsupported = {
                     **lineage,
                     "type": "unsupported",
@@ -272,9 +280,9 @@ def _convert_native_conversation(
                     **lineage,
                     "type": "text",
                     "text": "",
-                    "native_content_type": content["content_type"],
+                    "native_content_type": content_type,
                 })
-            if isinstance(text, str) and role == "user" and text.strip():
+            if supported_envelope and isinstance(text, str) and role == "user" and text.strip():
                 # These are code-point offsets inside the decoded text part,
                 # not byte offsets in the containing native JSON file.
                 evidence_spans.append(EvidenceSpan(
@@ -298,6 +306,12 @@ def _convert_native_conversation(
             "content_parts": parse_parts,
         })
         native_parts_by_message[message_id] = tuple(parts)
+
+    # Keep the prior fail-closed behavior for a media/unknown-only conversation
+    # with no usable user evidence. Mixed conversations retain every valid text
+    # part; an unsupported ancestor alone must not discard the conversation.
+    if has_unsupported_parts and not evidence_spans:
+        raise ContractError("native text parts are missing or ambiguous")
 
     canonical_item = json.dumps(raw, ensure_ascii=False, sort_keys=True,
                                 separators=(",", ":"), allow_nan=False)

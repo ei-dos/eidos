@@ -1,4 +1,5 @@
 import json
+import pytest
 from hashlib import sha256
 from pathlib import Path
 
@@ -196,11 +197,50 @@ def test_native_multimodal_text_keeps_text_evidence_and_abstains_from_media_part
     assert "asset_pointer" not in conversation.messages[0].content_parts[1]
 
 
+@pytest.mark.parametrize("kind", ["thoughts", "reasoning_recap", "unknown_future_content"])
+def test_native_opaque_assistant_envelope_preserves_later_user_text_and_lineage(kind):
+    document = json.loads((NATIVE_FIXTURES / "export-a" / "conversations.json").read_bytes())
+    opaque = "synthetic-not-for-evidence"
+    document[0]["mapping"]["msg-a-user"]["message"]["content"]["parts"] = ["I enjoy listening to music."]
+    message = document[0]["mapping"]["msg-a-selected"]["message"]
+    message["content"] = {"content_type": kind, "parts": [opaque], "thoughts": [{"content": opaque}]}
+    document[0]["mapping"]["msg-a-unknown-time"]["message"]["content"]["parts"] = ["Later user text."]
+    batch = parse_native_exports([("synthetic/opaque.json", json.dumps(document).encode())],
+        export_namespace="synthetic-opaque", import_intent="synthetic-opaque")
+    assert batch.accepted_count == 1
+    assert batch.outcomes[0].reason_code == "native_content_part_unsupported"
+    conversation = batch.conversations[0]
+    assert [m.source_message_id for m in conversation.messages] == ["msg-a-user", "msg-a-selected", "msg-a-unknown-time"]
+    part = conversation.messages[1].content_parts[0]
+    assert part["type"] == "unsupported"
+    assert part["native_node_id"] == "msg-a-selected"
+    assert part["native_parent_node_id"] == "msg-a-user"
+    assert part["native_content_type"] == (kind if kind in {"thoughts", "reasoning_recap"} else "unknown")
+    assert "text" not in part and "thoughts" not in part
+    assert all(opaque not in span.text for span in conversation.evidence_spans)
+    assert [span.text for span in conversation.evidence_spans] == ["I enjoy listening to music.", "Later user text."]
+    assert all(opaque not in repr(m.content_parts) for m in conversation.messages)
+
+
+def test_native_user_media_only_part_does_not_discard_other_valid_user_text():
+    document = json.loads((NATIVE_FIXTURES / "export-a" / "conversations.json").read_bytes())
+    document[0]["mapping"]["msg-a-user"]["message"]["content"] = {
+        "content_type": "image", "parts": [{"asset_pointer": "synthetic-media"}]}
+    document[0]["mapping"]["msg-a-unknown-time"]["message"]["content"]["parts"] = ["Later user text."]
+    batch = parse_native_exports([("synthetic/mixed-envelope.json", json.dumps(document).encode())],
+        export_namespace="synthetic-mixed-envelope", import_intent="synthetic-mixed-envelope")
+    assert batch.accepted_count == 1
+    assert [span.text for span in batch.conversations[0].evidence_spans] == ["Later user text."]
+    assert batch.conversations[0].messages[0].content_parts[0]["type"] == "unsupported"
+    assert "asset_pointer" not in batch.conversations[0].messages[0].content_parts[0]
+
+
 def test_native_media_only_multimodal_envelope_remains_unsupported():
     document = json.loads((NATIVE_FIXTURES / "export-a" / "conversations.json").read_bytes())
     content = document[0]["mapping"]["msg-a-user"]["message"]["content"]
     content["content_type"] = "multimodal_text"
     content["parts"] = [{"content_type": "image", "asset_pointer": "invented-image-asset"}]
+    document[0]["mapping"]["msg-a-unknown-time"]["message"]["content"]["parts"] = [""]
     payload = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
     batch = parse_native_exports(
