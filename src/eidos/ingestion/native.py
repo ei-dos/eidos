@@ -224,7 +224,7 @@ def _convert_native_conversation(
         role = author.get("role")
         if role not in {"user", "assistant", "system", "developer", "tool"}:
             raise ContractError("native message author role is unsupported")
-        if not isinstance(content, dict) or content.get("content_type") != "text":
+        if not isinstance(content, dict) or content.get("content_type") not in {"text", "multimodal_text"}:
             raise ContractError("native content type is unsupported")
         native_parts = content.get("parts")
         if not isinstance(native_parts, list) or not native_parts:

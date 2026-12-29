@@ -169,6 +169,33 @@ def test_native_mixed_text_and_unsupported_part_keeps_selected_branch_and_only_s
                for evidence in conversation.evidence_spans)
 
 
+def test_native_multimodal_text_keeps_text_evidence_and_abstains_from_media_part():
+    document = json.loads((NATIVE_FIXTURES / "export-a" / "conversations.json").read_bytes())
+    content = document[0]["mapping"]["msg-a-user"]["message"]["content"]
+    content["content_type"] = "multimodal_text"
+    content["parts"] = [
+        "I enjoy listening to music.",
+        {"content_type": "image", "asset_pointer": "invented-image-asset"},
+    ]
+    payload = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    batch = parse_native_exports(
+        [("synthetic/multimodal-parts.json", payload)],
+        export_namespace="eidos-101-multimodal-parts",
+        import_intent="eidos-101-native-local",
+    )
+
+    assert batch.accepted_count == 1
+    assert batch.abstained_count == 0
+    assert batch.outcomes[0].reason_code == "native_content_part_unsupported"
+    conversation = batch.conversations[0]
+    assert [span.text for span in conversation.evidence_spans if span.source_message_id == "msg-a-user"] == [
+        "I enjoy listening to music."
+    ]
+    assert conversation.messages[0].content_parts[1]["type"] == "unsupported"
+    assert "asset_pointer" not in conversation.messages[0].content_parts[1]
+
+
 def test_native_user_utterance_has_stable_evidence_id_and_exact_text_span():
     path = NATIVE_FIXTURES / "export-a" / "conversations.json"
     document = json.loads(path.read_bytes())
