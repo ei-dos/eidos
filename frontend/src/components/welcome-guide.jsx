@@ -1,7 +1,7 @@
 import React, {useEffect,useRef,useState} from "react";
-import { axis_centers, voronoi_cells } from "../../../src/eidos/moonphase/geometry-approved.json";
+import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
-import { guideInitial, buildDodecahedron, alignAxis, dragRotation, interpolate, projectAxis } from "../moonphase/guide-geometry.js";
+import { guideInitial, buildIcosahedron, alignAxis, dragRotation, interpolate, projectAxis } from "../moonphase/guide-geometry.js";
 
 const values={
  "interest_topics": [
@@ -90,7 +90,7 @@ const values={
  ]
 };
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
-const poly=buildDodecahedron(voronoi_cells);
+const poly=buildIcosahedron(axis_centers);
 export default function WelcomeGuide(){
   const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(guideInitial),[intro,setIntro]=useState(false);
   const latest=useRef(guideInitial),anim=useRef(0),drag=useRef(null),suppressClick=useRef(false),plane=useRef(null);
@@ -125,13 +125,13 @@ export default function WelcomeGuide(){
     setTimeout(()=>{suppressClick.current=false;},0);
   }
   const axis=axes.find(a=>a[0]===selected),selectedValue=values[selected];
-  const projected=axes.map(a=>({a,...projectAxis(rotation,poly.centers.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
+  const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
     <header className="welcome-top"><h1 id="welcome-heading">EIDOS</h1><a className="welcome-signin" href="#account-app">로그인</a></header>
     <div className="welcome-grid">
       <div className="welcome-orbit">
         <div className="guide-plane" ref={plane} role="group" aria-label="열두 동물의 관점, 드래그하여 회전" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={e=>{if(drag.current&&!drag.current.moved)up(e);}}>
-          <svg className="guide-wireframe" viewBox="0 0 100 100" aria-hidden="true">{poly.edges.map((edge,i)=>{const a=projectAxis(rotation,edge.a),b=projectAxis(rotation,edge.b);const front=edge.faces.some(id=>projectAxis(rotation,coordinates.get(id)).depth>=0);return <line key={i} className={front?"front-edge":"back-edge"} x1={a.x} y1={a.y} x2={b.x} y2={b.y}/>;})}</svg>
+          <svg className="guide-wireframe" viewBox="0 0 100 100" aria-hidden="true">{poly.edges.map((edge,i)=>{const a=projectAxis(rotation,edge.a),b=projectAxis(rotation,edge.b);const front=edge.faces.some(normal=>projectAxis(rotation,normal).depth>=0);return <line key={i} className={front?"front-edge":"back-edge"} x1={a.x} y1={a.y} x2={b.x} y2={b.y}/>;})}</svg>
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":.70+(.30*(depth+1)/2),"--depth-scale":.86+.14*(depth+1)/2}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/><span>{values[id][3]}</span>
           </button>)}
