@@ -41,7 +41,8 @@ function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
       setState("closed");
       return;
     }
-    if (!scope || !["cell", "search"].includes(result.kind)) return;
+    const canRevealSearch = result.kind === "search" && result.searchRequest;
+    if ((!scope && !canRevealSearch) || !["cell", "search"].includes(result.kind)) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     setState("checking");

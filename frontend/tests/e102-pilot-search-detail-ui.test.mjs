@@ -42,3 +42,14 @@ test("animal detail clears on selection changes and remains responsive", () => {
   assert.match(styles, /\.animal-detail-result/);
   assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.animal-detail-result/);
 });
+
+test("pilot search reveal reauthorizes from its stored request without requiring Moonphase scope", () => {
+  const disclosure = explorer.slice(explorer.indexOf("function CurrentEvidenceDisclosure"), explorer.indexOf("function AdminJobConsole"));
+  assert.match(disclosure, /const canRevealSearch = result\.kind === "search" && result\.searchRequest/);
+  assert.match(disclosure, /if \(\(!scope && !canRevealSearch\) \|\| !\["cell", "search"\]\.includes\(result\.kind\)\)/);
+  assert.match(disclosure, /fetch\("\/v1\/evidence\/search"/);
+  assert.match(disclosure, /body: JSON\.stringify\(result\.searchRequest\)/);
+  assert.match(disclosure, /credentials: "same-origin"/);
+  assert.match(disclosure, /\[401, 403, 404\]\.includes\(error\.status\)/);
+  assert.match(disclosure, /onAccessLost\(error\)/);
+});
