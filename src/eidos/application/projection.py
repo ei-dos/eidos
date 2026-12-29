@@ -27,7 +27,7 @@ from eidos.pdm.catalog_matching import (
     SEMANTIC_OBSERVATION_VERSION as CATALOG_OBSERVATION_VERSION,
     SIMILARITY_SELECTION_VERSION as CATALOG_SELECTION_VERSION, MIN_VISIBLE_SIMILARITY, project_similarity_catalog,
 )
-from eidos.pdm.domain import observation_from_evidence
+from eidos.pdm.domain import observation_from_evidence, MAX_RESEMBLANCE_CELLS
 from eidos.pdm.meaning_catalog import load_approved_catalog
 from eidos.storage import PostgresRepository
 from eidos.storage.evidence import (
@@ -159,7 +159,7 @@ def _project_verified_native_import(
     for observation,evidence_id,_ in eligible_vectors:
         vector=cache[evidence_id]
         axes=semantic_axes(evidence_texts[evidence_id])
-        hits=searcher.search(vector,top_k=1,allowed_axes=axes,min_similarity=MIN_VISIBLE_SIMILARITY) if axes else ()
+        hits=searcher.search(vector,top_k=MAX_RESEMBLANCE_CELLS,allowed_axes=axes,min_similarity=MIN_VISIBLE_SIMILARITY) if axes else ()
         candidates[observation.observation_id] = tuple(
             ApprovedMeaningHit(
                 observation.observation_id, evidence_id, hit.meaning_id,

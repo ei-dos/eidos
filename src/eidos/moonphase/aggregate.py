@@ -32,7 +32,7 @@ from eidos.pdm.approved_bridge import (
     BRIDGE_OBSERVATION_VERSION,
 )
 from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
-from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, CATALOG_OBSERVATION_VERSION, SEMANTIC_CROSSWALK_VERSION, SEMANTIC_OBSERVATION_VERSION, SEMANTIC_REASON, SIMILARITY_CROSSWALK_VERSION, SIMILARITY_REASON
+from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, CATALOG_OBSERVATION_VERSION, SEMANTIC_CROSSWALK_VERSION, SEMANTIC_OBSERVATION_VERSION, SEMANTIC_REASON, SIMILARITY_CROSSWALK_VERSIONS, SIMILARITY_REASON
 from eidos.hlm.resolver import SEMANTIC_CATALOG_VERSION, SEMANTIC_RESOLVER_VERSION, SEMANTIC_CONCEPT
 from eidos.hlm.embedding import MODEL_REVISION, EMBEDDING_VERSION
 from eidos.hlm.resolver import CATALOG_STATEMENT_VERSION, CATALOG_RESOLVER_VERSION, SELF_REPORT_CONCEPT
@@ -194,7 +194,7 @@ def _aggregate(
         for item in links:
             observation = observations_by_id[item.observation_id]
             resolution = observation.hlm_resolution
-            if crosswalk_version in {SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION}:
+            if crosswalk_version in {SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS}:
                 if (resolution is None or resolution.decision != "broader"
                         or resolution.catalog_version != SEMANTIC_CATALOG_VERSION
                         or resolution.resolver_version != SEMANTIC_RESOLVER_VERSION
@@ -204,8 +204,8 @@ def _aggregate(
                         or observation.observation_version != SEMANTIC_OBSERVATION_VERSION
                         or observation.observation_type != "direct_user" or observation.source_role != "user"
                         or observation.attributed_speaker is not None or observation.user_adopted
-                        or item.reason != (SIMILARITY_REASON if crosswalk_version == SIMILARITY_CROSSWALK_VERSION else SEMANTIC_REASON) or item.weight != 1.0
-                        or item.cosine_similarity is None or (round(100*item.cosine_similarity)<=0 if crosswalk_version == SIMILARITY_CROSSWALK_VERSION else item.cosine_similarity < MIN_COSINE_SIMILARITY)
+                        or item.reason != (SIMILARITY_REASON if crosswalk_version in SIMILARITY_CROSSWALK_VERSIONS else SEMANTIC_REASON) or item.weight != 1.0
+                        or item.cosine_similarity is None or (round(100*item.cosine_similarity)<=0 if crosswalk_version in SIMILARITY_CROSSWALK_VERSIONS else item.cosine_similarity < MIN_COSINE_SIMILARITY)
                         or item.model_revision != MODEL_REVISION or item.embedding_version != EMBEDDING_VERSION):
                     raise ValueError("semantic aggregation requires supported authored evidence")
                 continue
@@ -265,7 +265,7 @@ def _aggregate(
         for item in links
         if observations_by_id[item.observation_id].source_time_state == "unknown" and item.weight > 0
     }
-    formula_version = SEMANTIC_FORMULA_VERSION if crosswalk_version in {SEMANTIC_CROSSWALK_VERSION,SIMILARITY_CROSSWALK_VERSION} else FORMULA_VERSION
+    formula_version = SEMANTIC_FORMULA_VERSION if crosswalk_version in {SEMANTIC_CROSSWALK_VERSION,*SIMILARITY_CROSSWALK_VERSIONS} else FORMULA_VERSION
     cosine_by_observation = {(link.slot_id,link.observation_id):link.cosine_similarity for link in links}
     frequencies: dict[str, list[tuple[str, float]]] = {}
     for membership in links:
@@ -309,7 +309,7 @@ def _aggregate(
                 coordinates=coordinates[slot_id],
                 frequency=frequency,
                 brightness=(round(min(.99, math.fsum(cosine_by_observation[(slot_id,oid)] for oid in observation_ids)/len(observation_ids)),4)
-                            if crosswalk_version in {SEMANTIC_CROSSWALK_VERSION,SIMILARITY_CROSSWALK_VERSION} else round(frequency / (frequency + 1.0), 4)),
+                            if crosswalk_version in {SEMANTIC_CROSSWALK_VERSION,*SIMILARITY_CROSSWALK_VERSIONS} else round(frequency / (frequency + 1.0), 4)),
                 observation_count=len(observation_ids),
                 observation_ids=observation_ids,
                 selection_version=selection_version,
@@ -359,7 +359,7 @@ def aggregate_approved(
     """
     catalog = load_approved_catalog(ONTOLOGY_CATALOG_ROOT)
     geometry = load_approved_geometry(catalog)
-    if crosswalk_version in {CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION}:
+    if crosswalk_version in {CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS}:
         coordinates = {slot.production_id: slot.coordinates for slot in geometry.slots}
         rules = {meaning.production_id: meaning.rule_sha256 for meaning in catalog.meanings}
         memberships = tuple(memberships)

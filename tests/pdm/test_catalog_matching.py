@@ -137,3 +137,21 @@ def test_owner_resemblance_low_similarity_and_question_not_preference(catalog):
     assert {m.slot_id for m in result.memberships}=={preference.production_id,interest.production_id}
     snap=aggregate_approved(result.observations,result.memberships,result.unassigned,selection_version="resemblance",crosswalk_version=SIMILARITY_CROSSWALK_VERSION,start_utc=datetime(2026,1,6,tzinfo=timezone.utc),end_utc=datetime(2026,1,7,tzinfo=timezone.utc))
     assert {c.slot_id:display_brightness(c.brightness) for c in snap.cell_states}=={preference.production_id:23,interest.production_id:19}
+
+
+def test_resemblance_fanout_uses_relative_floor_and_limit(catalog):
+    from dataclasses import replace
+    from eidos.hlm.resolver import resolve_semantic_statement
+    from eidos.pdm.catalog_matching import SEMANTIC_OBSERVATION_VERSION, SIMILARITY_CROSSWALK_VERSION, project_similarity_catalog
+    text = "속도를 조절하여 쓰는 것을 선호합니다."
+    old = _observation(text, "multi-resemblance")
+    obs = replace(old, observation_version=SEMANTIC_OBSERVATION_VERSION, hlm_resolution=resolve_semantic_statement(old.evidence_id,text,EvidenceContext(speaker="user",observation_type="direct_user",source_time_utc=old.source_time_utc)))
+    meanings = [m for m in catalog.meanings if "/preferences/" in m.production_id][:12]
+    def project(scores):
+        return project_similarity_catalog((obs,),catalog,evidence_texts={obs.evidence_id:text},candidates={obs.observation_id:tuple(_hit(obs,m,score) for m,score in zip(meanings,scores))})
+    result = project([.5,.4,.399])
+    assert len(result.memberships) == 2
+    snap = aggregate_approved(result.observations,result.memberships,result.unassigned,selection_version="multi",crosswalk_version=SIMILARITY_CROSSWALK_VERSION,start_utc=datetime(2026,1,6,tzinfo=timezone.utc),end_utc=datetime(2026,1,7,tzinfo=timezone.utc))
+    assert sorted(display_brightness(c.brightness) for c in snap.cell_states)==[40,50]
+    assert all(c.frequency == 1 and c.observation_count == 1 for c in snap.cell_states)
+    assert len(project([.5]*12).memberships)==10

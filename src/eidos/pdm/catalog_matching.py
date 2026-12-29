@@ -18,7 +18,10 @@ from eidos.hlm.resolver import (
 )
 from eidos.pdm.approved_bridge import APPROVED_MEANING_ID, ApprovedMeaningHit, MIN_COSINE_SIMILARITY
 from eidos.pdm.crosswalk import CrosswalkProjection
-from eidos.pdm.domain import Membership, Observation, Unassigned, validate_memberships
+from eidos.pdm.domain import (
+    Membership, Observation, Unassigned, validate_memberships,
+    MULTI_SIMILARITY_CROSSWALK_VERSION, MAX_RESEMBLANCE_CELLS, RELATIVE_RESEMBLANCE_FLOOR,
+)
 from eidos.pdm.meaning_catalog import ApprovedCatalog, ApprovedMeaning, load_approved_catalog
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 
@@ -196,8 +199,10 @@ def project_semantic_catalog(observations, catalog, *, evidence_texts, candidate
 
 # Owner-selected v3: a lit cell represents observed semantic resemblance, not
 # the assertion that a composed condition is true or a fixed personality trait.
-SIMILARITY_CROSSWALK_VERSION = "pdm-crosswalk:approved-catalog-resemblance:v3"
-SIMILARITY_SELECTION_VERSION = "pdm-selection:approved-catalog-resemblance:v3"
+SINGLE_SIMILARITY_CROSSWALK_VERSION = "pdm-crosswalk:approved-catalog-resemblance:v3"
+SIMILARITY_CROSSWALK_VERSION = MULTI_SIMILARITY_CROSSWALK_VERSION
+SIMILARITY_CROSSWALK_VERSIONS = frozenset({SINGLE_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION})
+SIMILARITY_SELECTION_VERSION = "pdm-selection:approved-catalog-resemblance:v4"
 SIMILARITY_REASON = "authored_text_semantic_resemblance_not_trait"
 MIN_VISIBLE_SIMILARITY = 0.005
 
@@ -223,8 +228,16 @@ def project_similarity_catalog(observations,catalog,*,evidence_texts,candidates)
                         or round(hit.cosine_similarity*100)<=0): continue
                 selected.append((hit,meaning))
         if selected:
-            hit,meaning=min(selected,key=lambda pair:(-pair[0].cosine_similarity,pair[0].meaning_id))
-            memberships.append(Membership(obs.observation_id,hit.meaning_id,catalog.map_version,SIMILARITY_CROSSWALK_VERSION,SIMILARITY_REASON,1.0,hit.cosine_similarity,MODEL_REVISION,EMBEDDING_VERSION,meaning.rule_sha256))
+            ranked = sorted(selected, key=lambda pair: (-pair[0].cosine_similarity, pair[0].meaning_id))
+            floor = ranked[0][0].cosine_similarity * RELATIVE_RESEMBLANCE_FLOOR
+            seen = set()
+            for hit, meaning in ranked:
+                if hit.cosine_similarity < floor or len(seen) >= MAX_RESEMBLANCE_CELLS:
+                    break
+                if hit.meaning_id in seen:
+                    continue
+                seen.add(hit.meaning_id)
+                memberships.append(Membership(obs.observation_id,hit.meaning_id,catalog.map_version,SIMILARITY_CROSSWALK_VERSION,SIMILARITY_REASON,1.0,hit.cosine_similarity,MODEL_REVISION,EMBEDDING_VERSION,meaning.rule_sha256))
         else:
             unassigned.append(Unassigned(obs.observation_id,"ambiguous" if resolution.reason_code in ("ambiguous","conflicting") else "unsupported"))
     validate_memberships(memberships,unassigned=unassigned)

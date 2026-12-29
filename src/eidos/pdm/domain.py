@@ -20,6 +20,10 @@ from eidos.hlm import (
 )
 from eidos.ingestion.parser import EvidenceSpan, IngestedMessage, validate_evidence_span
 
+MULTI_SIMILARITY_CROSSWALK_VERSION = "pdm-crosswalk:approved-catalog-resemblance:v4"
+MAX_RESEMBLANCE_CELLS = 10
+RELATIVE_RESEMBLANCE_FLOOR = 0.80
+
 TimeState = Literal["known", "unknown"]
 UnassignedReason = Literal["unsupported", "ambiguous", "unreviewed"]
 Resolver = Callable[[str, str], ResolverResult]
@@ -304,6 +308,7 @@ def validate_memberships(
     """Validate uniqueness and overlap per observation/map/crosswalk version pair."""
     seen: set[tuple[str, str, str, str]] = set()
     weights: defaultdict[tuple[str, str, str], list[float]] = defaultdict(list)
+    resemblance_scores: defaultdict[tuple[str, str, str], list[float]] = defaultdict(list)
     unassigned_ids: set[str] = set()
     for item in unassigned:
         if not isinstance(item, Unassigned):
@@ -332,8 +337,17 @@ def validate_memberships(
             membership.crosswalk_version,
         )
         weights[version_pair].append(float(membership.weight))
+        if membership.crosswalk_version == MULTI_SIMILARITY_CROSSWALK_VERSION:
+            if membership.weight != 1.0 or membership.cosine_similarity is None or round(100 * membership.cosine_similarity) <= 0:
+                raise ValueError("multi-resemblance requires an independent positive similarity")
+            resemblance_scores[version_pair].append(membership.cosine_similarity)
 
     for version_pair, values in weights.items():
+        if version_pair in resemblance_scores:
+            scores = resemblance_scores[version_pair]
+            if len(scores) > MAX_RESEMBLANCE_CELLS or min(scores) < max(scores) * RELATIVE_RESEMBLANCE_FLOOR:
+                raise ValueError("multi-resemblance candidate limit or relative floor exceeded")
+            continue
         if math.fsum(values) > 1:
             observation_id, map_version, crosswalk_version = version_pair
             raise ValueError(

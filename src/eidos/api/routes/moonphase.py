@@ -33,7 +33,7 @@ from eidos.moonphase.geometry import (
 from eidos.moonphase.profiles import ordered_profiles
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
-from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION
+from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSIONS
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
@@ -146,9 +146,9 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             str(selected_import_id),
             start_utc=start_utc,
             end_utc=end_utc,
-            preferred_crosswalk_versions=((SIMILARITY_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION)
+            preferred_crosswalk_versions=((SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION)
                 if stored.get("request_provenance", {}).get("source_sha256") == application.E92_SOURCE_SHA256
-                else (SIMILARITY_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION, BRIDGE_CROSSWALK_VERSION)
+                else (SIMILARITY_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION, BRIDGE_CROSSWALK_VERSION)
                 if isinstance(source_id, str) and source_id.startswith("chatgpt-native:") and not synthetic_allowed
                 else None),
         )
@@ -160,7 +160,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         if snapshot is None:
             raise HTTPException(404, "current Moonphase snapshot is unavailable")
         if (snapshot.map_version == APPROVED_MAP_VERSION
-                and snapshot.crosswalk_version in {BRIDGE_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION}
+                and snapshot.crosswalk_version in {BRIDGE_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS}
                 and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION):
             if not synthetic_allowed and not current_owner_local_operation_allowed(
                 owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
@@ -168,7 +168,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 source_locator=stored.get("request_provenance", {}).get("source_locator"),
             ):
                 raise HTTPException(404, "current visible evidence is unavailable")
-            if snapshot.crosswalk_version in {SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION}:
+            if snapshot.crosswalk_version in {SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS}:
                 # The aggregated result covers all selected aliases, not just the
                 # selected conversation. Recheck each current grant using metadata
                 # before summary release; exact source slices are checked on drill-down.
@@ -376,7 +376,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         stored_snapshot_id, request_id, item_order, snapshot = resolve_visible_moonphase_snapshot(
             principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
         )
-        whole_snapshot = snapshot.crosswalk_version in {SEMANTIC_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION}
+        whole_snapshot = snapshot.crosswalk_version in {SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS}
         evidence = repository.get_snapshot_cell_evidence(
             principal.tenant_id, stored_snapshot_id, request_id, item_order, slot_id,
             **({"all_selected": True} if whole_snapshot else {}),
