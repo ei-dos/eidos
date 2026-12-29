@@ -743,11 +743,11 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-perspective-name{font:500 .76rem/1.55 var(--font-ui);letter-spacing:.015em;color:#c0ad87;margin:0 0 8px;}
 .guide-perspective-copy{font:400 .83rem/1.7 var(--font-ui);color:#aeb7c4;margin:0 0 20px;word-break:keep-all;overflow-wrap:break-word;}
 
-/* Reflection changes only the decorative substrate, never evidence brightness. */
+/* Only the public welcome Moonphase retains full decorative brightness. */
 html[data-auth="signed-out"][data-screen="moon"] .guide-moon-surface,
 html[data-auth="signed-out"][data-screen="moon"] .guide-dots,
 html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-moon-surface,
-html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-dots{opacity:.5;}
+html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-dots{opacity:.3;}
 /* The same LROC texture sits behind the fixed, interactive evidence layer. */
 html[data-auth="signed-in"] .sphere-layout > .personal-moon-surface,
 html[data-auth="signed-in"] .sphere-layout > .personal-moon-points,
@@ -760,7 +760,7 @@ html[data-auth="signed-in"] .personal-moon-points[data-ready="true"][data-intera
 html[data-auth="signed-in"] #moonphase-sphere[data-gpu-ready="true"] :is(#sphere-slots,.empty-slot-grid){display:none;}
 
 html[data-auth="signed-in"] .moonphase-sphere .sphere-body{fill:none;}
-html[data-auth="signed-in"][data-screen="moon"] .personal-moon-surface{opacity:.5;}
+html[data-auth="signed-in"] .personal-moon-surface{opacity:.3;}
 
 
 /* Shared gallery dimensions and quiet typographic hierarchy for authorized views.
