@@ -46,6 +46,7 @@ from eidos.storage.repositories.common import (
     SpanRightsWithdrawal as SpanRightsWithdrawal,
 )
 from eidos.storage.repositories.deletion import DeletionRepository
+from eidos.storage.pilot_deletion import PilotDeletionRepository
 from eidos.storage.repositories.index import EvidenceIndexRepository
 from eidos.storage.repositories.ingestion import ImportRepository
 from eidos.storage.repositories.projection import ProjectionRepository
@@ -56,6 +57,7 @@ class PostgresRepository(
     EvidenceIndexRepository,
     SelectionRepository,
     ImportRepository,
+    PilotDeletionRepository,
     DeletionRepository,
     ProjectionRepository,
 ):

@@ -1,0 +1,253 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
+
+from eidos.ingestion.native import parse_native_exports
+from eidos.storage import NativeRequestItem, PostgresRepository
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _e103_database_url() -> str:
+    """Read only the explicitly owned E103 disposable target; leave M1 guard intact."""
+    env_path = next(
+        (base / ".runtime/eidos-103-synthetic-pg/.env"
+         for base in (ROOT, *ROOT.parents)
+         if (base / ".runtime/eidos-103-synthetic-pg/.env").is_file()),
+        None,
+    )
+    if env_path is None:
+        raise RuntimeError("E103 disposable database config is unavailable")
+    values = {}
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        if not line or line.lstrip().startswith("#"):
+            continue
+        key, separator, value = line.partition("=")
+        if separator:
+            values[key.strip()] = value.strip()
+    url = values.get("EIDOS_DATABASE_URL", "")
+    parsed = urlparse(url)
+    if (
+        values.get("EIDOS_DB_NAME") != "eidos_m7_e103_test"
+        or values.get("EIDOS_DB_USER") != "eidos_m7_e103_app"
+        or values.get("EIDOS_DB_PORT") != "55442"
+        or parsed.scheme != "postgresql"
+        or parsed.hostname not in {"127.0.0.1", "localhost"}
+        or parsed.port != 55442
+        or parsed.path != "/eidos_m7_e103_test"
+        or parsed.username != "eidos_m7_e103_app"
+    ):
+        raise RuntimeError("E103 disposable database identity did not match its fixed local target")
+    return url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+
+@pytest.fixture(scope="session")
+def engine():
+    url = os.environ.get("EIDOS_DATABASE_URL", _e103_database_url())
+    created = create_engine(url, pool_pre_ping=True)
+    yield created
+    created.dispose()
+
+
+@pytest.fixture
+def repo(engine):
+    return PostgresRepository(engine)
+
+
+def _items(batch):
+    result = []
+    for order, outcome in enumerate(batch.outcomes):
+        conversation = outcome.conversation
+        assert conversation is not None
+        provenance = conversation.provenance
+        result.append(NativeRequestItem(
+            item_order=order,
+            disposition=outcome.status,
+            source_id=outcome.source_id,
+            source_revision=outcome.source_revision,
+            source_sha256=outcome.source_sha256_utf8,
+            source_locator=outcome.source_locator,
+            import_intent=provenance.import_intent,
+            parser_version=provenance.parser_version,
+            contract_version=provenance.contract_version,
+            conversation=conversation,
+        ))
+    return result
+
+
+def test_file_delete_preserves_overlap_and_fences_replay_and_restore(repo, engine) -> None:
+    tenant_id = f"e103-file-delete-{uuid4()}"
+    request_id = f"e103-overlap-{uuid4()}"
+    fixture_root = ROOT / "tests" / "ingestion" / "fixtures" / "native_chatgpt"
+    raw_a = json.loads((fixture_root / "export-a" / "conversations.json").read_bytes())[0]
+    raw_b = json.loads((fixture_root / "export-b" / "conversations.json").read_bytes())[0]
+    raw_a_file = json.dumps([raw_a, raw_b], ensure_ascii=False,
+                            separators=(",", ":")).encode("utf-8")
+    raw_b_file = json.dumps([raw_b], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    file_a_sha256 = hashlib.sha256(raw_a_file).hexdigest()
+    file_b_sha256 = hashlib.sha256(raw_b_file).hexdigest()
+    batch = parse_native_exports(
+        [("synthetic-a.json", raw_a_file), ("synthetic-b.json", raw_b_file)],
+        export_namespace="eidos-103-synthetic-overlap",
+        import_intent="eidos-103-file-delete-regression",
+    )
+    items = _items(batch)
+    assert [item.disposition for item in items] == ["accepted", "accepted", "duplicate"]
+    assert items[0].source_sha256 == file_a_sha256
+    assert items[1].source_sha256 == file_a_sha256
+    assert items[2].source_sha256 == file_b_sha256
+
+    try:
+        repo.prepare_native_request(tenant_id, request_id, items)
+        assert repo.process_native_request(tenant_id, request_id, items).status == "completed"
+        selected_before = repo.set_active_import_selection(
+            tenant_id, [(request_id, 0), (request_id, 1), (request_id, 2)],
+        )
+        # The first file is deleted; B's alias from the other file remains.
+        assert repo.delete_file(tenant_id, source_sha256=file_a_sha256)
+        selected_after = repo.get_active_import_selection(tenant_id)
+        assert selected_after is not None
+        assert selected_after.generation > selected_before.generation
+        assert [(request, order) for request, order, _import_id in selected_after.aliases] == [
+            (request_id, 2),
+        ]
+        assert repo.get_request_import(tenant_id, request_id, 0) is None
+        assert repo.get_request_import(tenant_id, request_id, 1) is None
+        survivor = repo.get_request_import(tenant_id, request_id, 2)
+        assert survivor is not None and survivor["import"]["conversation_id"] == raw_b["id"]
+        pending_events = repo.pending_import_events(tenant_id)
+        assert len(pending_events) == 1
+        assert [item["item_order"] for item in pending_events[0]["result_ids"]] == [2]
+
+        stale_replay = repo.process_native_request(tenant_id, request_id, items)
+        assert stale_replay.replayed
+        assert repo.get_request_import(tenant_id, request_id, 0) is None
+        assert repo.get_request_import(tenant_id, request_id, 1) is None
+        assert repo.get_request_import(tenant_id, request_id, 2) is not None
+        assert not repo.is_restore_allowed(
+            tenant_id, source_sha256=file_a_sha256, backup_generation=0,
+        )
+        assert repo.is_restore_allowed(
+            tenant_id, source_sha256=file_b_sha256, backup_generation=0,
+        )
+        stale_request_id = f"e103-stale-file-{uuid4()}"
+        with pytest.raises(IntegrityError, match="source is revoked"):
+            repo.prepare_native_request(
+                tenant_id, stale_request_id, items[:2],
+            )
+        assert repo.get_request(tenant_id, stale_request_id) is None
+        assert repo.delete_file(f"{tenant_id}-foreign", source_sha256=file_a_sha256) is False
+        assert repo.is_restore_allowed(
+            f"{tenant_id}-foreign", source_sha256=file_a_sha256, backup_generation=0,
+        )
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
+                               {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_active_import_selection_refs WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_active_import_selections WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_import_jobs WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_import_outbox WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_import_request_items WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_import_requests WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_imports WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_source_identity_fences WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            if connection.execute(text(
+                "SELECT to_regclass('public.eidos_deletion_ledger') IS NOT NULL"
+            )).scalar_one():
+                connection.execute(text(
+                    "DELETE FROM eidos_deletion_ledger WHERE tenant_id=:tenant"
+                ), {"tenant": tenant_id})
+
+
+def test_all_data_delete_is_tenant_scoped_and_irreversible(repo, engine) -> None:
+    tenant_id = f"e103-all-delete-{uuid4()}"
+    request_id = f"e103-all-data-{uuid4()}"
+    fixture_root = ROOT / "tests" / "ingestion" / "fixtures" / "native_chatgpt"
+    raw = json.loads((fixture_root / "export-a" / "conversations.json").read_bytes())[0]
+    raw_file = json.dumps([raw], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    digest = hashlib.sha256(raw_file).hexdigest()
+    batch = parse_native_exports(
+        [("synthetic-all.json", raw_file)],
+        export_namespace="eidos-103-synthetic-all-data",
+        import_intent="eidos-103-all-data-delete-regression",
+    )
+    items = _items(batch)
+
+    try:
+        repo.prepare_native_request(tenant_id, request_id, items)
+        assert repo.process_native_request(tenant_id, request_id, items).status == "completed"
+        assert repo.delete_all_data(tenant_id)
+        assert not repo.delete_all_data(tenant_id)
+        assert repo.get_request_import(tenant_id, request_id, 0) is None
+        assert repo.pending_import_events(tenant_id) == []
+        assert not repo.is_restore_allowed(tenant_id, source_sha256=digest, backup_generation=0)
+        assert repo.is_restore_allowed(
+            f"{tenant_id}-foreign", source_sha256=digest, backup_generation=0,
+        )
+        with pytest.raises(ValueError, match="terminal or tombstoned"):
+            repo.process_native_request(tenant_id, request_id, items)
+        with pytest.raises(IntegrityError, match="source is revoked"):
+            repo.prepare_native_request(tenant_id, f"e103-all-replay-{uuid4()}", items)
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
+                               {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_active_import_selection_refs WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_active_import_selections WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_import_jobs WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_import_outbox WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_import_request_items WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_import_requests WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_parser_quarantine_records WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_imports WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_source_identity_fences WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
+            connection.execute(text(
+                "DELETE FROM eidos_deletion_ledger WHERE tenant_id=:tenant"
+            ), {"tenant": tenant_id})
