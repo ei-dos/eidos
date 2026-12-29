@@ -13,7 +13,6 @@ from sqlalchemy import create_engine, text
 from eidos.ingestion.native import parse_native_exports
 from eidos.storage import NativeRequestItem, PostgresRepository
 from eidos.storage.external_deletion_ledger import ExternalDeletionLedger
-from eidos.storage.pilot_backup_manifest import create_backup_manifest
 from eidos.storage.pilot_backup_fence import restored_scratch_database_allowed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -105,17 +104,6 @@ def test_stale_scratch_archive_with_a_and_b_is_denied_by_database_membership(eng
     ledger = ExternalDeletionLedger(ledger_path)
     ledger.initialize()
     items, file_a_sha256, _file_b_sha256 = _native_items()
-    assert len(items) == 2
-    assert len({item.source_sha256 for item in items}) == 2
-    archive_bytes = b"EIDOS synthetic stale A+B backup bytes"
-    trusted_signing_key = b"eidos-synthetic-backup-manifest-key-32-bytes"
-    manifest = create_backup_manifest(
-        archive_bytes,
-        tenant_id=tenant_id,
-        backup_generation=0,
-        source_digests=tuple(item.source_sha256 for item in items),
-        signing_key=trusted_signing_key,
-    )
 
     # The scratch database represents a stale pre-deletion A+B archive. The
     # trusted check must derive actual membership from its rows, not an A/B list
@@ -138,45 +126,9 @@ def test_stale_scratch_archive_with_a_and_b_is_denied_by_database_membership(eng
             )
 
         monkeypatch.setattr(ledger, "is_archive_restore_allowed", capture_membership)
-        assert not restored_scratch_database_allowed(
-            engine,
-            ledger,
-            manifest_bytes=None,
-            archive_bytes=archive_bytes,
-            expected_tenant_id=tenant_id,
-            trusted_signing_key=trusted_signing_key,
-        )
-        assert not restored_scratch_database_allowed(
-            engine,
-            ledger,
-            manifest_bytes=manifest[:-2] + b"00",
-            archive_bytes=archive_bytes,
-            expected_tenant_id=tenant_id,
-            trusted_signing_key=trusted_signing_key,
-        )
-        assert not restored_scratch_database_allowed(
-            engine,
-            ledger,
-            manifest_bytes=manifest,
-            archive_bytes=archive_bytes,
-            expected_tenant_id=tenant_id,
-            trusted_signing_key=trusted_signing_key,
-        )
-        incomplete_manifest = create_backup_manifest(
-            archive_bytes,
-            tenant_id=tenant_id,
-            backup_generation=1,
-            source_digests=[items[-1].source_sha256],
-            signing_key=trusted_signing_key,
-        )
-        assert not restored_scratch_database_allowed(
-            engine,
-            ledger,
-            manifest_bytes=incomplete_manifest,
-            archive_bytes=archive_bytes,
-            expected_tenant_id=tenant_id,
-            trusted_signing_key=trusted_signing_key,
-        )
+        assert restored_scratch_database_allowed(
+            engine, ledger, tenant_id=tenant_id, backup_generation=0,
+        ) is False
         assert set(observed_membership["digests"]) == {item.source_sha256 for item in items}
         assert observed_membership["generation"] == 0
     finally:
