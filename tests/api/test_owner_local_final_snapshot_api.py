@@ -4,6 +4,7 @@ import hashlib
 import importlib
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -79,6 +80,26 @@ def test_two_file_local_job_creates_one_current_snapshot_for_issued_user(monkeyp
         projection, "_search_approved_meanings",
         lambda *_args: (MeaningVectorSearchHit(APPROVED_MEANING_ID, 0.87),),
     )
+    prepare_native_items = admin_jobs.prepare_native_export_items
+
+    def prepare_mixed_native_items(exports, *, export_namespace, import_intent):
+        batch, native_items = prepare_native_items(
+            exports, export_namespace=export_namespace, import_intent=import_intent,
+        )
+        held_order = 1
+        outcomes = list(batch.outcomes)
+        outcomes[held_order] = replace(
+            outcomes[held_order], status="abstained", conversation_id=None,
+            reason_code="synthetic_fixture_hold",
+        )
+        prepared = list(native_items)
+        prepared[held_order] = replace(
+            prepared[held_order], disposition="abstained", conversation=None,
+            quarantine_reason="synthetic_fixture_hold",
+        )
+        return replace(batch, outcomes=tuple(outcomes)), tuple(prepared)
+
+    monkeypatch.setattr(admin_jobs, "prepare_native_export_items", prepare_mixed_native_items)
     app = module.create_app()
     app.state.pilot_identity_store = IdentityStore()
     repository = app.state.repository
@@ -103,6 +124,8 @@ def test_two_file_local_job_creates_one_current_snapshot_for_issued_user(monkeyp
             completed = job_store.get_job(tenant_id, job_id)
             assert completed is not None and completed.state == "completed"
             assert completed.checkpoint["items_completed"] == 4
+            assert completed.checkpoint["accepted_items"] == 3
+            assert completed.checkpoint["quarantined_items"] == 1
 
             prior_selection = repository.set_active_import_selection(
                 tenant_id, [(completed.checkpoint["item_request_ids"][0], 0)],
@@ -147,12 +170,33 @@ def test_two_file_local_job_creates_one_current_snapshot_for_issued_user(monkeyp
             assert replay.json()["stored_snapshot_id"] == snapshot_id
 
             selection = repository.get_active_import_selection(tenant_id)
-            assert selection is not None and len(selection.aliases) == 4
+            assert selection is not None and len(selection.aliases) == 3
             source_hashes = {
                 repository.get_request(tenant_id, request_id)["items"][0]["source_sha256"]
                 for request_id, _order, _import_id in selection.aliases
             }
             assert source_hashes == {hashlib.sha256(content).hexdigest() for _, content in files}
+
+            zero_accepted_job = SimpleNamespace(
+                job_id=uuid4(), state="completed",
+                checkpoint={
+                    "phase": "completed", "items_total": 1,
+                    "items_completed": 1, "completed_item_orders": [0],
+                    "item_request_ids": [completed.checkpoint["item_request_ids"][1]],
+                    "accepted_items": 0, "quarantined_items": 1,
+                },
+            )
+            with monkeypatch.context() as zero_case:
+                zero_case.setattr(
+                    admin_jobs, "find_target_job",
+                    lambda *_args, **_kwargs: (
+                        PilotUserTarget(tenant_id, user_id, APPROVED_PILOT_PROFILE_ID),
+                        zero_accepted_job,
+                    ),
+                )
+                zero_path = f"/v1/admin/jobs/{user_id}/{zero_accepted_job.job_id}/finalize"
+                assert client.post(zero_path, json=body).status_code == 409
+            assert repository.get_active_import_selection(tenant_id) == selection
 
             client.cookies.set("eidos_pilot_session", user_token)
             current_path = (

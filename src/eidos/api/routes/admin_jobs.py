@@ -270,24 +270,41 @@ def register_admin_job_routes(app: FastAPI, engine: Engine) -> None:
             request_ids = checkpoint.get("item_request_ids")
             completed = checkpoint.get("completed_item_orders")
             total = checkpoint.get("items_total")
+            accepted_count = checkpoint.get("accepted_items")
+            quarantined_count = checkpoint.get("quarantined_items")
             if (job.state != "completed" or checkpoint.get("phase") != "completed"
                     or not isinstance(total, int) or isinstance(total, bool) or total < 1
                     or not isinstance(request_ids, list) or len(request_ids) != total
                     or any(not isinstance(value, str) or not value for value in request_ids)
                     or len(set(request_ids)) != len(request_ids)
+                    or not isinstance(accepted_count, int) or isinstance(accepted_count, bool)
+                    or accepted_count < 0
+                    or not isinstance(quarantined_count, int) or isinstance(quarantined_count, bool)
+                    or quarantined_count < 0 or accepted_count + quarantined_count != total
                     or completed != list(range(total))):
                 raise LookupError("completed local job is unavailable")
             aliases = []
+            observed_quarantined = 0
             for native_request_id in request_ids:
                 native_request = app.state.repository.get_request(target.tenant_id, native_request_id)
                 items = native_request.get("items") if isinstance(native_request, dict) else None
-                if (native_request is None or native_request["request"]["status"] not in {
-                        "completed", "completed_with_errors",
-                    } or not isinstance(items, list) or len(items) != 1
-                        or items[0].get("item_order") != 0
-                        or items[0].get("item_status") != "accepted"):
+                if (native_request is None or not isinstance(items, list) or len(items) != 1
+                        or items[0].get("item_order") != 0):
                     raise LookupError("completed local job is unavailable")
-                aliases.append((native_request_id, 0))
+                request_status = native_request["request"]["status"]
+                item_status = items[0].get("item_status")
+                if (item_status == "accepted" and request_status in {
+                        "completed", "completed_with_errors",
+                    }):
+                    aliases.append((native_request_id, 0))
+                elif item_status == "quarantined" and request_status == "quarantined":
+                    observed_quarantined += 1
+                else:
+                    raise LookupError("completed local job is unavailable")
+            if len(aliases) != accepted_count or observed_quarantined != quarantined_count:
+                raise PilotAdminJobConflict("stored Native outcomes do not match the job checkpoint")
+            if not aliases:
+                raise PilotAdminJobConflict("completed job has no accepted Native aliases")
             if body.end_date < body.start_date:
                 raise ValueError("date bounds must be increasing")
             start_utc, end_utc = utc_bounds_for_local_dates(
