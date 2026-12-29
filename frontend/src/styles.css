@@ -928,3 +928,6 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
 .guide-animal-points{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 .guide-animal[data-gpu-anchor="true"]{aspect-ratio:84/64;opacity:1;transform:translate(-50%,-50%);}
 .guide-animal[data-gpu-anchor="true"]:not(:focus-visible){box-shadow:none;}
+
+/* Public axis focus uses the same white/gold convention in the list and the lunar guide. */
+.guide-axis-row:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph,.guide-animal:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph{color:#e8e7dd;}

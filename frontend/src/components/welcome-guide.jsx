@@ -88,7 +88,7 @@ export default function WelcomeGuide(){
   function returnToAll(){stopSpin();cancel();setSelected(null);setPreview(null);setPlaying(true);}
   const displayed=selected||preview;
   const [animalGpuReady,setAnimalGpuReady]=useState(false);
-  const animalAnchors=useMemo(()=>screen==="moon"?buildAnimalAnchorParticles(displayed):[],[screen,displayed]);
+  const animalAnchors=useMemo(()=>screen==="moon"?buildAnimalAnchorParticles(displayed,true):[],[screen,displayed]);
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">

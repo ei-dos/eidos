@@ -10,6 +10,7 @@ uniform mat3 u_rotation;
 uniform float u_size;
 varying float v_alpha;
 varying float v_on;
+varying float v_white;
 void main(){
  vec3 p=u_rotation*a_xyz;
  gl_Position=p.z>0.0?vec4(p.xy*(120.0/140.0),0.0,1.0):vec4(2.0,2.0,0.0,1.0);
@@ -17,19 +18,22 @@ void main(){
  gl_PointSize=max(1.0,u_size*(a_on>0.5?(a_decor>0.5?2.0:8.0):0.9)/280.0);
  v_alpha=(a_on>0.5?a_brightness:0.57)*(a_decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
  v_on=a_on;
+ v_white=step(1.5,a_decor);
 }
 `;
 const fragment=`
 precision mediump float;
 varying float v_alpha;
 varying float v_on;
+varying float v_white;
 void main(){
  float r=length(gl_PointCoord-0.5)*2.0;
  if(r>1.0)discard;
  float core=1.0-smoothstep(0.23,0.34,r);
  float glow=0.48*exp(-4.2*r*r)*(1.0-smoothstep(0.68,1.0,r));
  vec3 gold=mix(vec3(1.0,0.72,0.36),vec3(1.0,0.88235,0.50588),core);
- gl_FragColor=vec4(v_on>0.5?gold:vec3(0.64,0.69,0.76),v_alpha*(v_on>0.5?max(core,glow):1.0-smoothstep(0.5,1.0,r)));
+ vec3 white=mix(vec3(0.73,0.77,0.83),vec3(0.95,0.96,1.0),core);
+ gl_FragColor=vec4(v_on>0.5?mix(gold,white,v_white):vec3(0.64,0.69,0.76),v_alpha*(v_on>0.5?max(core,glow):1.0-smoothstep(0.5,1.0,r)));
 }
 `;
 function compile(gl,type,code){
@@ -64,7 +68,7 @@ export default function LunarPointCanvas({rotation,active,points,anchors,onReady
    if(stored!==data.current){stored=data.current;
     const {points,anchors}=stored;count=points.length+anchors.length;
     const packed=new Float32Array(count*6);
-    anchors.forEach((p,i)=>packed.set([...p.camera,p.light,1,1],i*6));
+    anchors.forEach((p,i)=>packed.set([...p.camera,p.light,1,p.decor??1],i*6));
     points.forEach((p,i)=>packed.set([...p.camera,p.brightness/100,p.emphasized?1:0,0],(i+anchors.length)*6));
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,packed,gl.STATIC_DRAW);
    }
