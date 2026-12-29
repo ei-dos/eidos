@@ -546,3 +546,10 @@ html[data-screen="moonphase"] .sphere-slot-target { pointer-events:none; }
 #account-auth-slot { margin-top:12px; }
 #account-auth-slot:empty { display:none; }
 #account-auth-slot .e98-login-wrap { padding:16px; background:#101725; border-radius:12px; }
+
+/* One Account destination, two task-oriented subviews. */
+.account-subnav { display:none; }
+html[data-screen="account"] .account-subnav,html[data-screen="records"] .account-subnav { display:flex; width:min(980px,calc(100% - 32px)); margin:15px auto 0; gap:20px; border-bottom:1px solid #ffffff13; }
+html[data-screen="account"] .account-subnav { width:min(600px,calc(100% - 32px)); }
+.account-subnav a { padding:8px 2px; font-size:.85rem; color:var(--muted); text-decoration:none; border-bottom:2px solid transparent; }
+.account-subnav a[aria-current="page"] { color:var(--ink); border-bottom-color:var(--accent); }

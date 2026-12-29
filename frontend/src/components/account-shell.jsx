@@ -28,13 +28,10 @@ export default function AccountShell({ identity, onSignOut, adminContent }) {
   const logout = () => { window.location.hash = "#account-app"; void onSignOut(); };
   return <>
     {createPortal(<section className="account-page panel">
-      <p className="eyebrow">Your space</p><h2>Account</h2>
+      <p className="eyebrow">Your space</p><h2>My account</h2>
       {identity ? <>
         <div className="account-profile"><p className="eyebrow">Signed in as</p><p className="account-name">{identity.kind === "pilot" ? identity.userId : "Synthetic demo"}</p></div>
-        <div className="account-links">
-          <a className="account-link" href="#evidence-explorer"><strong>Records</strong><span>Search and manage your conversations and files.</span><span className="account-arrow" aria-hidden="true">›</span></a>
-          {canAdmin && <a className="account-link" href="#admin-app"><strong>Admin</strong><span>Developer-only pilot management.</span><span className="account-arrow" aria-hidden="true">›</span></a>}
-        </div>
+        {canAdmin && <div className="account-links"><a className="account-link" href="#admin-app"><strong>Admin</strong><span>Developer-only pilot management.</span><span className="account-arrow" aria-hidden="true">›</span></a></div>}
         <button type="button" className="button button-secondary account-signout" onClick={logout}>Log out</button>
       </> : <p className="account-intro">Sign in to access your own Moonphase and records.</p>}
     </section>, document.getElementById("account-content"))}

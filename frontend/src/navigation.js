@@ -15,7 +15,7 @@ export function installNavigation(doc = document, win = window) {
     doc.documentElement.dataset.screen = screen;
     doc.dispatchEvent?.(new CustomEvent("eidos:screen-changed", { detail: { screen } }));
     for (const link of doc.querySelectorAll("[data-screen-link]")) {
-      if (link.dataset.screenLink === screen) link.setAttribute("aria-current", "page");
+      if (link.dataset.screenLink === screen || (link.hasAttribute("data-account-root") && (screen === "records" || screen === "admin"))) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
   };

@@ -11,7 +11,7 @@ test("E99 exposes job controls only after server-confirmed Admin access", () => 
   assert.match(explorer, /adminContent=\{<AdminJobConsole/);
   assert.match(account, /fetch\("\/v1\/session\/me"/);
   assert.match(account, /verifiedSession\.can_admin === true/);
-  assert.match(account, /canAdmin && <a className="account-link" href="#admin-app"/);
+  assert.match(account, /canAdmin && <div className="account-links"><a className="account-link" href="#admin-app"/);
   assert.match(account, /canAdmin \? <section className="admin-page/);
   assert.match(explorer, /\/v1\/admin\/jobs/);
   assert.match(explorer, /setAllowed\(true\)/);
