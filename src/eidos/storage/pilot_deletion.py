@@ -40,6 +40,13 @@ def _lock_tenant_deletion_scope(connection: Any, tenant_id: str) -> None:
     ), {"key": f"eidos-deletion-ledger:{tenant_id}"})
 
 
+def _lock_selection_generation(connection: Any, tenant_id: str) -> int | None:
+    """Lock the selection row after identity/request locks and before final token reads."""
+    return connection.execute(text(
+        "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR UPDATE"
+    ), {"tenant": tenant_id}).scalar_one_or_none()
+
+
 class PilotDeletionRepository:
     """Methods composed into the single PostgreSQL repository facade."""
 
@@ -322,6 +329,7 @@ class PilotDeletionRepository:
                 ), {"tenant": tenant_id, "requests": request_ids}).all()
 
             if expected_generation is not None:
+                _lock_selection_generation(connection, tenant_id)
                 current_preview = self._deletion_impact_preview(
                     connection, tenant_id, scope="file", source_sha256=source_sha256,
                 )
@@ -432,6 +440,7 @@ class PilotDeletionRepository:
                 "SELECT event_id FROM eidos_import_outbox WHERE tenant_id=:tenant ORDER BY request_id FOR UPDATE"
             ), {"tenant": tenant_id}).all()
             if expected_generation is not None:
+                _lock_selection_generation(connection, tenant_id)
                 current_preview = self._deletion_impact_preview(connection, tenant_id, scope="all_data")
                 if current_preview.confirmation_generation != expected_generation:
                     return False

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 from pathlib import Path
+from threading import Event
+from time import monotonic, sleep
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -284,6 +287,99 @@ def test_file_delete_preserves_overlap_and_fences_replay_and_restore(
                 connection.execute(text(
                     "DELETE FROM eidos_deletion_ledger WHERE tenant_id=:tenant"
                 ), {"tenant": tenant_id})
+
+
+@pytest.mark.parametrize("scope", ["file", "all_data"])
+def test_concurrent_selection_change_invalidates_confirmation_before_tombstone(
+    scope, repo, engine, tmp_path, monkeypatch,
+) -> None:
+    ledger_path = _initialize_external_ledger(tmp_path, monkeypatch)
+    tenant_id = f"e103-confirm-race-{uuid4()}"
+    request_id = f"e103-confirm-race-request-{uuid4()}"
+    fixture_root = ROOT / "tests" / "ingestion" / "fixtures" / "native_chatgpt"
+    raw_a = json.loads((fixture_root / "export-a" / "conversations.json").read_bytes())[0]
+    raw_b = json.loads((fixture_root / "export-b" / "conversations.json").read_bytes())[0]
+    archive_bytes = json.dumps([raw_a, raw_b], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    source_sha256 = hashlib.sha256(archive_bytes).hexdigest()
+    batch = parse_native_exports(
+        [("synthetic-race.json", archive_bytes)],
+        export_namespace="eidos-103-confirm-race",
+        import_intent="eidos-103-selection-race-regression",
+    )
+    items = _items(batch)
+    assert len(items) == 2
+    application_name = f"e103-confirm-race-{uuid4().hex}"
+    race_engine = create_engine(
+        _effective_e103_database_url(),
+        pool_pre_ping=True,
+        connect_args={"application_name": application_name},
+    )
+    race_repo = PostgresRepository(race_engine)
+    try:
+        repo.prepare_native_request(tenant_id, request_id, items)
+        assert repo.process_native_request(tenant_id, request_id, items).status == "completed"
+        repo.set_active_import_selection(tenant_id, [(request_id, 0), (request_id, 1)])
+        preview = (
+            repo.preview_file_deletion(tenant_id, source_sha256=source_sha256)
+            if scope == "file"
+            else repo.preview_all_data_deletion(tenant_id)
+        )
+        assert preview is not None and preview.active_item_count == 2
+
+        with engine.connect() as selection_writer:
+            selection_tx = selection_writer.begin()
+            # Empty selection changes generation without taking either import identity lock.
+            repo.set_active_import_selection(tenant_id, [], _connection=selection_writer)
+            started = Event()
+
+            def confirm_stale_preview() -> bool:
+                started.set()
+                if scope == "file":
+                    return race_repo.confirm_file_deletion(
+                        tenant_id,
+                        source_sha256=source_sha256,
+                        expected_generation=preview.confirmation_generation,
+                    )
+                return race_repo.confirm_all_data_deletion(
+                    tenant_id, expected_generation=preview.confirmation_generation,
+                )
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(confirm_stale_preview)
+                try:
+                    assert started.wait(timeout=5)
+                    deadline = monotonic() + 5
+                    blocked_on_lock = False
+                    while monotonic() < deadline and not future.done():
+                        with engine.connect() as observer:
+                            wait_event = observer.execute(text(
+                                "SELECT wait_event_type FROM pg_stat_activity "
+                                "WHERE application_name=:app AND state='active' ORDER BY pid DESC LIMIT 1"
+                            ), {"app": application_name}).scalar_one_or_none()
+                        if wait_event == "Lock":
+                            blocked_on_lock = True
+                            break
+                        sleep(0.01)
+                    assert blocked_on_lock, "confirmation did not wait on the locked selection generation"
+                    assert ExternalDeletionLedger(ledger_path).generation(tenant_id) == 0
+                finally:
+                    selection_tx.commit()
+                assert not future.result(timeout=5)
+        assert ExternalDeletionLedger(ledger_path).generation(tenant_id) == 0
+        assert repo.get_request_import(tenant_id, request_id, 0) is not None
+        assert repo.get_request_import(tenant_id, request_id, 1) is not None
+    finally:
+        race_engine.dispose()
+        with engine.begin() as connection:
+            connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
+                               {"tenant": tenant_id})
+            for table in (
+                "eidos_active_import_selection_refs", "eidos_active_import_selections",
+                "eidos_import_jobs", "eidos_import_outbox", "eidos_import_request_items",
+                "eidos_import_requests", "eidos_parser_quarantine_records", "eidos_imports",
+                "eidos_source_identity_fences", "eidos_deletion_ledger",
+            ):
+                connection.execute(text(f"DELETE FROM {table} WHERE tenant_id=:tenant"), {"tenant": tenant_id})
 
 
 def test_all_data_delete_is_tenant_scoped_and_irreversible(repo, engine, tmp_path, monkeypatch) -> None:
