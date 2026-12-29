@@ -28,3 +28,22 @@ export function scopeParams(scope) {
   }
   return params;
 }
+
+// An aggregate Moonphase is addressed through any current authorized alias;
+// never invent Conversation 1 or a date range.
+export function wholeMoonphaseAnchor(options) {
+  const generation = options?.selection_generation;
+  if (!Number.isInteger(generation) || generation < 1) return null;
+  for (const item of options.conversations || []) {
+    if (!Number.isInteger(item.choice) || item.choice < 1) continue;
+    const time = item.time_options?.find((value) => value.start_utc == null && value.end_utc == null);
+    if (time) return { choice: item.choice, selectionGeneration: generation, time };
+  }
+  return null;
+}
+
+export function isWholeMoonphase(snapshot, generation) {
+  return snapshot?.selection_generation === generation
+    && ["ready", "empty"].includes(snapshot.status)
+    && /^pdm-crosswalk:approved-catalog-(?:semantic:v2|resemblance:v[345])$/.test(snapshot.crosswalk_version);
+}

@@ -31,7 +31,7 @@ test("pilot and demo sessions use separate explicit entry actions, with no mount
   const sessionFlow = explorer.slice(explorer.indexOf("async function beginSession"), explorer.indexOf("async function signIn"));
   const sessionSuccess = sessionFlow.indexOf("if (!response.ok)");
   const identitySet = sessionFlow.indexOf("setIdentity({ kind, userId:", sessionSuccess);
-  const optionsLoad = sessionFlow.indexOf("await loadIdentityOptions(generation)", identitySet);
+  const optionsLoad = sessionFlow.indexOf("await loadIdentityOptions(generation, kind)", identitySet);
   assert.ok(sessionSuccess >= 0 && identitySet > sessionSuccess && optionsLoad > identitySet,
     "server-scoped choices load only after successful session creation");
   const optionsStart = explorer.indexOf('fetch("/v1/evidence/options"');
@@ -63,4 +63,10 @@ test("narrow layout lets navigation and account labels wrap within the viewport"
   assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.top-nav \{ flex-wrap: wrap; \}/);
   assert.match(styles, /\.e98-session \.pill \{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
   assert.match(styles, /\.e83-form, \.e83-field, \.e83-project-form, \.e83-query-form \{ min-width: 0; max-width: 100%; \}/);
+});
+
+test("pilot sign-in automatically requests the authorized aggregate and leaves demo manual", () => {
+  assert.match(explorer, /kind === "pilot" \? wholeMoonphaseAnchor\(options\) : null/);
+  assert.match(explorer, /loadCurrentSnapshot\(anchor.choice, anchor.time, anchor.selectionGeneration, true\)/);
+  assert.match(explorer, /whole && !isWholeMoonphase\(snapshot, requestedGeneration\)/);
 });

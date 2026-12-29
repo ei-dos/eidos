@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { clearVisibleMoonphase, publishApprovedMoonphaseGeometry, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
 import { presentFusionMatch } from "./evidence-search-result.js";
-import { readApiJson, readEvidenceJson as readJson, scopeParams } from "../api/client.js";
+import { readApiJson, readEvidenceJson as readJson, scopeParams, wholeMoonphaseAnchor, isWholeMoonphase } from "../api/client.js";
 import PilotImportProgress from "./pilot-import-progress.jsx";
 
 function EvidenceSpans({ spans }) {
@@ -427,7 +427,8 @@ export default function EvidenceExplorer() {
   const snapshotController = useRef(null);
   const evidenceController = useRef(null);
   const currentConversation = useMemo(() => conversations.find((item) => String(item.choice) === conversationChoice), [conversations, conversationChoice]);
-  const timeOptions = currentConversation?.time_options || [];
+  const wholeAnchor = useMemo(() => wholeMoonphaseAnchor({ selection_generation: selectionGeneration, conversations }), [selectionGeneration, conversations]);
+  const timeOptions = conversationChoice === "all" && wholeAnchor ? [wholeAnchor.time] : currentConversation?.time_options || [];
 
   useEffect(() => () => {
     optionsController.current?.abort();
@@ -464,7 +465,7 @@ export default function EvidenceExplorer() {
     clearVisibleMoonphase(message, false);
   }
 
-  async function loadIdentityOptions(generation) {
+  async function loadIdentityOptions(generation, kind = identity?.kind) {
     optionsController.current?.abort();
     const controller = new AbortController();
     optionsController.current = controller;
@@ -496,6 +497,12 @@ export default function EvidenceExplorer() {
       clearVisibleMoonphase();
       setMoonphaseState("Choose a conversation and time to load the current Moonphase.");
       setPhase(options.conversations?.length ? "ready" : "empty");
+      const anchor = kind === "pilot" ? wholeMoonphaseAnchor(options) : null;
+      if (anchor) {
+        setConversationChoice("all");
+        setTimeIndex("0");
+        await loadCurrentSnapshot(anchor.choice, anchor.time, anchor.selectionGeneration, true);
+      }
     } catch (loadError) {
       if (loadError.name === "AbortError" || generation !== identityGeneration.current) return;
       setError(loadError.message || "The evidence service is unavailable.");
@@ -529,7 +536,7 @@ export default function EvidenceExplorer() {
       if (generation !== identityGeneration.current) return;
       setIdentity({ kind, userId: kind === "pilot" ? credentials.user_id : null });
       setPassword("");
-      await loadIdentityOptions(generation);
+      await loadIdentityOptions(generation, kind);
     } catch (sessionError) {
       if (sessionError.name === "AbortError" || generation !== identityGeneration.current) return;
       setIdentity(null);
@@ -603,8 +610,8 @@ export default function EvidenceExplorer() {
     if (notify) clearVisibleMoonphase(message, false);
   }
 
-  async function loadCurrentSnapshot(choice, time) {
-    if (selectionGeneration == null) return;
+  async function loadCurrentSnapshot(choice, time, requestedGeneration = selectionGeneration, whole = false) {
+    if (requestedGeneration == null) return;
     requestGeneration.current += 1;
     const localGeneration = requestGeneration.current;
     snapshotController.current?.abort();
@@ -612,7 +619,7 @@ export default function EvidenceExplorer() {
     const controller = new AbortController();
     snapshotController.current = controller;
     const scope = {
-      choice: Number(choice), selectionGeneration,
+      choice: Number(choice), selectionGeneration: requestedGeneration,
       startUtc: time.start_utc || null, endUtc: time.end_utc || null,
     };
     setCurrentScope(scope);
@@ -628,6 +635,9 @@ export default function EvidenceExplorer() {
         credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
       }));
       if (localGeneration !== requestGeneration.current) return;
+      if (whole && !isWholeMoonphase(snapshot, requestedGeneration)) {
+        throw new Error("An all-conversation Moonphase is not available yet. Choose a conversation and time.");
+      }
       setCurrentSnapshot(snapshot);
       setMoonphaseState(snapshot.status === "empty"
         ? "Current Moonphase is empty for the selected time."
@@ -636,6 +646,7 @@ export default function EvidenceExplorer() {
     } catch (loadError) {
       if (loadError.name === "AbortError" || localGeneration !== requestGeneration.current) return;
       setCurrentScope(null);
+      if (whole) { setConversationChoice(""); setTimeIndex(""); }
       setMoonphaseState(loadError.message || "The current Moonphase is unavailable.");
       setError(loadError.message || "The current Moonphase is unavailable.");
       clearVisibleMoonphase();
@@ -810,11 +821,16 @@ export default function EvidenceExplorer() {
     clearSelection("Choose a time to load the current Moonphase.");
     setConversationChoice(choice);
     setTimeIndex("");
+    if (choice === "all" && wholeAnchor) {
+      setTimeIndex("0");
+      void loadCurrentSnapshot(wholeAnchor.choice, wholeAnchor.time, wholeAnchor.selectionGeneration, true);
+    }
   };
   const onTimeChange = (index) => {
     const time = index === "" ? null : timeOptions[Number(index)];
     setTimeIndex(index);
-    if (time && currentConversation) void loadCurrentSnapshot(currentConversation.choice, time);
+    if (time && conversationChoice === "all" && wholeAnchor) void loadCurrentSnapshot(wholeAnchor.choice, time, wholeAnchor.selectionGeneration, true);
+    else if (time && currentConversation) void loadCurrentSnapshot(currentConversation.choice, time);
     else clearSelection("Choose a conversation and time to load the current Moonphase.");
   };
 
@@ -850,9 +866,10 @@ export default function EvidenceExplorer() {
     {identity && phase === "ready" && <div className="e83-form">
       <div className="e83-field"><label htmlFor="e83-conversation">Conversation</label><select id="e83-conversation" value={conversationChoice} onChange={(event) => onChoiceChange(event.target.value)}>
         <option value="">Choose an available conversation</option>
+        {identity.kind === "pilot" && wholeAnchor && <option value="all">All conversations · current Moonphase</option>}
         {conversations.map((item) => <option key={item.choice} value={item.choice}>{item.label}</option>)}
       </select></div>
-      <div className="e83-field"><label htmlFor="e83-time">Time</label><select id="e83-time" value={timeIndex} onChange={(event) => onTimeChange(event.target.value)} disabled={!currentConversation}>
+      <div className="e83-field"><label htmlFor="e83-time">Time</label><select id="e83-time" value={timeIndex} onChange={(event) => onTimeChange(event.target.value)} disabled={!currentConversation && conversationChoice !== "all"}>
         <option value="">Choose a time range</option>
         {timeOptions.map((item, index) => <option key={`${item.label}-${index}`} value={index}>{item.label}</option>)}
       </select></div>
