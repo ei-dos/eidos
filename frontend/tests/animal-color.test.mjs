@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {axisLitRatios,animalLightIntensity,moonHaloCoverage,moonHaloIntensity,animalAxisMuted} from "../src/moonphase/animal-color.js";
+import {axisLitRatios,animalLightIntensity,moonHaloCoverage,moonHaloIntensity,animalAxisMuted,mutedAnimalIntensity} from "../src/moonphase/animal-color.js";
 test("ratio counts unique positive displayed cells over the complete axis, independent of visual toggle",()=>{
  const slot=i=>"pdm:v0.7-m4/interest_topics/r"+String(Math.floor(i/100)+1).padStart(2,"0")+"/m"+String(i%100+1).padStart(3,"0");
  const markers=Array.from({length:900},(_,i)=>({slotId:slot(i),brightness:i<180?72:i===180?0:null,emphasized:false}));
@@ -29,4 +29,10 @@ test("private off axes use uniform non-emissive state and full Moonphase restore
  assert.equal(animalAxisMuted(["interest_topics"],"core_values"),true);
  assert.equal(animalAxisMuted(["interest_topics"],"interest_topics"),false);
  assert.equal(animalAxisMuted(null,"core_values"),false);
+});
+
+test("muted animal white intensity is capped at 30 percent of inactive-cell opacity with sqrt coverage",()=>{
+ assert.equal(mutedAnimalIntensity(0),0);
+ assert.ok(Math.abs(mutedAnimalIntensity(.16)-.57*.3*.4)<1e-10);
+ assert.equal(mutedAnimalIntensity(1),.57*.3);
 });
