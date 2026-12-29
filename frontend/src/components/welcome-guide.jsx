@@ -99,7 +99,7 @@ function WelcomeDescription({intro,onStart,onBack}){
     <p className="reflection-perspective">현재는 발급받은 계정으로 로그인할 수 있는 로컬 파일럿입니다. 지원하는 대화 파일만 분석하며 기록은 본인이 관리합니다. 이 안내에는 개인 자료가 포함되지 않습니다.</p>
     <a className="guide-cta" href="#account-app">로그인으로 계속</a><button type="button" className="guide-back" onClick={onBack}>안내로 돌아가기</button>
   </>:<><p className="welcome-tagline">언어는 존재의 흔적이다.</p>
-    <button className="guide-cta" type="button" onClick={onStart}>나를 마주하기</button>
+    <button className="guide-cta" type="button" onClick={onStart}>들여다보기</button>
   </>;
 }
 export default function WelcomeGuide(){
@@ -188,7 +188,7 @@ export default function WelcomeGuide(){
           <h2>{axis?selectedValue[3]+" · "+selectedValue[4]:"당신만의 달."}</h2>
           <p className="reflection-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           <p className="guide-question">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</p>
-          <button className="guide-cta" type="button" onClick={()=>{stopTimer();cancel();setIntro(true);}}>나를 마주하기</button>
+          <button className="guide-cta" type="button" onClick={()=>{stopTimer();cancel();setIntro(true);}}>들여다보기</button>
           {selected&&<button type="button" className="guide-back" onClick={returnToAll}>모든 관점으로 돌아가기</button>}
         </>}
       </aside>
