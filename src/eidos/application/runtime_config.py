@@ -5,11 +5,33 @@ import hashlib
 import os
 from pathlib import Path
 
+from eidos.application.owner_local_rights import OwnerLocalRightsConfig
 from eidos.application.source_policy import (
     E92_RIGHTS_MANIFEST_SHA256,
     E101_RIGHTS_MANIFEST_SHA256,
 )
 from eidos.hlm.embedding import LocalQwenEmbedding
+
+
+def load_owner_local_rights_config() -> OwnerLocalRightsConfig | None:
+    """Load server configuration only; grant metadata is reread per operation."""
+    values = (
+        os.environ.get("EIDOS_OWNER_LOCAL_RIGHTS_PATH"),
+        os.environ.get("EIDOS_OWNER_LOCAL_RIGHTS_SHA256"),
+        os.environ.get("EIDOS_OWNER_PILOT_TENANT_ID"),
+    )
+    if all(value is None for value in values):
+        return None
+    if any(not isinstance(value, str) or not value.strip() for value in values):
+        raise RuntimeError("owner-local rights configuration is incomplete")
+    path_value, digest, tenant_id = values
+    if (len(digest) != 64 or any(character not in "0123456789abcdef" for character in digest)
+            or tenant_id != tenant_id.strip() or len(tenant_id) > 200):
+        raise RuntimeError("owner-local rights configuration is invalid")
+    path = Path(path_value)
+    if not path.is_absolute():
+        raise RuntimeError("owner-local rights configuration is invalid")
+    return OwnerLocalRightsConfig(path, digest, tenant_id)
 
 
 def load_projection_runtime():

@@ -92,7 +92,11 @@ def repo(engine):
 
 
 @pytest.fixture(autouse=True)
-def cleanup_test_tenants(engine):
+def cleanup_test_tenants(request):
+    if "engine" not in request.fixturenames:
+        yield
+        return
+    engine = request.getfixturevalue("engine")
     yield
     for tenant in tuple(_TENANTS):
         with engine.begin() as connection:
@@ -105,6 +109,191 @@ def cleanup_test_tenants(engine):
             ):
                 connection.execute(text(f"DELETE FROM {table} WHERE tenant_id=:tenant"), {"tenant": tenant})
     _TENANTS.clear()
+
+
+@pytest.fixture
+def owner_rights_repo(tmp_path):
+    from v08_pilot import validate_values
+
+    values = read_env_file(ROOT / "tests" / "environment" / ".env.v08.example")
+    validate_values(values)
+    owner_engine = create_engine(values["EIDOS_V08_DATABASE_URL"], pool_pre_ping=True)
+    try:
+        with owner_engine.connect() as connection:
+            actual = connection.execute(text(
+                "SELECT current_database(),current_user,"
+                "(SELECT rolsuper FROM pg_roles WHERE rolname=current_user),"
+                "(SELECT extversion FROM pg_extension WHERE extname='vector')"
+            )).one()
+        if actual != ("eidos_v08_test", "eidos_v08_app", False, "0.8.7"):
+            pytest.skip("the isolated v0.8 synthetic PostgreSQL target is unavailable")
+    except Exception as error:
+        pytest.skip(
+            "the isolated v0.8 synthetic PostgreSQL target is unavailable: "
+            f"{type(error).__name__}"
+        )
+    try:
+        yield PostgresRepository(owner_engine), owner_engine, tmp_path
+    finally:
+        owner_engine.dispose()
+
+
+def _cleanup_owner_tenant(engine, tenant_id: str) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("SELECT set_config('eidos.tenant_id',:tenant,true)"),
+                           {"tenant": tenant_id})
+        for table in (
+            "eidos_moonphase_snapshots", "eidos_active_import_selection_refs",
+            "eidos_native_span_index", "eidos_native_span_rights",
+            "eidos_active_import_selections", "eidos_import_request_items",
+            "eidos_import_requests", "eidos_parser_quarantine_records", "eidos_imports",
+            "eidos_source_identity_fences",
+        ):
+            connection.execute(text(f"DELETE FROM {table} WHERE tenant_id=:tenant"),
+                               {"tenant": tenant_id})
+
+
+def test_owner_local_index_and_read_are_exact_tenant_source_and_current_grant(
+    owner_rights_repo,
+) -> None:
+    import hashlib
+    import json
+
+    from e101_source import authored_two_file_export
+    from eidos.application.owner_local_rights import (
+        OwnerLocalRightsConfig,
+        load_current_owner_local_grant,
+        owner_local_grant_provider,
+    )
+
+    repo, owner_engine, tmp_path = owner_rights_repo
+    tenant_a, tenant_b = f"e101-owner-a-{uuid4()}", f"e101-owner-b-{uuid4()}"
+    request_a, request_b = f"e101-request-a-{uuid4()}", f"e101-request-b-{uuid4()}"
+    try:
+        files, _synthetic_fixture_manifest = authored_two_file_export()
+        batch = parse_native_exports(
+            files, export_namespace="eidos-owner-local-rights-v1",
+            import_intent="eidos-101-owner-local-rights-synthetic-v1",
+        )
+        selected_conversations = (batch.conversations[0], batch.conversations[2])
+        for tenant, request_id in ((tenant_a, request_a), (tenant_b, request_b)):
+            repo.prepare_native_request(tenant, request_id, selected_conversations)
+            repo.process_native_request(tenant, request_id, selected_conversations)
+            repo.set_active_import_selection(tenant, [(request_id, 0), (request_id, 1)])
+
+        metadata = repo.get_request(tenant_a, request_a)
+        source_pairs = sorted({
+            (item["source_id"], item["source_sha256"]) for item in metadata["items"]
+        })
+        assert len(source_pairs) == 2
+        grant_bytes = json.dumps({
+            "grant_version": "eidos-owner-local-rights-v1",
+            "grant_id": "synthetic-owner-local-pg-test",
+            "tenant_id": tenant_a,
+            "status": "active",
+            "purpose": "owner_local_pilot",
+            "scope": "local_only",
+            "operations": ["project", "index", "read"],
+            "sources": [
+                {"source_id": source_id, "source_sha256": source_sha256}
+                for source_id, source_sha256 in source_pairs
+            ],
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        grant_sha256 = hashlib.sha256(grant_bytes).hexdigest()
+        grant_path = tmp_path / "synthetic-owner-grant.json"
+        grant_path.write_bytes(grant_bytes)
+        provider = owner_local_grant_provider(OwnerLocalRightsConfig(
+            grant_path, grant_sha256, tenant_a,
+        ))
+        assert provider is not None and provider() is not None
+
+        item_a = metadata["items"][0]
+        evidence_a = repo.get_request_evidence(tenant_a, request_a, item_a["item_order"])[0]
+        vector = [1.0] + [0.0] * 63
+        written = repo.index_evidence_span(
+            tenant_a, request_a, item_a["item_order"], evidence_a["evidence_id"],
+            embedding_version="eidos-101-synthetic-vector-v1", vector=vector,
+            rights_manifest_bytes=None, owner_local_rights_provider=provider,
+        )
+        matches_a = repo.search_indexed_spans(
+            tenant_a, vector, embedding_version="eidos-101-synthetic-vector-v1",
+            rights_manifest_bytes=None, request_id=request_a,
+            item_order=item_a["item_order"], owner_local_rights_provider=provider,
+        )
+        assert not written.replayed
+        assert [match.evidence_id for match in matches_a] == [evidence_a["evidence_id"]]
+
+        provider_calls = 0
+
+        def revoke_before_fusion_returns():
+            nonlocal provider_calls
+            provider_calls += 1
+            return None if provider_calls == 4 else provider()
+
+        fused = repo.search_keyword_vector_fusion(
+            tenant_a, request_a, item_a["item_order"],
+            source_id=item_a["source_id"], source_revision=item_a["source_revision"],
+            source_sha256=item_a["source_sha256"], query_text="synthetic music query",
+            query_vector=vector, embedding_version="eidos-101-synthetic-vector-v1",
+            rights_manifest_bytes=None, owner_local_rights_provider=revoke_before_fusion_returns,
+        )
+        assert provider_calls == 4
+        assert fused.matches == ()
+
+        item_b = repo.get_request(tenant_b, request_b)["items"][0]
+        evidence_b = repo.get_request_evidence(tenant_b, request_b, item_b["item_order"])[0]
+        with pytest.raises(ValueError, match="not authorized"):
+            repo.index_evidence_span(
+                tenant_b, request_b, item_b["item_order"], evidence_b["evidence_id"],
+                embedding_version="eidos-101-synthetic-vector-v1", vector=vector,
+                rights_manifest_bytes=None, owner_local_rights_provider=provider,
+            )
+        assert repo.search_indexed_spans(
+            tenant_b, vector, embedding_version="eidos-101-synthetic-vector-v1",
+            rights_manifest_bytes=None, request_id=request_b,
+            item_order=item_b["item_order"], owner_local_rights_provider=provider,
+        ) == []
+
+        grant_path.write_bytes(grant_bytes)
+        item_a_second = metadata["items"][1]
+        evidence_a_second = repo.get_request_evidence(
+            tenant_a, request_a, item_a_second["item_order"],
+        )[0]
+
+        def revoke_during_embedding():
+            grant_path.write_bytes(grant_bytes + b" ")
+            return vector
+
+        with pytest.raises(ValueError, match="changed before indexing"):
+            repo.index_evidence_span(
+                tenant_a, request_a, item_a_second["item_order"], evidence_a_second["evidence_id"],
+                embedding_version="eidos-101-synthetic-vector-v1", vector=revoke_during_embedding,
+                rights_manifest_bytes=None, owner_local_rights_provider=provider,
+            )
+        assert repo.search_indexed_spans(
+            tenant_a, vector, embedding_version="eidos-101-synthetic-vector-v1",
+            rights_manifest_bytes=None, request_id=request_a,
+            item_order=item_a_second["item_order"], owner_local_rights_provider=provider,
+        ) == []
+
+        grant_path.write_bytes(grant_bytes + b" ")
+        assert load_current_owner_local_grant(OwnerLocalRightsConfig(
+            grant_path, grant_sha256, tenant_a,
+        )) is None
+        with pytest.raises(ValueError, match="not authorized"):
+            repo.index_evidence_span(
+                tenant_a, request_a, item_a["item_order"], evidence_a["evidence_id"],
+                embedding_version="eidos-101-synthetic-vector-v1", vector=vector,
+                rights_manifest_bytes=None, owner_local_rights_provider=provider,
+            )
+        assert repo.search_indexed_spans(
+            tenant_a, vector, embedding_version="eidos-101-synthetic-vector-v1",
+            rights_manifest_bytes=None, request_id=request_a,
+            item_order=item_a["item_order"], owner_local_rights_provider=provider,
+        ) == []
+    finally:
+        _cleanup_owner_tenant(owner_engine, tenant_a)
+        _cleanup_owner_tenant(owner_engine, tenant_b)
 
 
 def _authorized_native_import(repo: PostgresRepository) -> tuple[str, str, dict, int, str]:

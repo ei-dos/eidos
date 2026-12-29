@@ -8,6 +8,8 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from sqlalchemy import Engine
 
 from eidos import application
+from eidos.application.owner_local_rights import owner_local_grant_provider
+from eidos.application.owner_local_rights import current_owner_local_operation_allowed
 from eidos.api.auth import Principal, current_principal
 from eidos.api.dependencies import _repository, _snapshot_summary
 from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
@@ -35,12 +37,70 @@ from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
+from eidos.storage.repositories.common import native_span_source_allowed
 
 
 def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_version: str) -> None:
     @lru_cache(maxsize=1)
     def approved_geometry():
         return load_approved_geometry(load_approved_catalog(ONTOLOGY_CATALOG_ROOT))
+
+    def current_owner_local_provider():
+        return owner_local_grant_provider(
+            getattr(app.state, "owner_local_rights_config", None),
+        )
+
+    def authorized_current_item(
+        principal: Principal,
+        repository: PostgresRepository,
+        request_id: str,
+        item_order: int,
+        expected_import_id: str | None = None,
+    ) -> dict:
+        request_meta = repository.get_request(principal.tenant_id, request_id)
+        item = next((row for row in request_meta["items"] if row["item_order"] == item_order), None) \
+            if request_meta is not None else None
+        if item is None or (expected_import_id is not None
+                            and str(item.get("import_id")) != str(expected_import_id)):
+            raise HTTPException(404, "current visible evidence is unavailable")
+        source_id, source_revision = item.get("source_id"), item.get("source_revision")
+        if not isinstance(source_id, str) or not source_id.startswith("chatgpt-native:"):
+            stored = repository.get_request_import(principal.tenant_id, request_id, item_order)
+            if (stored is None
+                    or str(stored["import"].get("import_id")) != str(item.get("import_id"))
+                    or (expected_import_id is not None
+                        and str(stored["import"].get("import_id")) != str(expected_import_id))):
+                raise HTTPException(404, "current visible evidence is unavailable")
+            return stored
+        source_sha256, source_locator = item.get("source_sha256"), item.get("source_locator")
+        if not all(isinstance(value, str) and value for value in (
+            source_id, source_revision, source_sha256, source_locator,
+        )):
+            raise HTTPException(404, "current visible evidence is unavailable")
+        rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
+        synthetic_allowed = (
+            application.is_authorized_native_source(
+                rights_bytes, {"source_sha256": source_sha256, "source_locator": source_locator},
+            ) or native_span_source_allowed(rights_bytes, "query", source_sha256)
+        )
+        owner_provider = current_owner_local_provider()
+        if not synthetic_allowed and not current_owner_local_operation_allowed(
+            owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
+            source_sha256=source_sha256, operation="read",
+        ):
+            raise HTTPException(404, "current visible evidence is unavailable")
+        stored = repository.get_request_import(principal.tenant_id, request_id, item_order)
+        if (stored is None or (expected_import_id is not None
+                               and str(stored["import"]["import_id"]) != str(expected_import_id))
+                or str(stored["import"].get("import_id")) != str(item.get("import_id"))
+                or stored.get("request_provenance", {}).get("source_sha256") != source_sha256
+                or stored.get("request_provenance", {}).get("source_locator") != source_locator
+                or (not synthetic_allowed and not current_owner_local_operation_allowed(
+                    owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
+                    source_sha256=source_sha256, operation="read",
+                ))):
+            raise HTTPException(404, "current visible evidence is unavailable")
+        return stored
 
     def resolve_visible_moonphase_snapshot(
         principal: Principal,
@@ -64,9 +124,19 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 or conversation_choice > len(selection.aliases)):
             raise HTTPException(404, "current visible selection is unavailable")
         request_id, item_order, selected_import_id = selection.aliases[conversation_choice - 1]
-        stored = repository.get_request_import(principal.tenant_id, request_id, item_order)
-        if (stored is None or str(stored["import"]["import_id"]) != str(selected_import_id)):
-            raise HTTPException(404, "current visible selection is unavailable")
+        stored = authorized_current_item(
+            principal, repository, request_id, item_order, str(selected_import_id),
+        )
+        source_id = stored["import"].get("source_id")
+        source_sha256 = stored.get("request_provenance", {}).get("source_sha256")
+        rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
+        owner_provider = current_owner_local_provider()
+        synthetic_allowed = (
+            application.is_authorized_native_source(
+                rights_bytes, stored.get("request_provenance"),
+            ) or native_span_source_allowed(rights_bytes, "query", source_sha256)
+        )
+        source_revision = stored["import"].get("source_revision")
         stored_snapshot_id = repository.find_current_moonphase_snapshot_id(
             principal.tenant_id,
             request_id,
@@ -88,11 +158,17 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         if (snapshot.map_version == APPROVED_MAP_VERSION
                 and snapshot.crosswalk_version in {BRIDGE_CROSSWALK_VERSION, CATALOG_CROSSWALK_VERSION}
                 and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION):
-            rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
-            provenance = stored.get("request_provenance")
-            if not application.is_authorized_native_source(rights_bytes, provenance):
+            if not synthetic_allowed and not current_owner_local_operation_allowed(
+                owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
+                source_sha256=source_sha256, operation="read",
+            ):
                 raise HTTPException(404, "current visible evidence is unavailable")
             for cell in snapshot.cell_states:
+                if not synthetic_allowed and not current_owner_local_operation_allowed(
+                    owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
+                    source_sha256=source_sha256, operation="read",
+                ):
+                    raise HTTPException(404, "current visible evidence is unavailable")
                 evidence = repository.get_snapshot_cell_evidence(
                     principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
                 )
@@ -109,19 +185,43 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         # included spans against the current rights-bound index before exposing
         # any aggregate state.
         for alias_request_id, alias_item_order, alias_import_id in selection.aliases:
+            alias_meta = repository.get_request(principal.tenant_id, alias_request_id)
+            alias_item = next((row for row in alias_meta["items"]
+                               if row["item_order"] == alias_item_order), None) \
+                if alias_meta is not None else None
+            if (alias_meta is None or alias_item is None
+                    or str(alias_item.get("import_id")) != str(alias_import_id)):
+                raise HTTPException(404, "current visible selection is unavailable")
+            alias_source_id = alias_item.get("source_id")
+            if not isinstance(alias_source_id, str) or not alias_source_id.startswith("chatgpt-native:"):
+                continue
+            alias_revision, alias_sha256 = alias_item.get("source_revision"), alias_item.get("source_sha256")
+            alias_locator = alias_item.get("source_locator")
+            if (not isinstance(alias_revision, str) or not isinstance(alias_sha256, str)
+                    or not isinstance(alias_locator, str)):
+                raise HTTPException(404, "current visible evidence is unavailable")
+            alias_synthetic_allowed = (
+                application.is_authorized_native_source(
+                    rights_bytes, {"source_sha256": alias_sha256, "source_locator": alias_locator},
+                ) or native_span_source_allowed(rights_bytes, "query", alias_sha256)
+            )
+            if not alias_synthetic_allowed and not current_owner_local_operation_allowed(
+                owner_provider, tenant_id=principal.tenant_id, source_id=alias_source_id,
+                source_sha256=alias_sha256, operation="read",
+            ):
+                raise HTTPException(404, "current visible evidence is unavailable")
             alias_stored = repository.get_request_import(
                 principal.tenant_id, alias_request_id, alias_item_order,
             )
             if (alias_stored is None
-                    or str(alias_stored["import"]["import_id"]) != str(alias_import_id)):
+                    or str(alias_stored["import"]["import_id"]) != str(alias_import_id)
+                    or alias_stored.get("request_provenance", {}).get("source_sha256") != alias_sha256
+                    or alias_stored.get("request_provenance", {}).get("source_locator") != alias_locator):
                 raise HTTPException(404, "current visible selection is unavailable")
-            alias_import = alias_stored["import"]
-            alias_source_id = alias_import.get("source_id")
-            if not isinstance(alias_source_id, str) or not alias_source_id.startswith("chatgpt-native:"):
-                continue
-            alias_revision = alias_import.get("source_revision")
-            alias_sha256 = alias_stored.get("request_provenance", {}).get("source_sha256")
-            if not isinstance(alias_revision, str) or not isinstance(alias_sha256, str):
+            if not alias_synthetic_allowed and not current_owner_local_operation_allowed(
+                owner_provider, tenant_id=principal.tenant_id, source_id=alias_source_id,
+                source_sha256=alias_sha256, operation="read",
+            ):
                 raise HTTPException(404, "current visible evidence is unavailable")
             if repository.search_music_preference_evidence(
                 principal.tenant_id,
@@ -131,6 +231,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 source_revision=alias_revision,
                 source_sha256=alias_sha256,
                 embedding_version=demo_embedding_version,
+                owner_local_rights_provider=owner_provider,
             ) is None:
                 raise HTTPException(404, "current visible evidence is unavailable")
             for cell in snapshot.cell_states:
@@ -149,6 +250,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                     embedding_version=demo_embedding_version,
                     start_utc=snapshot.start_utc,
                     end_utc=snapshot.end_utc,
+                    owner_local_rights_provider=owner_provider,
                 )
                 if cell_evidence is None or indexed is None:
                     raise HTTPException(404, "current visible evidence is unavailable")
@@ -288,6 +390,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> SnapshotSummary:
+        authorized_current_item(principal, repository, request_id, item_order)
         snapshot = repository.get_moonphase_snapshot(
             principal.tenant_id, stored_snapshot_id, request_id, item_order
         )
@@ -306,7 +409,10 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
     ) -> SnapshotProjectResponse:
         rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
         embedding = getattr(app.state, "qwen_embedder", None)
-        if rights_bytes is None or embedding is None:
+        owner_rights_provider = owner_local_grant_provider(
+            getattr(app.state, "owner_local_rights_config", None),
+        )
+        if (rights_bytes is None and owner_rights_provider is None) or embedding is None:
             raise HTTPException(503, "approved native projection is not configured")
         if payload.end_date < payload.start_date:
             raise HTTPException(422, "invalid local date range or IANA timezone")
@@ -325,6 +431,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 embedding=embedding,
                 meaning_vector_engine=engine,
                 rights_manifest_bytes=rights_bytes,
+                owner_local_rights_provider=owner_rights_provider,
             )
         except LookupError as error:
             raise HTTPException(404, "approved current selection is unavailable") from error
@@ -348,6 +455,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> CellEvidenceResponse:
+        authorized_current_item(principal, repository, request_id, item_order)
         evidence = repository.get_snapshot_cell_evidence(
             principal.tenant_id,
             stored_snapshot_id,
@@ -375,6 +483,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
     ) -> SnapshotCellLineageResponse:
+        authorized_current_item(principal, repository, request_id, item_order)
         lineage = repository.get_snapshot_cell_lineage(
             principal.tenant_id,
             stored_snapshot_id,

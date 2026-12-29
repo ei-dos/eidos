@@ -21,7 +21,10 @@ from eidos.api.routes.search import register_search_routes
 from eidos.api.routes.session import register_session_routes
 from eidos.api.routes.admin_jobs import register_admin_job_routes
 from eidos.api.search_metrics import SearchMetrics
-from eidos.application.runtime_config import load_projection_runtime
+from eidos.application.runtime_config import (
+    load_owner_local_rights_config,
+    load_projection_runtime,
+)
 from eidos.paths import UI_ASSET_DIRECTORY
 from eidos.storage import PostgresRepository
 from eidos.storage.admin_jobs import PilotAdminJobStore
@@ -59,6 +62,7 @@ def create_app() -> FastAPI:
     app.state.pilot_identity_store = PilotIdentityStore(engine)
     app.state.pilot_admin_job_store = PilotAdminJobStore(engine)
     app.state.qwen_embedder, app.state.synthetic_rights_manifest = load_projection_runtime()
+    app.state.owner_local_rights_config = load_owner_local_rights_config()
     metrics_setting = os.environ.get("EIDOS_SEARCH_METRICS_ENABLED", "true").strip().casefold()
     if metrics_setting not in {"true", "false"}:
         raise RuntimeError("EIDOS_SEARCH_METRICS_ENABLED must be true or false")

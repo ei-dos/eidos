@@ -45,8 +45,10 @@ class EvidenceIndexRepository:
 
     def index_evidence_span(
         self, tenant_id: str, request_id: str, item_order: int, evidence_id: str, *,
-        embedding_version: str, vector: Sequence[float] | Callable[[], Sequence[float]], rights_manifest_bytes: bytes,
+        embedding_version: str, vector: Sequence[float] | Callable[[], Sequence[float]],
+        rights_manifest_bytes: bytes | None,
         span_transform_version: str = SPAN_TO_INDEX_TRANSFORM_VERSION,
+        owner_local_rights_provider: Callable[[], Any | None] | None = None,
     ) -> SpanIndexWrite:
         """Idempotently index one currently selected, rights-bound user span."""
         tenant_id, request_id = _required_tenant(tenant_id), _required_request_id(request_id)
@@ -60,7 +62,13 @@ class EvidenceIndexRepository:
             raise ValueError("span_transform_version is required")
         if span_transform_version != SPAN_TO_INDEX_TRANSFORM_VERSION:
             raise ValueError("unsupported span_transform_version")
-        rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "index")
+        static_rights: tuple[str, tuple[str, ...]] | None = None
+        if rights_manifest_bytes is not None:
+            try:
+                static_rights = _validate_native_span_rights(rights_manifest_bytes, "index")
+            except ValueError:
+                if owner_local_rights_provider is None:
+                    raise
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             identity = connection.execute(text(
@@ -95,8 +103,28 @@ class EvidenceIndexRepository:
                 "AND request_id=:request AND item_order=:order AND import_id=:import_id"
             ), {"tenant": tenant_id, "request": request_id, "order": item_order,
                 "import_id": item["import_id"]}).first()
-            if active is None or item["source_sha256"] not in allowed_source_hashes:
+            static_allowed = (
+                static_rights is not None and item["source_sha256"] in static_rights[1]
+            )
+            owner_grant = (
+                owner_local_rights_provider() if owner_local_rights_provider is not None else None
+            )
+            owner_allowed = bool(
+                owner_grant is not None
+                and owner_grant.permits(
+                    tenant_id, identity["source_id"], item["source_sha256"], "index",
+                )
+            )
+            if active is None or not (static_allowed or owner_allowed):
                 raise ValueError("span index source is not authorized and currently selected")
+            rights_sha = static_rights[0] if static_allowed else owner_grant.manifest_sha256
+            if owner_allowed and not static_allowed:
+                current_grant = owner_local_rights_provider()
+                if (current_grant is None or current_grant.manifest_sha256 != rights_sha
+                        or not current_grant.permits(
+                            tenant_id, identity["source_id"], item["source_sha256"], "index",
+                        )):
+                    raise ValueError("owner-local rights changed before indexing")
             evidence = connection.execute(text(
                 "SELECT e.source_message_id,e.source_role,e.content_part_id,e.start_offset,e.end_offset,"
                 "e.exact_text,e.text_sha256,m.role AS message_role,p.part_type,p.text_content "
@@ -132,6 +160,13 @@ class EvidenceIndexRepository:
             vector_value, vector_literal = _validated_span_vector(
                 vector() if callable(vector) else vector
             )
+            if owner_allowed and not static_allowed:
+                current_grant = owner_local_rights_provider()
+                if (current_grant is None or current_grant.manifest_sha256 != rights_sha
+                        or not current_grant.permits(
+                            tenant_id, identity["source_id"], item["source_sha256"], "index",
+                        )):
+                    raise ValueError("owner-local rights changed before indexing")
             dimension = connection.execute(text(
                 "SELECT vector_dims(embedding) FROM eidos_native_span_index "
                 "WHERE tenant_id=:tenant AND embedding_version=:version LIMIT 1"
@@ -177,9 +212,10 @@ class EvidenceIndexRepository:
 
     def search_indexed_spans(
         self, tenant_id: str, query_vector: Sequence[float], *, embedding_version: str,
-        rights_manifest_bytes: bytes, span_transform_version: str = SPAN_TO_INDEX_TRANSFORM_VERSION,
+        rights_manifest_bytes: bytes | None, span_transform_version: str = SPAN_TO_INDEX_TRANSFORM_VERSION,
         limit: int = 10, request_id: str | None = None, item_order: int | None = None,
         start_utc: datetime | None = None, end_utc: datetime | None = None,
+        owner_local_rights_provider: Callable[[], Any | None] | None = None,
     ) -> list[SpanIndexMatch]:
         """Return nearest currently valid selected spans with exact reverse provenance."""
         tenant_id = _required_tenant(tenant_id)
@@ -206,7 +242,15 @@ class EvidenceIndexRepository:
             request_id = _required_request_id(request_id)
             if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
                 raise ValueError("item_order must be a non-negative integer")
-        rights_sha, allowed_source_hashes = _validate_native_span_rights(rights_manifest_bytes, "query")
+        static_rights: tuple[str, tuple[str, ...]] | None = None
+        if rights_manifest_bytes is not None:
+            try:
+                static_rights = _validate_native_span_rights(rights_manifest_bytes, "query")
+            except ValueError:
+                if owner_local_rights_provider is None:
+                    raise
+        if static_rights is None and (owner_local_rights_provider is None or request_id is None):
+            raise ValueError("current owner-local source rights are required")
         _vector_value, vector_literal = _validated_span_vector(query_vector)
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
@@ -214,6 +258,35 @@ class EvidenceIndexRepository:
                 "SELECT generation FROM eidos_active_import_selections WHERE tenant_id=:tenant FOR SHARE"
             ), {"tenant": tenant_id}).mappings().one_or_none()
             if selection is None:
+                return []
+            owner_grant = None
+            owner_source_id = None
+            owner_source_sha256 = None
+            if request_id is not None and owner_local_rights_provider is not None:
+                identity = connection.execute(text(
+                    "SELECT source_id,source_sha256 FROM eidos_import_request_items "
+                    "WHERE tenant_id=:tenant AND request_id=:request AND item_order=:order"
+                ), {"tenant": tenant_id, "request": request_id, "order": item_order}).mappings().one_or_none()
+                if identity is None:
+                    return []
+                owner_source_id, owner_source_sha256 = identity["source_id"], identity["source_sha256"]
+                static_allowed = (
+                    static_rights is not None
+                    and owner_source_sha256 in static_rights[1]
+                )
+                if not static_allowed:
+                    owner_grant = owner_local_rights_provider()
+                    if (owner_grant is None or not owner_grant.permits(
+                        tenant_id, owner_source_id, owner_source_sha256, "read",
+                    )):
+                        return []
+                    rights_sha = owner_grant.manifest_sha256
+                    allowed_source_hashes = (owner_source_sha256,)
+                else:
+                    rights_sha, allowed_source_hashes = static_rights
+            elif static_rights is not None:
+                rights_sha, allowed_source_hashes = static_rights
+            else:
                 return []
             dimension = connection.execute(text(
                 "SELECT vector_dims(embedding) FROM eidos_native_span_index "
@@ -268,6 +341,14 @@ class EvidenceIndexRepository:
             valid_rows = [row for row in rows if row["text_sha256"] == sha256(
                 row["exact_text"].encode("utf-8")
             ).hexdigest() and row["text_content"][row["start_offset"]:row["end_offset"]] == row["exact_text"]]
+            if owner_grant is not None:
+                current_grant = owner_local_rights_provider()
+                if (current_grant is None
+                        or current_grant.manifest_sha256 != owner_grant.manifest_sha256
+                        or not current_grant.permits(
+                            tenant_id, owner_source_id, owner_source_sha256, "read",
+                        )):
+                    return []
             return [SpanIndexMatch(
                 tenant_id=row["tenant_id"], index_id=row["index_id"], request_id=row["request_id"],
                 item_order=row["item_order"], import_id=row["import_id"], evidence_id=row["evidence_id"],
@@ -283,8 +364,10 @@ class EvidenceIndexRepository:
     def search_keyword_vector_fusion(
         self, tenant_id: str, request_id: str, item_order: int, *,
         source_id: str, source_revision: str, source_sha256: str, query_text: str,
-        embedding_version: str, rights_manifest_bytes: bytes, query_vector: Sequence[float] | None = None,
+        embedding_version: str, rights_manifest_bytes: bytes | None,
+        query_vector: Sequence[float] | None = None,
         start_utc: datetime | None = None, end_utc: datetime | None = None,
+        owner_local_rights_provider: Callable[[], Any | None] | None = None,
     ) -> KeywordVectorFusionResult:
         """Union current supported keyword evidence with valid vector candidates."""
         if not isinstance(embedding_version, str) or not embedding_version.strip():
@@ -302,6 +385,7 @@ class EvidenceIndexRepository:
             tenant_id, request_id, item_order, source_id=source_id,
             source_revision=source_revision, source_sha256=source_sha256,
             start_utc=start_utc, end_utc=end_utc,
+            owner_local_rights_provider=owner_local_rights_provider,
         )
         keyword_rows = (
             () if keyword is None or keyword.decision != "supported" else
@@ -312,13 +396,14 @@ class EvidenceIndexRepository:
             rights_manifest_bytes=rights_manifest_bytes, limit=100,
             request_id=request_id, item_order=item_order,
             start_utc=start_utc, end_utc=end_utc,
+            owner_local_rights_provider=owner_local_rights_provider,
         )
         request_evidence = self.get_request_evidence(tenant_id, request_id, item_order) or []
         stored_import = self.get_request_import(tenant_id, request_id, item_order)
         if stored_import is None:
             return KeywordVectorFusionResult("abstain", ())
         import_id = UUID(str(stored_import["import"]["import_id"]))
-        return fuse_keyword_vector_evidence(
+        result = fuse_keyword_vector_evidence(
             tenant_id=tenant_id, request_id=request_id, item_order=item_order,
             source_id=source_id, source_revision=source_revision, source_sha256=source_sha256,
             query_text=query_text, embedding_version=embedding_version,
@@ -326,6 +411,14 @@ class EvidenceIndexRepository:
             vector_hits=vector_hits, request_evidence=request_evidence,
             stored_import=stored_import, import_id=import_id,
         )
+        if (owner_local_rights_provider is not None
+                and source_sha256 not in _SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256):
+            current_grant = owner_local_rights_provider()
+            if (current_grant is None or not current_grant.permits(
+                tenant_id, source_id, source_sha256, "read",
+            )):
+                return KeywordVectorFusionResult("abstain", ())
+        return result
 
     def withdraw_native_span_rights(
         self, tenant_id: str, source_sha256: str, *, rights_manifest_bytes: bytes,
@@ -372,6 +465,7 @@ class EvidenceIndexRepository:
         expected_result_id: str | None = None,
         start_utc: datetime | None = None,
         end_utc: datetime | None = None,
+        owner_local_rights_provider: Callable[[], Any | None] | None = None,
     ) -> EvidenceSearchResult | None:
         """Search exact active direct-user music evidence for one synthetic source.
 
@@ -392,20 +486,35 @@ class EvidenceIndexRepository:
             if end_utc <= start_utc:
                 raise ValueError("end_utc must be later than start_utc")
         source_rights_sha = None
+        owner_grant = None
         if source_id.startswith("chatgpt-native:"):
             source_rights_sha = _SPAN_SOURCE_RIGHTS_MANIFEST_BY_SHA256.get(source_sha256)
+            if owner_local_rights_provider is not None:
+                candidate_grant = owner_local_rights_provider()
+                if (candidate_grant is not None and candidate_grant.permits(
+                    tenant_id, source_id, source_sha256, "read",
+                )):
+                    owner_grant = candidate_grant
+                    source_rights_sha = candidate_grant.manifest_sha256
             if source_rights_sha is None:
                 return None
             if embedding_version is not None:
                 if not isinstance(embedding_version, str) or not embedding_version.strip():
                     raise ValueError("embedding_version must be non-empty when provided")
-                return self._search_indexed_native_music_preference_evidence(
+                result = self._search_indexed_native_music_preference_evidence(
                     tenant_id, request_id, item_order, source_id=source_id, source_revision=source_revision,
                     source_sha256=source_sha256, embedding_version=embedding_version,
                     rights_shas=(source_rights_sha,),
                     slot_id=slot_id, expected_result_id=expected_result_id,
                     start_utc=start_utc, end_utc=end_utc,
                 )
+                if owner_grant is not None:
+                    current_grant = owner_local_rights_provider()
+                    if (current_grant is None
+                            or current_grant.manifest_sha256 != owner_grant.manifest_sha256
+                            or not current_grant.permits(tenant_id, source_id, source_sha256, "read")):
+                        return None
+                return result
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             identities = connection.execute(text(

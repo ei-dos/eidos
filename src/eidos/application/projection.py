@@ -3,12 +3,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from collections.abc import Callable
 
 from sqlalchemy import Engine
 
 from eidos.application.source_policy import (
     _approved_synthetic_manifest,
     is_authorized_native_source,
+)
+from eidos.application.owner_local_rights import (
+    OwnerLocalGrant,
+    owner_local_operation_allowed,
 )
 from eidos.hlm.embedding import MODEL_REVISION, EmbeddingModel
 from eidos.hlm.resolver import EvidenceContext, resolve_catalog_statement
@@ -53,7 +58,8 @@ def project_selected_native(
     timezone_name: str,
     embedding: EmbeddingModel,
     meaning_vector_engine: Engine,
-    rights_manifest_bytes: bytes,
+    rights_manifest_bytes: bytes | None,
+    owner_local_rights_provider: Callable[[], OwnerLocalGrant | None] | None = None,
 ) -> NativeProjectionResult:
     """Canonical selected-native application service (not a new demo pipeline).
 
@@ -69,8 +75,17 @@ def project_selected_native(
         raise ValueError("visible selection is invalid")
     if (start_utc.utcoffset() is None or end_utc.utcoffset() is None or end_utc <= start_utc):
         raise ValueError("UTC bounds are invalid")
-    # Reject an unavailable or changed authorization before reading selection state.
-    _approved_synthetic_manifest(rights_manifest_bytes)
+    # Only metadata is inspected before the exact source grant has been checked.
+    synthetic_manifest_valid = False
+    if rights_manifest_bytes is not None:
+        try:
+            _approved_synthetic_manifest(rights_manifest_bytes)
+            synthetic_manifest_valid = True
+        except LookupError:
+            if owner_local_rights_provider is None:
+                raise
+    if not synthetic_manifest_valid and owner_local_rights_provider is None:
+        raise LookupError("approved local rights are unavailable")
 
     selection = repository.get_active_import_selection(tenant_id)
     if (selection is None or selection.generation != selection_generation
@@ -80,10 +95,63 @@ def project_selected_native(
     request = repository.get_request(tenant_id, request_id)
     selected_item = next((item for item in request["items"] if item["item_order"] == item_order), None) \
         if request is not None else None
+    if (request is None or request["request"]["status"] not in {"completed", "completed_with_errors"}
+            or selected_item is None
+            or str(selected_item.get("import_id")) != str(selected_import_id)):
+        raise LookupError("approved current native selection is unavailable")
+    source_id = selected_item.get("source_id")
+    source_revision = selected_item.get("source_revision")
+    source_sha256 = selected_item.get("source_sha256")
+    source_locator = selected_item.get("source_locator")
+    if not all(isinstance(value, str) and value for value in (
+        source_id, source_revision, source_sha256, source_locator,
+    )):
+        raise LookupError("approved current native selection is unavailable")
+    synthetic_authorized = is_authorized_native_source(
+        rights_manifest_bytes,
+        {"source_sha256": source_sha256, "source_locator": source_locator},
+    )
+    owner_grant_sha256: str | None = None
+    owner_local_authorized = False
+    if not synthetic_authorized and owner_local_rights_provider is not None:
+        current_grant = owner_local_rights_provider()
+        owner_grant_sha256 = (
+            current_grant.manifest_sha256 if current_grant is not None else None
+        )
+        owner_local_authorized = owner_local_operation_allowed(
+            current_grant,
+            tenant_id=tenant_id,
+            source_id=source_id,
+            source_sha256=source_sha256,
+            operation="project",
+            current_grant_sha256=owner_grant_sha256,
+        )
+    if not synthetic_authorized and not owner_local_authorized:
+        raise LookupError("approved current native selection is unavailable")
+
+    def owner_project_rights_are_current() -> bool:
+        if not owner_local_authorized:
+            return True
+        if owner_local_rights_provider is None:
+            return False
+        current_grant = owner_local_rights_provider()
+        return owner_local_operation_allowed(
+            current_grant,
+            tenant_id=tenant_id,
+            source_id=source_id,
+            source_sha256=source_sha256,
+            operation="project",
+            current_grant_sha256=owner_grant_sha256,
+        )
+
+    # Do not load stored payload until the selected source identity passes a
+    # current synthetic or owner-local metadata authorization check.
+    if not owner_project_rights_are_current():
+        raise LookupError("approved current native selection is unavailable")
     stored = repository.get_request_import(tenant_id, request_id, item_order)
     provenance = stored.get("request_provenance") if stored is not None else None
-    if (request is None or request["request"]["status"] not in {"completed", "completed_with_errors"}
-            or selected_item is None or stored is None or not isinstance(provenance, dict)):
+    if (stored is None or not isinstance(provenance, dict)
+            or not owner_project_rights_are_current()):
         raise LookupError("approved current native selection is unavailable")
     try:
         imported = _validate_native_selection(
@@ -97,7 +165,10 @@ def project_selected_native(
     except StoredProjectionUnavailable as error:
         raise LookupError("approved current native selection is unavailable") from error
     if (str(imported.get("import_id")) != str(selected_import_id)
-            or not is_authorized_native_source(rights_manifest_bytes, provenance)
+            or (imported.get("source_id"), imported.get("source_revision"))
+            != (source_id, source_revision)
+            or (not synthetic_authorized and not owner_local_authorized)
+            or not owner_project_rights_are_current()
             or selected_item.get("source_sha256") != provenance.get("source_sha256")):
         raise LookupError("approved current native selection is unavailable")
 
@@ -148,6 +219,12 @@ def project_selected_native(
     projection = project_catalog(
         observations, catalog, candidates=candidates, evidence_texts=evidence_texts,
     )
+
+    def recheck_owner_project_rights() -> bool:
+        return owner_project_rights_are_current()
+
+    if not recheck_owner_project_rights():
+        raise LookupError("approved current native selection is unavailable")
     try:
         repository.persist_pdm_projection(
             tenant_id, imported["import_id"], projection,
@@ -159,6 +236,8 @@ def project_selected_native(
             crosswalk_version=CATALOG_CROSSWALK_VERSION,
             start_utc=start_utc, end_utc=end_utc, timezone_name=timezone_name,
         )
+        if not recheck_owner_project_rights():
+            raise LookupError("approved current native selection is unavailable")
         saved = repository.persist_moonphase_snapshot(
             tenant_id, snapshot, [(request_id, item_order)],
         )
@@ -176,6 +255,6 @@ def project_selected_native(
     readback = repository.get_moonphase_snapshot(
         tenant_id, saved.stored_snapshot_id, request_id, item_order,
     )
-    if readback is None or readback != snapshot:
+    if readback is None or readback != snapshot or not recheck_owner_project_rights():
         raise LookupError("persisted current snapshot is unavailable")
     return NativeProjectionResult(saved.stored_snapshot_id, saved.replayed, readback)

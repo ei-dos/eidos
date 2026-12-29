@@ -581,6 +581,15 @@ def _validate_native_span_rights(raw: bytes, operation: str) -> tuple[str, tuple
     return manifest_sha256, tuple(sorted(source_hashes))
 
 
+def native_span_source_allowed(raw: bytes | None, operation: str, source_sha256: str) -> bool:
+    """Metadata-only check for a source in the frozen synthetic span manifest."""
+    try:
+        _rights_sha, allowed_source_hashes = _validate_native_span_rights(raw, operation)
+    except ValueError:
+        return False
+    return isinstance(source_sha256, str) and source_sha256 in allowed_source_hashes
+
+
 def _validated_span_vector(vector: Sequence[float]) -> tuple[tuple[float, ...], str]:
     if not isinstance(vector, Sequence) or isinstance(vector, (str, bytes)) or not 1 <= len(vector) <= 2000:
         raise ValueError("span vector must have between 1 and 2000 dimensions")

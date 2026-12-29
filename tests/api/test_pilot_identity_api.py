@@ -110,6 +110,15 @@ class _TenantRepository:
         request_id, import_id, _snapshot_id = selected
         return SimpleNamespace(generation=1, aliases=((request_id, 0, import_id),))
 
+    def get_request(self, tenant_id: str, request_id: str):
+        selected = self._imports.get(tenant_id)
+        if selected is None or selected[0] != request_id:
+            return None
+        return {"items": [{
+            "item_order": 0, "import_id": selected[1],
+            "source_id": "legacy:synthetic-pilot", "source_revision": "synthetic-v1",
+        }]}
+
     def get_request_import(self, tenant_id: str, request_id: str, item_order: int):
         selected = self._imports.get(tenant_id)
         if selected is None or (request_id, item_order) != (selected[0], 0):
