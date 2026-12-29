@@ -81,3 +81,48 @@ def test_snapshot_cell_api_uses_issued_tenant_and_current_owner_grant(tmp_path, 
         assert revoked.status_code == 404
 
     assert repository.payload_reads == 1
+
+
+def test_owner_options_allow_deduplicated_file_alias_not_withdrawn(monkeypatch):
+    from sqlalchemy import create_engine, event, text
+    from eidos.storage import PostgresRepository
+    from eidos.storage.repositories import index
+    from eidos.application.owner_local_rights import load_owner_local_grant
+    raw = _grant()
+    grant = load_owner_local_grant(raw, expected_sha256=hashlib.sha256(raw).hexdigest(),
+                                   issued_owner_tenant_id="owner-test")
+    namespace = grant.request_namespace
+    request_id = namespace + "-item-0000"
+    src = "chatgpt-native:" + namespace + ":conversation-a"
+    engine = create_engine("sqlite://")
+    monkeypatch.setattr(index, "_set_tenant", lambda *args: None)
+    @event.listens_for(engine,"before_cursor_execute",retval=True)
+    def omit_pg_lock(conn,cursor,statement,parameters,context,executemany):
+        return statement.replace(" FOR SHARE OF sel,i", ""), parameters
+    with engine.begin() as cx:
+        for ddl in (
+            "CREATE TABLE eidos_import_request_items (tenant_id text, request_id text, item_order int, import_id text, source_id text, source_revision text, source_sha256 text, source_locator text, identity_sha256 text)",
+            "CREATE TABLE eidos_import_requests (tenant_id text, request_id text, status text)",
+            "CREATE TABLE eidos_imports (tenant_id text, import_id text, status text, source_id text, source_revision text, source_sha256 text, identity_sha256 text, source_kind text)",
+            "CREATE TABLE eidos_active_import_selections (tenant_id text, generation int)",
+            "CREATE TABLE eidos_active_import_selection_refs (tenant_id text, request_id text, item_order int, import_id text)",
+            "CREATE TABLE eidos_native_span_rights (tenant_id text, source_sha256 text, state text)",
+        ):
+            cx.execute(text(ddl))
+        args={"tenant":"owner-test","req":request_id,"src":src,"file_a":"a"*64,"file_b":"b"*64}
+        for sql in (
+            "INSERT INTO eidos_import_request_items VALUES (:tenant,:req,0,'import',:src,'1',:file_b,'owner-b.json#/0','same-identity')",
+            "INSERT INTO eidos_import_requests VALUES (:tenant,:req,'completed')",
+            "INSERT INTO eidos_imports VALUES (:tenant,'import','accepted',:src,'1',:file_a,'same-identity','person_provided')",
+            "INSERT INTO eidos_active_import_selections VALUES (:tenant,7)",
+            "INSERT INTO eidos_active_import_selection_refs VALUES (:tenant,:req,0,'import')",
+        ): cx.execute(text(sql),args)
+    repo=PostgresRepository(engine)
+    def allowed(generation=7):
+        return repo.current_owner_local_selection_read_allowed("owner-test",request_id,0,selection_generation=generation,owner_local_rights_provider=lambda:grant)
+    assert allowed()
+    assert not allowed(8)
+    with engine.begin() as cx:
+        cx.execute(text("INSERT INTO eidos_native_span_rights VALUES ('owner-test',:digest,'withdrawn')"),{"digest":"b"*64})
+    assert not allowed()
+    engine.dispose()

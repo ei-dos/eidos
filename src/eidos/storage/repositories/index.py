@@ -65,7 +65,9 @@ class EvidenceIndexRepository:
                 "WHERE ri.tenant_id=:tenant AND ri.request_id=:request AND ri.item_order=:order "
                 "AND sel.generation=:generation AND i.status='accepted' "
                 "AND i.source_id=ri.source_id AND i.source_revision=ri.source_revision "
-                "AND i.source_sha256=ri.source_sha256 AND i.identity_sha256=ri.identity_sha256 "
+                # Exact file provenance belongs to the alias, while the canonical
+                # import identity may be shared by overlapping export files.
+                "AND i.source_kind='person_provided' AND i.identity_sha256=ri.identity_sha256 "
                 "AND r.status IN ('completed','completed_with_errors') "
                 "AND NOT EXISTS (SELECT 1 FROM eidos_native_span_rights nr "
                 "WHERE nr.tenant_id=ri.tenant_id AND nr.source_sha256=ri.source_sha256 "
