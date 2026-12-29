@@ -31,10 +31,11 @@ export default function AccountShell({ identity, onSignOut, adminContent }) {
     {createPortal(identity ? <details className="account-menu"><summary>Account</summary>
       <div className="account-menu-items">
         <a href="#account-app" onClick={close}>My account</a>
+        <a href="#evidence-explorer" onClick={close}>Records</a>
         {canAdmin && <a href="#admin-app" onClick={close}>Admin</a>}
         <button type="button" onClick={logout}>Log out</button>
       </div>
-    </details> : <a href="#evidence-explorer">Sign in</a>, document.getElementById("account-nav"))}
+    </details> : <a href="#evidence-explorer">Account</a>, document.getElementById("account-nav"))}
     {createPortal(<section className="account-page panel"><h2>My account</h2>
       {identity ? <><p className="eyebrow">Signed in as</p><p className="account-name">{identity.kind === "pilot" ? identity.userId : "Synthetic demo"}</p>
         <a href="#evidence-explorer">Manage your records</a>
