@@ -1,7 +1,8 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import GuideMoonSurface from "./guide-moon-surface.jsx";
 import { slotLabelKo } from "../ui-ko.js";
-import { identity, getGalleryRotation, setGalleryRotation, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
+import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
+import { identity, getGalleryRotation, setGalleryRotation, alignAxis, interpolate, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
 import { openCurrentCellEvidence } from "./current-evidence.js";
 
 // The stored slot coordinates and brightness are inputs, not recomputed.
@@ -38,9 +39,9 @@ function compile(gl,type,code){
  const shader=gl.createShader(type);gl.shaderSource(shader,code);gl.compileShader(shader);
  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){gl.deleteShader(shader);return null;}return shader;
 }
-export default function PersonalMoonScene({markers,active,interactive,onReady}){
+export default function PersonalMoonScene({markers,focusRequest,active,interactive,onReady}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
- const canvas=useRef(null),renderer=useRef(null),latest=useRef(getGalleryRotation()),data=useRef(null),keyboard=useRef(null);
+ const canvas=useRef(null),renderer=useRef(null),latest=useRef(getGalleryRotation()),data=useRef(null),keyboard=useRef(null),moving=useRef(false);
  const points=useMemo(()=>markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[markers]);
  data.current=points;latest.current=rotation;
  useLayoutEffect(()=>{
@@ -78,11 +79,24 @@ export default function PersonalMoonScene({markers,active,interactive,onReady}){
  },[active,onReady]);
  useLayoutEffect(()=>{renderer.current?.();},[rotation,points]);
  useEffect(()=>{
+  if(!active||!ready||!interactive||!focusRequest)return;
+  const target=axis_centers.find(axis=>axis.axis_id===focusRequest.axisId)?.coordinates;
+  if(!target)return;
+  const from=latest.current,to=alignAxis(from,target);
+  const update=q=>{latest.current=q;setGalleryRotation(q);setRotation(q);};
+  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){update(to);return;}
+  moving.current=true;let frame=0,start=performance.now();
+  const step=now=>{const t=Math.min(1,(now-start)/650);update(interpolate(from,to,1-Math.pow(1-t,3)));
+   if(t<1)frame=requestAnimationFrame(step);else moving.current=false;
+  };
+  frame=requestAnimationFrame(step);return()=>{cancelAnimationFrame(frame);moving.current=false;};
+ },[focusRequest,active,ready,interactive]);
+ useEffect(()=>{
   if(!active||!ready)return;
   const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
   let frame=0,previous=null;
   const tick=now=>{
-   if(document.hidden||reduced.matches){previous=null;}
+   if(document.hidden||reduced.matches||moving.current){previous=null;}
    else if(previous===null){previous=now;}
    else if(now-previous>=1000/30){
     const step=Math.min(100,now-previous)*2*Math.PI/60000;previous=now;

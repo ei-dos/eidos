@@ -870,3 +870,13 @@ html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .
 @media(max-width:680px){
  html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) #main.layout{width:calc(100% - 28px);}
 }
+
+/* The animal opens its perspective; the separate spot toggles only its lights. */
+html[data-auth="signed-in"] .axis-row{display:grid;grid-template-columns:minmax(0,1fr) 30px;align-items:center;gap:3px;flex:0 0 auto;min-width:0;}
+html[data-auth="signed-in"] .axis-row .axis-button{width:100%;min-width:0;box-shadow:none;}
+html[data-auth="signed-in"] .axis-row .axis-button[aria-pressed="true"]{background:#cbb9960b;border-color:#cbb99644;}
+.axis-light-toggle{width:30px;height:36px;display:grid;place-items:center;border:none;background:transparent;cursor:pointer;border-radius:5px;}
+.axis-light-toggle>span{width:8px;height:8px;border-radius:50%;border:1px solid #a6aeb96a;background:transparent;}
+.axis-light-toggle[aria-pressed="true"]>span{background:#e1c17f;border-color:#e1c17f;box-shadow:0 0 5px #f2d68a5c;}
+.axis-light-toggle:hover,.axis-light-toggle:focus-visible{outline:1px solid #cbb99655;}
+@media(max-width:940px){html[data-auth="signed-in"] .axis-row{min-width:126px;}}
