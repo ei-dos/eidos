@@ -12,6 +12,7 @@ export function installNavigation(doc = document, win = window) {
   const apply = () => {
     const screen = screenForHash(win.location.hash);
     if (screen === "moonphase" || screen === "moon") doc.documentElement.dataset.publicScreen = screen;
+    else if (!doc.documentElement.dataset.publicScreen) doc.documentElement.dataset.publicScreen = "moonphase";
     doc.documentElement.dataset.screen = screen;
     doc.dispatchEvent?.(new CustomEvent("eidos:screen-changed", { detail: { screen } }));
     for (const link of doc.querySelectorAll("[data-screen-link]")) {

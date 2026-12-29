@@ -15,6 +15,7 @@ test("Moonphase and Records route independently without rewriting evidence scope
   const doc = { documentElement: {dataset:{}}, querySelectorAll:()=>[], addEventListener: (name, callback) => events.set(name, callback), getElementById:()=>null };
   installNavigation(doc, win);
   assert.equal(doc.documentElement.dataset.screen, "moonphase");
+  assert.equal(doc.documentElement.dataset.publicScreen, "moonphase");
   events.get("eidos:open-current-cell")({detail:{slotId:"original-id"}});
   assert.equal(win.location.hash, "#evidence-explorer");
   assert.equal(doc.documentElement.dataset.screen, "account");
@@ -24,5 +25,9 @@ test("Moonphase and Records route independently without rewriting evidence scope
   events.get("eidos:open-current-cell")({detail:{slotId:"original-id"}});
   assert.equal(win.location.hash, "#evidence-explorer");
   assert.equal(doc.documentElement.dataset.screen, "account");
+  assert.equal(doc.documentElement.dataset.publicScreen, "moon");
+  delete doc.documentElement.dataset.publicScreen;
+  events.get("hashchange")();
+  assert.equal(doc.documentElement.dataset.publicScreen, "moonphase");
 
 });
