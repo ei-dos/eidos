@@ -94,6 +94,12 @@ function AdminJobConsole() {
   const [allowed, setAllowed] = useState(false);
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState("");
+  const [finalizeStartDate, setFinalizeStartDate] = useState("");
+  const [finalizeEndDate, setFinalizeEndDate] = useState("");
+  const [finalizeTimezone, setFinalizeTimezone] = useState("UTC");
+  const [finalizeResult, setFinalizeResult] = useState(null);
+  const [finalizeMessage, setFinalizeMessage] = useState("");
+  const [finalizeError, setFinalizeError] = useState("");
   const [message, setMessage] = useState("Enter an issued pilot user ID to verify Admin access and load jobs.");
   const [error, setError] = useState("");
   const controllerRef = useRef(null);
@@ -114,6 +120,9 @@ function AdminJobConsole() {
     setAllowed(false);
     setLoadedTarget("");
     setJobs([]);
+    setFinalizeResult(null);
+    setFinalizeMessage("");
+    setFinalizeError("");
     setMessage(message);
   }
 
@@ -160,6 +169,9 @@ function AdminJobConsole() {
       if (loadError.name === "AbortError" || generation !== generationRef.current) return;
       setError(loadError.message || "Admin access could not be verified.");
       setMessage("Job controls remain hidden until the server confirms Admin access.");
+      if ([401, 403, 404].includes(loadError.status)) {
+        clearAdminAccess("Admin access or the issued account is no longer available.");
+      }
     } finally {
       if (generation === generationRef.current) setBusy("");
       if (controllerRef.current === controller) controllerRef.current = null;
@@ -207,6 +219,54 @@ function AdminJobConsole() {
       if (actionError.name !== "AbortError" && generation === generationRef.current) {
         setError(actionError.message || `Job ${action} failed.`);
         if ([401, 403, 404].includes(actionError.status)) clearAdminAccess("Admin access or this job is no longer available.");
+      }
+    } finally {
+      if (generation === generationRef.current) setBusy("");
+      if (controllerRef.current === controller) controllerRef.current = null;
+    }
+  }
+
+  async function finalizeJob(job) {
+    if (!allowed || loadedTarget !== targetUserId.trim() || job.state !== "completed") return;
+    if (!finalizeStartDate || !finalizeEndDate || !finalizeTimezone) {
+      setFinalizeError("Choose a start date, end date, and time zone.");
+      setFinalizeMessage("");
+      setFinalizeResult(null);
+      return;
+    }
+    if (finalizeEndDate < finalizeStartDate) {
+      setFinalizeError("The end date must be on or after the start date.");
+      setFinalizeMessage("");
+      setFinalizeResult(null);
+      return;
+    }
+    const { controller, generation } = beginRequest();
+    setBusy(`finalize:${job.job_id}`);
+    setFinalizeResult(null);
+    setFinalizeError("");
+    setFinalizeMessage("Finalizing local snapshot…");
+    try {
+      const result = await send(
+        `/v1/admin/jobs/${encodeURIComponent(loadedTarget)}/${encodeURIComponent(job.job_id)}/finalize`,
+        {
+          method: "POST", signal: controller.signal,
+          body: {
+            start_date: finalizeStartDate,
+            end_date: finalizeEndDate,
+            timezone_name: finalizeTimezone,
+          },
+        },
+      );
+      if (generation !== generationRef.current) return;
+      setFinalizeResult({ jobId: job.job_id, response: result });
+      setFinalizeMessage(result.replayed ? "Final snapshot already existed; the API returned the existing result." : "Final snapshot created.");
+      await loadJobs(null, loadedTarget);
+    } catch (finalizeRequestError) {
+      if (finalizeRequestError.name === "AbortError" || generation !== generationRef.current) return;
+      setFinalizeMessage("");
+      setFinalizeError(finalizeRequestError.message || "Snapshot finalization failed.");
+      if ([401, 403, 404].includes(finalizeRequestError.status)) {
+        clearAdminAccess("Admin access or this completed job is no longer available.");
       }
     } finally {
       if (generation === generationRef.current) setBusy("");
@@ -268,6 +328,9 @@ function AdminJobConsole() {
     setLoadedTarget("");
     setAllowed(false);
     setJobs([]);
+    setFinalizeResult(null);
+    setFinalizeMessage("");
+    setFinalizeError("");
     setError("");
     setBusy("");
     setMessage("Verify an issued pilot account before viewing job status or actions.");
@@ -298,6 +361,34 @@ function AdminJobConsole() {
           <div><dt>Accepted items</dt><dd>{job.accepted_items ?? "Unknown"}</dd></div>
           <div><dt>Quarantined items</dt><dd>{job.quarantined_items ?? "Unknown"}</dd></div>
           {job.failure_code && <div className="e99-job-wide"><dt>Failure reason</dt><dd>{job.failure_code.replaceAll("_", " ")}</dd></div>}
+          {job.state === "completed" && <div className="e99-job-wide">
+            <form className="e101-finalize-form" onSubmit={(event) => { event.preventDefault(); void finalizeJob(job); }}>
+              <fieldset disabled={busy !== ""}>
+                <legend>Finalize local snapshot</legend>
+                <div className="e101-finalize-fields">
+                  <div className="e83-field"><label htmlFor={`e101-start-${job.job_id}`}>Start date</label><input id={`e101-start-${job.job_id}`} type="date" value={finalizeStartDate} onChange={(event) => { setFinalizeStartDate(event.target.value); setFinalizeResult(null); setFinalizeMessage(""); setFinalizeError(""); }} required /></div>
+                  <div className="e83-field"><label htmlFor={`e101-end-${job.job_id}`}>End date</label><input id={`e101-end-${job.job_id}`} type="date" value={finalizeEndDate} onChange={(event) => { setFinalizeEndDate(event.target.value); setFinalizeResult(null); setFinalizeMessage(""); setFinalizeError(""); }} required /></div>
+                  <div className="e83-field"><label htmlFor={`e101-timezone-${job.job_id}`}>Time zone</label><select id={`e101-timezone-${job.job_id}`} value={finalizeTimezone} onChange={(event) => { setFinalizeTimezone(event.target.value); setFinalizeResult(null); setFinalizeMessage(""); setFinalizeError(""); }} required>
+                    <option value="UTC">UTC</option>
+                    {Intl.supportedValuesOf("timeZone").map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}
+                  </select></div>
+                  <button className="button button-secondary" type="submit" disabled={busy !== ""}>{busy === `finalize:${job.job_id}` ? "Finalizing…" : "Finalize local snapshot"}</button>
+                </div>
+              </fieldset>
+            </form>
+            {(finalizeMessage || finalizeError) && <p className={finalizeError ? "e99-error" : "e101-finalize-status"} role={finalizeError ? "alert" : "status"}>{finalizeError || finalizeMessage}</p>}
+            {finalizeResult?.jobId === job.job_id && <dl className="e101-finalize-result" aria-label="Final snapshot result">
+              <div><dt>Snapshot state</dt><dd>{finalizeResult.response.summary?.status || "Unknown"}</dd></div>
+              <div><dt>Period</dt><dd>{finalizeResult.response.summary?.start_utc || "Unknown"} – {finalizeResult.response.summary?.end_utc || "Unknown"}</dd></div>
+              <div><dt>Time zone</dt><dd>{finalizeResult.response.summary?.timezone_name || "Unknown"}</dd></div>
+              <div><dt>Active cells</dt><dd>{finalizeResult.response.summary?.active_cell_count ?? "Unknown"}</dd></div>
+              <div><dt>Unknown-time observations</dt><dd>{finalizeResult.response.summary?.unknown_time_observation_count ?? "Unknown"}</dd></div>
+              <div><dt>Unassigned observations</dt><dd>{finalizeResult.response.summary?.unassigned_count ?? "Unknown"}</dd></div>
+              <div><dt>Accepted job items</dt><dd>{job.accepted_items ?? "Unknown"}</dd></div>
+              <div><dt>Quarantined job items</dt><dd>{job.quarantined_items ?? "Unknown"}</dd></div>
+              <div><dt>API result</dt><dd>{finalizeResult.response.replayed ? "Existing snapshot returned" : "New snapshot created"}</dd></div>
+            </dl>}
+          </div>}
         </dl>
         <div className="e99-job-actions">
           {job.state === "failed" && <button className="button button-secondary" type="button" onClick={() => void updateJob(job, "retry")} disabled={busy !== ""}>Retry</button>}
