@@ -1,7 +1,7 @@
 import { statusKo, messageKo, slotLabelKo } from "../ui-ko.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
-import { allAxisIds, toggleAxisSelection, toggleAllAxes, emptySlotPath, buildMoonphaseMarkers, displaySlotLabel, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
+import { allAxisIds, toggleAxisSelection, toggleAllAxes, emptySlotPath, buildMoonphaseMarkers, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values } from "./guide-values.js";
@@ -20,7 +20,7 @@ function AxisDetail({ detail, profile, animalDetail, onRequest }) {
         : <><p>나의 대화에서 이 관점과 관련된 흔적이 발견되었습니다.</p>
           {profile?.perspective && <p className="reflection-perspective">{values[axis[0]]?.[1] || ""}</p>}</>}
     </div>
-    <h3 className="guide-perspective-name">{axis ? (values[axis[0]]?.[0] || profile?.name || axis[1]) : "나의 월상"}</h3>
+    <h3 className="guide-perspective-name">{axis ? (values[axis[0]]? values[axis[0]][3]+" · "+values[axis[0]][0] : profile?.name || axis[1]) : "나의 월상"}</h3>
     {axis && observed && !personal && <button className="button button-secondary animal-detail-request" type="button" aria-label="개인화 설명 요청" onClick={() => onRequest(axis[0])}>나의 모습 들여다보기</button>}
     {axis && animalDetail?.state === "pending" && <p className="reflection-status" role="status">점등의 근거를 살펴보는 중…</p>}
     {axis && animalDetail?.state === "error" && <p className="reflection-status animal-detail-error" role="alert">{messageKo(animalDetail.message)}</p>}
@@ -78,7 +78,7 @@ function AxisNavigation({ selected, focused, focusAxis, toggleAxis, toggleAll, p
     const animal = values[id]?.[3] || profile.animal || fallbackAnimal;
     const on = selected.includes(id);
     return <div className="axis-row" key={id}>
-      <button className="axis-button" type="button" data-axis-id={id} aria-pressed={focused===id} onClick={() => focusAxis(id)}><span className="axis-rank">{profile.active_cell_count > 0 ? String(index + 1).padStart(2, "0") : "–"}</span><AxisGlyph id={id} shape={shape} /><span className="axis-animal">{animal}</span>
+      <button className="axis-button" type="button" data-axis-id={id} aria-pressed={focused===id} onClick={() => focusAxis(id)}><span className="axis-rank">{profile.active_cell_count > 0 ? String(index + 1).padStart(2, "0") : "–"}</span><AxisGlyph id={id} shape={shape} /><span className="axis-animal">{values[id]?.[0] || fallbackName}</span>
         {Number.isInteger(profile.active_cell_count) && <span className="axis-profile-count">{profile.active_cell_count}개 점등</span>}
       </button>
       <button className="axis-light-toggle" type="button" data-axis-toggle={id} aria-label={animal+" 점등 "+(on?"끄기":"켜기")} aria-pressed={on} onClick={()=>toggleAxis(id)}><span aria-hidden="true"/></button>

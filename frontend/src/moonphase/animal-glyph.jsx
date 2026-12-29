@@ -1,40 +1,40 @@
 import React from "react";
 
+// Twelve original, monochrome animal emblems with distinctive silhouettes.
+// Each path is drawn in the same 84×64 field; no bitmap or emoji dependency.
 export const axes = [
-  ["interest_topics", "Collector", "Raven", "M7 41 L18 38 Q24 27 39 27 L45 20 Q52 16 58 20 L63 17 L64 23 L77 27 L64 29 Q61 41 48 43 L44 55 L39 55 L39 44 L31 45 L26 55 L21 55 L23 44 L12 48Z"],
-  ["inquiry_depth", "Explorer", "Fox", "M9 41 Q15 33 25 32 L34 28 L38 17 L34 9 L46 18 L57 9 L57 22 L71 27 L79 33 L65 37 L57 42 L50 54 L44 54 L46 42 L33 44 L27 54 L21 54 L23 43 L13 49Z"],
-  ["preferences", "Connoisseur", "Cat", "M15 51 Q10 45 14 36 L20 31 L21 17 L31 25 Q38 21 45 25 L55 15 L58 33 Q67 38 64 49 L58 54 L33 54 Q26 58 20 54 Q10 59 8 52 L10 46Z"],
-  ["aesthetics_expression", "Creator", "Peacock", "M40 51 Q25 52 11 45 Q19 42 27 38 Q12 37 7 27 Q20 30 29 31 Q14 23 15 13 Q29 21 36 25 Q29 13 37 7 Q45 20 45 25 Q50 11 59 8 Q61 22 55 30 Q67 21 74 23 Q69 36 57 39 Q69 39 76 47 Q60 51 48 49 L50 57 L42 57 L43 43 Q38 37 35 33Z"],
-  ["core_values", "Guardian", "Lion", "M10 39 Q8 29 17 25 L18 16 L28 18 L35 10 L43 17 L54 13 L56 24 Q67 28 67 41 L61 47 L57 42 L51 52 L45 52 L46 42 L36 44 L33 54 L27 54 L27 44 L18 48 L15 54 L11 54 L12 43Z"],
-  ["decision_criteria", "Balancer", "Elephant", "M8 36 Q9 20 27 18 L47 19 Q58 17 67 24 L74 22 Q75 31 68 35 L68 48 Q69 54 76 52 L77 58 Q65 60 63 49 L58 43 L55 55 L48 55 L47 43 L31 43 L29 55 L22 55 L22 43 L15 50 L11 49Z"],
-  ["goals_aspirations", "Navigator", "Sea turtle", "M10 32 L2 23 L20 26 Q26 15 42 16 Q59 17 65 27 L79 21 L72 33 L80 43 L62 39 Q58 49 43 50 Q25 49 20 39 L4 45Z"],
-  ["motivation_drivers", "Driver", "Horse", "M8 37 L17 30 Q31 25 45 29 L52 18 L61 19 L67 13 L70 22 L78 27 L68 32 L62 40 L59 55 L53 55 L52 40 L38 39 L34 55 L28 55 L30 39 L18 43 L15 54 L10 54 L12 39 L4 46Z"],
-  ["thinking_style", "Thinker", "Owl", "M19 45 Q12 34 19 24 L16 12 L29 20 Q39 13 49 20 L63 12 L60 24 Q68 34 61 45 L53 44 L48 54 L42 48 L37 54 L31 47 L23 48Z"],
-  ["emotional_responses", "Resonator", "Deer", "M9 39 Q15 29 30 28 L31 17 L22 11 L13 14 L9 9 L20 7 L28 12 L29 4 L35 11 L41 4 L43 15 L37 22 L44 27 Q56 23 64 27 L73 20 L79 25 L68 33 L64 43 L61 56 L56 56 L55 43 L44 43 L40 56 L35 56 L36 43 L23 44 L19 55 L14 55 L15 43Z"],
-  ["behavior_patterns", "Shaper", "Squirrel", "M13 48 Q10 38 22 34 L29 22 Q39 16 45 24 L43 31 Q50 30 53 36 Q61 28 55 18 Q51 9 61 8 Q77 15 77 31 Q75 45 60 47 L53 44 L50 54 L44 54 L44 44 L34 45 L30 55 L24 55 L25 45 L19 54 L14 53Z"],
-  ["relationship_style", "Connector", "Wolf", "M7 40 Q13 31 27 30 L31 19 L27 9 L41 20 L53 17 L65 7 L65 23 L78 28 L72 35 L63 39 L59 54 L53 54 L53 42 L43 43 L39 55 L33 55 L32 43 L19 46 L15 55 L9 55 L11 42Z"],
+  ["interest_topics","Collector","Raven","M9 50 Q19 41 25 31 Q30 18 45 17 Q51 8 64 12 Q70 14 73 20 L83 24 L72 28 Q69 36 58 39 L49 50 L48 59 L43 59 L42 51 L36 52 L34 59 L30 59 L30 51 L14 56 L18 50Z"],
+  ["inquiry_depth","Explorer","Fox","M8 43 Q7 30 19 26 L16 7 L34 21 Q43 18 49 20 L62 7 L65 28 Q72 33 79 38 L64 45 L55 47 Q48 56 37 57 L24 49 Q15 55 7 51Z"],
+  ["preferences","Connoisseur","Cat","M18 24 L17 6 Q29 11 36 20 Q42 17 48 20 L66 6 L66 24 Q72 33 67 43 Q60 54 42 57 Q24 54 17 43 Q12 33 18 24Z"],
+  ["aesthetics_expression","Creator","Peacock","M39 46 Q19 44 8 33 Q3 23 11 17 Q18 13 26 24 Q15 12 24 7 Q33 3 39 22 Q36 5 45 4 Q54 4 53 23 Q62 5 70 12 Q77 20 64 30 Q78 19 81 29 Q82 40 58 46 L50 54 L54 59 L40 59 L43 53 Q32 50 39 46 M46 43 Q48 30 54 26 Q55 20 62 20 L66 22 L63 24 Q59 25 57 33 L54 45Z"],
+  ["core_values","Guardian","Lion","M22 19 Q11 11 10 26 Q4 34 13 43 Q14 56 29 54 Q41 62 54 54 Q68 57 70 44 Q80 34 72 25 Q73 12 60 19 Q51 8 42 13 Q31 8 22 19Z"],
+  ["decision_criteria","Balancer","Elephant","M11 38 Q9 20 25 15 Q39 10 50 19 Q58 14 66 20 Q73 25 72 35 L72 52 Q72 58 78 53 L81 55 Q78 63 69 60 Q64 58 64 49 L64 39 Q59 41 55 39 L53 56 L47 56 L46 42 L31 43 L28 56 L22 56 L22 43 Q15 43 11 38Z"],
+  ["goals_aspirations","Navigator","Sea turtle","M16 32 Q8 27 3 16 Q15 17 26 24 Q35 12 48 13 Q59 15 66 26 Q73 19 79 24 Q86 29 77 35 L68 36 Q65 43 58 47 L65 57 Q54 56 49 50 Q34 52 24 42 L12 55 Q16 44 16 32Z"],
+  ["motivation_drivers","Driver","Horse","M18 53 Q19 37 30 23 L30 7 L39 18 L48 5 L51 20 Q65 24 73 35 L79 40 Q78 47 68 48 L58 43 Q53 43 50 47 L47 59 L24 59Z"],
+  ["thinking_style","Thinker","Owl","M19 29 Q17 18 20 9 L33 18 Q42 14 51 18 L64 9 Q67 17 65 29 Q72 41 63 51 Q55 59 42 59 Q29 59 21 51 Q12 41 19 29Z"],
+  ["emotional_responses","Resonator","Deer","M36 27 L31 18 L21 17 L15 11 L8 11 L10 7 L18 7 L24 12 L29 12 L25 3 L30 3 L35 15 L40 23 L44 23 L49 15 L54 3 L59 3 L55 12 L60 12 L66 7 L74 7 L76 11 L69 11 L63 17 L53 18 L48 27 Q56 23 65 27 Q64 34 54 37 L51 43 Q47 56 42 59 Q35 56 31 43 L30 37 Q20 34 19 27 Q29 23 36 27Z"],
+  ["behavior_patterns","Shaper","Squirrel","M43 49 Q51 43 49 35 Q37 22 47 11 Q56 1 69 8 Q82 16 76 31 Q72 42 61 46 Q58 58 43 58 L20 58 Q12 55 16 47 L23 40 Q20 32 26 28 L28 18 L36 24 Q45 24 46 32 L39 36 Q45 40 43 49Z"],
+  ["relationship_style","Connector","Wolf","M11 52 Q16 39 27 30 L21 12 L36 21 L48 7 L53 20 Q61 21 67 25 L79 18 L83 24 Q72 34 64 39 L56 43 Q51 54 40 59 L20 59Z"],
 ];
 
-function silhouettePoints(pathData) {
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  if (!context) return [];
-  const path = new Path2D(pathData);
-  const points = [];
-  for (let row = 5; row < 59; row += 2.3) {
-    for (let col = 8; col < 77; col += 2.3) {
-      const x = col + Math.sin(col * 2.3 + row) * 0.32;
-      const y = row + Math.cos(row * 1.7 + col) * 0.32;
-      if (context.isPointInPath(path, x, y)) points.push([x, y]);
-    }
-  }
-  return points;
-}
-const animalPoints = new Map(axes.map((axis) => [axis[0], silhouettePoints(axis[3])]));
+const engraving = {
+  interest_topics:["M24 39 Q40 27 56 29 Q46 42 28 47","M58 19 L62 18"],
+  inquiry_depth:["M25 15 L31 25 L43 32 M58 16 L54 27 L43 32 M43 32 L64 40","M60 34 L63 33"],
+  preferences:["M24 17 L30 25 M60 17 L54 25 M25 33 Q30 28 35 33 M49 33 Q54 28 59 33 M39 40 L42 43 L45 40 M42 43 L42 48 M31 43 L20 39 M53 43 L64 39"],
+  aesthetics_expression:["M17 23 L39 43 M29 13 L43 42 M45 11 L46 40 M63 18 L51 42 M74 31 L53 45"],
+  core_values:["M26 24 Q33 18 42 23 Q51 18 58 24 L61 37 Q58 49 42 52 Q26 49 23 37Z","M29 33 L35 34 M49 34 L55 33 M37 42 L42 46 L47 42 M42 46 L42 49"],
+  decision_criteria:["M48 23 Q35 21 33 32 Q38 44 49 39 Q55 32 48 23 M64 27 L66 26 M61 40 Q62 44 66 43"],
+  goals_aspirations:["M24 30 Q43 16 61 30 Q57 45 43 46 Q31 44 24 30Z M43 22 L36 31 L43 40 L51 31Z M73 29 L75 29"],
+  motivation_drivers:["M37 21 Q32 36 26 48 M48 25 Q52 27 55 31 M65 41 L68 43 M33 47 Q35 53 35 57"],
+  thinking_style:["M24 29 Q28 19 38 24 Q47 18 59 26 Q64 34 55 41 Q48 44 42 37 Q34 44 27 40 Q20 35 24 29Z M32 30 L34 30 M50 30 L52 30 M39 39 L42 44 L45 39 M31 47 L36 50 M48 50 L53 47"],
+  emotional_responses:["M30 31 L36 34 M54 31 L48 34 M37 43 Q42 40 47 43 M39 50 L45 50"],
+  behavior_patterns:["M49 19 Q62 9 69 22 Q73 37 57 43 M27 32 L30 31 M29 44 Q34 39 39 43 M35 52 L44 52"],
+  relationship_style:["M29 21 L34 29 M49 18 L45 29 M50 30 L53 28 M62 32 L74 26 M44 40 Q36 47 30 57"],
+};
 
-export const AxisGlyph = React.memo(function AxisGlyph({ id, shape }) {
-  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false">
-    <path d={shape} fill="none" stroke="currentColor" strokeWidth=".75" opacity=".72" />
-    {animalPoints.get(id).map(([x, y], index) => <circle key={index} cx={x} cy={y} r={index % 11 === 0 ? .8 : .48} />)}
-  </svg>;
+export const AxisGlyph=React.memo(function AxisGlyph({id,shape}){
+ return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false">
+  <path className="axis-silhouette" d={shape} fill="currentColor" stroke="currentColor" strokeWidth=".65" strokeLinejoin="round"/>
+  {(engraving[id]||[]).map((d,index)=><path key={index} className="axis-engraving" d={d} fill="none" strokeLinecap="round" strokeLinejoin="round"/>)}
+ </svg>;
 });

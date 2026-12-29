@@ -220,7 +220,6 @@ body { background: radial-gradient(ellipse at 51% 35%, #17223a 0, #0a1225 52%, #
 .axis-button:hover { background: #25304a; }
 .axis-button[aria-pressed="true"] { background: #292c49; box-shadow: 0 0 0 1px #d4b6ed6b inset; }
 .axis-glyph { display: block; width: min(100%, 100px); height: 47px; color: #d8c6b5; filter: drop-shadow(0 0 4px #e3cab055); }
-.axis-glyph circle { fill: #f0d8bd; opacity: .86; }
 .axis-animal { font-size: .75rem; }
 .axis-button > span:last-child { color: var(--muted); font-size: .66rem; }
 .results-panel > #summary, .results-panel > .cell-details { min-width: 0; }
@@ -355,7 +354,6 @@ body { background: radial-gradient(ellipse at 50% 34%, #131a29 0, #090e19 56%, #
 .axis-button { min-height:70px; }
 .axis-button[aria-pressed=true], .axis-overview-button[aria-pressed=true] { background:#25283a; border-color:#9c9aaf; }
 .axis-glyph { color:#c4c4d2; filter:none; }
-.axis-glyph circle { fill:#d7d7e0; }
 .axis-detail h3 { font-size:clamp(1.3rem,2vw,1.6rem); line-height:1.25; }
 .detail-animal { height:112px; border-bottom:0; margin:6px 0; }
 .detail-animal .axis-glyph { width:160px; height:108px; }
@@ -658,7 +656,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-plane:active {cursor:grabbing;}
 .guide-animal {position:absolute;transform:translate(-50%,-50%) scale(var(--depth-scale)); opacity:var(--depth-opacity); width:clamp(51px,9vw,96px); display:grid; place-items:center; gap:3px; padding:4px; color:#d0b887; background:none;border:0; border-radius:8px;cursor:pointer; touch-action:none;}
 .guide-animal .axis-glyph {width:100%;height:auto; max-height:76px; fill:currentColor; filter:drop-shadow(0 0 4px #f3cd7660);}
-.guide-animal span {font:400 clamp(.60rem,1.05vw,.76rem)/1.2 var(--font-ui);white-space:nowrap;letter-spacing:.025em;}
 .guide-animal:hover,.guide-animal:focus-visible,.guide-animal[aria-pressed="true"] {opacity:1;color:#ffe3a1;outline:none;}
 .guide-animal:focus-visible {box-shadow:0 0 0 1px #f3cd76;}
 .guide-animal[aria-pressed="true"] .axis-glyph {filter:drop-shadow(0 0 6px #ffe18188);}
@@ -668,20 +665,17 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-question {font:italic 400 1.05rem/1.5 var(--font-ui); color:#ffe3a6; margin:22px 0;}
 .guide-cta {display:inline-flex; align-items:center; justify-content:center; width:100%; padding:10px 12px; border-radius:6px; border:1px solid #cbb99677; background:#cbb99614; color:#e8e0ce; font:500 .86rem/1.3 var(--font-ui); cursor:pointer; text-decoration:none; text-align:center;}
 .guide-cta:hover {border-color:#e8cf98; background:#cbb99622;}
-.guide-back {display:block; background:none; border:0; color:#aeb6c4; font-size:.78rem; text-decoration:underline; cursor:pointer; padding:12px 0;}
 @media (max-width:940px) { .welcome-grid {grid-template-columns:minmax(0,1fr) minmax(180px,238px);grid-template-areas:"orbit guide";} }
 @media (max-width:680px) { .welcome-guide {width:calc(100% - 28px);} .welcome-grid {grid-template-columns:minmax(0,1fr);grid-template-areas:"orbit" "guide";gap:0;min-height:auto;}.guide-plane {width:min(96%,calc(100svh - 122px));}.guide-detail {width:100%;max-height:none; padding:14px 10px 30px;}.guide-animal {width:clamp(43px,13vw,70px);}.guide-detail h2 {font-size:1.6rem;} }
 
 .guide-animal {width:clamp(48px,7vw,80px);}
 .guide-animal .axis-glyph {color:currentColor;}
-.guide-animal .axis-glyph circle {fill:#ffe1a5;}
-.guide-animal span {color:inherit;}
 .guide-detail h2,.guide-question {font-family:var(--font-ui);letter-spacing:-.03em;font-weight:400;}
 .guide-question {font-style:normal;font-size:1.02rem;}
 .guide-detail .reflection-copy {font-family:var(--font-ui);font-size:.92rem;}
 .records-export-guide {color:var(--muted);font-size:.85rem;margin:12px 0;}
 .records-export-guide label {display:block;margin:10px 0;}
-@media(max-width:680px){.guide-animal{width:clamp(36px,11vw,58px);}.guide-animal span{font-size:.6rem;}}
+@media(max-width:680px){.guide-animal{width:clamp(36px,11vw,58px);}}
 
 /* Welcome sequence: one unranked axis at a time, same Reflection side panel. */
 .welcome-grid {grid-template-areas:"axes orbit guide";}
@@ -690,7 +684,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-axis-list {display:flex;flex-direction:column; gap:3px; max-height:calc(100svh - 140px); overflow:auto; scrollbar-width:thin;}
 .guide-axis-row {display:flex; flex:0 0 auto; align-items:center; gap:7px; width:100%; min-height:42px; padding:3px 8px; background:transparent;border:1px solid transparent;border-radius:6px;text-align:left;color:#ced0cd;cursor:pointer;}
 .guide-axis-row .axis-glyph {width:36px;height:30px;flex:none;color:#d0b887;}
-.guide-axis-row .axis-glyph circle {fill:#e8d5a7;}
 .guide-axis-row span {min-width:0;display:grid;gap:2px;}
 .guide-axis-row strong {font:500 .86rem/1.25 var(--font-ui);}
 .guide-axis-row small {font:400 .70rem/1.1 var(--font-ui);color:#8f9ba9;}
@@ -702,7 +695,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-animal[data-preview="true"] {color:#ffe3a1;}
 .guide-animal[data-preview="true"] .axis-glyph {filter:drop-shadow(0 0 6px #ffe18166);}
 .guide-animal:not([data-preview="true"]):not([aria-pressed="true"]) {color:#aab0b7;}
-.guide-animal:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph circle {fill:#b4bac7;}
 .guide-axis-row:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph {opacity:.65;}
 .guide-hint {display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;}
 @media(max-width:940px){.welcome-grid{grid-template-areas:"axes axes" "orbit guide";}.guide-axis-nav{max-height:none;}.guide-axis-list{flex-direction:row;max-height:none;overflow-x:auto;}.guide-axis-row{width:auto;min-width:104px;}}
@@ -711,8 +703,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-dots {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 
 .guide-moon-surface {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
-.guide-credit {font-size:.60rem;color:#717986;text-decoration:none;}
-.guide-credit:hover {text-decoration:underline;}
 
 /* Signed-out destinations use the same visible stage dimensions as Reflection. */
 .welcome-top {display:grid;grid-template-columns:1fr auto 1fr;}
@@ -914,3 +904,13 @@ html[data-auth="signed-in"][data-screen="account"] .settings-danger .button{colo
  html[data-auth="signed-in"][data-screen="account"] #main.layout{width:calc(100% - 32px);margin:24px auto;grid-template-columns:minmax(0,1fr);grid-template-areas:"records" "coverage" "settings";gap:20px;}
  html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:none;border-top:1px solid #cbb99622;padding:20px 0 0;}
 }
+
+/* Restrained engraved emblems: gold for the current perspective, silver for the rest. */
+.axis-silhouette{opacity:.92;}
+.axis-engraving{stroke:#111722;stroke-width:1.45;opacity:.82;}
+.guide-animal .axis-glyph{filter:drop-shadow(0 0 3px #d3b16f36);}
+html[data-auth="signed-in"] .axis-button .axis-glyph,.guide-axis-row .axis-glyph{width:40px;height:32px;}
+html[data-auth="signed-in"] .axis-button[aria-pressed="false"] .axis-glyph,.guide-axis-row:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph{opacity:.72;color:#a3aab5;}
+html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide-axis-row[data-preview="true"] .axis-glyph,.guide-axis-row[aria-pressed="true"] .axis-glyph{color:#d8ba80;opacity:1;}
+html[data-auth="signed-in"] .axis-button{grid-template-columns:22px 40px minmax(0,1fr);}
+@media(max-width:680px){html[data-auth="signed-in"] .axis-button .axis-glyph,.guide-axis-row .axis-glyph{width:31px;height:27px;}html[data-auth="signed-in"] .axis-button{grid-template-columns:18px 31px minmax(0,1fr);}}

@@ -52,7 +52,7 @@ export default function PilotImportProgress() {
 
   const completed = job?.items_completed;
   const total = job?.items_total;
-  const { partial, label } = importProgressState(job);
+  const { partial } = importProgressState(job);
   const markers = committedPreviewMarkers(preview);
   return <section className="e101-import-progress" aria-label="나의 등록 진행 상황">
     <h3>등록 진행 상황</h3>

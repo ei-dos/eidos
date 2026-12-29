@@ -4,7 +4,7 @@ import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import GuideDots from "../moonphase/guide-dots.jsx";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
 import { values } from "../moonphase/guide-values.js";
-import { guideInitial, getGalleryRotation, setGalleryRotation, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation, publicSpinAxis } from "../moonphase/guide-geometry.js";
+import { getGalleryRotation, setGalleryRotation, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation, publicSpinAxis } from "../moonphase/guide-geometry.js";
 
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
@@ -100,8 +100,8 @@ export default function WelcomeGuide(){
     </div>:<div className="welcome-grid">
       <nav className="guide-axis-nav" aria-label="열두 동물 목록" data-concealed={intro?"true":"false"} aria-hidden={intro?true:undefined}>
         <div className="guide-axis-list" ref={list}>
-          {axes.map(([id,ego,animal,shape])=><button key={id} type="button" className="guide-axis-row" data-guide-axis={id} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} onClick={()=>choose(id)}>
-            <AxisGlyph id={id} shape={shape}/><span><strong>{values[id][3]}</strong></span>
+          {axes.map(([id,ego,animal,shape])=><button key={id} type="button" className="guide-axis-row" data-guide-axis={id} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][0]} onClick={()=>choose(id)}>
+            <AxisGlyph id={id} shape={shape}/><span><strong>{values[id][0]}</strong></span>
           </button>)}
         </div>
       </nav>
@@ -117,7 +117,7 @@ export default function WelcomeGuide(){
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
         {intro ? <WelcomeDescription/> : <>
           <h2 className="guide-question-heading">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>
-          <p className="guide-perspective-name">{axis?selectedValue[0]:"열두 가지 관점"}</p>
+          <p className="guide-perspective-name">{axis?selectedValue[3]+" · "+selectedValue[0]:""}</p>
           <p className="guide-perspective-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
         </>}
       </aside>
