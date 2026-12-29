@@ -807,10 +807,10 @@ html[data-auth="signed-in"][data-screen="account"] :is(.account-page h2,.e83-hea
 /* Signed-out authentication stays over the current public lunar view. */
 html[data-auth="signed-out"][data-screen="account"] #welcome-screen{display:block;min-height:100svh;padding:0;text-align:left;}
 html[data-auth="signed-out"][data-screen="account"] #main.layout{
- position:fixed;inset:0;z-index:60;display:grid;place-items:center;width:100%;max-width:none;height:100%;min-height:0;margin:0;padding:20px;grid-template-columns:minmax(0,1fr);grid-template-areas:"settings";align-content:center;background:rgba(5,8,14,.60);backdrop-filter:blur(4px);overflow:auto;
+ position:fixed;inset:0;z-index:1000;display:grid;place-items:center;width:100%;max-width:none;height:100%;min-height:0;margin:0;padding:20px;grid-template-columns:minmax(0,1fr);grid-template-areas:"settings";align-content:center;background:rgba(7,11,19,.43);backdrop-filter:blur(4px);overflow:auto;
 }
 html[data-auth="signed-out"][data-screen="account"] #account-app{
- position:relative;display:block;width:min(420px,100%);max-height:calc(100svh - 40px);overflow-y:auto;padding:26px;border:1px solid #cbb99636;border-radius:12px;background:#10151f;box-shadow:0 18px 64px #0009;
+ position:relative;display:block;width:min(420px,100%);max-height:calc(100svh - 40px);overflow-y:auto;padding:26px;border:1px solid #cbb99636;border-radius:12px;background:#0d121b;box-shadow:0 12px 48px #0006;
 }
 html[data-auth="signed-out"] #account-content .account-page{padding:0;background:transparent;border:0;box-shadow:none;}
 html[data-auth="signed-out"] #account-content h2{font:400 1.5rem/1.4 "AppleMyungjo","Noto Serif KR","Batang",Georgia,serif;color:#e8dec8;margin:0 0 14px;}
@@ -840,3 +840,10 @@ html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login inpu
 
 /* The onboarding disclosure keeps the moon geometry but hides the animal index. */
 .guide-axis-nav[data-concealed="true"]{visibility:hidden;pointer-events:none;}
+
+html[data-auth="signed-out"] #welcome-screen{position:relative;isolation:isolate;z-index:0;}
+html[data-auth="signed-out"][data-screen="account"] #account-app :is(.e98-login input,.auth-signup-preview input){background:#0b1018;color:#e8dec8;border-color:#cbb99635;box-shadow:none;}
+html[data-auth="signed-out"][data-screen="account"] #account-app :is(input,button,a):focus-visible{outline:1px solid #cbb996;outline-offset:3px;}
+html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary{background:#cbb99616;border:1px solid #cbb99666;color:#e8dec8;font-weight:500;box-shadow:none;}
+html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary:hover:not(:disabled){background:#cbb99626;border-color:#e8cf98;}
+html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary:disabled{opacity:.43;}
