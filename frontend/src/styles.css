@@ -985,3 +985,5 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
 html[data-auth="signed-in"] .moonphase-all-toggle{background:none;cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#cbb99655;position:relative;font-family:inherit;}
 html[data-auth="signed-in"] .moonphase-all-toggle:hover,html[data-auth="signed-in"] .moonphase-all-toggle:focus-visible{color:#e8d9bd;text-decoration-color:currentColor;}
 .moonphase-all-toggle::after{content:"";position:absolute;inset:-10px -12px;}
+
+html[data-auth="signed-in"] .animal-detail-request{display:inline-block;width:auto;color:#aeb6c4;font-size:.76rem;text-align:left;margin:8px 0;min-height:24px;}

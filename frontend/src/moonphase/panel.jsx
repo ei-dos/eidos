@@ -6,41 +6,28 @@ import { allAxisIds, toggleAxisSelection, toggleAllAxes, emptySlotPath, buildMoo
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values } from "./guide-values.js";
 import PersonalMoonScene from "./personal-moon-scene.jsx";
+import meaningLabels,{mapVersion as labelMapVersion} from "eidos:meaning-labels";
+import {representativeContexts} from "./representative-contexts.js";
 import {axisLitRatios,moonHaloIntensity,animalAxisMuted} from "./animal-color.js";
 
 function AxisDetail({ detail, profile, animalDetail, onRequest }) {
-  const axis = axes.find(([id]) => id === detail.id);
-  const observed = Boolean(detail.projected && detail.cells.length);
-  const personal = axis && animalDetail?.state === "result" ? animalDetail.response.summary : null;
+  const axis=axes.find(([id])=>id===detail.id);
+  const contexts=detail.projected&&detail.mapVersion===labelMapVersion?representativeContexts(detail.cells,meaningLabels):[];
+  const observed=Boolean(detail.projected&&detail.cells.length);
+  const personal=axis&&animalDetail?.state==="result"&&animalDetail.response.status==="generated"?animalDetail.response.summary:null;
   return <>
     <div className="reflection-copy personal-reflection-copy">
-      {!detail.projected ? <p>로그인하여 나의 월상을 살펴보세요.</p>
-        : !axis ? <p>동물을 선택하여 나의 대화를 다양한 관점에서 들여다보세요.</p>
-        : personal ? <p>{personal}</p>
-        : !observed ? <p>이 기간에는 관련 근거가 관측되지 않았습니다. 그 가치가 없다는 뜻은 아닙니다.</p>
-        : <><p>나의 대화에서 이 관점과 관련된 흔적이 발견되었습니다.</p>
-          {profile?.perspective && <p className="reflection-perspective">{values[axis[0]]?.[1] || ""}</p>}</>}
+      {!detail.projected?<p>로그인하여 나의 월상을 살펴보세요.</p>
+       :!axis?<p>동물을 선택하여 나의 대화를 다양한 관점에서 들여다보세요.</p>
+       :personal?<p>{personal}</p>
+       :contexts.length?<p>나의 대화에는 {contexts.map(label=>"‘"+label+"’").join(", ")}와 가까운 문맥이 관찰됩니다.</p>
+       :!observed?<p>이 기간에는 관련 근거가 관측되지 않았습니다. 그 가치가 없다는 뜻은 아닙니다.</p>
+       :<p>이 관점과 가까운 문맥이 관찰되었습니다.</p>}
     </div>
-    <h3 className="guide-perspective-name">{axis ? (values[axis[0]]? values[axis[0]][3]+" · "+values[axis[0]][0] : profile?.name || axis[1]) : "나의 월상"}</h3>
-    {axis && observed && !personal && <button className="button button-secondary animal-detail-request" type="button" aria-label="개인화 설명 요청" onClick={() => onRequest(axis[0])}>나의 모습 들여다보기</button>}
-    {axis && animalDetail?.state === "pending" && <p className="reflection-status" role="status">점등의 근거를 살펴보는 중…</p>}
-    {axis && animalDetail?.state === "error" && <p className="reflection-status animal-detail-error" role="alert">{messageKo(animalDetail.message)}</p>}
-    {axis && detail.projected && <details className="reflection-evidence" key={axis[0]}>
-      <summary>근거 및 관측 범위</summary>
-      <p className="detail-counts">{detail.cells.length}개 셀 관측</p>
-      {profile && Number.isInteger(profile.observation_count) && <p className="detail-counts">{profile.observation_count}건 관측</p>}
-      {animalDetail?.state === "result" && <section className="animal-detail-result" aria-label="관련 근거">
-        <p><strong>상태:</strong> {statusKo(animalDetail.response.status)}</p>
-        <p><strong>기간:</strong> {animalDetail.response.period.start_utc} – {animalDetail.response.period.end_utc}</p>
-        <p><strong>불확실성:</strong> {statusKo(animalDetail.response.uncertainty)}</p>
-        {animalDetail.response.claims.length > 0 && <ul>{animalDetail.response.claims.map((claim, index) => <li key={`${index}-${claim.text}`}>
-          {claim.text}{claim.evidence.length > 0 && <ul>{claim.evidence.map((reference) => <li key={reference.evidence_id}>근거 ID: {reference.evidence_id}</li>)}</ul>}
-        </li>)}</ul>}
-        <p className="detail-note">원문은 근거 확인을 요청했을 때만 표시됩니다.</p>
-      </section>}
-      {detail.cells.length === 1 && <button className="button button-secondary detail-evidence-button" type="button" onClick={() => openCurrentCellEvidence(detail.cells[0].slot_id)}>원문 확인</button>}
-      {observed && <p className="detail-note">빛을 선택하면 관련 대화를 확인할 수 있습니다.</p>}
-    </details>}
+    <h3 className="guide-perspective-name">{axis?(values[axis[0]]?values[axis[0]][3]+" · "+values[axis[0]][0]:profile?.name||axis[1]):"나의 월상"}</h3>
+    {axis&&observed&&!personal&&<button className="welcome-entry-link animal-detail-request" type="button" aria-label="개인화 설명 요청" onClick={()=>onRequest(axis[0])}>조금 더 알아보기</button>}
+    {axis&&animalDetail?.state==="pending"&&<p className="reflection-status" role="status">대화의 문맥을 살펴보는 중…</p>}
+    {axis&&animalDetail?.state==="error"&&<p className="reflection-status animal-detail-error" role="alert">{messageKo(animalDetail.message)}</p>}
   </>;
 }
 
@@ -194,7 +181,7 @@ export default function MoonphasePanel() {
   const haloCoverage=useMemo(()=>snapshot&&geometryMatches?moonHaloIntensity(markers):0,[snapshot,geometryMatches,markers]);
   const animalRatios=useMemo(()=>snapshot&&geometryMatches?axisLitRatios(markers):null,[snapshot,geometryMatches,markers]);
   const emptyPath = useMemo(() => screen !== "moonphase" ? emptySlotPath(markers) : "", [screen, markers]);
-  const detail = { id: effectiveAxis, projected: Boolean(snapshot), cells: effectiveAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, effectiveAxis)) : observedCells,
+  const detail = { id: effectiveAxis, projected: Boolean(snapshot), mapVersion:snapshot?.map_version, cells: effectiveAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, effectiveAxis)) : observedCells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
   const selectedAnimalDetail = animalDetail?.axisId === effectiveAxis ? animalDetail : null;
   const focusAxis = (axisId) => {
@@ -211,7 +198,7 @@ export default function MoonphasePanel() {
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
-    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail}/><div id="reflection-evidence-slot" className="reflection-evidence-slot"/></section>
+    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail}/></section>
     <div id="summary" className="summary" hidden={!snapshot}><SnapshotSummary snapshot={snapshot}/></div>
     <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} profiles={profiles} animalRatios={animalRatios}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
@@ -236,7 +223,7 @@ export default function MoonphasePanel() {
           <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" style={{opacity:haloCoverage}} aria-hidden="true" pointerEvents="none"/>
           <circle className="sphere-body" cx="140" cy="140" r="124"/>
           {emptyPath && <path className="empty-slot-grid" d={emptyPath} aria-hidden="true" pointerEvents="none"/>}
-          <g id="sphere-slots"><MoonParticles markers={markers} interactive={screen !== "moonphase"}/></g>
+          <g id="sphere-slots"><MoonParticles markers={markers} interactive={false}/></g>
         </svg>
         {screen === "moonphase" ? <a className="moonphase-explore" href={snapshot ? "#main" : "#account-app"}>{snapshot ? "들여다보기" : "로그인"}</a> : <button className="moonphase-hint moonphase-all-toggle" type="button" aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</button>}
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error ? messageKo(geometryState.error) : (geometryMatches ? "10,800개 좌표를 불러왔습니다. 기간을 선택하여 월상을 확인하세요." : "기간을 선택하세요.") : geometryState?.error ? messageKo(geometryState.error) : !geometryMatches ? "전체 좌표를 확인할 수 없어 서버가 반환한 점등 셀만 표시합니다." : `${cells.length}개 셀 관측`}</p>

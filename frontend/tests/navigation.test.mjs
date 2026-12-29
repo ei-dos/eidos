@@ -22,7 +22,7 @@ test("Moonphase and Records route independently without rewriting evidence scope
   assert.equal(doc.documentElement.dataset.screen, "moon");
   doc.documentElement.dataset.auth = "signed-in";
   events.get("eidos:open-current-cell")({detail:{slotId:"original-id"}});
-  assert.equal(win.location.hash, "#main");
-  assert.equal(doc.documentElement.dataset.screen, "moon");
+  assert.equal(win.location.hash, "#evidence-explorer");
+  assert.equal(doc.documentElement.dataset.screen, "account");
 
 });

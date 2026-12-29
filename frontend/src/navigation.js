@@ -21,7 +21,6 @@ export function installNavigation(doc = document, win = window) {
   };
   win.addEventListener("hashchange", apply);
   doc.addEventListener("eidos:open-current-cell", () => {
-    if (screenForHash(win.location.hash) === "moon" && doc.documentElement.dataset.auth === "signed-in") return;
     if (screenForHash(win.location.hash) !== "account") {
       win.location.hash = "#evidence-explorer";
       apply();
