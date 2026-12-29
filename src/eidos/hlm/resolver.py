@@ -2,17 +2,13 @@
 
 import re
 
-from eidos.hlm.embedding import EmbeddingModel, cosine_similarity
-
 CATALOG_VERSION = "hlm-catalog:m2-fixture:v0.1.0"
 RESOLVER_VERSION = "hlm-resolver:m2-fixture:v0.1.0"
-CONTEXTUAL_RESOLVER_VERSION = "hlm-resolver:v0.7-m2-local-context:v1"
 CONTROL_PREFERENCE_CATALOG_VERSION = "hlm-catalog:v0.7-m5-control-preference:v1"
 CONTROL_PREFERENCE_RESOLVER_VERSION = "hlm-resolver:v0.7-m5-control-preference:v1"
 CONTROL_PREFERENCE_CONCEPT = "hlm:concept:preference:controllable-environment"
 
 MUSIC_PREFERENCE = "hlm:concept:preference:music"
-CAREER_DATA_ENGINEERING = "hlm:concept:goal:career:data-engineering"
 
 from eidos.hlm.models import Decision as Decision
 from eidos.hlm.models import EvidenceContext as EvidenceContext
@@ -20,10 +16,6 @@ from eidos.hlm.models import HLMExclusion as HLMExclusion
 from eidos.hlm.models import HLMResolution as HLMResolution
 from eidos.hlm.models import ResolverResult as ResolverResult
 
-_SUPPORTED_MUSIC = re.compile(
-    r"^(?:나는 |저는 )?음악(?:을|이| 감상을| 듣는 것을| 듣는 걸)?\s*"
-    r"(?:좋아해(?:요)?|좋아요|즐겨(?:요)?|즐긴다|듣는 것을 좋아해(?:요)?|듣는 걸 좋아해(?:요)?)\.?$"
-)
 _NEGATION = re.compile(r"안\s*좋아|좋아하지\s*않|싫어|관심\s*없|아니|\bnot\b|\bdon't\b", re.I)
 _QUOTE = re.compile(r'["“”]|(?:라고|이라고)\s*(?:말|했|한)')
 _CONTROL_PREFERENCE = re.compile(
@@ -71,57 +63,6 @@ def resolve_control_preference(
         resolver_version=CONTROL_PREFERENCE_RESOLVER_VERSION,
     )
 
-
-def resolve_contextual_candidate(
-    evidence_id: str, utterance: str, context: EvidenceContext,
-    embedding: EmbeddingModel,
-) -> ResolverResult:
-    """Resolve only direct, explicit synthetic support within the existing catalog.
-
-    Semantic similarity is a bounded dissimilarity check after explicit source
-    support. This is neither a general Korean interpreter nor an ontology map.
-    The existing PDM crosswalk independently checks the supported resolution.
-    """
-    if not isinstance(evidence_id, str) or not evidence_id:
-        raise ValueError("evidence_id must be a non-empty string")
-    if not isinstance(utterance, str) or not utterance.strip():
-        raise ValueError("utterance must be non-empty text")
-    if not isinstance(context, EvidenceContext):
-        raise TypeError("context must be EvidenceContext")
-    if context.speaker != "user":
-        return HLMExclusion(evidence_id, CATALOG_VERSION, CONTEXTUAL_RESOLVER_VERSION, "non_user_authored")
-
-    reason = "unsupported"
-    if context.uncertain:
-        reason = "ambiguous"
-    elif context.conflicting:
-        reason = "conflicting"
-    elif context.negated or context.observation_type == "negated_user" or _NEGATION.search(utterance):
-        reason = "negated"
-    elif (context.observation_type != "direct_user"
-          or (context.attributed_speaker is not None and not context.user_adopted)
-          or (_QUOTE.search(utterance) and not context.user_adopted)):
-        reason = "quoted" if context.attributed_speaker or _QUOTE.search(utterance) else "unsupported"
-    else:
-        supported_text = utterance.strip()
-        if context.user_adopted and supported_text.startswith(('"', '“')) and supported_text.endswith(('"', '”')):
-            supported_text = supported_text[1:-1]
-        if not _SUPPORTED_MUSIC.fullmatch(supported_text):
-            return _resolution(
-                evidence_id, "abstain", None, (), "unsupported",
-                resolver_version=CONTEXTUAL_RESOLVER_VERSION,
-            )
-        similarity = cosine_similarity(embedding.embed(supported_text), embedding.embed("음악을 좋아해."))
-        if similarity >= 0.60:
-            return _resolution(
-                evidence_id, "mapped", MUSIC_PREFERENCE, (MUSIC_PREFERENCE,), "direct_support",
-                resolver_version=CONTEXTUAL_RESOLVER_VERSION,
-            )
-        reason = "dissimilar"
-    return _resolution(
-        evidence_id, "abstain", None, (), reason,
-        resolver_version=CONTEXTUAL_RESOLVER_VERSION,
-    )
 
 def _resolution(
     evidence_id: str,

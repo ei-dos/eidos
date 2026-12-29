@@ -1,2 +1,0 @@
-kafka-python==3.0.13
-psycopg[binary]==3.3.10

@@ -86,30 +86,6 @@ def _message_fingerprint(message: Mapping[str, Any]) -> str:
     return sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _recover_source_identity(payload: Any) -> tuple[str, str] | None:
-    """Recover a source identity from malformed JSON-contract payloads when possible."""
-    if not isinstance(payload, bytes):
-        return None
-    try:
-        document = json.loads(payload.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    if not isinstance(document, dict):
-        return None
-    source = document.get("source")
-    if not isinstance(source, dict):
-        return None
-    source_id, revision = source.get("source_id"), source.get("revision")
-    if (
-        isinstance(source_id, str)
-        and source_id.strip()
-        and isinstance(revision, str)
-        and revision.strip()
-    ):
-        return source_id, revision
-    return None
-
-
 def parse_document(payload: bytes, *, import_intent: str = "development") -> IngestedConversation:
     """Select the versioned input contract while preserving the exact source bytes."""
     if not isinstance(payload, bytes):

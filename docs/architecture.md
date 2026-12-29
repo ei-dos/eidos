@@ -52,7 +52,6 @@ The visible evidence component owns authorization, source/date selection, projec
 
 - `analytics/`: source/rights binding, calculation, quality decisions, aggregate publication, Iceberg and read-only queries. It is a distinct authorized synthetic aggregate path, not personal Moonphase processing.
 - `batch/`, `dags/`, `airflow/`: frozen-release orchestration, quality, status, publication and lineage. The product DB runs without Airflow.
-- `evaluation/` and `portfolio/`: bounded synthetic evaluation and optional technology exercises. They do not constitute production data processing.
 - `migrations/`: immutable migration files and checksums. Schema changes require a new migration; never rewrite historical versions.
 - `docs/ontology/`: approved data contract and meaning catalog. `tests/` mirrors functional responsibility, separate from the application runtime.
 

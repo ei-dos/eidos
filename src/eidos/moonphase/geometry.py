@@ -365,17 +365,6 @@ def approved_table_payload(geometry: ApprovedGeometry) -> dict[str, object]:
     }
 
 
-def _approved_table_bytes(geometry: ApprovedGeometry) -> bytes:
-    payload = approved_table_payload(geometry)
-    header = json.dumps({key: value for key, value in payload.items() if key != "rows"},
-                        ensure_ascii=False, indent=2)
-    if not header.endswith("\n}"):
-        raise ValueError("approved geometry serialization failed")
-    rows = ",\n".join("    " + json.dumps(row, ensure_ascii=False, separators=(",", ":"))
-                       for row in payload["rows"])
-    return (header[:-2] + ',\n  "rows": [\n' + rows + "\n  ]\n}\n").encode("utf-8")
-
-
 def load_approved_geometry(approved: ApprovedCatalog, path: Path | None = None) -> ApprovedGeometry:
     """Validate and consume the frozen coordinates, without runtime regeneration.
 
