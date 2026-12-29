@@ -49,14 +49,14 @@ def test_snapshot_cell_api_uses_issued_tenant_and_current_owner_grant(tmp_path, 
                 return None
             return {"items": [{
                 "item_order": 0, "import_id": "synthetic-import",
-                "source_id": f"chatgpt-native:{request_id}:conversation-a", "source_revision": "synthetic-rev-1",
+                "source_id": "chatgpt-native:eidos-v08-admin-0123456789abcdef0123456789abcdef:conversation-a", "source_revision": "synthetic-rev-1",
                 "source_sha256": "a" * 64, "source_locator": "owner-a.json#/0",
             }]}
 
         def get_request_import(self, tenant_id, request_id, item_order):
             self.payload_reads += 1
             return {
-                "import": {"import_id": "synthetic-import", "source_id": f"chatgpt-native:{request_id}:conversation-a",
+                "import": {"import_id": "synthetic-import", "source_id": "chatgpt-native:eidos-v08-admin-0123456789abcdef0123456789abcdef:conversation-a",
                            "source_revision": "synthetic-rev-1"},
                 "request_provenance": {"source_sha256": "a" * 64,
                                        "source_locator": "owner-a.json#/0"},

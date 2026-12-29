@@ -11,8 +11,8 @@ _TENANT_A = "synthetic-issued-owner-tenant-a"
 _TENANT_B = "synthetic-issued-owner-tenant-b"
 _REQUEST = "eidos-v08-admin-0123456789abcdef0123456789abcdef-item-0000"
 _NAMESPACE = "eidos-v08-admin-0123456789abcdef0123456789abcdef"
-_SOURCE_A = (f"chatgpt-native:{_REQUEST}:conversation-a", "a" * 64)
-_SOURCE_B = (f"chatgpt-native:{_REQUEST}:conversation-b", "b" * 64)
+_SOURCE_A = (f"chatgpt-native:{_NAMESPACE}:conversation-a", "a" * 64)
+_SOURCE_B = (f"chatgpt-native:{_NAMESPACE}:conversation-b", "b" * 64)
 
 
 def _manifest(*, status: str = "active", source_sha256: str | None = None) -> bytes:
@@ -51,6 +51,12 @@ def test_owner_local_grant_is_bound_to_issued_tenant_exact_sources_and_current_d
     assert owner_local_operation_allowed(
         grant, tenant_id=_TENANT_A, source_id=_SOURCE_B[0], source_sha256=_SOURCE_B[1],
         operation="index", request_id=_REQUEST, source_locator="owner-b.json#/1",
+        current_grant_sha256=expected_sha256,
+    )
+    assert not owner_local_operation_allowed(
+        grant, tenant_id=_TENANT_A,
+        source_id=f"chatgpt-native:{_REQUEST}:conversation-a", source_sha256=_SOURCE_A[1],
+        operation="read", request_id=_REQUEST, source_locator="owner-a.json#/0",
         current_grant_sha256=expected_sha256,
     )
     assert not owner_local_operation_allowed(

@@ -55,7 +55,7 @@ class OwnerLocalGrant:
             and (request_id == self.request_namespace
                  or request_id.startswith(self.request_namespace + "-item-"))
             and isinstance(source_id, str)
-            and source_id.startswith(f"chatgpt-native:{request_id}:")
+            and source_id.startswith(f"chatgpt-native:{self.request_namespace}:")
         )
         return bool(
             tenant_id == self.tenant_id and isinstance(source_id, str)
