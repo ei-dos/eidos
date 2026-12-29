@@ -644,8 +644,8 @@ body::before {
 .results-panel { --reflection-height:max(320px,calc(100svh - 82px)); }
 @media(min-width:941px) {
   .results-panel { grid-template-columns:minmax(168px,215px) minmax(0,1fr) minmax(168px,215px); }
-  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:min(100%,var(--reflection-height)); }
+  html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:min(96%,calc(var(--reflection-height) - 12px)); }
 }
 html[data-screen="moonphase"] .results-panel { min-height:calc(100svh - 80px); }
-html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(100%,calc(100svh - 108px)); }
-@media(max-width:680px) { html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:100%; } }
+html[data-screen="moonphase"] .sphere-section .moonphase-sphere { width:min(96%,calc(100svh - 122px)); }
+@media(max-width:680px) { html[data-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:96%; } }
