@@ -609,13 +609,13 @@ export default function EvidenceExplorer() {
     <p className="e83-help">Explore the conversations behind your Moonphase and choose the time shown.</p>
     {!identity && phase !== "loading" && createPortal(<div className="e98-login-wrap">
       <form className="e98-login" onSubmit={signIn}>
-        <div className="e83-field"><label htmlFor="e98-user-id">Pilot user ID</label><input id="e98-user-id" name="user_id" value={userId} onChange={(event) => setUserId(event.target.value)} autoComplete="username" required /></div>
-        <div className="e83-field"><label htmlFor="e98-password">Password</label><input id="e98-password" name="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></div>
-        <button className="button button-primary" type="submit" disabled={logoutUnconfirmed || !userId.trim() || !password}>Sign in</button>
+        <div className="e83-field"><label htmlFor="e98-user-id">사용자 ID</label><input id="e98-user-id" name="user_id" value={userId} onChange={(event) => setUserId(event.target.value)} autoComplete="username" required /></div>
+        <div className="e83-field"><label htmlFor="e98-password">비밀번호</label><input id="e98-password" name="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></div>
+        <button className="button button-primary" type="submit" disabled={logoutUnconfirmed || !userId.trim() || !password}>로그인</button>
       </form>
       {error && <p className="e83-state e83-error" role="alert">{error}</p>}
       {logoutUnconfirmed && <button className="button button-secondary" type="button" onClick={() => void retryServerLogout()}>Retry server sign-out</button>}
-      <button className="button button-secondary" type="button" disabled={logoutUnconfirmed} onClick={() => void beginSession("demo")}>Continue with synthetic demo</button>
+      <button className="button button-secondary e98-demo-login" type="button" disabled={logoutUnconfirmed} onClick={() => void beginSession("demo")}>Continue with synthetic demo</button>
     </div>, document.getElementById("account-auth-slot"))}
     {!identity && <p className="e83-state"><a href="#account-app">Sign in through Account</a> to access your records.</p>}
     {identity?.kind === "demo" && <div className="e83-mode" role="group" aria-label="Evidence mode">

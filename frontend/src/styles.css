@@ -800,3 +800,30 @@ html[data-auth="signed-in"][data-screen="account"] :is(.account-page h2,.e83-hea
  html[data-auth="signed-in"]:is([data-screen="moon"],[data-screen="moonphase"]) .sphere-section .moonphase-sphere{width:min(96%,max(140px,calc(100svh - 218px)));}
  html[data-auth="signed-in"][data-screen="moon"] .results-panel > #axis-detail{max-height:none;}
 }
+
+
+/* Signed-out authentication stays over the current public lunar view. */
+html[data-auth="signed-out"][data-screen="account"] #welcome-screen{display:block;min-height:100svh;padding:0;text-align:left;}
+html[data-auth="signed-out"][data-screen="account"] #main.layout{
+ position:fixed;inset:0;z-index:60;display:grid;place-items:center;width:100%;max-width:none;height:100%;min-height:0;margin:0;padding:20px;grid-template-columns:minmax(0,1fr);grid-template-areas:"settings";align-content:center;background:rgba(5,8,14,.60);backdrop-filter:blur(4px);overflow:auto;
+}
+html[data-auth="signed-out"][data-screen="account"] #account-app{
+ position:relative;display:block;width:min(420px,100%);max-height:calc(100svh - 40px);overflow-y:auto;padding:26px;border:1px solid #cbb99636;border-radius:12px;background:#10151f;box-shadow:0 18px 64px #0009;
+}
+html[data-auth="signed-out"] #account-content .account-page{padding:0;background:transparent;border:0;box-shadow:none;}
+html[data-auth="signed-out"] #account-content h2{font:400 1.5rem/1.4 "AppleMyungjo","Noto Serif KR","Batang",Georgia,serif;color:#e8dec8;margin:0 0 14px;}
+.auth-modal-close{position:absolute;top:12px;right:13px;background:transparent;border:0;color:#aeb6c4;font-size:1.55rem;line-height:1.1;padding:5px;cursor:pointer;}
+.auth-modal-close:hover{color:#e8deca;}
+.auth-mode-switch{display:flex;gap:18px;margin:0 0 14px;border-bottom:1px solid #ffffff12;}
+.auth-mode-switch button{border:0;border-bottom:1px solid transparent;background:transparent;padding:7px 2px;color:#aeb6c4;cursor:pointer;font-size:.88rem;}
+.auth-mode-switch button[aria-pressed="true"]{color:#e8deca;border-color:#cbb996;}
+html[data-auth="signed-out"] #account-auth-slot{margin-top:12px;}
+html[data-auth="signed-out"] .account-intro{color:#aeb6c4;font-size:.84rem;margin:12px 0;}
+html[data-auth="signed-out"] #account-app[data-auth-mode="signup"] #account-auth-slot{display:none;}
+html[data-auth="signed-out"] #account-app .e98-demo-login{display:none;}
+.auth-signup-preview label{font-size:.8rem;color:#aeb6c4;}
+.auth-signup-preview input:disabled{opacity:.5;background:#0d121b;color:#aeb6c4;border-color:#ffffff16;}
+.auth-signup-preview .button{width:100%;margin-top:4px;}
+html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login{grid-template-columns:1fr;gap:8px;}
+html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login .button{width:100%;}
+html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login input{margin-bottom:0;}

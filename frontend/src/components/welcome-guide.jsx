@@ -17,7 +17,8 @@ function WelcomeDescription(){
 }
 export default function WelcomeGuide(){
   const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(guideInitial),[intro,setIntro]=useState(false);
-  const [screen,setScreen]=useState(()=>document.documentElement.dataset.screen||"moonphase");
+  const [screen,setScreen]=useState(()=>document.documentElement.dataset.publicScreen||"moonphase");
+  const [modalOpen,setModalOpen]=useState(false);
   const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(null);
   const [visible,setVisible]=useState(false),[motionAllowed,setMotionAllowed]=useState(()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const latest=useRef(guideInitial),anim=useRef(0),spin=useRef(0),list=useRef(null);
@@ -33,7 +34,7 @@ export default function WelcomeGuide(){
   }
   useEffect(()=>{
     const root=document.documentElement,media=window.matchMedia("(prefers-reduced-motion: reduce)");
-    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&root.dataset.screen!=="account"&&!document.hidden;setScreen(root.dataset.screen||"moonphase");setVisible(active);if(!active){stopSpin();cancel();setPlaying(true);}};
+    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&!document.hidden,modal=active&&root.dataset.screen==="account";setScreen(root.dataset.screen==="account"?(root.dataset.publicScreen||"moonphase"):(root.dataset.screen||"moonphase"));setVisible(active);setModalOpen(modal);if(!active||modal){stopSpin();cancel();setPlaying(true);}};
     const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopSpin();cancel();setPlaying(true);}};
     const observer=new MutationObserver(refresh);observer.observe(root,{attributes:true,attributeFilter:["data-auth","data-screen"]});
     document.addEventListener("visibilitychange",refresh);media.addEventListener("change",motion);refresh();
@@ -43,7 +44,7 @@ export default function WelcomeGuide(){
     if(screen==="moonphase"){setSelected(null);setPlaying(true);setIntro(false);}
   },[screen]);
   useEffect(()=>{
-    if(!visible||!motionAllowed||!playing||intro)return;
+    if(!visible||modalOpen||!motionAllowed||!playing||intro)return;
     // A constant angular velocity, not a series of jumps between axes.
     let previous=null;
     const revolutionMs=60000,frameInterval=1000/30;
@@ -62,7 +63,7 @@ export default function WelcomeGuide(){
     }
     spin.current=requestAnimationFrame(tick);
     return stopSpin;
-  },[visible,motionAllowed,playing,intro]);
+  },[visible,modalOpen,motionAllowed,playing,intro]);
   useEffect(()=>{
     const active=selected||preview,box=list.current;
     if(!active||!box)return;
@@ -108,7 +109,7 @@ export default function WelcomeGuide(){
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][0]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/>
           </button>)}
-        </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>{if(!intro){stopSpin();cancel();}setIntro(v=>!v);}}>{intro?"안내 닫기":"드러내기"}</button></div>
+        </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>{if(!intro){stopSpin();cancel();}setIntro(v=>!v);}}>{intro?"감추기":"드러내기"}</button></div>
       </div>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
         {intro ? <WelcomeDescription/> : <>
