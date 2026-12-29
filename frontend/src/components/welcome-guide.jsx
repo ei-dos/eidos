@@ -93,11 +93,11 @@ const values={
 };
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
-function WelcomeDescription({onBack}){
+function WelcomeDescription(){
   return <><p className="eyebrow">나의 첫 월상</p><h2>당신의 대화에서 시작합니다.</h2>
     <p className="reflection-copy">EIDOS는 대화 속에 드러나는 여러 관점을 하나의 달로 표현합니다. 당신을 정해진 유형으로 단정하지 않으며, 근거가 된 대화는 직접 확인할 수 있습니다.</p>
     <p className="reflection-perspective">현재는 발급받은 계정으로 로그인할 수 있는 로컬 파일럿입니다. 지원하는 대화 파일만 분석하며 기록은 본인이 관리합니다. 이 안내에는 개인 자료가 포함되지 않습니다.</p>
-    <a className="guide-cta" href="#account-app">로그인으로 계속</a><button type="button" className="guide-back" onClick={onBack}>안내로 돌아가기</button>
+    <a className="guide-cta" href="#account-app">로그인으로 계속</a>
   </>;
 }
 export default function WelcomeGuide(){
@@ -193,14 +193,13 @@ export default function WelcomeGuide(){
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][4]} style={{left:x+"%",top:y+"%",zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             <AxisGlyph id={id} shape={shape}/>
           </button>)}
-        </div><div className="guide-hint"><span>동물을 선택하세요</span></div>
+        </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>{if(!intro){stopSpin();cancel();}setIntro(v=>!v);}}>{intro?"안내 닫기":"시작하기"}</button></div>
       </div>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
-        {intro ? <WelcomeDescription onBack={()=>setIntro(false)}/> : <>
+        {intro ? <WelcomeDescription/> : <>
           <h2 className="guide-question-heading">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>
           <p className="guide-perspective-name">{axis?selectedValue[3]+" · "+selectedValue[4]+" · "+selectedValue[0]:"열두 가지 관점"}</p>
           <p className="guide-perspective-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
-          <button className="guide-cta" type="button" onClick={()=>{stopSpin();cancel();setIntro(true);}}>나의 달 만들기</button>
         </>}
       </aside>
     </div>}
