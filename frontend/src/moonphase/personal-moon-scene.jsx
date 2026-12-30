@@ -1,8 +1,8 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import GuideMoonSurface from "./guide-moon-surface.jsx";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
-import { getGalleryRotation, setGalleryRotation, interpolate, cameraVector } from "./guide-geometry.js";
-import {sharedGalleryOrbit,createGalleryOrbitStepper,setGalleryOrbitPhase} from "./gallery-orbit.js";
+import { getGalleryRotation, cameraVector } from "./guide-geometry.js";
+import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus} from "./gallery-orbit.js";
 import { buildAnimalAnchorParticles } from "./animal-anchor-particles.js";
 import LunarPointCanvas from "./lunar-point-canvas.jsx";
 import { createDirectionalBufferState, decodeDirectionalPositions, hasUsableDirectionalResult, mergeSnapshotCellsIntoDirectionalLights, updateDirectionalActiveBuffer } from "./lunar-point-buffer.js";
@@ -38,15 +38,14 @@ export default function PersonalMoonScene({markers,directionalGeometry=null,dire
 
  useEffect(()=>{
   if(!active||!ready||!interactive||!focusRequest||consumedFocus.current===focusRequest)return;
-  const phase=personalGalleryOrbit.ids.indexOf(focusRequest.axisId);
-  if(phase<0)return;
+  const focus=createGalleryFocus(personalGalleryOrbit,focusRequest.axisId);
+  if(!focus)return;
   consumedFocus.current=focusRequest;
-  const from=latest.current,to=personalGalleryOrbit.rotationAt(phase);
-  const update=q=>{latest.current=q;setGalleryRotation(q);setRotation(q);};
-  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){update(to);setGalleryOrbitPhase(phase);return;}
+  const update=q=>{latest.current=q;setRotation(q);};
+  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){update(focus(1));return;}
   moving.current=true;let frame=0,start=performance.now();
-  const step=now=>{const t=Math.min(1,(now-start)/650);update(interpolate(from,to,1-Math.pow(1-t,3)));
-   if(t<1)frame=requestAnimationFrame(step);else {setGalleryOrbitPhase(phase);moving.current=false;}
+  const step=now=>{const t=Math.min(1,(now-start)/650);update(focus(t));
+   if(t<1)frame=requestAnimationFrame(step);else {moving.current=false;}
   };
   frame=requestAnimationFrame(step);return()=>{cancelAnimationFrame(frame);moving.current=false;};
  },[focusRequest,active,ready,interactive]);
@@ -57,10 +56,10 @@ export default function PersonalMoonScene({markers,directionalGeometry=null,dire
   let frame=0,previous=null,advance=null;
   const tick=now=>{
    if(document.hidden||reduced.matches||moving.current){previous=null;advance=null;}
-   else if(previous===null){previous=now;advance=createGalleryOrbitStepper(personalGalleryOrbit,latest.current);}
+   else if(previous===null){previous=now;advance=createGalleryOrbitStepper();}
    else if(now-previous>=1000/30){
     const step=Math.min(100,now-previous);previous=now;
-    const next=advance(step);latest.current=next;setGalleryRotation(next);setRotation(next);
+    const next=advance(step);latest.current=next;setRotation(next);
    }
    frame=requestAnimationFrame(tick);
   };
