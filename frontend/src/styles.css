@@ -1125,7 +1125,10 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
  .gallery-frame > .welcome-orbit > .guide-hint,.gallery-frame > .gallery-action {justify-self:center;width:100%;}
 }
 @media(max-width:720px){
- .gallery-frame {--gallery-copy-height:clamp(155px,22svh,220px);}
+ .gallery-frame {
+  --gallery-copy-height:clamp(155px,22svh,220px);
+  --gallery-diameter:min(calc((100vw - 28px)*.96),max(140px,calc(100svh - 218px)),max(140px,calc(100svh - 96px - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
+ }
  .gallery-frame.welcome-grid,
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel.gallery-frame {
   grid-template-areas:"moon" "copy" "axes" "action";
