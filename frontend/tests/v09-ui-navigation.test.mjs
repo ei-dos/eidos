@@ -57,3 +57,8 @@ test("Moonphase quote and attribution use Reflection text sizing and ink in ital
   assert.match(styles,/\.welcome-quote cite\{font:italic 500 var\(--reflection-caption-size\)[^}]+color:var\(--reflection-caption-ink\)/);
   assert.match(styles,/\.guide-detail \.guide-question-heading\{font:400 var\(--reflection-question-size\)/);
 });
+
+test("Reflection description remains centered in the stable observation frame",()=>{
+  assert.match(styles,/\.axis-stepper \{min-height:100%;align-items:center;\}/);
+  assert.match(styles,/\.axis-stepper-copy \{text-align:center;\}/);
+});

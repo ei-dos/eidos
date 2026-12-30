@@ -1025,7 +1025,9 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-de
 }
 .welcome-grid:not(.welcome-moonphase) > .guide-detail::-webkit-scrollbar,
 html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail::-webkit-scrollbar {display:none;}
-.axis-stepper {min-height:100%;align-items:start;}
+.axis-stepper {min-height:100%;align-items:center;}
+.axis-stepper-copy {text-align:center;}
+.axis-stepper-copy :is(.reflection-copy,.personal-reflection-copy,.guide-question-heading,.guide-perspective-copy,.guide-perspective-name,.representative-context-title,.reflection-perspective,.reflection-status) {text-align:center;}
 .axis-scroll-track {height:clamp(46px,13svh,92px);}
 .reflection-axis-grid > button {grid-template-columns:var(--reflection-axis-glyph) minmax(0,1fr);min-height:max(44px,calc(var(--reflection-axis-glyph) + 8px));}
 .reflection-axis-grid > button .axis-glyph {width:var(--reflection-axis-glyph);height:calc(var(--reflection-axis-glyph)*.83);}
