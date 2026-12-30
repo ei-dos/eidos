@@ -30,7 +30,11 @@ test("record guide does not accept or send unsupported participant data",()=>{
 });
 
 test("public and personal Reflection use one shared four-column animal atlas and repeat scroll steps",()=>{
-  assert.match(styles,/\.reflection-axis-grid \{display:grid;grid-template-columns:repeat\(4,/);
+  assert.match(styles,/@media\(max-width:940px\)[\s\S]*?\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
+  assert.match(styles,/grid-template-areas:"axes orbit guide"/);
+  assert.match(styles,/grid-template-areas:"orbit" "guide" "axes"/);
+  assert.match(styles,/grid-template-areas:"moon" "detail" "axes"/);
+  assert.match(grid,/reflection-axis-value/);
   assert.match(panel,/<AxisGrid id="axis-nav" ids=\{profileAxisIds\}/);
   assert.match(guide,/<AxisGrid ids=\{axes\.map/);
   assert.match(grid,/ids.map\(axisId/);

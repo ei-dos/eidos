@@ -1,11 +1,19 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values } from "./guide-values.js";
 import { animalAxisMuted } from "./animal-color.js";
 
 const byId = new Map(axes.map(axis => [axis[0], axis]));
 export default function AxisGrid({ ids, current, onSelect, lightRatios, activeAxes, counts, id }) {
-  return <nav id={id} className="reflection-axis-grid" aria-label="열두 동물 관점">
+  const list = useRef(null);
+  useEffect(() => {
+    const node = list.current, item = node?.querySelector('[aria-pressed="true"]');
+    if (!node || !item || node.scrollHeight <= node.clientHeight + 2) return;
+    const outer = node.getBoundingClientRect(), inner = item.getBoundingClientRect();
+    if (inner.top < outer.top) node.scrollTop += inner.top - outer.top;
+    else if (inner.bottom > outer.bottom) node.scrollTop += inner.bottom - outer.bottom;
+  }, [current]);
+  return <nav ref={list} id={id} className="reflection-axis-grid" aria-label="열두 동물 관점">
     {ids.map(axisId => {
       const axis = byId.get(axisId);
       if (!axis) return null;
@@ -14,6 +22,7 @@ export default function AxisGrid({ ids, current, onSelect, lightRatios, activeAx
         aria-pressed={current === axisId} onClick={() => onSelect(axisId)}>
         <AxisGlyph id={axisId} shape={axis[3]} lightFraction={lightRatios?.[axisId]}
           muted={animalAxisMuted(activeAxes, axisId)}/>
+        <span className="reflection-axis-value">{values[axisId][0]}</span>
       </button>;
     })}
   </nav>;
