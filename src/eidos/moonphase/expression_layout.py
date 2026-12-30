@@ -123,7 +123,7 @@ def _assign_progressive(points,seeds,capacity,tau,seed,core_fraction):
  assert np.all(counts==capacity) and np.all(label[locked]==nearest_axis[locked])
  return label.astype(np.uint8),moved,affinity
 
-def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray, config: dict) -> np.ndarray:
+def urban_activation_ranks(meaning: np.ndarray, config: dict) -> np.ndarray:
     """Fixed multi-scale continuous suitability field; never uses personal data.
 
     Reorder activation within a meaning only. Positions and semantic ownership
@@ -131,7 +131,7 @@ def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray, config: di
     makes adjacent meanings grow into neighboring metropolitan areas.
     """
     n = POSITION_COUNT
-    if meaning.shape != (n,) or tie_rank.shape != (n,):
+    if meaning.shape != (n,):
         raise ValueError("invalid urban layout input")
     idx = np.arange(n, dtype=np.float64)
     z = 1 - 2 * (idx + .5) / n
@@ -158,8 +158,7 @@ def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray, config: di
         return v/v.std()
 
     urban = sum(w*field(scale) for w,scale in zip(weights,scales) if w>0)
-    priority = urban + config["tie_rank_weight"]*(1-tie_rank.astype(float)/99)
-    order = np.lexsort((idx,-priority,meaning))
+    order = np.lexsort((idx,-urban,meaning))
     if not np.all(meaning[order].reshape(-1,100) == np.arange(MEANING_COUNT)[:,None]):
         raise ValueError("urban meaning capacities differ")
     ranks = np.empty(n,dtype=np.uint8)
@@ -188,18 +187,15 @@ def _build_expression_mapping(positions: np.ndarray, meta: dict) -> tuple[np.nda
         local,_,_=_assign_progressive(points[ix],centers,10000,tau,meta["seed"]+a*113,meta["region_protected_center_fraction"])
         region[ix]=a*9+local
     meaning=np.empty(POSITION_COUNT,dtype=np.uint16)
-    rank=np.empty(POSITION_COUNT,dtype=np.uint8)
     for r in range(108):
         ix=np.flatnonzero(region==r)
         if len(ix)!=10000:raise ValueError("region capacity mismatch")
         shuffle=rng.permutation(ix)
         meaning[shuffle]=np.repeat(np.arange(r*100,(r+1)*100,dtype=np.uint16),100)
-        rank[shuffle]=np.tile(np.arange(100,dtype=np.uint8),100)
     # Conservation: transfer only points whose value-axis ownership changed.
     # Fill region vacancies by affinity and then occupy the exact vacated
     # meaning/rank slots. All unchanged axis residents keep their addresses.
     old_meaning=meaning.copy()
-    old_tie=rank.copy()
     moved=axis!=target_axis
     for a in range(12):
         incoming=np.flatnonzero(moved & (target_axis==a))
@@ -235,12 +231,11 @@ def _build_expression_mapping(positions: np.ndarray, meta: dict) -> tuple[np.nda
             src=outgoing[old_regions==b]
             assert len(dst)==len(src)
             meaning[dst]=old_meaning[src]
-            rank[dst]=old_tie[src]
     if not np.array_equal(meaning[~moved],old_meaning[~moved]):
         raise ValueError("unaffected meaning address changed")
     if not np.array_equal(meaning//900,target_axis):
         raise ValueError("new axis ownership mismatch")
-    rank=urban_activation_ranks(meaning,rank,meta["urban_field"])
+    rank=urban_activation_ranks(meaning,meta["urban_field"])
     return meaning,rank
 
 def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

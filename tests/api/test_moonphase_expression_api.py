@@ -12,6 +12,7 @@ import pytest
 
 from eidos.moonphase.domain import CellState, SEMANTIC_FORMULA_VERSION, Snapshot
 from eidos.moonphase.geometry import APPROVED_GEOMETRY_VERSION, load_approved_geometry
+from eidos.moonphase.expression_layout import read_expression_layout
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import APPROVED_MEANING_ID
 from eidos.pdm.catalog_matching import MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION
@@ -168,7 +169,7 @@ def test_current_and_journey_use_distinct_evidence_ids_and_match_final_expressio
     current = client.get("/v1/moonphase/current?" + selector)
     assert current.status_code == 200, current.text
     current_expression = current.json()["expression"]
-    assert current_expression["layout_version"] == "expression-layout:v0.9:urban-v2"
+    assert current_expression["layout_version"] == read_expression_layout().version
     assert current_expression["current"] == [{
         "meaning_id": APPROVED_MEANING_ID,
         "active_count": 58,
