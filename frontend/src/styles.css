@@ -911,6 +911,8 @@ html[data-auth="signed-out"] #main.layout {display:none;}
  box-shadow:0 14px 50px #0005;color:var(--popup-ink);font-family:var(--font-ui);
 }
 .popup-frame[data-size="wide"] {width:min(680px,100%);}
+.popup-frame[data-variant="auth"] {height:min(450px,calc(100svh - 48px));}
+.popup-frame[data-variant="auth"] .popup-body {align-content:start;flex:1;}
 .popup-header {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px 24px 12px;border-bottom:1px solid var(--popup-line);}
 .popup-header h2 {font:400 1.18rem/1.4 var(--font-ui);letter-spacing:-.02em;margin:0;}
 .popup-close {display:grid;place-items:center;flex:0 0 34px;min-height:34px;border:0;border-radius:6px;background:transparent;color:var(--popup-muted);font-size:1.45rem;line-height:1;cursor:pointer;}
@@ -937,6 +939,7 @@ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"
 .popup-frame .e98-login-wrap {margin:0;padding:0;background:transparent;}
 @media(max-width:720px) {
  .popup-frame {max-height:calc(100svh - 28px);}
+ .popup-frame[data-variant="auth"] {height:min(450px,calc(100svh - 28px));}
  .popup-frame[data-size="wide"] {width:min(410px,100%);}
  .popup-frame[data-size="wide"] .popup-body {grid-template-columns:minmax(0,1fr);gap:20px;}
  .popup-header {padding:15px 18px 10px;}

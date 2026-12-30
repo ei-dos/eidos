@@ -20,7 +20,7 @@ export default function AccountShell({ identity, onSignOut, open, loginForm, rec
   const showRegistration = Boolean(identity && registration);
   const title = showRegistration ? "기록 등록" : identity ? "계정" : mode === "signup" ? "회원가입" : "로그인";
   const logout = () => { window.location.hash = "#account-app"; void onSignOut(); };
-  return <PopupFrame open={open} title={title} size={identity && !showRegistration ? "wide" : "compact"} onClose={closePopup} focusSelector={!identity && mode==="login" ? "#e98-user-id" : !identity ? ".auth-mode-switch button:nth-child(2)" : ".popup-close"}>
+  return <PopupFrame open={open} title={title} size={identity && !showRegistration ? "wide" : "compact"} variant={!identity ? "auth" : "default"} onClose={closePopup} focusSelector={!identity && mode==="login" ? "#e98-user-id" : !identity ? ".auth-mode-switch button:nth-child(2)" : ".popup-close"}>
     <div id="account-records" hidden={!identity || showRegistration}>
       <div id="evidence-explorer">{records}</div><div id="account-coverage"></div>
     </div>

@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from "react";
 
 // One presentation and interaction contract for every account-related popup.
 // Keep children mounted to preserve authenticated state while the gallery spins.
-export default function PopupFrame({ open, title, size = "compact", onClose, focusSelector, children }) {
+export default function PopupFrame({ open, title, size = "compact", variant = "default", onClose, focusSelector, children }) {
   const frame = useRef(null);
   useEffect(() => {
     if (!open) return;
@@ -40,7 +40,7 @@ export default function PopupFrame({ open, title, size = "compact", onClose, foc
     return () => cancelAnimationFrame(id);
   }, [open, focusSelector, title]);
   return <div id="account-overlay" className="popup-overlay" hidden={!open} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <section id="account-dialog" className="popup-frame" data-size={size} ref={frame} role="dialog" aria-modal={open ? true : undefined} aria-labelledby="account-dialog-title" tabIndex={-1}>
+    <section id="account-dialog" className="popup-frame" data-size={size} data-variant={variant} ref={frame} role="dialog" aria-modal={open ? true : undefined} aria-labelledby="account-dialog-title" tabIndex={-1}>
       <header className="popup-header"><h2 id="account-dialog-title">{title}</h2><button type="button" className="popup-close" aria-label="닫기" onClick={onClose}>×</button></header>
       <div className="popup-body">{children}</div>
     </section>

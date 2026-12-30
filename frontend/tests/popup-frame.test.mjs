@@ -26,3 +26,10 @@ test("shared popup preserves focus, background isolation, close controls and res
   assert.match(styles,/\.popup-overlay\[hidden\],\.popup-frame \[hidden\]/);
   assert.match(styles,/\.popup-frame\[data-size="wide"\] \.popup-body \{grid-template-columns:minmax\(0,1fr\)/);
 });
+
+test("login and signup share a stable auth popup height at each viewport",()=>{
+  assert.match(account,/variant=\{!identity \? "auth" : "default"\}/);
+  assert.match(frame,/data-variant=\{variant\}/);
+  assert.match(styles,/\.popup-frame\[data-variant="auth"\] \{height:min\(450px,calc\(100svh - 48px\)\)/);
+  assert.match(styles,/\.popup-frame\[data-variant="auth"\] \{height:min\(450px,calc\(100svh - 28px\)\)/);
+});
