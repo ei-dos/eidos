@@ -2,6 +2,7 @@ import React, {useEffect,useMemo,useRef,useState} from "react";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import AxisStepper from "../moonphase/axis-stepper.jsx";
+import AxisGrid from "../moonphase/axis-grid.jsx";
 import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
 import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
 import { axisClearance } from "eidos:guide-cells";
@@ -28,7 +29,7 @@ export default function WelcomeGuide(){
   const [screen,setScreen]=useState(()=>document.documentElement.dataset.publicScreen||"moonphase");
   const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(null);
   const [visible,setVisible]=useState(false),[motionAllowed,setMotionAllowed]=useState(()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const latest=useRef(getGalleryRotation()),anim=useRef(0),spin=useRef(0),list=useRef(null);
+  const latest=useRef(getGalleryRotation()),anim=useRef(0),spin=useRef(0);
   const setView=q=>{latest.current=q;setGalleryRotation(q);setRotation(q);};
   const cancel=()=>{if(anim.current)cancelAnimationFrame(anim.current);anim.current=0;};
   const stopSpin=()=>{if(spin.current)cancelAnimationFrame(spin.current);spin.current=0;};
@@ -72,14 +73,6 @@ export default function WelcomeGuide(){
     spin.current=requestAnimationFrame(tick);
     return stopSpin;
   },[visible,motionAllowed,playing]);
-  useEffect(()=>{
-    const active=selected||preview,box=list.current;
-    if(!active||!box)return;
-    const row=box.querySelector('[data-guide-axis="'+active+'"]');if(!row)return;
-    const b=box.getBoundingClientRect(),r=row.getBoundingClientRect();
-    if(r.top<b.top)box.scrollTop+=r.top-b.top;if(r.bottom>b.bottom)box.scrollTop+=r.bottom-b.bottom;
-    if(r.left<b.left)box.scrollLeft+=r.left-b.left;if(r.right>b.right)box.scrollLeft+=r.right-b.right;
-  },[selected,preview]);
   function choose(id){
     if(selected===id){returnToAll();setIntro(false);return;}
     stopSpin();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
@@ -103,13 +96,6 @@ export default function WelcomeGuide(){
       </div><div className="guide-hint"><a className="welcome-entry-link" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></div></div>
       <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>
     </div>:<div className="welcome-grid">
-      <nav className="guide-axis-nav" aria-label="열두 동물 목록" data-concealed={intro?"true":"false"} aria-hidden={intro?true:undefined}>
-        <div className="guide-axis-list" ref={list}>
-          {axes.map(([id,ego,animal,shape])=><button key={id} type="button" className="guide-axis-row" data-guide-axis={id} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][0]} onClick={()=>choose(id)}>
-            <AxisGlyph id={id} shape={shape}/><span><strong>{values[id][0]}</strong></span>
-          </button>)}
-        </div>
-      </nav>
       <div className="welcome-orbit">
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
           <GuideMoonSurface rotation={rotation} active={visible}/>
@@ -120,11 +106,11 @@ export default function WelcomeGuide(){
         </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>setIntro(v=>!v)}>{intro?"감추기":"드러내기"}</button></div>
       </div>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
-        {intro ? <WelcomeDescription/> : <AxisStepper ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}>
+        {intro ? <WelcomeDescription/> : <><AxisStepper ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}>
           <h2 className="guide-question-heading">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>
           <p className="guide-perspective-name">{axis?selectedValue[3]+" · "+selectedValue[0]:""}</p>
           <p className="guide-perspective-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
-        </AxisStepper>}
+        </AxisStepper><AxisGrid ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}/></>}
       </aside>
     </div>}
   </div>;

@@ -979,3 +979,16 @@ html[data-auth="signed-in"][data-account-mode="registration"] #account-app {padd
  html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel {grid-template-areas:"moon";grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding-top:20px;}
  .guide-detail,html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail {padding-bottom:16px;}
 }
+
+/* The twelve existing animal glyphs form one compact atlas below the observation. */
+.reflection-axis-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px 3px;width:min(100%,228px);margin:16px auto 0;padding:0;align-items:center;justify-items:center;}
+.reflection-axis-grid > button {display:grid;place-items:center;width:100%;min-width:0;min-height:44px;padding:3px;border:0;border-radius:6px;background:transparent;color:#e8e7dd;cursor:pointer;opacity:.67;transition:opacity .2s ease,color .2s ease;}
+.reflection-axis-grid > button .axis-glyph {display:block;width:min(100%,38px);height:30px;}
+.reflection-axis-grid > button[aria-pressed="true"],.reflection-axis-grid > button:hover {color:var(--moon-particle-gold,#ffe181);opacity:1;}
+.reflection-axis-grid > button:focus-visible {outline:1px solid #cbb99688;opacity:1;}
+@media(min-width:941px){
+ .welcome-grid:not(.welcome-moonphase){grid-template-areas:". orbit guide";}
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel{grid-template-areas:". moon detail";}
+}
+@media(max-width:680px){.reflection-axis-grid{width:min(100%,256px);margin-top:12px;}}
+@media(prefers-reduced-motion:reduce){.reflection-axis-grid > button{transition:none;}}

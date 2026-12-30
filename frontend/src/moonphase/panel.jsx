@@ -4,13 +4,14 @@ import { createPortal } from "react-dom";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
 import { allAxisIds, toggleAllAxes, emptySlotPath, buildMoonphaseMarkers, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
-import { axes, AxisGlyph } from "./animal-glyph.jsx";
+import { axes } from "./animal-glyph.jsx";
 import { values } from "./guide-values.js";
 import PersonalMoonScene from "./personal-moon-scene.jsx";
 import AxisStepper from "./axis-stepper.jsx";
+import AxisGrid from "./axis-grid.jsx";
 import meaningLabels,{mapVersion as labelMapVersion} from "eidos:meaning-labels";
 import {representativeContexts,conciseObservationDetail} from "./representative-contexts.js";
-import {axisLitRatios,moonHaloIntensity,animalAxisMuted} from "./animal-color.js";
+import {axisLitRatios,moonHaloIntensity} from "./animal-color.js";
 
 function AxisDetail({ detail, profile, animalDetail, onRequest, onCollapse }) {
   const axis=axes.find(([id])=>id===detail.id);
@@ -54,17 +55,6 @@ function MoonParticles({ markers }) {
         <title>{active ? `${slotLabelKo(point.slotId)} · 밝기 ${point.brightness}` : `${slotLabelKo(point.slotId)} · 관측 없음`}</title>
       </circle>
     </g>;
-  })}</>;
-}
-
-function AxisNavigation({ selected, focused, focusAxis, profiles, animalRatios }) {
-  return <>{profiles.map(profile => {
-    const [id, fallbackName, , shape] = axes.find(([axisId]) => axisId === profile.axis_id);
-    return <div className="axis-row" key={id}>
-      <button className="axis-button" type="button" data-axis-id={id} aria-pressed={focused===id} onClick={() => focusAxis(id)}><AxisGlyph id={id} shape={shape} lightFraction={animalRatios?.[id]} muted={animalAxisMuted(selected,id)} /><span className="axis-animal">{values[id]?.[0] || fallbackName}</span>
-        {Number.isInteger(profile.active_cell_count) && <span className="axis-profile-count">{profile.active_cell_count}개 점등</span>}
-      </button>
-    </div>;
   })}</>;
 }
 
@@ -180,6 +170,7 @@ export default function MoonphasePanel() {
   const profileAxisIds = useMemo(() => orderedProfileAxisIds(snapshot?.profiles), [snapshot?.profiles]);
   const profiles = useMemo(() => profileAxisIds.map((axisId) => snapshot?.profiles?.find((profile) => profile.axis_id === axisId) || { axis_id: axisId }), [snapshot, profileAxisIds]);
   const selectedProfile = profiles.find((profile) => profile.axis_id === effectiveAxis);
+  const profileCounts = useMemo(() => Object.fromEntries(profiles.filter(profile => Number.isInteger(profile.active_cell_count)).map(profile => [profile.axis_id, profile.active_cell_count])), [profiles]);
   const { cells, observedCells, markers, geometryMatches } = useMemo(() => {
     const knownSlots = new Map();
     const geometry = geometryState?.geometry;
@@ -217,8 +208,7 @@ export default function MoonphasePanel() {
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
-    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisStepper ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis}><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></AxisStepper></section>
-    <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} profiles={profiles} animalRatios={animalRatios}/></nav>
+    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisStepper ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis}><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></AxisStepper><AxisGrid id="axis-nav" ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis} lightRatios={animalRatios} activeAxes={selectedAxes} counts={profileCounts}/></section>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
         {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}

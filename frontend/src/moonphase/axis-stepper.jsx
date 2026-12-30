@@ -4,6 +4,7 @@ import { adjacentAxis } from "./view.js";
 const WHEEL_THRESHOLD = 48;
 const SWIPE_THRESHOLD = 40;
 const WHEEL_IDLE_MS = 180;
+const WHEEL_STEP_MS = 220;
 
 export default function AxisStepper({ ids, current, onSelect, children }) {
   const region = useRef(null), latest = useRef({ ids, current, onSelect });
@@ -11,7 +12,7 @@ export default function AxisStepper({ ids, current, onSelect, children }) {
   const move = direction => {
     const state = latest.current;
     const id = adjacentAxis(state.ids, state.current, direction);
-    if (id && id !== state.current) state.onSelect(id);
+    if (id && id !== state.current) { latest.current = { ...state, current: id }; state.onSelect(id); }
   };
   useEffect(() => {
     const node = region.current;
@@ -21,8 +22,8 @@ export default function AxisStepper({ ids, current, onSelect, children }) {
       if (!panel || panel.scrollHeight <= panel.clientHeight + 2) return false;
       return direction < 0 ? panel.scrollTop > 2 : panel.scrollTop + panel.clientHeight < panel.scrollHeight - 2;
     };
-    let wheelTotal = 0, wheelLocked = false, wheelTimer, touch = null;
-    const resetWheel = () => { wheelTotal = 0; wheelLocked = false; };
+    let wheelTotal = 0, lastWheelStep = -Infinity, wheelTimer, touch = null;
+    const resetWheel = () => { wheelTotal = 0; lastWheelStep = -Infinity; };
     const wheel = event => {
       if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1);
@@ -30,12 +31,14 @@ export default function AxisStepper({ ids, current, onSelect, children }) {
       if (event.cancelable) event.preventDefault();
       clearTimeout(wheelTimer);
       wheelTimer = setTimeout(resetWheel, WHEEL_IDLE_MS);
-      if (wheelLocked) return;
       if (wheelTotal && Math.sign(wheelTotal) !== Math.sign(delta)) wheelTotal = 0;
       wheelTotal += delta;
-      if (Math.abs(wheelTotal) >= WHEEL_THRESHOLD) {
-        wheelLocked = true;
-        move(Math.sign(wheelTotal));
+      const now = performance.now();
+      if (Math.abs(wheelTotal) >= WHEEL_THRESHOLD && now - lastWheelStep >= WHEEL_STEP_MS) {
+        const direction = Math.sign(wheelTotal);
+        wheelTotal = 0;
+        lastWheelStep = now;
+        move(direction);
       }
     };
     const startTouch = event => {

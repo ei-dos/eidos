@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
-const [panel,guide,styles,registration,account,stepper] = await Promise.all(["moonphase/panel.jsx","components/welcome-guide.jsx","styles.css","components/record-registration-guide.jsx","components/account-shell.jsx","moonphase/axis-stepper.jsx"].map(path=>readFile(new URL("../src/"+path,import.meta.url),"utf8")));
+const [panel,guide,styles,registration,account,stepper,grid] = await Promise.all(["moonphase/panel.jsx","components/welcome-guide.jsx","styles.css","components/record-registration-guide.jsx","components/account-shell.jsx","moonphase/axis-stepper.jsx","moonphase/axis-grid.jsx"].map(path=>readFile(new URL("../src/"+path,import.meta.url),"utf8")));
 test("public and personal views share gesture-based axis navigation with no independent lighting toggle",()=>{
   assert.match(panel,/<AxisStepper ids=\{profileAxisIds\}/);
   assert.match(guide,/<AxisStepper ids=\{axes\.map/);
@@ -27,4 +27,15 @@ test("record guide does not accept or send unsupported participant data",()=>{
   assert.match(account,/RecordRegistrationGuide/);
   assert.match(registration,/파일을 선택하거나 전송하지 않습니다/);
   assert.doesNotMatch(registration,/type="file"|fetch\(|localStorage|FormData/);
+});
+
+test("public and personal Reflection use one shared four-column animal atlas and repeat scroll steps",()=>{
+  assert.match(styles,/\.reflection-axis-grid \{display:grid;grid-template-columns:repeat\(4,/);
+  assert.match(panel,/<AxisGrid id="axis-nav" ids=\{profileAxisIds\}/);
+  assert.match(guide,/<AxisGrid ids=\{axes\.map/);
+  assert.match(grid,/ids.map\(axisId/);
+  assert.doesNotMatch(panel,/function AxisNavigation/);
+  assert.doesNotMatch(guide,/<nav className="guide-axis-nav"/);
+  assert.match(stepper,/now - lastWheelStep >= WHEEL_STEP_MS/);
+  assert.doesNotMatch(stepper,/wheelLocked/);
 });

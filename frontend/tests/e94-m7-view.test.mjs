@@ -119,7 +119,7 @@ test("E94 loads approved geometry and API profiles without activating inactive-s
   assert.match(panel, /Aggregated brightness · raw/);
   assert.doesNotMatch(panel, /role=\{active && interactive|tabIndex=\{active && interactive/);
   assert.match(panel, /useFallback && <g id="sphere-slots">/);
-  assert.match(panel, /aria-pressed=\{focused===id\}/m);
+  assert.match(panel, /<AxisGrid id="axis-nav" ids=\{profileAxisIds\} current=\{effectiveAxis\} onSelect=\{exploreAxis\}/m);
   assert.match(panel, /buildMoonphaseMarkers\(knownSlots, observed, displayAxes\)/);
 });
 
