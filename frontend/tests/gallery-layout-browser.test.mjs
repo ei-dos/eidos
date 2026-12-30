@@ -110,6 +110,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         compare(item.stage,publicMoon.stage,"stage geometry at "+width);
         compare(item.moon,publicMoon.moon,"moon geometry at "+width);
         compare(item.action,publicMoon.action,"action slot geometry at "+width);
+        assert.ok(item.action[1]-(item.moon[1]+item.moon[3])>=(width<=720?8:12),"breathing room under moon at "+width);
+        assert.ok(item.action[1]+item.action[3]<=height,"action remains visible at "+width);
         assert.equal(item.overflow,false,"horizontal overflow at "+width);
       }
       await go("#main");
