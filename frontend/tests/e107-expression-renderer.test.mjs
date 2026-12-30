@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {createExpressionBuffer,updateExpressionBuffer,expressionSummary} from "../src/moonphase/expression-buffer.js";
+import {decodeExpressionValues,verifyExpressionMap} from "../src/moonphase/expression-contract.js";
+const manifest=JSON.parse(readFileSync(new URL("../../src/eidos/moonphase/expression-layout-draft.json",import.meta.url)));
+const bytes=readFileSync(new URL("../../src/eidos/moonphase/expression-layout-draft.bin",import.meta.url));
+const mapping=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+const first=manifest.meaning_ids[0];
+test("public packing exact, sparse authorized current decoded, stale or duplicate version rejected",async()=>{
+ assert.equal(await verifyExpressionMap(mapping,manifest),true);
+ assert.equal(await verifyExpressionMap(new ArrayBuffer(3240000),manifest),false);
+ const row={meaning_id:first,active_count:25,brightness:50,evidence_count:1};
+ const payload={layout_version:manifest.version,current:[row]};
+ const values=decodeExpressionValues(payload,manifest);
+ assert.deepEqual(values[0],[25,50]);assert.equal(values.length,10800);assert.deepEqual(values[1],[0,0]);
+ assert.equal(decodeExpressionValues({...payload,layout_version:"old"},manifest),null);
+ assert.equal(decodeExpressionValues({...payload,current:[row,row]},manifest),null);
+ assert.equal(decodeExpressionValues({...payload,current:[{...row,meaning_id:"invalid"}]},manifest),null);
+});
+test("fixed geometry and prefix activation; brightness presentation never adds lights; clear and filtering preserve coordinates",()=>{
+ const state=createExpressionBuffer(mapping),original=state.positions;
+ const values=Array.from({length:10800},()=>[0,0]);values[0]=[25,50];
+ const first=updateExpressionBuffer(state,values,null,"urban-density-v2");
+ assert.equal(first.activeCount,25);assert.equal(first.enabledCount,25);
+ assert.equal(state.active.filter((v,i)=>i%2&&v===1).length,25);
+ const before=new Set();for(let i=0;i<state.positionCount;i++)if(state.active[i*2+1])before.add(i);
+ const next=values.map(x=>x.slice());next[0]=[58,50];
+ const second=updateExpressionBuffer(state,next,null,"urban-density-v2");
+ assert.equal(second.activeCount,58);for(const i of before)assert.equal(state.active[i*2+1],1);
+ assert.strictEqual(state.positions,original);assert.equal(expressionSummary(next).lit,58);
+ const muted=updateExpressionBuffer(state,next,[],"urban-density-v2");
+ assert.equal(muted.activeCount,58);assert.equal(muted.enabledCount,0);
+ assert.ok(state.active.every(v=>v===0));
+ const empty=Array.from({length:10800},()=>[0,0]);
+ assert.equal(updateExpressionBuffer(state,empty,null,"urban-density-v2").activeCount,0);
+ assert.strictEqual(state.positions,original);
+});
+test("current route uses versioned expression payload and canonical asset, not directional endpoints",()=>{
+ const source=readFileSync(new URL("../src/components/evidence-explorer.jsx",import.meta.url),"utf8");
+ assert.match(source,/\/ui\/expression-map.bin/);
+ assert.doesNotMatch(source,/\/directional-geometry|\/current\/directional/);
+ const panel=readFileSync(new URL("../src/moonphase/panel.jsx",import.meta.url),"utf8");
+ assert.match(panel,/decodeExpressionValues\(snapshot\?\.expression,manifest\)/);
+});

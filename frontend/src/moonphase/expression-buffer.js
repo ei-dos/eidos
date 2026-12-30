@@ -1,7 +1,7 @@
 import {urbanDisplayBrightness,URBAN_BRIGHTNESS_PROFILE} from "./urban-brightness.js";
 import {fibonacciSphere,CELL_COUNT} from "./expression-sphere.js";
-import {axis_centers} from "../../../src/eidos/moonphase/geometry-approved.json";
-const axisIds=axis_centers.map(a=>a.axis_id);
+import approvedGeometry from "../../../src/eidos/moonphase/geometry-approved.json" with {type:"json"};
+const axisIds=approvedGeometry.axis_centers.map(a=>a.axis_id);
 export function createExpressionBuffer(mapping){
  if(!(mapping instanceof ArrayBuffer)||mapping.byteLength!==CELL_COUNT*3)throw new Error("invalid expression layout");
  const positions=fibonacciSphere();const sqrt2=Math.SQRT2,sqrt6=Math.sqrt(6),sqrt3=Math.sqrt(3);

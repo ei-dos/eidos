@@ -20,3 +20,5 @@
  }
  .gallery-frame[data-intro="true"] .guide-onboarding-steps {gap:6px;text-align:left;width:fit-content;max-width:100%;align-self:center;}
 }
+
+.gallery-frame[data-journey-playing="true"] .sphere-layout {filter:brightness(var(--journey-light,1));transition:filter 1s ease;}

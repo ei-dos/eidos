@@ -1,0 +1,4 @@
+export const MOON_REFERENCE_SIZE = 280;
+export const MOON_RADIUS = 120;
+export const MOON_RADIUS_SCALE = MOON_RADIUS / (MOON_REFERENCE_SIZE / 2);
+export const MOON_GRAIN_DIAMETER = 1;

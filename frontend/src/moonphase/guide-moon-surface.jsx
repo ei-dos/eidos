@@ -1,6 +1,7 @@
 import React,{useLayoutEffect,useRef,useState} from "react";
 import {bindWebGLContext} from "./webgl-context.js";
 import moonMap from "../assets/lroc_color_2k.jpg";
+import {MOON_RADIUS_SCALE} from "./projection-style.js";
 import {cameraVector,rotate} from "./guide-geometry.js";
 
 // Orthographic, texture-mapped 3D sphere. The NASA/LROC albedo map is a
@@ -39,7 +40,7 @@ function shader(gl,type,source){
  const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){gl.deleteShader(s);return null;}return s;
 }
-export default function GuideMoonSurface({rotation,active,radius=0.85714,className=""}){
+export default function GuideMoonSurface({rotation,active,radius=MOON_RADIUS_SCALE,className=""}){
  const canvas=useRef(null),latest=useRef(rotation),draw=useRef(null);
  const [contextEpoch,setContextEpoch]=useState(0);
  latest.current=rotation;
