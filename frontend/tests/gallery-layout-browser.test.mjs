@@ -117,6 +117,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await go("#journey");const privateJourney=await layout();
       for(const item of [publicMoon,publicReflection,publicJourney,privateMoon,privateReflection,privateJourney]){
         compare(item.header,publicMoon.header,"header geometry at "+width);
+        for(let i=1;i<item.header.length;i++)assert.ok(item.header[i][0]>=item.header[i-1][0]+item.header[i-1][2],"nav controls do not overlap at "+width);
+        assert.ok(item.header[2][0]-(item.header[1][0]+item.header[1][2])>=(width>720?22:6)-.2,"wider nav spacing at "+width);
         compare(item.nav,publicMoon.nav,"nav geometry at "+width);
         compare(item.stage,publicMoon.stage,"stage geometry at "+width);
         compare(item.moon,publicMoon.moon,"moon geometry at "+width);
@@ -160,6 +162,10 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     const smallCompact=await layout();
     assert.ok(midCompact.moon[2]>=smallCompact.moon[2] && midCompact.moon[2]>=afterBoundary.moon[2]*.8 && midCompact.moon[2]<=afterBoundary.moon[2]+1,"intermediate compact moon stays substantial "+JSON.stringify({mid:midCompact.moon,small:smallCompact.moon}));
     console.log("Compact moon diameter",JSON.stringify({boundary:afterBoundary.moon[2],mid:midCompact.moon[2],small:smallCompact.moon[2]}));
+    await send("Emulation.setDeviceMetricsOverride",{width:320,height:720,deviceScaleFactor:1,mobile:false});await sleep(150);
+    const tiny=await layout();
+    for(let i=1;i<tiny.header.length;i++)assert.ok(tiny.header[i][0]>=tiny.header[i-1][0]+tiny.header[i-1][2],"320px nav does not overlap");
+    assert.equal(tiny.overflow,false);
   } finally {
     ws?.close();
     if(child.exitCode===null && child.signalCode===null){
