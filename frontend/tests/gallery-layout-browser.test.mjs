@@ -112,6 +112,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         compare(item.action,publicMoon.action,"action slot geometry at "+width);
         assert.equal(item.overflow,false,"horizontal overflow at "+width);
       }
+      await go("#main");
+      const track=await evalJS('(()=>{const q=document.querySelector("#axis-detail .axis-scroll-track").getBoundingClientRect();const p=document.querySelector("#axis-detail .axis-stepper-copy").getBoundingClientRect();return {left:q.left,right:q.right,top:q.top,bottom:q.bottom,height:q.height,textLeft:p.left}})()');
+      assert.ok(track.right<track.textLeft && track.height>=56,"longer scroll track stays to left of text at "+width);
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
       compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
       compare(publicJourney.copy,publicReflection.copy,"Journey copy geometry at "+width);

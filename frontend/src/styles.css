@@ -755,7 +755,7 @@ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"
 .axis-stepper {display:grid;grid-template-columns:minmax(0,1fr) 3px;gap:12px;align-items:stretch;min-width:0;outline:none;}
 .axis-stepper:focus-visible {outline:1px solid #cbb99655;outline-offset:4px;border-radius:5px;}
 .axis-stepper-copy {min-width:0;}
-.axis-scroll-track {position:relative;align-self:center;width:3px;height:clamp(46px,11vh,88px);border-radius:8px;background:#aeb6c41d;pointer-events:none;}
+.axis-scroll-track {position:relative;align-self:center;width:3px;height:clamp(56px,16svh,120px);border-radius:8px;background:#aeb6c41d;pointer-events:none;}
 .axis-scroll-thumb {position:absolute;left:0;top:calc(var(--axis-progress,0) * (100% - 12px));width:3px;height:12px;border-radius:8px;background:#cbb9968c;transition:top .24s ease;}
 @media(prefers-reduced-motion:reduce){.axis-scroll-thumb{transition:none;}}
 .moonphase-import-status {grid-column:1/-1;color:#aeb6c4;font-size:.75rem;text-align:center;margin:5px 12px;}
@@ -825,7 +825,6 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-de
 .axis-stepper {min-height:100%;align-items:center;}
 .axis-stepper-copy {text-align:center;}
 .axis-stepper-copy :is(.reflection-copy,.personal-reflection-copy,.gallery-copy-headline,.guide-perspective-copy,.gallery-copy-caption,.representative-context-title,.reflection-perspective,.reflection-status) {text-align:center;}
-.axis-scroll-track {height:clamp(46px,13svh,92px);}
 .reflection-axis-grid > button {grid-template-columns:var(--reflection-axis-glyph) minmax(0,1fr);min-height:max(44px,calc(var(--reflection-axis-glyph) + 8px));}
 .reflection-axis-grid > button .axis-glyph {width:var(--reflection-axis-glyph);height:calc(var(--reflection-axis-glyph)*.83);}
 .reflection-axis-value {font-size:var(--reflection-axis-value-size);}
@@ -888,7 +887,7 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 }
 .gallery-frame > .sphere-section .sphere-layout {grid-template-rows:var(--gallery-diameter);justify-items:center;}
 .gallery-frame .axis-stepper {position:relative;grid-template-columns:minmax(0,1fr);}
-.gallery-frame .axis-scroll-track {position:absolute;right:0;top:50%;transform:translateY(-50%);}
+.gallery-frame .axis-scroll-track {position:absolute;left:calc(-0.5 * var(--gallery-copy-pad-x));top:50%;transform:translateY(-50%);}
 .gallery-frame .axis-stepper-copy {padding-inline:10px;}
 .gallery-frame > .welcome-quote {padding-inline:22px;}
 @media(max-width:720px){
