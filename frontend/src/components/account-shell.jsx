@@ -53,7 +53,6 @@ export default function AccountShell({ identity, onSignOut, open, loginForm, rec
       </>}
     </section></div>
     <div id="account-auth-slot" hidden={Boolean(identity) || mode === "signup"}>{loginForm}</div>
-    {!showRegistration && <details className="account-credits"><summary>출처</summary><p>달 표면 관측 이미지: <a href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer">NASA / LROC · CGI Moon Kit</a></p><p>인용문: 마르틴 하이데거, <a href="https://www.cambridge.org/core/books/abs/pathmarks/letter-on-humanism-1946/389DCBF26D507AE92A6FE12EE34036E3" target="_blank" rel="noreferrer">Letter on Humanism (1946)</a></p></details>}
     </div>
   </PopupFrame>;
 }

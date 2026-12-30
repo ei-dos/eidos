@@ -666,10 +666,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .welcome-axis-spacer{grid-area:axes;visibility:hidden;pointer-events:none;}
 @media(min-width:721px) and (max-width:1079px){.welcome-axis-spacer{height:58px;}}
 @media(max-width:720px){.welcome-axis-spacer{height:54px;}.welcome-guide .guide-plane{width:min(96%,max(140px,calc(100svh - 218px)));}.welcome-quote{justify-self:end;max-width:100%;text-align:center;margin:10px 20px 24px;padding:0;}}
-.account-credits{margin-top:24px;color:var(--muted);font-size:.75rem;}
-.account-credits summary{cursor:pointer;width:max-content;}
-.account-credits p{margin:8px 0 0;}
-.account-credits a{color:inherit;}
 
 /* Public reflection: the question is the invitation, symbolism is supporting context. */
 .guide-detail .guide-question-heading{font:400 var(--reflection-question-size)/1.65 var(--font-philosophy);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 24px;word-break:keep-all;overflow-wrap:break-word;}
@@ -938,7 +934,6 @@ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"
 .popup-frame .e103-file-row {background:transparent;border-color:var(--popup-line);}
 .popup-frame .e103-deletion-heading {align-items:center;}
 .popup-frame .e103-deletion-heading h3 {font-size:.86rem;font-weight:500;}
-.popup-frame .account-credits {margin-top:18px;}
 .popup-frame .settings-row select {max-width:116px;}
 .popup-frame .e98-login-wrap {margin:0;padding:0;background:transparent;}
 @media(max-width:720px) {
