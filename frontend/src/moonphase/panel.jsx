@@ -6,7 +6,7 @@ import { allAxisIds, toggleAllAxes, revealExploredAxis, emptySlotPath, buildMoon
 
 import { axes } from "./animal-glyph.jsx";
 import { axisName } from "./guide-values.js";
-import PersonalMoonScene from "./personal-moon-scene.jsx";
+import PersonalMoonScene, {personalGalleryOrbit} from "./personal-moon-scene.jsx";
 import { AxisObservation } from "./axis-stepper.jsx";
 import AxisGrid from "./axis-grid.jsx";
 import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryCopy } from "./gallery-frame.jsx";
@@ -218,10 +218,10 @@ export default function MoonphasePanel() {
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
-    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisObservation current={effectiveAxis} ids={profileAxisIds} onSelect={exploreAxis}><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></AxisObservation></section>
+    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisObservation current={effectiveAxis} ids={personalGalleryOrbit.ids} onSelect={exploreAxis}><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></AxisObservation></section>
     {screen==="journey" && <JourneyGuide signedIn={signedIn}/>}
     {screen==="moonphase" && signedIn && (recordState==="loading"&&!snapshot || importStatus?.running) && <LoadingAtlas label={importStatus?.running ? importStatus.label : "월상을 불러오는 중…"} completed={importStatus?.running ? importStatus.completed : null} total={importStatus?.running ? importStatus.total : null}/>}
-    {screen === "moon" && <AxisGrid id="axis-nav" ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis} counts={profileCounts}/>}
+    {screen === "moon" && <AxisGrid id="axis-nav" ids={personalGalleryOrbit.ids} current={effectiveAxis} onSelect={exploreAxis} counts={profileCounts}/>}
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
         {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={screen==="moon"?focusRequest:null} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}

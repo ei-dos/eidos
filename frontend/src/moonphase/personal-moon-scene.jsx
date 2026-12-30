@@ -1,9 +1,12 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import GuideMoonSurface from "./guide-moon-surface.jsx";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
-import { getGalleryRotation, setGalleryRotation, alignAxis, interpolate, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
+import { getGalleryRotation, setGalleryRotation, interpolate, cameraVector } from "./guide-geometry.js";
+import {sharedGalleryOrbit,createGalleryOrbitStepper,setGalleryOrbitPhase} from "./gallery-orbit.js";
 import { buildAnimalAnchorParticles } from "./animal-anchor-particles.js";
 import LunarPointCanvas from "./lunar-point-canvas.jsx";
+
+export const personalGalleryOrbit=sharedGalleryOrbit(axis_centers);
 
 export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null,activeAxes=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
@@ -16,35 +19,35 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
  const lastFront=useRef(null);
  useEffect(()=>{
   if(!active||!interactive||!onFrontAxis){lastFront.current=null;return;}
-  let best=null,depth=-Infinity;
-  for(const axis of axis_centers){const z=rotate(rotation,cameraVector(axis.coordinates))[2];if(z>depth){depth=z;best=axis.axis_id;}}
+  const best=personalGalleryOrbit.frontAt(rotation);
   if(best!==lastFront.current){lastFront.current=best;onFrontAxis(best);}
  },[rotation,active,interactive,onFrontAxis]);
 
  useEffect(()=>{
   if(!active||!ready||!interactive||!focusRequest||consumedFocus.current===focusRequest)return;
-  const target=axis_centers.find(axis=>axis.axis_id===focusRequest.axisId)?.coordinates;
-  if(!target)return;
+  const phase=personalGalleryOrbit.ids.indexOf(focusRequest.axisId);
+  if(phase<0)return;
   consumedFocus.current=focusRequest;
-  const from=latest.current,to=alignAxis(from,target);
+  const from=latest.current,to=personalGalleryOrbit.rotationAt(phase);
   const update=q=>{latest.current=q;setGalleryRotation(q);setRotation(q);};
-  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){update(to);return;}
+  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){update(to);setGalleryOrbitPhase(phase);return;}
   moving.current=true;let frame=0,start=performance.now();
   const step=now=>{const t=Math.min(1,(now-start)/650);update(interpolate(from,to,1-Math.pow(1-t,3)));
-   if(t<1)frame=requestAnimationFrame(step);else moving.current=false;
+   if(t<1)frame=requestAnimationFrame(step);else {setGalleryOrbitPhase(phase);moving.current=false;}
   };
   frame=requestAnimationFrame(step);return()=>{cancelAnimationFrame(frame);moving.current=false;};
  },[focusRequest,active,ready,interactive]);
+ useEffect(()=>{if(active){const q=getGalleryRotation();latest.current=q;setRotation(q);}},[active]);
  useEffect(()=>{
   if(!active||!ready)return;
   const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
-  let frame=0,previous=null;
+  let frame=0,previous=null,advance=null;
   const tick=now=>{
-   if(document.hidden||reduced.matches||moving.current){previous=null;}
-   else if(previous===null){previous=now;}
+   if(document.hidden||reduced.matches||moving.current){previous=null;advance=null;}
+   else if(previous===null){previous=now;advance=createGalleryOrbitStepper(personalGalleryOrbit,latest.current);}
    else if(now-previous>=1000/30){
-    const step=Math.min(100,now-previous)*2*Math.PI/60000;previous=now;
-    const next=quatMultiply(axisRotation(publicSpinAxis,step),latest.current);latest.current=next;setGalleryRotation(next);setRotation(next);
+    const step=Math.min(100,now-previous);previous=now;
+    const next=advance(step);latest.current=next;setGalleryRotation(next);setRotation(next);
    }
    frame=requestAnimationFrame(tick);
   };

@@ -40,8 +40,8 @@ test("public and personal Reflection use one shared six-axis cyclic atlas with o
   assert.match(styles,/--gallery-grid-areas:"moon" "copy" "axes" "action"/);
   assert.doesNotMatch(styles,/grid-template-areas:"axes orbit guide"|"orbit" "guide" "axes"|"moon" "detail" "axes"/);
   assert.match(grid,/reflection-axis-value/);
-  assert.match(panel,/<AxisGrid id="axis-nav" ids=\{profileAxisIds\}/);
-  assert.match(guide,/<AxisGrid ids=\{axes\.map/);
+  assert.match(panel,/<AxisGrid id="axis-nav" ids=\{personalGalleryOrbit.ids\}/);
+  assert.match(guide,/<AxisGrid ids=\{orbit.ids/);
   assert.match(grid,/visible.map\(\(axisId,index\)/);
   assert.match(grid,/compact \? pairedAxisWindow\(ids,current\) : axisWindow\(ids,current,2\)/);
   assert.doesNotMatch(panel,/function AxisNavigation/);
