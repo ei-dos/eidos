@@ -93,7 +93,7 @@ export default function WelcomeGuide(){
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
     {screen!=="moon"?<GalleryFrame mode={screen} className="welcome-grid welcome-moonphase" data-intro={screen==="journey"}>
-      {screen==="journey" ? <aside className="guide-intro-lead"><h2 className="gallery-prose-heading">대화로 나를 돌아보기</h2><p className="guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p></aside> : <div className="welcome-axis-spacer" aria-hidden="true"/>}
+      {screen==="journey" ? <aside className="guide-intro-lead"><h2 className="guide-question-heading">당신의 모습을 마주할 준비가 되어 있나요?</h2><p className="guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p></aside> : <div className="welcome-axis-spacer" aria-hidden="true"/>}
       <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
         <GuideMoonSurface rotation={rotation} active={visible}/>
       </div></div><GalleryAction>{screen==="journey" ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들여다보기</GalleryActionControl>}</GalleryAction>

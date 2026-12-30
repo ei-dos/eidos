@@ -537,7 +537,7 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 @media(max-width:720px){.welcome-axis-spacer{height:54px;}.welcome-guide .guide-plane{width:min(96%,max(140px,calc(100svh - 218px)));}.welcome-quote{justify-self:end;max-width:100%;text-align:center;margin:10px 20px 24px;padding:0;}}
 
 /* Public reflection: the question is the invitation, symbolism is supporting context. */
-.guide-detail .guide-question-heading{font:italic 400 var(--reflection-question-size)/1.65 var(--font-philosophy);font-synthesis:style;letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 24px;word-break:keep-all;overflow-wrap:break-word;}
+.guide-intro-lead .guide-question-heading,.guide-detail .guide-question-heading{font:italic 400 var(--reflection-question-size)/1.65 var(--font-philosophy);font-synthesis:style;letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 24px;word-break:keep-all;overflow-wrap:break-word;}
 .guide-perspective-name{font:500 var(--reflection-caption-size)/1.55 var(--font-ui);letter-spacing:.015em;color:var(--reflection-caption-ink);margin:0 0 8px;}
 .guide-perspective-copy{font:400 var(--gallery-copy-size)/1.7 var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 20px;word-break:keep-all;overflow-wrap:break-word;}
 
@@ -1046,4 +1046,5 @@ html[data-auth="signed-out"] #main.layout {display:none;}
 
 /* Common EIDOS gallery typography; philosophical quotations/questions retain italic serif. */
 .gallery-prose-heading,.guide-detail .gallery-prose-heading {font:400 var(--reflection-question-size)/1.65 var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 10px;word-break:keep-all;overflow-wrap:break-word;}
+.guide-intro-lead .guide-question-heading {margin-bottom:10px;}
 .guide-intro-lead .guide-perspective-copy {margin:0;}
