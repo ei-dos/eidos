@@ -47,6 +47,11 @@ from eidos.api.schemas import (
 )
 from eidos.application.directional_runtime import read_current_directional_sparse
 from eidos.application.journey_timeline import build_journey_timeline
+from eidos.application.expression_current import (
+    build_expression_current,
+    build_expression_journey,
+)
+from eidos.moonphase.expression_layout import read_expression_layout
 from eidos.moonphase import Snapshot
 from eidos.moonphase.geometry import (
     APPROVED_GEOMETRY_VERSION,
@@ -88,6 +93,44 @@ class MoonphaseJourneyResponse(BaseModel):
     end_utc: datetime
     unknown_time_observation_count: int
     frames: tuple[JourneyFrameResponse, ...]
+    expression: "ExpressionJourneyResponse | None" = None
+
+
+class ExpressionCellResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    meaning_id: str
+    active_count: int
+    brightness: int
+    evidence_count: int
+
+
+class ExpressionJourneyFrameResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source_time_utc: datetime | None
+    current: tuple[ExpressionCellResponse, ...]
+    final: bool
+
+
+class ExpressionJourneyResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    layout_version: str
+    frames: tuple[ExpressionJourneyFrameResponse, ...]
+    unknown_time_evidence_count: int
+
+
+class VisibleExpressionCurrentResponse(VisibleMoonphaseSnapshotResponse):
+    expression: "ExpressionCurrentResponse | None" = None
+
+
+class ExpressionCurrentResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    layout_version: str
+    current: tuple[ExpressionCellResponse, ...]
+    unknown_time_evidence_count: int
 
 
 def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_version: str) -> None:
@@ -405,7 +448,68 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                     raise HTTPException(404, "current visible evidence is unavailable")
         return stored_snapshot_id, request_id, item_order, snapshot
 
-    @app.get("/v1/moonphase/current", response_model=VisibleMoonphaseSnapshotResponse)
+    def verified_snapshot_events(
+        principal: Principal,
+        repository: PostgresRepository,
+        stored_snapshot_id: str,
+        request_id: str,
+        item_order: int,
+        snapshot: Snapshot,
+        selection_generation: int,
+    ) -> tuple[dict[str, object], ...]:
+        whole_snapshot = snapshot.crosswalk_version in {
+            SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS,
+        }
+        observed: dict[tuple[str, str], dict[str, object]] = {}
+        for cell in snapshot.cell_states:
+            evidence = repository.get_snapshot_cell_evidence(
+                principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
+                **({"all_selected": True} if whole_snapshot else {}),
+            )
+            if evidence is None or (not evidence and snapshot.status != "no_data"):
+                raise HTTPException(404, "current Moonphase lineage is unavailable")
+            if (cell.evidence_ids and
+                    tuple(sorted(item["evidence_id"] for item in evidence)) != cell.evidence_ids):
+                raise HTTPException(404, "current Moonphase lineage is unavailable")
+            for item in evidence:
+                lineage = repository.get_snapshot_cell_lineage(
+                    principal.tenant_id, stored_snapshot_id,
+                    item.get("request_id", request_id), item.get("item_order", item_order),
+                    cell.slot_id, item["evidence_id"], observation_id=item.get("observation_id"),
+                )
+                if not isinstance(lineage, dict):
+                    raise HTTPException(404, "current Moonphase lineage is unavailable")
+                message, pdm, versions = (
+                    lineage.get("message"), lineage.get("pdm"), lineage.get("snapshot"),
+                )
+                if (not isinstance(message, dict) or not isinstance(pdm, dict)
+                        or not isinstance(versions, dict)
+                        or versions.get("active_selection_generation") != selection_generation
+                        or versions.get("snapshot_id") != snapshot.snapshot_id
+                        or versions.get("map_version") != snapshot.map_version
+                        or versions.get("crosswalk_version") != snapshot.crosswalk_version
+                        or versions.get("geometry_version") != snapshot.geometry_version
+                        or pdm.get("observation_id") != item.get("observation_id")
+                        or message.get("source_time_state") != pdm.get("observation_time_state")
+                        or message.get("source_time_utc") != pdm.get("observation_time_utc")):
+                    raise HTTPException(404, "current Moonphase lineage is unavailable")
+                event = {
+                    "slot_id": cell.slot_id,
+                    "observation_id": item["observation_id"],
+                    "evidence_id": item["evidence_id"],
+                    "source_time_state": pdm.get("observation_time_state"),
+                    "source_time_utc": pdm.get("observation_time_utc"),
+                    "membership_weight": pdm.get("membership_weight"),
+                    "cosine_similarity": pdm.get("cosine_similarity"),
+                }
+                key = (cell.slot_id, item["observation_id"])
+                prior = observed.get(key)
+                if prior is not None and prior != event:
+                    raise HTTPException(404, "current Moonphase lineage is unavailable")
+                observed[key] = event
+        return tuple(observed.values())
+
+    @app.get("/v1/moonphase/current", response_model=VisibleExpressionCurrentResponse)
     def read_visible_moonphase_current(
         conversation_choice: int = Query(ge=1),
         selection_generation: int = Query(ge=1),
@@ -413,17 +517,37 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         end_utc: datetime | None = Query(default=None),
         principal: Principal = Depends(current_principal),
         repository: PostgresRepository = Depends(_repository),
-    ) -> VisibleMoonphaseSnapshotResponse:
-        _, _, _, snapshot = resolve_visible_moonphase_snapshot(
+    ) -> VisibleExpressionCurrentResponse:
+        stored_snapshot_id, request_id, item_order, snapshot = resolve_visible_moonphase_snapshot(
             principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
         )
+        expression = None
+        if (snapshot.map_version == APPROVED_MAP_VERSION
+                and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION
+                and snapshot.crosswalk_version == MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION):
+            events = verified_snapshot_events(
+                principal, repository, stored_snapshot_id, request_id, item_order,
+                snapshot, selection_generation,
+            )
+            try:
+                result = build_expression_current(snapshot, events)
+            except (TypeError, ValueError):
+                raise HTTPException(404, "current expression is unavailable") from None
+            expression = ExpressionCurrentResponse(
+                layout_version=result.layout_version,
+                current=tuple(ExpressionCellResponse(
+                    meaning_id=cell.meaning_id, active_count=cell.active_count,
+                    brightness=cell.brightness, evidence_count=cell.evidence_count,
+                ) for cell in result.current),
+                unknown_time_evidence_count=result.unknown_time_evidence_count,
+            )
         profile_states = (
             ordered_profiles(snapshot)
             if (snapshot.map_version == APPROVED_MAP_VERSION
                 and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION)
             else ()
         )
-        return VisibleMoonphaseSnapshotResponse(
+        return VisibleExpressionCurrentResponse(
             selection_generation=selection_generation,
             status=snapshot.status,
             selection_version=snapshot.selection_version,
@@ -465,6 +589,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 ) for cell in snapshot.cell_states
                     if cell.slot_id.split("/")[1] == state.profile.axis_id),
             ) for state in profile_states),
+            expression=expression,
         )
 
     @app.get("/v1/moonphase/journey", response_model=MoonphaseJourneyResponse)
@@ -477,59 +602,19 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         stored_snapshot_id, request_id, item_order, snapshot = resolve_visible_moonphase_snapshot(
             principal, repository, conversation_choice, selection_generation, None, None,
         )
-        whole_snapshot = snapshot.crosswalk_version in {
-            SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS,
-        }
-        observed: dict[tuple[str, str], dict[str, object]] = {}
-        for cell in snapshot.cell_states:
-            evidence = repository.get_snapshot_cell_evidence(
-                principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
-                **({"all_selected": True} if whole_snapshot else {}),
-            )
-            if not evidence:
-                raise HTTPException(404, "current Moonphase journey is unavailable")
-            if (cell.evidence_ids and
-                    tuple(sorted(item["evidence_id"] for item in evidence)) != cell.evidence_ids):
-                raise HTTPException(404, "current Moonphase journey is unavailable")
-            for item in evidence:
-                lineage = repository.get_snapshot_cell_lineage(
-                    principal.tenant_id, stored_snapshot_id,
-                    item.get("request_id", request_id), item.get("item_order", item_order),
-                    cell.slot_id, item["evidence_id"],
-                    observation_id=item.get("observation_id"),
-                )
-                if not isinstance(lineage, dict):
-                    raise HTTPException(404, "current Moonphase journey is unavailable")
-                message = lineage.get("message")
-                pdm = lineage.get("pdm")
-                versions = lineage.get("snapshot")
-                if (not isinstance(message, dict) or not isinstance(pdm, dict)
-                        or not isinstance(versions, dict)
-                        or versions.get("active_selection_generation") != selection_generation
-                        or versions.get("snapshot_id") != snapshot.snapshot_id
-                        or versions.get("map_version") != snapshot.map_version
-                        or versions.get("crosswalk_version") != snapshot.crosswalk_version
-                        or versions.get("geometry_version") != snapshot.geometry_version
-                        or pdm.get("observation_id") != item.get("observation_id")
-                        or message.get("source_time_state") != pdm.get("observation_time_state")
-                        or message.get("source_time_utc") != pdm.get("observation_time_utc")):
-                    raise HTTPException(404, "current Moonphase journey is unavailable")
-                event = {
-                    "slot_id": cell.slot_id,
-                    "observation_id": item["observation_id"],
-                    "evidence_id": item["evidence_id"],
-                    "source_time_state": pdm.get("observation_time_state"),
-                    "source_time_utc": pdm.get("observation_time_utc"),
-                    "membership_weight": pdm.get("membership_weight"),
-                    "cosine_similarity": pdm.get("cosine_similarity"),
-                }
-                key = (cell.slot_id, item["observation_id"])
-                prior = observed.get(key)
-                if prior is not None and prior != event:
-                    raise HTTPException(404, "current Moonphase journey is unavailable")
-                observed[key] = event
+        observed = verified_snapshot_events(
+            principal, repository, stored_snapshot_id, request_id, item_order,
+            snapshot, selection_generation,
+        )
         try:
-            timeline = build_journey_timeline(snapshot, tuple(observed.values()))
+            timeline = build_journey_timeline(snapshot, observed)
+            expression_result = (
+                build_expression_journey(snapshot, observed)
+                if (snapshot.map_version == APPROVED_MAP_VERSION
+                    and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION
+                    and snapshot.crosswalk_version == MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION)
+                else None
+            )
         except (TypeError, ValueError):
             raise HTTPException(404, "current Moonphase journey is unavailable") from None
         has_frames = bool(timeline.frames)
@@ -547,6 +632,18 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 cells=tuple(JourneyCellValue(slot_id=slot_id, brightness=brightness)
                             for slot_id, brightness in frame.cell_values),
             ) for frame in timeline.frames),
+            expression=(ExpressionJourneyResponse(
+                layout_version=read_expression_layout().version,
+                frames=tuple(ExpressionJourneyFrameResponse(
+                    source_time_utc=frame.source_time_utc,
+                    current=tuple(ExpressionCellResponse(
+                        meaning_id=cell.meaning_id, active_count=cell.active_count,
+                        brightness=cell.brightness, evidence_count=cell.evidence_count,
+                    ) for cell in frame.current),
+                    final=frame.final,
+                ) for frame in expression_result.frames),
+                unknown_time_evidence_count=expression_result.unknown_time_evidence_count,
+            ) if expression_result is not None else None),
         )
 
     @app.get(
