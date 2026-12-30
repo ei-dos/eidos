@@ -4,13 +4,14 @@
 html[data-screen="account"] body {overflow:hidden;}
 html[data-auth="signed-out"] #main.layout {display:none;}
 .popup-frame {
+ --popup-screen-inset:48px;--popup-control-height:44px;--popup-control-radius:7px;--popup-control-font:.8rem;
  --popup-line:color-mix(in srgb,var(--eidos-caption) 15.69%,transparent);--popup-ink:var(--eidos-ivory);--popup-muted:var(--eidos-dim);--popup-surface:color-mix(in srgb,var(--eidos-surface) 96%,transparent);
- display:flex;flex-direction:column;min-width:0;width:min(410px,100%);max-height:calc(100svh - 48px);
+ display:flex;flex-direction:column;min-width:0;width:min(410px,100%);max-height:calc(100svh - var(--popup-screen-inset));
  overflow:hidden;border:1px solid var(--popup-line);border-radius:14px;background:var(--popup-surface);
  box-shadow:0 14px 50px color-mix(in srgb,var(--eidos-shadow) 33.33%,transparent);color:var(--popup-ink);font-family:var(--font-ui);
 }
 .popup-frame[data-size="wide"] {width:min(680px,100%);}
-.popup-frame[data-variant="auth"] {height:min(450px,calc(100svh - 48px));}
+.popup-frame[data-variant="auth"] {height:min(450px,calc(100svh - var(--popup-screen-inset)));}
 .popup-frame[data-variant="auth"] .popup-body {align-content:start;flex:1;}
 .popup-header {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px 24px 12px;border-bottom:1px solid var(--popup-line);}
 .popup-header h2 {font:400 1.18rem/1.4 var(--font-ui);letter-spacing:-.02em;margin:0;}
@@ -26,7 +27,8 @@ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"
 .popup-frame :is(.account-name,.settings-row,.e83-help,.e103-deletion-panel) {font-size:.8rem;}
 .popup-frame :is(.e83-explorer,.account-page) {padding:0;margin:0;background:transparent;border:0;box-shadow:none;}
 .popup-frame :is(input,select,.button,.records-query-details) {border-color:var(--popup-line);background:color-mix(in srgb,var(--eidos-caption) 3.137%,transparent);color:var(--popup-ink);box-shadow:none;}
-.popup-frame .button {font-weight:500;min-height:40px;border-radius:7px;font-size:.8rem;}
+.popup-frame :is(.button,input:not([type="checkbox"]),select) {min-height:var(--popup-control-height);border-radius:var(--popup-control-radius);font-size:var(--popup-control-font);}
+.popup-frame .button {font-weight:500;}
 .popup-frame .button-primary {border-color:color-mix(in srgb,var(--eidos-caption) 31.37%,transparent);background:color-mix(in srgb,var(--eidos-caption) 7.451%,transparent);}
 .popup-frame .button:hover:not(:disabled) {border-color:color-mix(in srgb,var(--eidos-caption) 43.92%,transparent);background:color-mix(in srgb,var(--eidos-caption) 8.235%,transparent);}
 .popup-frame :is(button,input,select,a,summary):focus-visible {outline:1px solid var(--eidos-caption);outline-offset:3px;}
@@ -37,8 +39,7 @@ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"
 .popup-frame .settings-row select {max-width:116px;}
 .popup-frame .e98-login-wrap {margin:0;padding:0;background:transparent;}
 @media(max-width:720px) {
- .popup-frame {max-height:calc(100svh - 28px);}
- .popup-frame[data-variant="auth"] {height:min(450px,calc(100svh - 28px));}
+ .popup-frame {--popup-screen-inset:28px;}
  .popup-frame[data-size="wide"] {width:min(410px,100%);}
  .popup-frame[data-size="wide"] .popup-body {grid-template-columns:minmax(0,1fr);gap:20px;}
  .popup-header {padding:15px 18px 10px;}

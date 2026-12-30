@@ -1,23 +1,36 @@
 /* Canonical GalleryFrame geometry shared by all four screens. The Moonphase
    viewport anchors the moon; additional Reflection atlas/content cannot move it. */
 .gallery-frame {
- --gallery-stage-height:max(220px,calc(100svh - 82px));
- --gallery-diameter:min(var(--shared-moon-size,96vw),max(140px,calc(100svh - 186px)),max(140px,calc(min(1540px,100vw - 24px) - 512px)));
+ --gallery-stage-height:max(220px,calc(100svh - var(--gallery-header-height) - 18px));
+ --gallery-compact-top:clamp(40px,5svh,48px);
+ --gallery-column-gap:18px;
+ --gallery-grid-areas:"axes moon copy" "axes action copy";
+ --gallery-grid-rows:var(--gallery-diameter) var(--gallery-action-height);
+ --gallery-grid-columns:var(--gallery-side-width, minmax(180px,238px)) minmax(0,1fr) var(--gallery-side-width, minmax(180px,238px));
+ --gallery-stage-min:var(--gallery-stage-height);
+ --gallery-stage-bottom:0;
+ --gallery-side-width:clamp(155px,15vw,210px);
+ --gallery-diameter:min(max(140px,calc(100svh - 186px)),max(140px,calc(min(var(--gallery-shell-max),100vw - var(--gallery-shell-gutter)) - 2 * var(--gallery-column-gap) - 2 * var(--gallery-side-width))));
  --gallery-action-height:44px;
  --gallery-action-offset:max(0px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-diameter) - var(--gallery-action-height)));
  --gallery-copy-height:clamp(220px,42svh,400px);
  --gallery-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-action-height))/2));
 }
-.gallery-frame.welcome-grid,
-html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {
- box-sizing:border-box;display:grid;grid-template-columns:minmax(180px,238px) minmax(0,1fr) minmax(180px,238px);
- grid-template-areas:"axes moon copy" "axes action copy";grid-template-rows:var(--gallery-diameter) var(--gallery-action-height);
- min-height:var(--gallery-stage-height);padding:var(--gallery-top) 0 0;gap:0 18px;align-items:center;align-content:start;
+.gallery-frame {
+ box-sizing:border-box;display:grid;grid-template-columns:var(--gallery-grid-columns);
+ grid-template-areas:var(--gallery-grid-areas);grid-template-rows:var(--gallery-grid-rows);
+ min-height:var(--gallery-stage-min);padding:var(--gallery-top) 0 var(--gallery-stage-bottom);gap:0 var(--gallery-column-gap);align-items:center;align-content:start;
+ border:0;background:transparent;box-shadow:none;
 }
 .gallery-frame > .welcome-orbit {display:contents;}
 .gallery-frame > .welcome-orbit > .guide-plane {grid-area:moon;justify-self:center;align-self:center;}
-.gallery-frame > .sphere-section {grid-area:moon;}
+.gallery-frame > .sphere-section {grid-area:moon;display:grid;place-items:center;align-self:center;min-width:0;min-height:0;height:auto;margin:0;padding:0;border:0;background:transparent;}
 .gallery-frame > .guide-detail,.gallery-frame > .welcome-quote,.gallery-frame > #axis-detail {grid-area:copy;min-width:0;}
+/* The shared detail region has the same height and flow in both auth states. */
+.gallery-frame[data-gallery-mode="reflection"] > :is(.guide-detail,#axis-detail) {
+ box-sizing:border-box;width:100%;height:var(--gallery-copy-height);min-height:0;max-height:none;border:0;background:transparent;box-shadow:none;
+ align-self:center;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+}
 .gallery-frame > .welcome-quote {
  box-sizing:border-box;width:100%;height:var(--gallery-copy-height);margin:0;padding:16px 12px;
  display:grid;align-content:center;justify-items:center;text-align:center;align-self:center;
@@ -32,32 +45,30 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 .gallery-action-control::after {content:"";position:absolute;inset:-10px -12px;}
 .gallery-loading {margin:0;color:var(--eidos-dim);font:400 .72rem/1.5 var(--font-ui);letter-spacing:.05em;text-align:center;}
 .gallery-frame > .welcome-orbit > .guide-plane,
-html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .gallery-frame .sphere-section .moonphase-sphere {
+.gallery-frame .sphere-section .moonphase-sphere {
  width:var(--gallery-diameter);max-width:100%;height:auto;aspect-ratio:1;
 }
-.gallery-frame > .sphere-section .sphere-layout {grid-template-rows:var(--gallery-diameter);justify-items:center;}
+.gallery-frame > .sphere-section .sphere-layout {width:100%;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--gallery-diameter);gap:0;justify-items:center;}
 .gallery-frame .axis-stepper {position:relative;grid-template-columns:minmax(0,1fr);}
-.gallery-frame .axis-stepper-copy {padding-inline:10px;}
-.gallery-frame > .welcome-quote {padding-inline:22px;}
 @media(max-width:720px){
  .gallery-frame {
   --gallery-atlas-height:clamp(148px,18svh,166px);
   --gallery-copy-height:max(130px,calc(clamp(155px,22svh,220px) - 2 * max(0px,var(--gallery-top) - 30px)));
-  --gallery-compact-top:clamp(40px,5svh,48px);
   --gallery-boundary-diameter:min(max(140px,calc(100svh - 186px)),433px);
   --gallery-top:var(--gallery-compact-top);
-  --gallery-phone-copy-height:max(130px,calc(clamp(155px,22svh,220px) - 2 * max(0px,var(--gallery-compact-top) - 30px)));
-  --gallery-phone-diameter:min(calc((393px - 28px)*.96),max(140px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-compact-top) - var(--gallery-phone-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
+  --gallery-phone-diameter:min(calc((393px - var(--gallery-shell-gutter))*.96),max(140px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-compact-top) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
   --gallery-interpolated-diameter:calc(var(--gallery-phone-diameter) + (var(--gallery-boundary-diameter) - var(--gallery-phone-diameter)) * var(--gallery-compact-blend,0));
-  --gallery-diameter:min(calc((100vw - 28px)*.96),var(--gallery-boundary-diameter),max(140px,var(--gallery-interpolated-diameter),calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
+  --gallery-diameter:min(calc((100vw - var(--gallery-shell-gutter))*.96),var(--gallery-boundary-diameter),max(140px,var(--gallery-interpolated-diameter),calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
   --gallery-compact-action-extra:clamp(8px,1.4svh,12px);
   --gallery-action-offset:calc(max(0px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-diameter) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))) + var(--gallery-compact-action-extra));
  }
- .gallery-frame.welcome-grid,
- html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {
-  grid-template-columns:minmax(0,1fr);grid-template-areas:"moon" "copy" "axes" "action";
-  grid-template-rows:var(--gallery-diameter) var(--gallery-copy-height) var(--gallery-atlas-height) var(--gallery-action-height);
-  gap:0;min-height:0;padding-top:var(--gallery-top);
+ .gallery-frame {
+  --gallery-grid-columns:minmax(0,1fr);
+  --gallery-grid-areas:"moon" "copy" "axes" "action";
+  --gallery-grid-rows:var(--gallery-diameter) var(--gallery-copy-height) var(--gallery-atlas-height) var(--gallery-action-height);
+  --gallery-stage-min:0;
+  --gallery-column-gap:0;
+  --gallery-stage-bottom:calc(var(--gallery-action-offset) + var(--gallery-top) - var(--gallery-compact-action-extra));
  }
  .gallery-frame > .reflection-axis-grid {align-self:center;margin:0;}
  /* Keep the shared primary action reachable even when the compact content
@@ -69,52 +80,15 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   pointer-events:none;
  }
  .gallery-frame > .gallery-action :is(a,button) {pointer-events:auto;}
- .gallery-frame.welcome-grid,html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {padding-bottom:calc(var(--gallery-action-offset) + var(--gallery-top) - var(--gallery-compact-action-extra));}
- .gallery-frame.welcome-grid:not(.welcome-moonphase):not([data-intro="true"]) > .guide-detail,
- html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame > #axis-detail {height:var(--gallery-copy-height);align-self:center;}
 }
 
-/* Middle tier keeps the left twelve-axis column, but uses smaller side rails.
-   The 4x3 bottom atlas and reserved action slot belong to the narrow tier only. */
+/* Middle tier shares the wide layout; only rail dimensions and phase blend change. */
 @media(min-width:721px) and (max-width:1079px){
  .gallery-frame {
   --gallery-side-width:clamp(120px,14.5vw,152px);
-  --gallery-axis-glyph:clamp(32px,4.2vw,44px);
-  --gallery-diameter:min(max(140px,calc(100svh - 186px)),max(140px,calc(100vw - 48px - 2 * var(--gallery-side-width))));
-  --gallery-compact-top:clamp(40px,5svh,48px);
   --gallery-middle-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-action-height))/2));
   --gallery-top:calc(var(--gallery-compact-top) + (var(--gallery-middle-top) - var(--gallery-compact-top)) * var(--gallery-middle-blend,1));
   --gallery-copy-height:min(clamp(160px,42svh,400px),var(--gallery-diameter));
  }
- .gallery-frame.welcome-grid,
- html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {
-  grid-template-columns:var(--gallery-side-width) minmax(0,1fr) var(--gallery-side-width);
-  grid-template-areas:"axes moon copy" "axes action copy";
-  grid-template-rows:var(--gallery-diameter) var(--gallery-action-height);gap:0 12px;
- }
- .gallery-frame > .reflection-axis-grid {
-  grid-template-columns:minmax(0,1fr);width:100%;max-height:calc(100svh - 100px);
-  padding:4px;gap:1px;overflow-y:auto;overflow-x:hidden;align-self:center;justify-self:stretch;
- }
-
-
- .gallery-frame > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.8rem,1.2vw,.94rem);}
- .gallery-frame > .guide-detail,
- html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame > #axis-detail {height:var(--gallery-copy-height);}
-}
-
-/* Symmetric side rails reserve identical area, while glyphs use fluid sizing. */
-@media(min-width:1080px){
- .gallery-frame {
-  --gallery-side-width:clamp(155px,15vw,210px);
-  --gallery-axis-glyph:clamp(38px,3.4vw,48px);
-  --gallery-diameter:min(max(140px,calc(100svh - 186px)),max(140px,calc(min(1540px,100vw - 24px) - 36px - 2 * var(--gallery-side-width))));
- }
- .gallery-frame.welcome-grid,
- html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {
-  grid-template-columns:var(--gallery-side-width) minmax(0,1fr) var(--gallery-side-width);
- }
-
-
- .gallery-frame > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.84rem,1.05vw,.98rem);}
+ .gallery-frame {--gallery-column-gap:12px;}
 }

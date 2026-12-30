@@ -64,6 +64,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     })()`);
     const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
+    let compactMeasure=null;
     for(const [width,height] of [[1440,900],[960,800],[960,1100],[760,800],[432,852],[393,852],[320,740]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
@@ -78,16 +79,24 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         assert.equal(rail.count,6);
         assert.ok(rail.labels,"all visible animal labels remain inside viewport "+width+" "+JSON.stringify(rail));
         assert.equal(rail.selected,width<=720?1:2);
-        assert.ok(Math.abs(rail.first-2/3)<.04 && Math.abs(rail.last-2/3)<.04,"edge cells are clipped to two thirds: "+JSON.stringify(rail));
+        assert.ok(Math.abs(rail.first-1)<.04 && Math.abs(rail.last-1)<.04,"all edge cells are fully visible: "+JSON.stringify(rail));
         assert.equal(rail.background,"rgba(0, 0, 0, 0)");
         assert.equal(rail.overflow,"hidden");assert.equal(rail.track,false);
         assert.ok(parseFloat(rail.hintTop)>=1&&parseFloat(rail.hintBottom)>=1);assert.equal(rail.hintColor,"rgb(242, 245, 255)");assert.equal(rail.hintGap,"-16px");assert.equal(rail.lowerGap,"-16px");assert.equal(rail.selectedFrame,"1");assert.ok(rail.neutralFrames);
         assert.ok(rail.aligned,"icon and value must share one center and order "+width+" "+JSON.stringify(rail));
-        if(width<=720)assert.ok(Math.abs(rail.glyphFirst-2/3)<.05&&Math.abs(rail.glyphLast-1)<.05,"left artwork clipped, right word aligned to edge");
+        assert.ok(Math.abs(rail.glyphFirst-1)<.05&&Math.abs(rail.glyphLast-1)<.05,"both edge animals fully visible");
+        const proportions=await evalJS('(()=>[...document.querySelectorAll(document.documentElement.dataset.auth==="signed-in"?"#axis-nav .axis-item":"#welcome-screen .axis-item")].map(b=>{const g=b.querySelector(".axis-glyph").getBoundingClientRect(),v=b.querySelector(".reflection-axis-value"),r=b.getBoundingClientRect(),c=b.querySelector(".axis-item-content").getBoundingClientRect();return {ratio:g.width/parseFloat(getComputedStyle(v).fontSize),aspect:g.height/g.width,fits:c.left>=r.left-.5&&c.right<=r.right+.5}}))()');
+        assert.equal(proportions.length,6);
+        for(const p of proportions){assert.ok(Math.abs(p.ratio-3.1)<.02&&Math.abs(p.aspect-.83)<.02&&p.fits,"shared glyph-to-label ratio and fit at "+width+" "+JSON.stringify(p));}
       };
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid > .guide-detail")).scrollbarWidth'),"none");
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
       await verifyCarousel();
+      if(width<=720){
+        const metric=await evalJS('(()=>{const n=document.querySelector(".axis-carousel"),b=n.querySelector(".axis-item"),g=b.querySelector(".axis-glyph"),v=b.querySelector(".reflection-axis-value");return [n.getBoundingClientRect().width,n.getBoundingClientRect().height,b.getBoundingClientRect().width,g.getBoundingClientRect().width,parseFloat(getComputedStyle(v).fontSize)].map(x=>Math.round(x*10)/10)})()');
+        if(compactMeasure===null)compactMeasure=metric;
+        else assert.deepEqual(metric,compactMeasure,"33 and mobile share identical compact item geometry");
+      }
       const centers=await evalJS('(()=>{const b=document.querySelector(".reflection-axis-grid button[aria-pressed=true]"),r=b.getBoundingClientRect(),i=b.querySelector(".axis-glyph").getBoundingClientRect(),t=b.querySelector(".reflection-axis-value").getBoundingClientRect();return {button:(r.left+r.right)/2,group:(Math.min(i.left,t.left)+Math.max(i.right,t.right))/2,iconY:(i.top+i.bottom)/2,textY:(t.top+t.bottom)/2}})()');
       assert.ok(Math.abs(centers.button-centers.group)<1.5 && Math.abs(centers.iconY-centers.textY)<1.5,"selected icon and value are centered together");
       const atlasCenter=await evalJS('(()=>{const n=document.querySelector("#welcome-screen .reflection-axis-grid"),r=n.getBoundingClientRect(),buttons=[...n.querySelectorAll("button")].map(b=>b.getBoundingClientRect());return {surface:(r.left+r.right)/2,group:(Math.min(...buttons.map(b=>b.left))+Math.max(...buttons.map(b=>b.right)))/2}})()');
@@ -149,6 +158,13 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('document.querySelector(".guide-intro-lead .gallery-copy-headline").textContent'),"당신의 모습을 마주할 준비가 되었나요?");
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".popup-body")).scrollbarWidth'),"none");
+      const popupSize=()=>evalJS('(()=>{const p=document.querySelector(".popup-frame").getBoundingClientRect();return [p.width,p.height]})()');
+      const popupControls=()=>evalJS('(()=>[...document.querySelectorAll(".popup-frame :is(input:not([type=checkbox]),select,.button)")].filter(el=>el.getClientRects().length).map(el=>{const s=getComputedStyle(el);return [s.minHeight,s.borderRadius,s.fontSize]}))()');
+      const authBounds=await popupSize(), loginControls=await popupControls();
+      await evalJS('document.querySelector(".auth-mode-switch button:nth-child(2)").click()');await sleep(50);
+      assert.deepEqual(await popupSize(),authBounds,"stable shared login/signup dimensions");
+      for(const control of [...loginControls,...await popupControls()])assert.deepEqual(control,["44px","7px","12.8px"],"consistent popup control height radius and typography");
+      await evalJS('document.querySelector(".auth-mode-switch button:first-child").click()');await sleep(50);
       await input("#e98-user-id","layout-fixture");await input("#e98-password","fixture-only");
       await until(()=>evalJS('!document.querySelector(".e98-login button").disabled'),"login usable");
       await evalJS(`(()=>{

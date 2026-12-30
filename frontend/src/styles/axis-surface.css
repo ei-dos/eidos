@@ -1,17 +1,16 @@
-/* One rail, clipped viewport and atomic axis item. The visual scroll cues
+/* One rail, six full items and atomic axis item. The visual scroll cues
    sit outside the viewport; the selection frame never changes item geometry. */
 .gallery-frame {
  --axis-cell:clamp(44px,6.3svh,58px);
  --axis-rail-width:100%;
 }
 .gallery-frame > .reflection-axis-grid.axis-carousel {
- --axis-icon-width:var(--gallery-axis-glyph);
- --axis-icon-height:calc(var(--axis-icon-width)*.83);
+ --axis-glyph-to-label:3.1;
  --axis-value-size:clamp(.84rem,1.05vw,.98rem);
  position:relative;display:block;
  background:transparent;border:0;border-radius:0;
  width:var(--axis-rail-width);gap:0;padding:0;overflow:visible;
- height:calc(var(--axis-cell)*16/3);max-height:none;
+ height:calc(var(--axis-cell)*6);max-height:none;
  touch-action:pan-x pinch-zoom;
 }
 .axis-carousel-viewport {
@@ -22,7 +21,10 @@
  position:relative;display:flex;align-items:center;justify-content:center;
  gap:0;text-align:center;width:100%;min-width:0;min-height:0;height:var(--axis-cell);
  padding:0;border:0;background:transparent;color:var(--eidos-white);
- cursor:pointer;transform:translateY(-33.3333%);transition:color .2s ease;
+ cursor:pointer;transition:color .2s ease;
+ /* Both rail layouts derive the icon dimensions from one label size. */
+ --axis-icon-width:calc(var(--axis-value-size)*var(--axis-glyph-to-label));
+ --axis-icon-height:calc(var(--axis-icon-width)*.83);
 }
 .axis-item-content {
  position:relative;display:inline-flex;align-items:center;justify-content:center;
@@ -35,10 +37,6 @@
 .axis-item .reflection-axis-value {
  flex:none;text-align:center;font:500 var(--axis-value-size)/1.25 var(--font-ui);
  white-space:nowrap;word-break:keep-all;overflow-wrap:normal;
-}
-@media(min-width:721px) {
- .axis-item:first-child .axis-item-content {transform:translateY(calc(11px - var(--axis-cell)/6));}
- .axis-item:last-child .axis-item-content {transform:translateY(calc(var(--axis-cell)/6 - 11px));}
 }
 .axis-item[aria-pressed="true"] {color:var(--reflection-caption-ink);}
 .axis-item-content::after {
@@ -62,25 +60,31 @@
 }
 @media(max-width:720px) {
  .gallery-frame {
-  --axis-cell:clamp(48px,6.3svh,56px);
-  --axis-rail-width:min(var(--mobile-moon-width,96%),clamp(240px,80vw,350px));
+  /* A single compact component measure shared by the narrow desktop and
+     phone; only an actually smaller container can shrink it. */
+  --axis-compact-max:15.75rem;
+  --axis-cell:3rem;
+  --axis-rail-width:min(var(--gallery-diameter),var(--axis-compact-max));
  }
  .gallery-frame > .reflection-axis-grid.axis-carousel {
-  --axis-icon-width:clamp(30px,8.8vw,46px);
-  --axis-icon-height:calc(var(--axis-icon-width)*64/84);
-  --axis-value-size:clamp(.86rem,3.25vw,1rem);
+  container-type:inline-size;
+  --axis-value-size:.8rem;
   height:calc(var(--axis-cell)*2);
  }
  .axis-carousel-viewport {
-  grid-template-columns:repeat(3,calc(100% * 3/7));
+  grid-template-columns:repeat(3,minmax(0,1fr));
   justify-content:start;
  }
- .axis-item {transform:translateX(-33.3333%);}
  .axis-item-content {gap:3px;}
- .axis-item:is(:nth-child(3n+1),:nth-child(3n)) .axis-item-content {
-  position:absolute;top:50%;transform:translateY(-50%);
- }
- .axis-item:nth-child(3n+1) .axis-item-content {left:calc((100% - var(--axis-icon-width))/3);}
- .axis-item:nth-child(3n) .axis-item-content {right:calc(100%/3 + 2px);}
+
 }
 @media(prefers-reduced-motion:reduce){.axis-item,.axis-item-content::after{transition:none;}}
+
+@supports(width:1cqi) {
+ @media(max-width:720px) {
+  /* One size formula uses the actual rail, not screen-specific adjustments. */
+  .axis-carousel .axis-item {
+   --axis-value-size:clamp(.8rem,5.1cqi,.94rem);
+  }
+ }
+}
