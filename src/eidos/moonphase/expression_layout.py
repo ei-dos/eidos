@@ -170,7 +170,11 @@ def _build_expression_mapping(positions: np.ndarray, meta: dict) -> tuple[np.nda
         raise ValueError("positions differ from draft Fibonacci geometry")
     seeds=np.array([row["coordinates"] for row in meta["axes"]],dtype=np.float32)
     rng=np.random.default_rng(meta["seed"])
-    axis,_,_=_assign_progressive(points,seeds,90000,meta["axis_tau_max"],meta["seed"],meta["axis_protected_center_fraction"])
+    # The fixed public address reference reproduces the original approved
+    # allocation; changing only the axis core must not re-shuffle all
+    # regional/semantic addresses. Use the same seed and preserve residents.
+    axis,_,_=_assign_progressive(points,seeds,90000,meta["axis_tau_max"],meta["seed"],meta["address_reference_core_fraction"])
+    target_axis,_,_=_assign_progressive(points,seeds,90000,meta["axis_tau_max"],meta["seed"],meta["axis_protected_center_fraction"])
     region=np.empty(POSITION_COUNT,dtype=np.uint8)
     for a in range(12):
         ix=np.flatnonzero(axis==a)
@@ -188,6 +192,51 @@ def _build_expression_mapping(positions: np.ndarray, meta: dict) -> tuple[np.nda
         shuffle=rng.permutation(ix)
         meaning[shuffle]=np.repeat(np.arange(r*100,(r+1)*100,dtype=np.uint16),100)
         rank[shuffle]=np.tile(np.arange(100,dtype=np.uint8),100)
+    # Conservation: transfer only points whose value-axis ownership changed.
+    # Fill region vacancies by affinity and then occupy the exact vacated
+    # meaning/rank slots. All unchanged axis residents keep their addresses.
+    old_meaning=meaning.copy()
+    old_tie=rank.copy()
+    moved=axis!=target_axis
+    for a in range(12):
+        incoming=np.flatnonzero(moved & (target_axis==a))
+        outgoing=np.flatnonzero(moved & (axis==a))
+        assert len(incoming)==len(outgoing)
+        if not len(incoming):
+            continue
+        centers=np.asarray(meta["region_centers"][a],dtype=np.float32)
+        affinities=points[incoming]@centers.T
+        old_regions=old_meaning[outgoing]//100-a*9
+        capacity=np.bincount(old_regions,minlength=9)
+        assignments=np.full(len(incoming),-1,dtype=np.int16)
+        # The nearest-center protected region core takes precedence when
+        # available. It remains fixed for all unaffected resident points.
+        nearest=affinities.argmax(1)
+        center_dots=centers@centers.T; np.fill_diagonal(center_dots,-1)
+        boundary=.5*np.arccos(np.clip(center_dots.max(1),-1,1))
+        theta=np.arccos(np.clip(affinities[np.arange(len(incoming)),nearest],-1,1))
+        locked=theta<=boundary[nearest]*meta["region_protected_center_fraction"]
+        for i in np.flatnonzero(locked):
+            b=int(nearest[i])
+            if capacity[b]==0:
+                raise ValueError("protected region capacity unavailable")
+            assignments[i]=b;capacity[b]-=1
+        for flat in np.argsort(-affinities.ravel(),kind="stable"):
+            i,b=divmod(int(flat),9)
+            if assignments[i]<0 and capacity[b]>0:
+                assignments[i]=b;capacity[b]-=1
+        if np.any(assignments<0) or np.any(capacity):
+            raise ValueError("incomplete region vacancy allocation")
+        for b in range(9):
+            dst=incoming[assignments==b]
+            src=outgoing[old_regions==b]
+            assert len(dst)==len(src)
+            meaning[dst]=old_meaning[src]
+            rank[dst]=old_tie[src]
+    if not np.array_equal(meaning[~moved],old_meaning[~moved]):
+        raise ValueError("unaffected meaning address changed")
+    if not np.array_equal(meaning//900,target_axis):
+        raise ValueError("new axis ownership mismatch")
     rank=urban_activation_ranks(meaning,rank)
     return meaning,rank
 
