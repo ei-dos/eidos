@@ -120,12 +120,11 @@ export default function WelcomeGuide(){
         </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>setIntro(v=>!v)}>{intro?"감추기":"드러내기"}</button></div>
       </div>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
-        {intro ? <WelcomeDescription/> : <>
+        {intro ? <WelcomeDescription/> : <AxisStepper ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}>
           <h2 className="guide-question-heading">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>
           <p className="guide-perspective-name">{axis?selectedValue[3]+" · "+selectedValue[0]:""}</p>
           <p className="guide-perspective-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
-          <AxisStepper ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}/>
-        </>}
+        </AxisStepper>}
       </aside>
     </div>}
   </div>;

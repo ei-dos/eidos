@@ -947,11 +947,13 @@ html[data-auth="signed-in"][data-screen="account"] #evidence-explorer{display:bl
  html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:0;border-top:1px solid #cbb99622;padding:14px 0 0;}
 }
 
-/* Compact Reflection uses the same axis focus under its observation, never a horizontal list. */
-.axis-stepper {display:none;align-items:center;justify-content:center;gap:12px;color:#c0ad87;font:500 .78rem/1.4 var(--font-ui);margin-top:14px;}
-.axis-stepper button {min-width:44px;min-height:44px;border:0;background:transparent;color:#aeb6c4;font:400 1.35rem/1 var(--font-ui);cursor:pointer;}
-.axis-stepper button:hover,.axis-stepper button:focus-visible {color:#ffe181;outline:1px solid #cbb99655;border-radius:5px;}
-.axis-stepper span {min-width:72px;text-align:center;}
+/* Shared Reflection: scroll/swipe the observation to move across animal axes. */
+.axis-stepper {display:grid;grid-template-columns:minmax(0,1fr) 3px;gap:12px;align-items:stretch;min-width:0;outline:none;}
+.axis-stepper:focus-visible {outline:1px solid #cbb99655;outline-offset:4px;border-radius:5px;}
+.axis-stepper-copy {min-width:0;}
+.axis-scroll-track {position:relative;align-self:center;width:3px;height:clamp(46px,11vh,88px);border-radius:8px;background:#aeb6c41d;pointer-events:none;}
+.axis-scroll-thumb {position:absolute;left:0;top:calc(var(--axis-progress,0) * (100% - 12px));width:3px;height:12px;border-radius:8px;background:#cbb9968c;transition:top .24s ease;}
+@media(prefers-reduced-motion:reduce){.axis-scroll-thumb{transition:none;}}
 .moonphase-import-status {grid-column:1/-1;color:#aeb6c4;font-size:.75rem;text-align:center;margin:5px 12px;}
 .registration-guide {display:grid;gap:10px;font-size:.85rem;color:#e8dec8;}
 .registration-guide h2,.registration-guide h3,.registration-guide p {margin:0;}
@@ -961,7 +963,6 @@ html[data-auth="signed-in"][data-account-mode="registration"] #account-records {
 html[data-auth="signed-in"][data-account-mode="registration"] #account-app {padding:0;border:0;}
 @media(max-width:940px) {
  .guide-axis-nav,html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > .axis-nav {display:none;}
- .axis-stepper {display:flex;}
  .welcome-grid {grid-template-areas:"orbit guide";grid-template-columns:minmax(0,1fr) minmax(180px,238px);grid-template-rows:auto;}
  .welcome-axis-spacer,html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel::before {display:none;}
  html[data-auth="signed-in"][data-public-screen="moon"] .results-panel {grid-template-areas:"moon detail";grid-template-rows:auto;}

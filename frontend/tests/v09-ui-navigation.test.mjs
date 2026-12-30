@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
-const [panel,guide,styles,registration,account] = await Promise.all(["moonphase/panel.jsx","components/welcome-guide.jsx","styles.css","components/record-registration-guide.jsx","components/account-shell.jsx"].map(path=>readFile(new URL("../src/"+path,import.meta.url),"utf8")));
-test("public and personal views share compact axis navigation with no independent lighting toggle",()=>{
+const [panel,guide,styles,registration,account,stepper] = await Promise.all(["moonphase/panel.jsx","components/welcome-guide.jsx","styles.css","components/record-registration-guide.jsx","components/account-shell.jsx","moonphase/axis-stepper.jsx"].map(path=>readFile(new URL("../src/"+path,import.meta.url),"utf8")));
+test("public and personal views share gesture-based axis navigation with no independent lighting toggle",()=>{
   assert.match(panel,/<AxisStepper ids=\{profileAxisIds\}/);
   assert.match(guide,/<AxisStepper ids=\{axes\.map/);
   assert.doesNotMatch(panel,/axis-light-toggle|toggleAxisSelection|data-axis-toggle/);
   assert.match(panel,/onClick=\{selectAll\}/);
-  assert.match(styles,/@media\(max-width:940px\)[\s\S]*?\.axis-stepper \{display:flex;\}/);
+  assert.match(styles,/\.axis-stepper \{display:grid;/);
+  assert.match(stepper,/addEventListener\("wheel", wheel/);
+  assert.match(stepper,/addEventListener\("touchmove", moveTouch/);
+  assert.match(stepper,/axis-scroll-track/);
+  assert.doesNotMatch(stepper,/<button/);
+  assert.match(panel,/<AxisStepper ids=\{profileAxisIds\}[\s\S]*?<AxisDetail[\s\S]*?<\/AxisStepper>/);
+  assert.match(guide,/<AxisStepper ids=\{axes\.map[\s\S]*?guide-question-heading[\s\S]*?<\/AxisStepper>/);
   assert.match(panel,/AccountCoverage snapshot=\{snapshot\} cells=\{observedCells\}/);
 });
 test("public moon no longer renders decorative catalog boundaries, preserving animal GPU anchor and real evidence",()=>{
