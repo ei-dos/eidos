@@ -2,6 +2,8 @@
    imply the next/previous axis without a separate scrollbar. */
 .gallery-frame > .reflection-axis-grid.axis-carousel {
  --axis-cell:clamp(44px,6.3svh,58px);
+ --axis-icon-height:calc(var(--gallery-axis-glyph)*.83);
+ --axis-arrow-offset:max(0px,calc((var(--axis-cell) - var(--axis-icon-height))/2 - 8px));
  background:transparent;border:0;border-radius:0;
  grid-template-columns:minmax(0,1fr);
  grid-auto-rows:var(--axis-cell);
@@ -20,22 +22,28 @@
 }
 @media(min-width:721px) {
  /* Edge shapes may be cropped, but keep value text inside the visible band. */
- .gallery-frame > .axis-carousel > button:first-child {padding-block-start:calc(var(--axis-cell)/3);padding-block-end:0;}
- .gallery-frame > .axis-carousel > button:last-child {padding-block-end:calc(var(--axis-cell)/3);padding-block-start:0;}
+ .gallery-frame > .axis-carousel > button:first-child .axis-glyph {transform:translateY(calc((var(--axis-icon-height) - var(--axis-cell))/6));}
+ .gallery-frame > .axis-carousel > button:last-child .axis-glyph {transform:translateY(calc((var(--axis-cell) - var(--axis-icon-height))/6));}
+ .gallery-frame > .axis-carousel > button:first-child .reflection-axis-value {transform:translateY(calc(var(--axis-cell)/6));}
+ .gallery-frame > .axis-carousel > button:last-child .reflection-axis-value {transform:translateY(calc(var(--axis-cell)/-6));}
 }
 .gallery-frame > .axis-carousel > button[aria-pressed="true"] {
  color:var(--reflection-caption-ink);
 }
+/* Solid accent triangles, close to the selected glyph instead of a distant rail. */
 .gallery-frame > .axis-carousel > button[aria-pressed="true"]::before,
 .gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {
- position:absolute;left:50%;transform:translateX(-50%);
- color:inherit;font-size:.62rem;line-height:.8;pointer-events:none;
+ content:"";position:absolute;left:50%;transform:translateX(-50%);
+ width:0;height:0;border-inline:5px solid transparent;
+ color:inherit;pointer-events:none;
 }
-.gallery-frame > .axis-carousel > button[aria-pressed="true"]::before {content:"▴";top:0;}
-.gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {content:"▾";bottom:0;}
+.gallery-frame > .axis-carousel > button[aria-pressed="true"]::before {border-bottom:7px solid currentColor;top:var(--axis-arrow-offset);}
+.gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {border-top:7px solid currentColor;bottom:var(--axis-arrow-offset);}
 @media(max-width:720px) {
  .gallery-frame > .reflection-axis-grid.axis-carousel {
   --axis-cell:clamp(48px,6.3svh,56px);
+  --axis-icon-width:clamp(30px,8.8vw,46px);
+  --axis-icon-height:calc(var(--axis-icon-width)*64/84);
   width:min(var(--mobile-moon-width,96%),clamp(240px,80vw,350px));
   grid-template-columns:repeat(3,calc(100% * 3/7));
   grid-auto-rows:var(--axis-cell);
@@ -46,9 +54,18 @@
  .gallery-frame > .axis-carousel > button {
   transform:translateX(-33.3333%);
  }
- /* Reserve the clipped third for the edge artwork, never for its label. */
- .gallery-frame > .axis-carousel > button:nth-child(3n+1) {padding-inline-start:calc(100% / 3 + 2px);}
- .gallery-frame > .axis-carousel > button:nth-child(3n) {padding-inline-end:calc(100% / 3 + 2px);}
- .gallery-frame > .axis-carousel > button .axis-glyph {width:clamp(24px,7vw,40px);height:auto;max-height:calc(var(--axis-cell) - 12px);}
- .gallery-frame > .axis-carousel .reflection-axis-value {font-size:clamp(.78rem,3vw,.92rem);}
+ /* Align each outer glyph to the real clip edge: exactly one third of
+    its artwork is outside the viewport. Keep the entire value word inside. */
+ .gallery-frame > .axis-carousel > button .axis-glyph {
+  width:var(--axis-icon-width);height:var(--axis-icon-height);flex:none;
+ }
+ .gallery-frame > .axis-carousel .reflection-axis-value {font-size:clamp(.86rem,3.25vw,1rem);}
+ .gallery-frame > .axis-carousel > button:is(:nth-child(3n+1),:nth-child(3n)) .axis-glyph,
+ .gallery-frame > .axis-carousel > button:is(:nth-child(3n+1),:nth-child(3n)) .reflection-axis-value {
+  position:absolute;top:50%;transform:translateY(-50%);
+ }
+ .gallery-frame > .axis-carousel > button:nth-child(3n+1) .axis-glyph {left:calc((100% - var(--axis-icon-width))/3);}
+ .gallery-frame > .axis-carousel > button:nth-child(3n) .axis-glyph {right:calc((100% - var(--axis-icon-width))/3);}
+ .gallery-frame > .axis-carousel > button:nth-child(3n+1) .reflection-axis-value {left:calc(100% / 3 + var(--axis-icon-width)*2/3 + 3px);}
+ .gallery-frame > .axis-carousel > button:nth-child(3n) .reflection-axis-value {right:calc(100% / 3 + var(--axis-icon-width)*2/3 + 3px);}
 }
