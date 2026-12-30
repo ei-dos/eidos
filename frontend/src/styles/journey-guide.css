@@ -12,16 +12,11 @@
 }
 .gallery-frame[data-intro="true"] .guide-onboarding-steps {margin:0 0 12px;gap:10px;}
 @media(max-width:720px) {
- .gallery-frame.welcome-grid[data-intro="true"] {
-  grid-template-areas:"moon" "copy" "axes" "action";
-  grid-template-rows:var(--gallery-diameter) var(--gallery-copy-height) var(--gallery-atlas-height) var(--gallery-action-height);
-  row-gap:0;
- }
  .gallery-frame[data-intro="true"] > :is(.guide-intro-lead,.guide-detail) {
   max-width:100%;width:100%;justify-self:center;padding:0 10px;
  }
  .gallery-frame[data-intro="true"] > .guide-intro-lead {grid-area:copy;align-self:center;height:var(--gallery-copy-height);text-align:center;}
- .gallery-frame[data-intro="true"] > .guide-detail {grid-area:axes;height:var(--gallery-atlas-height);width:var(--mobile-moon-width,96%);}
+ .gallery-frame[data-intro="true"] > .guide-detail {grid-area:axes;height:var(--gallery-atlas-height);width:var(--gallery-diameter);}
  .gallery-frame[data-intro="true"] .guide-onboarding-steps {gap:6px;text-align:left;width:fit-content;max-width:100%;align-self:center;}
 }
 

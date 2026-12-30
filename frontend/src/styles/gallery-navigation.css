@@ -6,6 +6,7 @@
  --gallery-header-height:4rem;
  --gallery-shell-width:min(var(--gallery-shell-max),calc(100% - var(--gallery-shell-gutter)));
 }
+html {scroll-padding-top:calc(var(--gallery-header-height) + 6px);}
 #navigation-root {height:var(--gallery-header-height);}
 .top-nav {
  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;

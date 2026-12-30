@@ -126,7 +126,7 @@ test("E94 loads approved geometry and API profiles without activating inactive-s
 });
 
 test("current mobile gallery uses only the top navigation, without stale bottom bar spacing", () => {
-  assert.match(styles, /\.results-panel > \.sphere-section \.moonphase-sphere \{ width: min\(100%, 280px\); \}/);
+  assert.match(styles, /\.gallery-frame \.sphere-section \.moonphase-sphere \{\s*width:var\(--gallery-diameter\)/);
   assert.match(styles, /\.axis-item\s*\{[^}]*min-height:/);
   assert.doesNotMatch(index, /class="mobile-nav"/);
   assert.doesNotMatch(styles, /\.mobile-nav|calc\(110px \+ env\(safe-area-inset-bottom\)\)/);

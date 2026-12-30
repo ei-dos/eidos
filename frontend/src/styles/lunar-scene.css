@@ -1,5 +1,4 @@
 /* Uniform pointillist animal artwork, matched to the lunar particle palette. */
-.guide-animal .axis-glyph{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--eidos-caption) 21.18%,transparent));}
 
 :root{--moon-particle-gold:var(--eidos-gold);--moon-particle-white:var(--eidos-warm-white);--moon-particle-dim:var(--eidos-dim);}
 .guide-animal .axis-glyph{color:var(--moon-particle-dim);filter:none;max-height:none;}
@@ -23,34 +22,10 @@
 .sphere-halo{transition:opacity .3s ease-out;}
 @media(prefers-reduced-motion:reduce){.sphere-halo{transition:none;}}
 
-/* One mobile gallery grid for public and authorized destinations. */
-@media(max-width:720px){
- html{--mobile-gallery-gutter:14px;--mobile-axis-strip:64px;--mobile-moon-width:min(96%,max(140px,calc(100svh - 218px)));--mobile-hint-height:44px;}
- .welcome-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:var(--mobile-axis-strip) auto auto;grid-template-areas:"axes" "orbit" "guide";align-items:start;align-content:start;gap:0;}
- html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel{grid-template-rows:var(--mobile-axis-strip) auto auto;align-items:start;align-content:start;gap:0;}
- .welcome-axis-spacer,html[data-auth="signed-in"]:is([data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel::before{height:var(--mobile-axis-strip);}
-
- .welcome-guide .guide-plane,
- html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .sphere-section .moonphase-sphere{
-   width:var(--mobile-moon-width);aspect-ratio:1;justify-self:center;
- }
- .welcome-orbit,html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel > .sphere-section{align-self:start;justify-items:center;}
- html[data-auth="signed-in"] :is(.moonphase-explore,.moonphase-hint){
-   min-height:var(--mobile-hint-height);margin:0;padding:0;display:flex;align-items:center;justify-content:center;
- }
- .welcome-quote{justify-self:stretch;text-align:center;margin:8px 0 24px;padding:0 10px;}
- .guide-detail,html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail{
-   width:100%;min-width:0;max-height:none;align-self:start;padding:8px 10px 24px;overflow-wrap:anywhere;
- }
- .guide-detail h2{font-size:1.38rem;line-height:1.45;margin:0 0 12px;word-break:keep-all;}
- html[data-auth="signed-in"][data-screen="account"] :is(.account-page,.e83-explorer,.settings-row){min-width:0;overflow-wrap:anywhere;}
- html[data-auth="signed-out"][data-screen="account"] #account-app{max-height:calc(100svh - 2*var(--mobile-gallery-gutter));padding:22px 18px;}
-}
-
 /* Matching under-moon action in public and personal Reflection. */
 
-html[data-auth="signed-in"] .animal-detail-request{display:inline-block;width:auto;color:var(--eidos-dim);font-size:.76rem;text-align:left;margin:8px 0;min-height:24px;}
+ .gallery-copy-content .animal-detail-request{display:inline-block;width:auto;color:var(--eidos-dim);font-size:.76rem;text-align:left;margin:8px 0;min-height:24px;}
 
-html[data-auth="signed-in"] .representative-context-title{font:400 var(--reflection-question-size)/1.65 var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
-html[data-auth="signed-in"] .representative-context-title + .reflection-perspective{font:400 var(--gallery-copy-size)/1.7 var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 18px;}
+ .gallery-copy-content .representative-context-title{font:400 var(--reflection-question-size)/var(--gallery-headline-line,1.65) var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
+ .gallery-copy-content .representative-context-title + .reflection-perspective{font:400 var(--gallery-copy-size)/var(--gallery-body-line,1.7) var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 18px;}
 

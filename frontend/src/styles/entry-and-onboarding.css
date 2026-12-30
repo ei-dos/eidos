@@ -1,7 +1,4 @@
 /* Signed-out authentication stays over the current public lunar view. */
-html[data-auth="signed-out"][data-screen="account"] #welcome-screen{display:block;min-height:100svh;padding:0;text-align:left;}
-html[data-auth="signed-out"] #account-content .account-page{padding:0;background:transparent;border:0;box-shadow:none;}
-html[data-auth="signed-out"] #account-content h2{font:400 1.5rem/1.4 var(--font-ui);color:var(--eidos-ivory);margin:0 0 14px;}
 .auth-mode-switch{display:flex;gap:18px;margin:0 0 14px;border-bottom:1px solid color-mix(in srgb,var(--eidos-white) 7.059%,transparent);}
 .auth-mode-switch button{border:0;border-bottom:1px solid transparent;background:transparent;padding:7px 2px;color:var(--eidos-dim);cursor:pointer;font-size:.88rem;}
 .auth-mode-switch button[aria-pressed="true"]{color:var(--eidos-ivory);border-color:var(--eidos-caption);}
@@ -11,9 +8,9 @@ html[data-auth="signed-out"] #account-app[data-auth-mode="signup"] #account-auth
 .auth-signup-preview label{font-size:.8rem;color:var(--eidos-dim);}
 .auth-signup-preview input:disabled{opacity:.5;background:var(--eidos-surface);color:var(--eidos-dim);border-color:color-mix(in srgb,var(--eidos-white) 8.627%,transparent);}
 .auth-signup-preview .button{width:100%;margin-top:4px;}
-html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login{grid-template-columns:1fr;gap:8px;}
-html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login .button{width:100%;}
-html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login input{margin-bottom:0;}
+.popup-frame[data-variant="auth"] .e98-login{grid-template-columns:1fr;gap:8px;}
+.popup-frame[data-variant="auth"] .e98-login .button{width:100%;}
+.popup-frame[data-variant="auth"] .e98-login input{margin-bottom:0;}
 
 /* Brief, actionable onboarding without distracting from the moving moon. */
 .guide-onboarding-steps{list-style:none;counter-reset:guide-step;margin:16px 0;padding:0;display:grid;gap:12px;}
@@ -23,22 +20,3 @@ html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login inpu
 .guide-onboarding-steps span{font:400 var(--gallery-copy-size)/1.7 var(--font-ui);color:var(--gallery-copy-ink);word-break:keep-all;overflow-wrap:break-word;}
 
 /* The onboarding disclosure keeps the moon geometry but hides the animal index. */
-
-html[data-auth="signed-out"] #welcome-screen{position:relative;isolation:isolate;z-index:0;}
-html[data-auth="signed-out"][data-screen="account"] #account-app :is(.e98-login input,.auth-signup-preview input){background:var(--eidos-surface);color:var(--eidos-ivory);border-color:color-mix(in srgb,var(--eidos-caption) 20.78%,transparent);box-shadow:none;}
-html[data-auth="signed-out"][data-screen="account"] #account-app :is(input,button,a):focus-visible{outline:1px solid var(--eidos-caption);outline-offset:3px;}
-html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary{background:color-mix(in srgb,var(--eidos-caption) 8.627%,transparent);border:1px solid color-mix(in srgb,var(--eidos-caption) 40%,transparent);color:var(--eidos-ivory);font-weight:500;box-shadow:none;}
-html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary:hover:not(:disabled){background:color-mix(in srgb,var(--eidos-caption) 14.9%,transparent);border-color:var(--eidos-gold);}
-html[data-auth="signed-out"][data-screen="account"] #account-app .button-primary:disabled{opacity:.43;}
-
-/* Shared gallery viewport, matching public and authenticated stage. */
-html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel{align-content:stretch;}
-@media(min-width:721px) and (max-width:1079px){
- html[data-auth="signed-in"]:is([data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel::before{height:58px;}
-}
-@media(max-width:720px){
- html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) #main.layout{width:calc(100% - 28px);}
-}
-
-/* The animal opens its perspective; full moon lighting is independent. */
-

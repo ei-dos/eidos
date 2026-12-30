@@ -158,6 +158,13 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('document.querySelector(".guide-intro-lead .gallery-copy-headline").textContent'),"당신의 모습을 마주할 준비가 되었나요?");
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".popup-body")).scrollbarWidth'),"none");
+      const popupSize=()=>evalJS('(()=>{const p=document.querySelector(".popup-frame").getBoundingClientRect();return [p.width,p.height]})()');
+      const popupControls=()=>evalJS('(()=>[...document.querySelectorAll(".popup-frame :is(input:not([type=checkbox]),select,.button)")].filter(el=>el.getClientRects().length).map(el=>{const s=getComputedStyle(el);return [s.minHeight,s.borderRadius,s.fontSize]}))()');
+      const authBounds=await popupSize(), loginControls=await popupControls();
+      await evalJS('document.querySelector(".auth-mode-switch button:nth-child(2)").click()');await sleep(50);
+      assert.deepEqual(await popupSize(),authBounds,"stable shared login/signup dimensions");
+      for(const control of [...loginControls,...await popupControls()])assert.deepEqual(control,["44px","7px","12.8px"],"consistent popup control height radius and typography");
+      await evalJS('document.querySelector(".auth-mode-switch button:first-child").click()');await sleep(50);
       await input("#e98-user-id","layout-fixture");await input("#e98-password","fixture-only");
       await until(()=>evalJS('!document.querySelector(".e98-login button").disabled'),"login usable");
       await evalJS(`(()=>{

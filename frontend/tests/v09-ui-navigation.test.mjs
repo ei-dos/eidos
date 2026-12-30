@@ -34,7 +34,7 @@ test("record guide does not accept or send unsupported participant data",()=>{
 });
 
 test("public and personal Reflection use one shared six-axis cyclic atlas with one step per gesture",()=>{
-  assert.match(styles,/@media\(max-width:1079px\)[\s\S]*?\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
+  assert.doesNotMatch(styles,/\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
   assert.match(styles,/--gallery-grid-areas:"axes moon copy" "axes action copy"/);
   assert.match(styles,/--gallery-grid-areas:"moon" "copy" "axes" "action"/);
   assert.doesNotMatch(styles,/grid-template-areas:"axes orbit guide"|"orbit" "guide" "axes"|"moon" "detail" "axes"/);
@@ -55,8 +55,8 @@ test("public and personal Reflection use one shared six-axis cyclic atlas with o
 test("Reflection observation and glyph sizes have stable responsive bounds",()=>{
   assert.match(styles,/--gallery-copy-height:clamp\(220px,42svh,400px\)/);
   assert.match(styles,/height:var\(--gallery-copy-height\)/);
-  assert.doesNotMatch(styles,/--reflection-copy-height/);
-  assert.match(styles,/--axis-rail-width:min\(var\(--mobile-moon-width,96%\),var\(--axis-compact-max\)\)/);
+  assert.doesNotMatch(styles,/--reflection-copy-height|--reflection-height|--shared-moon-size|--mobile-moon-width/);
+  assert.match(styles,/--axis-rail-width:min\(var\(--gallery-diameter\),var\(--axis-compact-max\)\)/);
   assert.match(stepper,/panel.scrollTop = 0/);
 });
 
@@ -89,18 +89,18 @@ test("narrow galleries reserve the same action slot below the animal atlas",()=>
 test("middle gallery keeps compact one-column axis list, only narrow uses three columns",()=>{
   assert.match(styles,/--gallery-side-width:clamp\(120px,14.5vw,152px\)/);
   assert.match(styles,/--gallery-grid-columns:var\(--gallery-side-width, minmax\(180px,238px\)\) minmax\(0,1fr\) var\(--gallery-side-width, minmax\(180px,238px\)\)/);
-  assert.match(styles,/\.gallery-frame > \.reflection-axis-grid \{\s*grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(styles,/\.reflection-axis-grid \{grid-area:axes;display:grid;/);
   assert.match(styles,/--axis-glyph-to-label:3\.1;/);
   assert.match(styles,/--axis-icon-width:calc\(var\(--axis-value-size\)\*var\(--axis-glyph-to-label\)\)/);
 });
 
 test("one wide, middle and narrow/mobile breakpoint contract",()=>{
   const thresholds = [...styles.matchAll(/@media[^{}]+/g)].flatMap(match=>[...match[0].matchAll(/(?:min|max)-width:\s*(\d+)px/g)].map(value=>Number(value[1])));
-  assert.deepEqual([...new Set(thresholds)].sort((a,b)=>a-b),[720,721,1079,1080]);
+  assert.deepEqual([...new Set(thresholds)].sort((a,b)=>a-b),[720,721,1079]);
 });
 
 test("narrow animal atlas centers every glyph and value within its three-column grid",()=>{
-  assert.match(styles,/--axis-rail-width:min\(var\(--mobile-moon-width,96%\),var\(--axis-compact-max\)\)/);
+  assert.match(styles,/--axis-rail-width:min\(var\(--gallery-diameter\),var\(--axis-compact-max\)\)/);
   assert.match(styles,/\.axis-item \{\s*position:relative;display:flex;align-items:center;justify-content:center;[^}]+text-align:center;/);
 });
 

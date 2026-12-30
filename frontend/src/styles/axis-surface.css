@@ -64,7 +64,7 @@
      phone; only an actually smaller container can shrink it. */
   --axis-compact-max:15.75rem;
   --axis-cell:3rem;
-  --axis-rail-width:min(var(--mobile-moon-width,96%),var(--axis-compact-max));
+  --axis-rail-width:min(var(--gallery-diameter),var(--axis-compact-max));
  }
  .gallery-frame > .reflection-axis-grid.axis-carousel {
   container-type:inline-size;

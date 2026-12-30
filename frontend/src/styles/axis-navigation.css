@@ -6,34 +6,7 @@
 .registration-guide {display:grid;gap:10px;font-size:.85rem;color:var(--eidos-ivory);}
 .registration-guide h2,.registration-guide h3,.registration-guide p {margin:0;}
 .registration-providers {display:grid;grid-template-columns:1fr;gap:8px;}
-@media(max-width:1079px) {
-
- .welcome-axis-spacer {display:none;}
-
-
-}
-@media(max-width:720px) {
-
-
- .welcome-moonphase .welcome-orbit {display:contents;}
-
-}
-
-/* Shared animal list: old left column on wide screens, 4x3 at the bottom on narrow screens. */
-.reflection-axis-grid {grid-area:axes;display:grid;grid-template-columns:minmax(0,1fr);gap:3px;align-self:center;width:100%;min-width:0;max-height:calc(100svh - 100px);overflow:auto;padding:8px 4px;touch-action:pan-x pinch-zoom;}
-
-
-
-@media(max-width:1079px){
-
- .reflection-axis-grid {grid-template-columns:repeat(4,minmax(0,1fr));width:min(100%,560px);max-height:none;overflow:visible;justify-self:center;margin:8px 0 18px;padding:0;gap:5px 4px;}
-
-}
-@media(max-width:720px){
-
- .reflection-axis-grid {width:100%;margin-top:8px;}
-}
-
+.reflection-axis-grid {grid-area:axes;display:grid;align-self:center;justify-self:center;width:var(--axis-rail-width);min-width:0;gap:0;padding:0;}
 .axis-stepper {min-height:100%;align-items:center;}
 .axis-stepper-copy {text-align:center;}
 .axis-stepper-copy :is(.reflection-copy,.personal-reflection-copy,.gallery-copy-headline,.guide-perspective-copy,.gallery-copy-caption,.representative-context-title,.reflection-perspective,.reflection-status) {text-align:center;}

@@ -31,8 +31,8 @@ test("shared popup preserves focus, background isolation, close controls and res
 test("login and signup share a stable auth popup height at each viewport",()=>{
   assert.match(account,/variant=\{!identity \? "auth" : "default"\}/);
   assert.match(frame,/data-variant=\{variant\}/);
-  assert.match(styles,/\.popup-frame\[data-variant="auth"\] \{height:min\(450px,calc\(100svh - 48px\)\)/);
-  assert.match(styles,/\.popup-frame\[data-variant="auth"\] \{height:min\(450px,calc\(100svh - 28px\)\)/);
+  assert.match(styles,/\.popup-frame\[data-variant="auth"\] \{height:min\(450px,calc\(100svh - var\(--popup-screen-inset\)\)\)/);
+  assert.match(styles,/\.popup-frame \{--popup-screen-inset:28px;\}/);
 });
 
 test("login success routes immediately to Moonphase before loading account options",()=>{
