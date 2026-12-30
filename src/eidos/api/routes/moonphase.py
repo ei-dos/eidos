@@ -5,8 +5,10 @@ import base64
 import hashlib
 from datetime import datetime
 from functools import lru_cache
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -44,6 +46,7 @@ from eidos.api.schemas import (
     VisibleMoonphaseSnapshotResponse,
 )
 from eidos.application.directional_runtime import read_current_directional_sparse
+from eidos.application.journey_timeline import build_journey_timeline
 from eidos.moonphase import Snapshot
 from eidos.moonphase.geometry import (
     APPROVED_GEOMETRY_VERSION,
@@ -59,6 +62,32 @@ from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
 from eidos.storage.directional_cache import DirectionalCacheConflict, DirectionalSparseCache
 from eidos.storage.repositories.common import native_span_source_allowed
+
+
+class JourneyCellValue(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    slot_id: str
+    brightness: float
+
+
+class JourneyFrameResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source_time_utc: datetime
+    active_cell_count: int
+    cells: tuple[JourneyCellValue, ...]
+
+
+class MoonphaseJourneyResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: Literal["ready", "no_data"]
+    selection_generation: int
+    start_utc: datetime
+    end_utc: datetime
+    unknown_time_observation_count: int
+    frames: tuple[JourneyFrameResponse, ...]
 
 
 def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_version: str) -> None:
@@ -286,8 +315,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 evidence = repository.get_snapshot_cell_evidence(
                     principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
                 )
-                if (evidence is None or tuple(sorted(item["evidence_id"] for item in evidence))
-                        != cell.evidence_ids):
+                if (not evidence or (cell.evidence_ids and
+                        tuple(sorted(item["evidence_id"] for item in evidence)) != cell.evidence_ids)):
                     raise HTTPException(404, "current visible evidence is unavailable")
             return stored_snapshot_id, request_id, item_order, snapshot
         # The current approved dataset must never expose a historical fixture
@@ -436,6 +465,88 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 ) for cell in snapshot.cell_states
                     if cell.slot_id.split("/")[1] == state.profile.axis_id),
             ) for state in profile_states),
+        )
+
+    @app.get("/v1/moonphase/journey", response_model=MoonphaseJourneyResponse)
+    def read_visible_moonphase_journey(
+        conversation_choice: int = Query(ge=1),
+        selection_generation: int = Query(ge=1),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> MoonphaseJourneyResponse:
+        stored_snapshot_id, request_id, item_order, snapshot = resolve_visible_moonphase_snapshot(
+            principal, repository, conversation_choice, selection_generation, None, None,
+        )
+        whole_snapshot = snapshot.crosswalk_version in {
+            SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS,
+        }
+        observed: dict[tuple[str, str], dict[str, object]] = {}
+        for cell in snapshot.cell_states:
+            evidence = repository.get_snapshot_cell_evidence(
+                principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
+                **({"all_selected": True} if whole_snapshot else {}),
+            )
+            if not evidence:
+                raise HTTPException(404, "current Moonphase journey is unavailable")
+            if (cell.evidence_ids and
+                    tuple(sorted(item["evidence_id"] for item in evidence)) != cell.evidence_ids):
+                raise HTTPException(404, "current Moonphase journey is unavailable")
+            for item in evidence:
+                lineage = repository.get_snapshot_cell_lineage(
+                    principal.tenant_id, stored_snapshot_id,
+                    item.get("request_id", request_id), item.get("item_order", item_order),
+                    cell.slot_id, item["evidence_id"],
+                    observation_id=item.get("observation_id"),
+                )
+                if not isinstance(lineage, dict):
+                    raise HTTPException(404, "current Moonphase journey is unavailable")
+                message = lineage.get("message")
+                pdm = lineage.get("pdm")
+                versions = lineage.get("snapshot")
+                if (not isinstance(message, dict) or not isinstance(pdm, dict)
+                        or not isinstance(versions, dict)
+                        or versions.get("active_selection_generation") != selection_generation
+                        or versions.get("snapshot_id") != snapshot.snapshot_id
+                        or versions.get("map_version") != snapshot.map_version
+                        or versions.get("crosswalk_version") != snapshot.crosswalk_version
+                        or versions.get("geometry_version") != snapshot.geometry_version
+                        or pdm.get("observation_id") != item.get("observation_id")
+                        or message.get("source_time_state") != pdm.get("observation_time_state")
+                        or message.get("source_time_utc") != pdm.get("observation_time_utc")):
+                    raise HTTPException(404, "current Moonphase journey is unavailable")
+                event = {
+                    "slot_id": cell.slot_id,
+                    "observation_id": item["observation_id"],
+                    "evidence_id": item["evidence_id"],
+                    "source_time_state": pdm.get("observation_time_state"),
+                    "source_time_utc": pdm.get("observation_time_utc"),
+                    "membership_weight": pdm.get("membership_weight"),
+                    "cosine_similarity": pdm.get("cosine_similarity"),
+                }
+                key = (cell.slot_id, item["observation_id"])
+                prior = observed.get(key)
+                if prior is not None and prior != event:
+                    raise HTTPException(404, "current Moonphase journey is unavailable")
+                observed[key] = event
+        try:
+            timeline = build_journey_timeline(snapshot, tuple(observed.values()))
+        except (TypeError, ValueError):
+            raise HTTPException(404, "current Moonphase journey is unavailable") from None
+        has_frames = bool(timeline.frames)
+        return MoonphaseJourneyResponse(
+            status="ready" if has_frames else "no_data",
+            selection_generation=selection_generation,
+            start_utc=snapshot.start_utc,
+            end_utc=snapshot.end_utc,
+            unknown_time_observation_count=max(
+                snapshot.unknown_time_observation_count, timeline.unknown_time_count,
+            ),
+            frames=tuple(JourneyFrameResponse(
+                source_time_utc=frame.source_time_utc,
+                active_cell_count=frame.active_cell_count,
+                cells=tuple(JourneyCellValue(slot_id=slot_id, brightness=brightness)
+                            for slot_id, brightness in frame.cell_values),
+            ) for frame in timeline.frames),
         )
 
     @app.get(
