@@ -904,7 +904,7 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   --gallery-phone-copy-height:max(130px,calc(clamp(155px,22svh,220px) - 2 * max(0px,var(--gallery-compact-top) - 30px)));
   --gallery-phone-diameter:min(calc((393px - 28px)*.96),max(140px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-compact-top) - var(--gallery-phone-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
   --gallery-interpolated-diameter:calc(var(--gallery-phone-diameter) + (var(--gallery-boundary-diameter) - var(--gallery-phone-diameter)) * var(--gallery-compact-blend,0));
-  --gallery-diameter:min(calc((100vw - 28px)*.96),max(140px,var(--gallery-interpolated-diameter),calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
+  --gallery-diameter:min(calc((100vw - 28px)*.96),var(--gallery-boundary-diameter),max(140px,var(--gallery-interpolated-diameter),calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
   --gallery-compact-action-extra:clamp(8px,1.4svh,12px);
   --gallery-action-offset:calc(max(0px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-diameter) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))) + var(--gallery-compact-action-extra));
  }
