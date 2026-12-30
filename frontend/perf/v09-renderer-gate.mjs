@@ -5,15 +5,22 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 const frontend = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const chrome = process.env.CHROME_BINARY || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync(chrome)) throw new Error(`Chrome binary not found: ${chrome}`);
+const canvasSource = await readFile(join(frontend, "src/moonphase/lunar-point-canvas.jsx"), "utf8");
+const fragmentShader = canvasSource.match(/const fragment=`([\s\S]*?)`;/)?.[1];
+if (!fragmentShader) throw new Error("Lunar point fragment shader not found");
+const glowShaderSha256 = createHash("sha256").update(fragmentShader).digest("hex");
+const artifactDir = process.env.E105_ARTIFACT_DIR || join(tmpdir(), "eidos105-chrome-zoom-proof");
 
 const entry = `
 import React, {useCallback,useEffect,useState} from "react";
 import {createRoot} from "react-dom/client";
 import LunarPointCanvas from "../src/moonphase/lunar-point-canvas.jsx";
+const glowShaderSha256 = ${JSON.stringify(glowShaderSha256)};
 const query = new URLSearchParams(location.search);
 const count = Number(query.get("count"));
 const activeCount = Number(query.get("active"));
@@ -31,7 +38,7 @@ const points = Array.from({length:count},(_,i)=>{
   return {camera:[r*Math.cos(a),y,r*Math.sin(a)],brightness:on?67:0,emphasized:on,decor:0};
 });
 const heapAfterData = heap();
-const drawSamples=[], frameIntervals=[], gpuSamples=[], gpuQueries=[];
+const drawSamples=[], frameIntervals=[], gpuSamples=[], gpuQueries=[], zoomSamples=[];
 let lastRaf=null, drawCount=0, bufferBytes=0, bufferMs=0, finishMs=0, gpuRenderer="unknown", timerAvailable=false, queryCount=0, ready=false;
 const proto=WebGLRenderingContext.prototype;
 const originalBufferData=proto.bufferData;
@@ -61,8 +68,9 @@ proto.drawArrays=function(mode,first,n){
   return result;
 };
 function App(){
-  const [rotation,setRotation]=useState([1,0,0,0]);
+  const [rotation,setRotation]=useState([1,0,0,0]),[zoom,setZoom]=useState(1);
   const onReady=useCallback(value=>{ready ||= value;},[]);
+  window.__e105SetView=(nextZoom,angle=0)=>{setZoom(nextZoom);setRotation([Math.cos(angle/2),0,Math.sin(angle/2),0]);};
   useEffect(()=>{
     let n=0;
     const tick=ts=>{
@@ -70,6 +78,8 @@ function App(){
       lastRaf=ts;
       n++;
       setRotation([Math.cos(n*.004),0,Math.sin(n*.004),0]);
+      const nextZoom=1.125+0.125*Math.sin(n*2*Math.PI/sampleFrames);
+      zoomSamples.push(nextZoom);setZoom(nextZoom);
       if(n<sampleFrames+2)requestAnimationFrame(tick);
       else requestAnimationFrame(()=>{
         const gl=document.querySelector("canvas").getContext("webgl");
@@ -80,13 +90,13 @@ function App(){
         const heapAfterGc=heap();
         const percentile=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[Math.min(s.length-1,Math.floor((s.length-1)*p))]:null;};
         const round=x=>x==null?null:+x.toFixed(4);
-        const result={scenario,count,activeCount,ready,gpuRenderer,timerAvailable,bufferBytes,bufferUploadMs:round(bufferMs),heapBeforeData,heapAfterData,heapAfterUpload,heapAfterGc,drawCalls:drawCount,drawSubmitMedianMs:round(percentile(drawSamples,.5)),drawSubmitP95Ms:round(percentile(drawSamples,.95)),rafMedianMs:round(percentile(frameIntervals.slice(2),.5)),rafP95Ms:round(percentile(frameIntervals.slice(2),.95)),rafMaxMs:round(percentile(frameIntervals,1)),gpuMedianMs:round(percentile(gpuSamples,.5)),gpuP95Ms:round(percentile(gpuSamples,.95)),gpuSampleCount:gpuSamples.length,finishMs:round(finishMs)};
+        const result={scenario,count,activeCount,ready,gpuRenderer,timerAvailable,bufferBytes,bufferUploadMs:round(bufferMs),heapBeforeData,heapAfterData,heapAfterUpload,heapAfterGc,drawCalls:drawCount,drawSubmitMedianMs:round(percentile(drawSamples,.5)),drawSubmitP95Ms:round(percentile(drawSamples,.95)),rafMedianMs:round(percentile(frameIntervals.slice(2),.5)),rafP95Ms:round(percentile(frameIntervals,.95)),rafMaxMs:round(percentile(frameIntervals,1)),gpuMedianMs:round(percentile(gpuSamples,.5)),gpuP95Ms:round(percentile(gpuSamples,.95)),gpuSampleCount:gpuSamples.length,finishMs:round(finishMs),rotationSamples:n,zoomMin:round(Math.min(...zoomSamples)),zoomMax:round(Math.max(...zoomSamples)),glowShaderSha256};
         const out=document.getElementById("result");out.textContent=JSON.stringify(result);document.body.dataset.done="true";
       });
     };
     requestAnimationFrame(tick);
   },[]);
-  return React.createElement(LunarPointCanvas,{rotation,active:true,points,anchors,onReady,className:"bench"});
+  return React.createElement(LunarPointCanvas,{rotation,zoom,active:true,points,anchors,onReady,className:"bench"});
 }
 createRoot(document.getElementById("root")).render(React.createElement(App));
 `;
@@ -134,7 +144,25 @@ async function runCase(spec){
     const end=Date.now()+Math.max(30000,frames*40);
     while(Date.now()<end){
       const r=await call("Runtime.evaluate",{expression:`document.body?.dataset.done==="true"?document.querySelector("#result")?.textContent:null`,returnByValue:true});
-      if(r.result.value){return JSON.parse(r.result.value);}
+      if(r.result.value){
+        const result=JSON.parse(r.result.value);
+        if(result.ready){
+          await mkdir(artifactDir,{recursive:true});
+          const capture=async(label,zoom,angle)=>{
+            await call("Runtime.evaluate",{expression:`window.__e105SetView(${zoom},${angle})`});
+            await call("Runtime.evaluate",{expression:"new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))",awaitPromise:true,returnByValue:true});
+            const shot=await call("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false,clip:{x:0,y:0,width:280,height:280,scale:1}});
+            const path=join(artifactDir,`${spec.scenario}-${label}.png`);
+            const bytes=Buffer.from(shot.data,"base64");
+            await writeFile(path,bytes);
+            return {path,sha256:createHash("sha256").update(bytes).digest("hex"),bytes:bytes.length};
+          };
+          const baseline=await capture("baseline",1,0);
+          const zoomed=await capture("zoom-rotation",1.25,1.1);
+          result.glowProof={fragmentShaderSha256:glowShaderSha256,baseline,zoomed,distinctRenderedFrames:baseline.sha256!==zoomed.sha256};
+        }
+        return result;
+      }
       await sleep(30);
     }
     throw new Error(`${spec.scenario} timed out with ready=${await call("Runtime.evaluate",{expression:"document.querySelector('canvas')?.dataset.ready",returnByValue:true})}`);
