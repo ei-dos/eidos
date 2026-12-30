@@ -162,6 +162,16 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     const smallCompact=await layout();
     assert.ok(midCompact.moon[2]>=smallCompact.moon[2] && midCompact.moon[2]>=afterBoundary.moon[2]*.8 && midCompact.moon[2]<=afterBoundary.moon[2]+1,"intermediate compact moon stays substantial "+JSON.stringify({mid:midCompact.moon,small:smallCompact.moon}));
     console.log("Compact moon diameter",JSON.stringify({boundary:afterBoundary.moon[2],mid:midCompact.moon[2],small:smallCompact.moon[2]}));
+    // Compact tall content must never hide the primary action below the fold.
+    for(const w of [720,560,393]){
+      await send("Emulation.setDeviceMetricsOverride",{width:w,height:800,deviceScaleFactor:1,mobile:false});await sleep(150);
+      await evalJS('window.scrollTo(0,0)');await sleep(80);const atTop=await layout();
+      assert.ok(atTop.action[1]+atTop.action[3]<=800,"compact action reachable without scrolling at "+w);
+      assert.equal(await evalJS('(()=>{const n=document.querySelector(".welcome-grid .gallery-action-control"),r=n.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest(".gallery-action-control")===n})()'),true,"primary action hit target at "+w);
+      await evalJS('window.scrollTo(0,document.documentElement.scrollHeight)');await sleep(80);const atBottom=await layout();
+      compare(atBottom.action,atTop.action,"compact action stays fixed during scroll at "+w);
+      await evalJS('window.scrollTo(0,0)');
+    }
     assert.ok(Math.abs(afterBoundary.moon[1]-midCompact.moon[1])<1 && Math.abs(midCompact.moon[1]-smallCompact.moon[1])<1,"same top spacing throughout compact sizes");
     console.log("Compact moon top",JSON.stringify({boundary:afterBoundary.moon[1],mid:midCompact.moon[1],small:smallCompact.moon[1]}));
     await send("Emulation.setDeviceMetricsOverride",{width:721,height:1100,deviceScaleFactor:1,mobile:false});await sleep(150);

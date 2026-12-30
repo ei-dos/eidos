@@ -915,7 +915,15 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   gap:0;min-height:0;padding-top:var(--gallery-top);
  }
  .gallery-frame > .reflection-axis-grid {align-self:center;margin:0;}
- .gallery-frame > .gallery-action {justify-self:center;width:100%;}
+ /* Keep the shared primary action reachable even when the compact content
+    needs vertical scrolling; the reserved grid row/padding clears the footer. */
+ .gallery-frame > .gallery-action {
+  position:fixed;inset-block-start:auto;inset-block-end:max(env(safe-area-inset-bottom,0px),calc(var(--gallery-top) - var(--gallery-compact-action-extra)));
+  left:50%;transform:translateX(-50%);width:var(--gallery-shell-width);z-index:4;
+  background:linear-gradient(transparent,#070b13 20%,#070b13 80%,transparent);
+  pointer-events:none;
+ }
+ .gallery-frame > .gallery-action :is(a,button) {pointer-events:auto;}
  .gallery-frame.welcome-grid,html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {padding-bottom:calc(var(--gallery-action-offset) + var(--gallery-top) - var(--gallery-compact-action-extra));}
  .gallery-frame.welcome-grid:not(.welcome-moonphase):not([data-intro="true"]) > .guide-detail,
  html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame > #axis-detail {height:var(--gallery-copy-height);align-self:center;}
