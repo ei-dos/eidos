@@ -19,7 +19,7 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
     let touch=null;
     const wheel = event => {
       if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      const delta = event.deltaY * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? node.clientHeight : 1);
+      const delta = event.deltaY * (event.deltaMode === 1 ? 64 : event.deltaMode === 2 ? node.clientHeight : 1);
       if (!delta) return;
       if (event.cancelable) event.preventDefault();
       const direction=stepWheel(delta,performance.now());

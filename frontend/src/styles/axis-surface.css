@@ -51,12 +51,12 @@
 .axis-item:focus-visible {outline:1px solid color-mix(in srgb,var(--eidos-caption) 53.33%,transparent);}
 .axis-carousel::before,.axis-carousel::after {
  content:"";position:absolute;left:50%;width:7px;height:7px;
- border-block-start:1.5px solid var(--reflection-caption-ink);
- border-inline-start:1.5px solid var(--reflection-caption-ink);
- opacity:.82;pointer-events:none;
+ border-block-start:1.5px solid var(--eidos-white);
+ border-inline-start:1.5px solid var(--eidos-white);
+ opacity:1;pointer-events:none;
 }
-.axis-carousel::before {top:-12px;transform:translateX(-50%) rotate(45deg);}
-.axis-carousel::after {bottom:-12px;transform:translateX(-50%) rotate(225deg);}
+.axis-carousel::before {top:-16px;transform:translateX(-50%) rotate(45deg);}
+.axis-carousel::after {bottom:-16px;transform:translateX(-50%) rotate(225deg);}
 @media(min-width:721px) and (max-width:1079px) {
  .gallery-frame > .reflection-axis-grid.axis-carousel {--axis-value-size:clamp(.8rem,1.2vw,.94rem);}
 }
