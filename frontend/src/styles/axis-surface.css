@@ -1,4 +1,4 @@
-/* One rail, twelve full items and atomic axis item. The visual scroll cues
+/* One rail, six full items and atomic axis item. The visual scroll cues
    sit outside the viewport; the selection frame never changes item geometry. */
 .gallery-frame {
  --axis-cell:clamp(44px,6.3svh,58px);
@@ -11,7 +11,7 @@
  position:relative;display:block;
  background:transparent;border:0;border-radius:0;
  width:var(--axis-rail-width);gap:0;padding:0;overflow:visible;
- height:calc(var(--axis-cell)*12);max-height:none;
+ height:calc(var(--axis-cell)*6);max-height:none;
  touch-action:auto;
 }
 .axis-carousel-viewport {
@@ -55,7 +55,7 @@
 .axis-item:focus-visible {outline:1px solid color-mix(in srgb,var(--eidos-caption) 53.33%,transparent);}
 .axis-gesture-cues {
  grid-area:copy;position:relative;align-self:center;justify-self:stretch;
- height:calc(var(--axis-cell)*12);pointer-events:none;z-index:1;
+ height:calc(var(--axis-cell)*6);pointer-events:none;z-index:1;
 }
 .axis-gesture-cues::before,.axis-gesture-cues::after {
  content:"";position:absolute;left:50%;width:var(--axis-cue-size);height:var(--axis-cue-size);
