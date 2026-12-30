@@ -105,6 +105,49 @@ class VisibleMoonphaseGeometryResponse(BaseModel):
     slots: tuple[VisibleMoonphaseGeometrySlot, ...]
 
 
+class DirectionalGeometrySpokeIndex(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    axis_id: str
+    first_index: int
+    last_index: int
+
+
+class DirectionalGeometryMeaningIndex(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    meaning_id: str
+    center_index: int
+    spoke_axes: tuple[DirectionalGeometrySpokeIndex, ...]
+
+
+class DirectionalGeometryIndexManifest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    address_version: str
+    layout_version: str
+    position_count: int
+    meanings: tuple[DirectionalGeometryMeaningIndex, ...]
+
+
+class VisibleDirectionalGeometryResponse(BaseModel):
+    """One immutable, authenticated transfer of the approved renderer position pack."""
+
+    model_config = ConfigDict(frozen=True)
+
+    status: Literal["approved"]
+    geometry_version: str
+    map_version: str
+    table_sha256: str
+    address_version: str
+    layout_version: str
+    coordinate_format: Literal["interleaved-f32le-xyz"]
+    position_count: int
+    positions_sha256: str
+    positions_f32le_base64: str
+    index_manifest: DirectionalGeometryIndexManifest
+
+
 class PilotLoginRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 

@@ -1,10 +1,12 @@
 """Moonphase projection, current snapshots and source evidence."""
 from __future__ import annotations
 
+import base64
+import hashlib
 from datetime import datetime
 from functools import lru_cache
 
-from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from sqlalchemy import Engine
 
 from eidos import application
@@ -24,6 +26,9 @@ from eidos.api.schemas import (
     AnimalDetailClaim,
     AnimalDetailEvidenceRef,
     AnimalDetailPeriod,
+    DirectionalGeometryIndexManifest,
+    DirectionalGeometryMeaningIndex,
+    DirectionalGeometrySpokeIndex,
     AnimalObservationDetailResponse,
     EvidenceSpanResponse,
     SnapshotCellLineageResponse,
@@ -32,6 +37,7 @@ from eidos.api.schemas import (
     VisibleMoonphaseCellEvidenceResponse,
     VisibleMoonphaseEvidenceSpan,
     VisibleMoonphaseGeometryResponse,
+    VisibleDirectionalGeometryResponse,
     VisibleMoonphaseSnapshotResponse,
 )
 from eidos.moonphase import Snapshot
@@ -39,6 +45,7 @@ from eidos.moonphase.geometry import (
     APPROVED_GEOMETRY_VERSION,
     load_approved_geometry,
 )
+from eidos.moonphase.directional import pack_approved_directions
 from eidos.moonphase.profiles import EGO_PROFILES, ordered_profiles
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.approved_bridge import BRIDGE_CROSSWALK_VERSION
@@ -62,6 +69,47 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
     @lru_cache(maxsize=1)
     def approved_geometry():
         return load_approved_geometry(approved_catalog())
+
+    @lru_cache(maxsize=1)
+    def approved_directional_geometry_response() -> VisibleDirectionalGeometryResponse:
+        packed = pack_approved_directions(approved_geometry())
+        meanings = tuple(packed.meaning_indices.items())
+        if (packed.count != 1_080_000 or len(meanings) != 10_800
+                or len(packed.spoke_axes) != len(meanings)):
+            raise ValueError("approved directional geometry pack is incomplete")
+        manifest = DirectionalGeometryIndexManifest(
+            address_version=packed.address_version,
+            layout_version=packed.layout_version,
+            position_count=packed.count,
+            meanings=tuple(
+                DirectionalGeometryMeaningIndex(
+                    meaning_id=meaning_id,
+                    center_index=meaning_index * 100,
+                    spoke_axes=tuple(
+                        DirectionalGeometrySpokeIndex(
+                            axis_id=axis_id,
+                            first_index=meaning_index * 100 + 1 + spoke_index * 9,
+                            last_index=meaning_index * 100 + 9 + spoke_index * 9,
+                        )
+                        for spoke_index, axis_id in enumerate(packed.spoke_axes[meaning_index])
+                    ),
+                )
+                for meaning_index, (meaning_id, _index) in enumerate(meanings)
+            ),
+        )
+        return VisibleDirectionalGeometryResponse(
+            status="approved",
+            geometry_version=APPROVED_GEOMETRY_VERSION,
+            map_version=approved_geometry().source_map_version,
+            table_sha256=packed.geometry_sha256,
+            address_version=packed.address_version,
+            layout_version=packed.layout_version,
+            coordinate_format="interleaved-f32le-xyz",
+            position_count=packed.count,
+            positions_sha256=hashlib.sha256(packed.positions_f32le).hexdigest(),
+            positions_f32le_base64=base64.b64encode(packed.positions_f32le).decode("ascii"),
+            index_manifest=manifest,
+        )
 
     @lru_cache(maxsize=1)
     def approved_meaning_labels():
@@ -571,6 +619,28 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 "coordinates": slot.coordinates,
             } for slot in geometry.slots),
         )
+
+    @app.get(
+        "/v1/moonphase/directional-geometry",
+        response_model=VisibleDirectionalGeometryResponse,
+    )
+    def read_approved_directional_geometry(
+        request: Request,
+        response: Response,
+        principal: Principal = Depends(current_principal),
+    ) -> VisibleDirectionalGeometryResponse | Response:
+        if not principal.visible_browser_session:
+            raise HTTPException(403, "authorized browser selection required")
+        bundle = approved_directional_geometry_response()
+        etag = '"' + hashlib.sha256((
+            f"{bundle.geometry_version}\0{bundle.map_version}\0{bundle.table_sha256}\0"
+            f"{bundle.address_version}\0{bundle.layout_version}\0{bundle.positions_sha256}"
+        ).encode("ascii")).hexdigest() + '"'
+        headers = {"Cache-Control": "private, max-age=0, must-revalidate", "ETag": etag}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        response.headers.update(headers)
+        return bundle
 
     @app.get(
         "/v1/moonphase/current/cells/{slot_id:path}",
