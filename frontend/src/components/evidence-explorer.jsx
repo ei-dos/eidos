@@ -1,9 +1,11 @@
+import expressionManifest from "../../../src/eidos/moonphase/expression-layout-draft.json";
+import {verifyExpressionMap} from "../moonphase/expression-contract.js";
 import { statusKo, messageKo, optionKo } from "../ui-ko.js";
 import RecordFilesPanel from "./record-files-panel.jsx";
 import AccountShell from "./account-shell.jsx";
 import { navigateTo, screenForHash } from "../navigation.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { clearVisibleMoonphase, publishApprovedMoonphaseGeometry, publishDirectionalMoonphaseCurrent, publishDirectionalMoonphaseGeometry, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
+import { clearVisibleMoonphase, publishApprovedMoonphaseGeometry, publishExpressionMoonphaseGeometry, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
 import { presentFusionMatch } from "./evidence-search-result.js";
 import { readApiJson, readEvidenceJson as readJson, scopeParams, wholeMoonphaseAnchor, isWholeMoonphase } from "../api/client.js";
 import PilotImportProgress from "./pilot-import-progress.jsx";
@@ -194,17 +196,14 @@ export default function EvidenceExplorer() {
         publishApprovedMoonphaseGeometry(null, "Approved fixed-slot geometry is unavailable.");
       }
       try {
-        const directionalResponse = await fetch("/v1/moonphase/directional-geometry", {
-          credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
-        });
-        const directionalGeometry = await readApiJson(directionalResponse, "Approved directional geometry is unavailable.");
-        if (directionalGeometry.status !== "approved" || directionalGeometry.position_count !== 1_080_000) {
-          throw new Error("Approved directional geometry is incomplete.");
-        }
-        publishDirectionalMoonphaseGeometry(directionalGeometry);
-      } catch (geometryError) {
-        if (geometryError.name === "AbortError") throw geometryError;
-        publishDirectionalMoonphaseGeometry(null, "Approved directional geometry is unavailable.");
+        const response=await fetch("/ui/expression-map.bin",{credentials:"same-origin",cache:"no-store",signal:controller.signal});
+        if(!response.ok)throw new Error("Expression map unavailable");
+        const mapping=await response.arrayBuffer();
+        if(!await verifyExpressionMap(mapping,expressionManifest))throw new Error("Expression map integrity mismatch");
+        publishExpressionMoonphaseGeometry({mapping,layout_version:expressionManifest.version});
+      }catch(geometryError){
+        if(geometryError.name==="AbortError")throw geometryError;
+        publishExpressionMoonphaseGeometry(null,"Expression map unavailable");
       }
       const options = await readJson(await fetch("/v1/evidence/options", {
         credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
@@ -377,25 +376,7 @@ export default function EvidenceExplorer() {
       setMoonphaseState(snapshot.status === "empty"
         ? "Current Moonphase is empty for the selected time."
         : `Current Moonphase loaded · ${snapshot.active_cell_count} active cells.`);
-      publishVisibleMoonphase(snapshot);
-      // The directional API requires an exact period. Use the current snapshot's
-      // server-confirmed UTC boundaries, including for the whole-selection view.
-      const directionalScope = { ...scope, startUtc: snapshot.start_utc, endUtc: snapshot.end_utc };
-      try {
-        const directional = await readJson(await fetch(`/v1/moonphase/current/directional?${scopeParams(directionalScope)}`, {
-          credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
-        }));
-        if (localGeneration !== requestGeneration.current) return;
-        if (directional.selection_generation !== requestedGeneration
-            || !["ready", "empty"].includes(directional.status) || !Array.isArray(directional.lights)) {
-          throw new Error("Current directional result is unavailable.");
-        }
-        publishDirectionalMoonphaseCurrent(directional);
-      } catch (directionalError) {
-        if (directionalError.name === "AbortError" || localGeneration !== requestGeneration.current) return;
-        // A missing directional cache must not alter the existing personal UI.
-        publishDirectionalMoonphaseCurrent({ status: "unavailable", selection_generation: requestedGeneration, lights: [] });
-      }
+      publishVisibleMoonphase({...snapshot,journey_choice:scope.choice});
     } catch (loadError) {
       if (loadError.name === "AbortError" || localGeneration !== requestGeneration.current) return;
       setCurrentScope(null);

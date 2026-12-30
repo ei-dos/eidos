@@ -53,6 +53,7 @@ const guideCellsPlugin = {
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(resolve(source, "index.html"), resolve(output, "index.html"));
+await cp(resolve(root,"../src/eidos/moonphase/expression-layout-draft.bin"),resolve(output,"expression-map.bin"));
 await writeFile(resolve(output, "styles.css"), await readStyleSource());
 await build({
   entryPoints: [resolve(source, "main.jsx")],

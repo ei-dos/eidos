@@ -12,7 +12,7 @@ test("ordinary account uses the saved current Moonphase, not a manual synthetic 
   assert.match(explorer, /scopeParams\(scope\)/);
   assert.match(explorer, /credentials:\s*["']same-origin["']/);
   assert.doesNotMatch(explorer, /request_id\s*:|item_order\s*:/);
-  assert.match(explorer, /publishVisibleMoonphase\(snapshot\)/);
+  assert.match(explorer, /publishVisibleMoonphase\(\{\.\.\.snapshot,journey_choice:scope\.choice\}\)/);
 });
 
 test("E92 offers visible selection and keeps unsupported and stale results clear", () => {

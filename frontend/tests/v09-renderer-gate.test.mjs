@@ -32,28 +32,18 @@ test("inactive evidence stays zero-brightness and anchors preserve compact flags
   assert.equal(packed.activeCount, 0);
 });
 
-test("zoom transforms the shared GPU view without changing active brightness or glow radius", () => {
-  const vertex = canvasSource.match(/const vertex=`([\s\S]*?)`;/)?.[1];
-  const fragment = canvasSource.match(/const fragment=`([\s\S]*?)`;/)?.[1];
-  assert.ok(vertex);
-  assert.ok(fragment);
-  assert.match(vertex, /uniform float u_zoom;/);
-  assert.match(vertex, /p\.xy\*\(120\.0\/140\.0\)\*u_zoom/);
-  assert.match(vertex, /gl_PointSize=max\(1\.0,basePointSize\*sizeScale\)/);
-  assert.match(vertex, /sqrt\(a_brightness\/99\.0\):0\.03/);
-  assert.match(fragment, /0\.48\*exp\(-4\.2\*r\*r\)/);
-  assert.match(fragment, /length\(gl_PointCoord-0\.5\)\*2\.0\/max\(v_radius_scale/);
-  assert.match(vertex, /v_radius_scale=sizeScale\*basePointSize\/gl_PointSize/);
-  assert.doesNotMatch(fragment, /u_zoom/);
-  assert.match(canvasSource, /u_point_scale/);
-  assert.doesNotMatch(canvasSource, /u_active_scale|activeDensityScale/);
-  assert.match(vertex, /float sizeScale=\(on>0\.5\|\|decor>0\.5\)\?1\.0:u_point_scale/);
-  assert.match(vertex, /float basePointSize=u_size\/280\.0/);
-  assert.match(fragment, /coverage=min\(1\.0,v_radius_scale\*v_radius_scale\)/);
-  assert.match(canvasSource, /Math\.sqrt\(10_800\/Math\.max\(10_800,points\.length\)\)/);
-  assert.doesNotMatch(canvasSource,/packed\.activeCount/);
+test("subpixel renderer uses common fixed diameter and continuous radial coverage",()=>{
+ const quad=readFileSync(new URL("../src/moonphase/expression-quad-renderer.js",import.meta.url),"utf8");
+ assert.match(quad,/uniform float u_diameter/);
+ assert.match(quad,/p\.xy\*u_radius\*u_zoom/);
+ assert.match(quad,/a_corner\*u_diameter\/u_viewport/);
+ assert.match(quad,/smoothstep\(\.48,1\.0,radius\)/);
+ assert.match(quad,/drawArraysInstancedANGLE/);
+ assert.match(quad,/anchorCount\)\{/);
+ assert.match(canvasSource,/quads\.draw/);
+ assert.match(canvasSource,/expressionUploaded&&anchorCount&&!quads/);
+ assert.doesNotMatch(quad,/u_active_scale|activeDensityScale/);
 });
-
 test("Chrome gate varies zoom during rotation and captures paired glow frames", () => {
   assert.match(profileSource, /const nextZoom=1\.125\+0\.125\*Math\.sin\(n\*2\*Math\.PI\/sampleFrames\)/);
   assert.match(profileSource, /zoomSamples\.push\(nextZoom\);setZoom\(nextZoom\)/);

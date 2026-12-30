@@ -24,8 +24,8 @@ test("public and personal views share gesture-based axis navigation with no inde
 test("public moon no longer renders decorative catalog boundaries, preserving animal GPU anchor and real evidence",()=>{
   assert.doesNotMatch(guide,/GuideDots/);
   assert.match(guide,/LunarPointCanvas/);
-  assert.match(panel,/PersonalMoonScene markers=\{markers\} directionalGeometry=/);
-  assert.match(panel,/snapshotCells=\{snapshot\?\.cell_states\}/);
+  assert.match(panel,/PersonalMoonScene markers=\{markers\} expressionGeometry=/);
+  assert.match(panel,/expressionCurrent=\{viewingCurrent\}/);
   assert.doesNotMatch(panel,/emptySlotPath\(markers\)|empty-slot-grid/);
 });
 test("record guide does not accept or send unsupported participant data",()=>{
@@ -141,7 +141,7 @@ test("all interface colors derive from the shared lunar palette",()=>{
 test("Reflection navigation never replays an explicit axis rotation",async()=>{
   const scene=await readFile(new URL("../src/moonphase/personal-moon-scene.jsx",import.meta.url),"utf8");
   assert.match(panel,/if\(next!=="moon"\)\{setFocusRequest\(null\);setSelectedAxis\(null\);setAutoAxis\(null\);/);
-  assert.match(panel,/focusRequest=\{screen==="moon"\?focusRequest:null\}/);
+  assert.match(panel,/focusRequest=\{screen==="moon"\|\|screen==="journey"\?focusRequest:null\}/);
   assert.match(scene,/consumedFocus\.current===focusRequest/);
   assert.match(scene,/consumedFocus\.current=focusRequest/);
   assert.match(scene,/<GuideMoonSurface rotation=\{rotation\}/);
