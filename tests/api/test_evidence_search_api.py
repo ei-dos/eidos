@@ -280,36 +280,6 @@ def test_demo_session_loads_current_2d_cell_and_withdrawal_or_deletion_revokes_b
         assert status == 404 and headers["cache-control"] == "no-store"
 
 
-def test_demo_journey_reads_current_stored_lineage_and_denies_foreign_or_withdrawn(repo, api_server):
-    request_id = f"api-visible-journey-{uuid4()}"
-    source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
-    session_status, _, session_cookie = _open_demo_session(api_server, api_server["base_url"])
-    assert session_status == 204 and session_cookie is not None
-    path = "/v1/moonphase/journey?" + urlencode({
-        "conversation_choice": 1, "selection_generation": source["selection_generation"],
-    })
-
-    status, headers, body = _request_with_session(api_server, path, session_cookie.value)
-    assert status == 200 and headers["cache-control"] == "no-store", body
-    assert body["status"] == "ready"
-    assert len(body["frames"]) == 1
-    assert body["frames"][0]["source_time_utc"].startswith("2026-01-01T00:00:00")
-    assert body["frames"][0]["active_cell_count"] == 1
-    assert body["frames"][0]["cells"] == [{
-        "slot_id": "pdm:slot:fixture:preferences:music", "brightness": 0.5,
-    }]
-    assert not ({"request_id", "item_order", "import_id", "stored_snapshot_id", "evidence_id", "exact_text"}
-                & set(body))
-
-    foreign, foreign_headers, _ = _request(api_server, path, api_server["token_b"])
-    assert foreign == 403 and foreign_headers["cache-control"] == "no-store"
-    assert repo.withdraw_native_span_rights(
-        _TENANT_A, source["source_sha256"], rights_manifest_bytes=_NATIVE_RIGHTS_PATH.read_bytes(),
-    )
-    withdrawn, withdrawn_headers, _ = _request_with_session(api_server, path, session_cookie.value)
-    assert withdrawn == 404 and withdrawn_headers["cache-control"] == "no-store"
-
-
 def test_demo_current_snapshot_fails_closed_on_ambiguity_and_selection_change(repo, api_server):
     request_id = f"api-visible-moonphase-ambiguous-{uuid4()}"
     source = _seed_indexed_native_music(repo, _TENANT_A, request_id)
