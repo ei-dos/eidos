@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import PopupFrame from "./popup-frame.jsx";
 import RecordRegistrationGuide from "./record-registration-guide.jsx";
 
-const closePopup = () => { window.location.hash = document.documentElement.dataset.publicScreen === "moon" ? "#main" : "#moonphase"; };
+const closePopup = () => { const screen=document.documentElement.dataset.publicScreen; window.location.hash = screen === "moon" ? "#main" : screen === "journey" ? "#journey" : "#moonphase"; };
 
 export default function AccountShell({ identity, pending = false, onSignOut, open, loginForm, records }) {
   const [mode,setMode] = useState(() => window.location.hash === "#account-signup" ? "signup" : "login");

@@ -42,7 +42,7 @@ export default function PilotImportProgress() {
         else previousRunningJob=null;
         const done=Number.isInteger(latest?.items_completed)?latest.items_completed:"미확인";
         const total=Number.isInteger(latest?.items_total)?latest.items_total:"미확인";
-        document.dispatchEvent(new CustomEvent("eidos:import-display",{detail:{running:Boolean(running),label:"기록 처리 "+done+" / "+total+"건",notice}}));
+        document.dispatchEvent(new CustomEvent("eidos:import-display",{detail:{running:Boolean(running),label:"기록 처리 "+done+" / "+total+"건",completed:Number.isInteger(done)?done:null,total:Number.isInteger(total)?total:null,notice}}));
         setPreview(committedPreview?.status === "partial" ? committedPreview : null);
         setMessage(latest ? "" : "등록된 분석 작업이 없습니다.");
         if (latest && ["pending", "running"].includes(latest.state)) nextDelay = 5_000;

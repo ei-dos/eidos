@@ -65,7 +65,7 @@ test("Reflection description remains centered in the stable observation frame",(
 });
 
 test("all four gallery destinations reuse one frame and common moon anchor",()=>{
-  assert.match(guide,/<GalleryFrame mode="moonphase"/);
+  assert.match(guide,/<GalleryFrame mode=\{screen\}/);
   assert.match(guide,/<GalleryFrame mode="reflection"/);
   assert.match(panel,/<GalleryFrame as="section" mode=/);
   assert.match(styles,/grid-template-rows:var\(--gallery-diameter\) var\(--gallery-action-height\)/);
@@ -104,7 +104,7 @@ test("reveal uses the left atlas rail for introduction, with no internal scroll 
 });
 
 test("public and personal galleries share the action slot and button component",()=>{
-  assert.match(guide,/<GalleryAction><GalleryActionControl/);
+  assert.match(guide,/<GalleryAction>/);
   assert.match(panel,/<GalleryAction>/);
   assert.match(panel,/<GalleryActionControl/);
   assert.match(styles,/\.gallery-action-control \{margin:0;padding:0;/);

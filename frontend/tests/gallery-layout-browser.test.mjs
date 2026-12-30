@@ -13,7 +13,7 @@ async function until(fn, label) {
   for (let i=0;i<80;i++) { const result=await fn().catch(()=>null); if(result)return result; await sleep(100); }
   throw new Error("Timed out: " + label);
 }
-test("isolated four-state gallery uses identical header and stage geometry", {skip: !enabled}, async () => {
+test("isolated six-state gallery uses identical header and stage geometry", {skip: !enabled}, async () => {
   const dist=fileURLToPath(new URL("../dist",import.meta.url));
   const profile=await mkdtemp(join(tmpdir(),"eidos-gallery-layout-"));
   const browserPath=process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -66,6 +66,7 @@ test("isolated four-state gallery uses identical header and stage geometry", {sk
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
       await go("#main");const publicReflection=await layout();
+      await go("#journey");const publicJourney=await layout();
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
       await input("#e98-user-id","layout-fixture");await input("#e98-password","fixture-only");
       await until(()=>evalJS('!document.querySelector(".e98-login button").disabled'),"login usable");
@@ -80,12 +81,14 @@ test("isolated four-state gallery uses identical header and stage geometry", {sk
       })()`);
 
       await until(()=>evalJS('document.documentElement.dataset.auth==="signed-in" && document.documentElement.dataset.screen==="moonphase"'),"fixture logged in and routed");
-      await until(()=>evalJS('!!document.querySelector(".gallery-loading")'),"Moonphase shows loading before account options resolve");
+      await until(()=>evalJS('!!document.querySelector(".gallery-loading") && document.querySelectorAll(".loading-moon-slot").length===12'),"Moonphase shows 12-moon loading atlas");
+      const loadingAtlas=await layout();
       assert.equal(await evalJS('window.__loginFlashObserver.disconnect();window.__accountFlash'),false,"account must not flash after login");
       await until(()=>evalJS('!document.querySelector(".gallery-loading")'),"Moonphase initial loading finished");
       await go("#moonphase");const privateMoon=await layout();
       await go("#main");const privateReflection=await layout();
-      for(const item of [publicMoon,publicReflection,privateMoon,privateReflection]){
+      await go("#journey");const privateJourney=await layout();
+      for(const item of [publicMoon,publicReflection,publicJourney,privateMoon,privateReflection,privateJourney]){
         compare(item.header,publicMoon.header,"header geometry at "+width);
         compare(item.nav,publicMoon.nav,"nav geometry at "+width);
         compare(item.stage,publicMoon.stage,"stage geometry at "+width);
@@ -95,6 +98,8 @@ test("isolated four-state gallery uses identical header and stage geometry", {sk
       }
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
       compare(privateReflection.atlas,publicReflection.atlas,"Reflection atlas geometry at "+width);
+      const loader=loadingAtlas.atlas;
+      assert.ok(loader && Math.abs(loader[0]-privateReflection.atlas[0])<1 && Math.abs(loader[1]-privateReflection.atlas[1])<2 && Math.abs(loader[2]-privateReflection.atlas[2])<1 && Math.abs(loader[3]-privateReflection.atlas[3])<2,"loading atlas uses identical frame at "+width+" "+JSON.stringify({loader,reflection:privateReflection.atlas}));
       console.log(JSON.stringify({width,header:publicMoon.header,moon:publicMoon.moon,action:publicMoon.action,copy:publicReflection.copy,atlas:publicReflection.atlas}));
       await go("#account-app");
       await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');

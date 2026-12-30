@@ -23,3 +23,13 @@ test("partial preview contains only API derived active cells with no decorative 
     ...preview.cell_states[0], display_brightness: 0,
   }] }), []);
 });
+
+
+test("loading atlas does not invent progress and fills only completed twelfths", async()=>{
+  const {loadingAtlasState}=await import("../src/components/import-progress-state.js");
+  assert.deepEqual(loadingAtlasState(null,null),{determinate:false,lit:0});
+  assert.deepEqual(loadingAtlasState(6,12),{determinate:true,lit:6});
+  assert.deepEqual(loadingAtlasState(1,100),{determinate:true,lit:0});
+  assert.deepEqual(loadingAtlasState(100,100),{determinate:true,lit:12});
+  assert.deepEqual(loadingAtlasState(101,100),{determinate:false,lit:0});
+});

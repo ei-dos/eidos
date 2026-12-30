@@ -5,6 +5,7 @@ const RECORDS = new Set(["#evidence-explorer", "#e83-heading", "#e83-query"]);
 export function screenForHash(hash) {
   if (hash === "#account-app" || hash === "#account-signup" || hash === "#record-registration") return "account";
   if (RECORDS.has(hash)) return "account";
+  if (hash === "#journey") return "journey";
   return hash === "" || hash === "#moonphase" ? "moonphase" : "moon";
 }
 
@@ -18,7 +19,7 @@ export function navigateTo(hash, doc = document, win = window) {
 export function installNavigation(doc = document, win = window) {
   const apply = () => {
     const screen = screenForHash(win.location.hash);
-    if (screen === "moonphase" || screen === "moon") doc.documentElement.dataset.publicScreen = screen;
+    if (screen === "moonphase" || screen === "journey" || screen === "moon") doc.documentElement.dataset.publicScreen = screen;
     else if (!doc.documentElement.dataset.publicScreen) doc.documentElement.dataset.publicScreen = "moonphase";
     doc.documentElement.dataset.screen = screen;
     doc.documentElement.dataset.accountMode = win.location.hash==="#record-registration" && doc.documentElement.dataset.auth==="signed-in" ? "registration" : "account";

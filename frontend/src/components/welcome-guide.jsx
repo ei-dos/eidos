@@ -4,6 +4,7 @@ import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import AxisStepper from "../moonphase/axis-stepper.jsx";
 import AxisGrid from "../moonphase/axis-grid.jsx";
 import GalleryFrame, { GalleryAction, GalleryActionControl } from "../moonphase/gallery-frame.jsx";
+import { JourneyGuide, JourneyControls } from "../moonphase/journey-guide.jsx";
 import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
 import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
 import { axisClearance } from "eidos:guide-cells";
@@ -49,7 +50,7 @@ export default function WelcomeGuide(){
     return()=>{observer.disconnect();document.removeEventListener("visibilitychange",refresh);media.removeEventListener("change",motion);stopSpin();cancel();};
   },[]);
   useEffect(()=>{
-    if(screen==="moonphase"){setSelected(null);setPlaying(true);setIntro(false);}
+    if(screen!=="moon"){setSelected(null);setPlaying(true);setIntro(false);}
   },[screen]);
   useEffect(()=>{
     if(!visible||!motionAllowed||!playing)return;
@@ -92,12 +93,12 @@ export default function WelcomeGuide(){
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
-    {screen==="moonphase"?<GalleryFrame mode="moonphase" className="welcome-grid welcome-moonphase">
+    {screen!=="moon"?<GalleryFrame mode={screen} className="welcome-grid welcome-moonphase">
       <div className="welcome-axis-spacer" aria-hidden="true"/>
       <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
         <GuideMoonSurface rotation={rotation} active={visible}/>
-      </div></div><GalleryAction><GalleryActionControl href="#main" onClick={()=>setIntro(false)}>들여다보기</GalleryActionControl></GalleryAction>
-      <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>
+      </div></div><GalleryAction>{screen==="journey" ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main" onClick={()=>setIntro(false)}>들여다보기</GalleryActionControl>}</GalleryAction>
+      {screen==="journey" ? <JourneyGuide signedIn={false}/> : <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>}
     </GalleryFrame>:<GalleryFrame mode="reflection" className="welcome-grid" data-intro={intro}>
       <div className="welcome-orbit">
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">

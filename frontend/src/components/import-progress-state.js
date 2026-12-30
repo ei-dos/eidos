@@ -31,3 +31,9 @@ export function committedPreviewMarkers(preview) {
   }
   return markers;
 }
+
+export function loadingAtlasState(completed, total, slots = 12) {
+  const determinate = Number.isInteger(completed) && Number.isInteger(total)
+    && total > 0 && completed >= 0 && completed <= total;
+  return {determinate, lit: determinate ? Math.floor(slots * (completed / total)) : 0};
+}

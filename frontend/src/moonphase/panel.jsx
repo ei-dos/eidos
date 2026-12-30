@@ -10,6 +10,8 @@ import PersonalMoonScene from "./personal-moon-scene.jsx";
 import AxisStepper from "./axis-stepper.jsx";
 import AxisGrid from "./axis-grid.jsx";
 import GalleryFrame, { GalleryAction, GalleryActionControl } from "./gallery-frame.jsx";
+import LoadingAtlas from "./loading-atlas.jsx";
+import { JourneyGuide, JourneyControls } from "./journey-guide.jsx";
 import meaningLabels,{mapVersion as labelMapVersion} from "eidos:meaning-labels";
 import {representativeContexts,conciseObservationDetail} from "./representative-contexts.js";
 import {axisLitRatios,moonHaloIntensity} from "./animal-color.js";
@@ -133,7 +135,7 @@ export default function MoonphasePanel() {
     return () => document.removeEventListener("eidos:screen-changed", listener);
   }, []);
   const [selectedAxes, setSelectedAxes] = useState(allAxisIds);
-  const displayAxes = screen === "moonphase" ? null : selectedAxes;
+  const displayAxes = screen === "moon" ? selectedAxes : null;
   const [selectedAxis, setSelectedAxis] = useState(null);
   const [autoAxis, setAutoAxis] = useState(null);
   const effectiveAxis = selectedAxis || autoAxis;
@@ -191,7 +193,7 @@ export default function MoonphasePanel() {
   const haloCoverage=useMemo(()=>snapshot&&geometryMatches?moonHaloIntensity(markers):0,[snapshot,geometryMatches,markers]);
   const animalRatios=useMemo(()=>snapshot&&geometryMatches?axisLitRatios(markers):null,[snapshot,geometryMatches,markers]);
   const useFallback = !signedIn || !gpuReady;
-  const emptyPath = useMemo(() => useFallback && screen !== "moonphase" ? emptySlotPath(markers) : "", [useFallback, screen, markers]);
+  const emptyPath = useMemo(() => useFallback && screen === "moon" ? emptySlotPath(markers) : "", [useFallback, screen, markers]);
   const detail = { id: effectiveAxis, projected: Boolean(snapshot), mapVersion:snapshot?.map_version, cells: effectiveAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, effectiveAxis)) : observedCells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
   const selectedAnimalDetail = animalDetail?.axisId === effectiveAxis ? animalDetail : null;
@@ -205,15 +207,17 @@ export default function MoonphasePanel() {
   const allLightsOn=allAxisIds().every(id=>selectedAxes.includes(id));
   const collapseAnimalDetail = () => { setAnimalDetail(null); document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail")); };
   const requestAnimalDetail = (axisId) => { setSelectedAxis(axisId); document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } })); };
-  return <GalleryFrame as="section" mode={screen === "moonphase" ? "moonphase" : "reflection"} id="moonphase" data-projected={Boolean(snapshot)} className="panel results-panel" aria-labelledby="results-heading">
+  return <GalleryFrame as="section" mode={screen === "moon" ? "reflection" : screen} id="moonphase" data-projected={Boolean(snapshot)} className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
     <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisStepper ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis}><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></AxisStepper></section>
+    {screen==="journey" && <JourneyGuide signedIn={signedIn}/>}
+    {screen==="moonphase" && signedIn && (recordState==="loading"&&!snapshot || importStatus?.running) && <LoadingAtlas label={importStatus?.running ? importStatus.label : "월상을 불러오는 중…"} completed={importStatus?.running ? importStatus.completed : null} total={importStatus?.running ? importStatus.total : null}/>}
     {screen === "moon" && <AxisGrid id="axis-nav" ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis} lightRatios={animalRatios} activeAxes={selectedAxes} counts={profileCounts}/>}
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
-        {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
+        {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
         <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>
@@ -239,8 +243,8 @@ export default function MoonphasePanel() {
       </div>
     </section>
     <GalleryAction>
-        {screen === "moonphase" ? recordState==="loading"&&!snapshot ? <p className="gallery-loading" role="status">월상을 불러오는 중…</p> : recordState==="error"&&!snapshot ? <GalleryActionControl href="#account-app">기록 다시 불러오기</GalleryActionControl> : recordState==="empty"&&!snapshot ? <GalleryActionControl href="#record-registration">기록 등록</GalleryActionControl> : snapshot ? <GalleryActionControl href="#main">들여다보기</GalleryActionControl> : null : <GalleryActionControl aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</GalleryActionControl>}
-        {screen==="moonphase"&&signedIn&&importStatus?.running&&<p className="moonphase-import-status" role="status">{importStatus.label}</p>}
+        {screen === "journey" ? <JourneyControls signedIn={signedIn}/> : screen === "moonphase" ? recordState==="loading"&&!snapshot&&!importStatus?.running ? <p className="gallery-loading" role="status">월상을 불러오는 중…</p> : recordState==="error"&&!snapshot ? <GalleryActionControl href="#account-app">기록 다시 불러오기</GalleryActionControl> : recordState==="empty"&&!snapshot ? <GalleryActionControl href="#record-registration">기록 등록</GalleryActionControl> : snapshot ? <GalleryActionControl href="#main">들여다보기</GalleryActionControl> : null : <GalleryActionControl aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</GalleryActionControl>}
+        {screen==="moonphase"&&signedIn&&importStatus?.running&&<p className="gallery-loading" role="status">{importStatus.label}</p>}
         {screen==="moonphase"&&signedIn&&importStatus?.notice&&<p className="moonphase-import-status" role="status">{importStatus.notice} <button type="button" className="welcome-entry-link" onClick={()=>setImportStatus(current=>({...current,notice:null}))}>확인</button></p>}
     </GalleryAction>
     {accountOpen && signedIn && snapshot && createPortal(<AccountCoverage snapshot={snapshot} cells={observedCells} selectedAxis={selectedAxis}/>, document.getElementById("account-coverage"))}
