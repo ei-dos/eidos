@@ -40,14 +40,12 @@ const guideCellsPlugin = {
     builder.onLoad({ filter: /.*/, namespace: "public-geometry" }, async () => {
       const catalog=JSON.parse(await readFile(resolve(root,"../src/eidos/moonphase/geometry-approved.json"),"utf8"));
       if(!Array.isArray(catalog.rows)||catalog.rows.length!==10800)throw new Error("Approved guide geometry must contain 10,800 coordinates");
-      const packed=Buffer.alloc(10800*3*4);
-      for(const [i,row] of catalog.rows.entries()){
+      for(const row of catalog.rows){
         if(!Array.isArray(row.coordinates)||row.coordinates.length!==3||!row.coordinates.every(Number.isFinite))throw new Error("Invalid public guide coordinate");
-        row.coordinates.forEach((v,j)=>packed.writeFloatLE(v,(i*3+j)*4));
       }
-      const data=packed.toString("base64");
+      // Public guides need only safe animal-anchor clearance, not decorative catalog dots.
       const clearance=centerClearance(catalog.axis_centers,catalog.rows);
-      return {contents:'const raw=atob('+JSON.stringify(data)+');const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));const view=new DataView(bytes.buffer);const result=new Float32Array(bytes.length/4);for(let i=0;i<result.length;i++)result[i]=view.getFloat32(i*4,true);export const axisClearance='+JSON.stringify(clearance)+';export default result;',loader:"js"};
+      return {contents:'export const axisClearance='+JSON.stringify(clearance)+';',loader:"js"};
     });
   }
 };

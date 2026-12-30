@@ -654,7 +654,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 @media(max-width:940px){.welcome-grid{grid-template-areas:"axes axes" "orbit guide";}.guide-axis-nav{max-height:none;}.guide-axis-list{flex-direction:row;max-height:none;overflow-x:auto;}.guide-axis-row{width:auto;min-width:104px;}}
 @media(max-width:680px){.welcome-grid{grid-template-areas:"axes" "orbit" "guide";}.guide-axis-nav{padding:6px 0;}.guide-axis-nav>.eyebrow{display:none;}.guide-axis-row{min-width:95px;}.guide-axis-row .axis-glyph{width:28px;height:26px;}}
 
-.guide-dots {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 
 .guide-moon-surface {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 
@@ -689,9 +688,7 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 
 /* Only the public welcome Moonphase retains full decorative brightness. */
 html[data-auth="signed-out"][data-public-screen="moon"] .guide-moon-surface,
-html[data-auth="signed-out"][data-public-screen="moon"] .guide-dots,
-html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-moon-surface,
-html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-dots{opacity:.3;}
+html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-moon-surface{opacity:.3;}
 /* The same LROC texture sits behind the fixed, interactive evidence layer. */
 html[data-auth="signed-in"] .sphere-layout > .personal-moon-surface,
 html[data-auth="signed-in"] .sphere-layout > .personal-moon-points,
@@ -809,14 +806,10 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) #main.layout{width:calc(100% - 28px);}
 }
 
-/* The animal opens its perspective; the separate spot toggles only its lights. */
-html[data-auth="signed-in"] .axis-row{display:grid;grid-template-columns:minmax(0,1fr) 30px;align-items:center;gap:3px;flex:0 0 auto;min-width:0;}
+/* The animal opens its perspective; full moon lighting is independent. */
+html[data-auth="signed-in"] .axis-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:3px;flex:0 0 auto;min-width:0;}
 html[data-auth="signed-in"] .axis-row .axis-button{width:100%;min-width:0;box-shadow:none;}
 html[data-auth="signed-in"] .axis-row .axis-button[aria-pressed="true"]{background:#cbb9960b;border-color:#cbb99644;}
-.axis-light-toggle{width:30px;height:36px;display:grid;place-items:center;border:none;background:transparent;cursor:pointer;border-radius:5px;}
-.axis-light-toggle>span{width:8px;height:8px;border-radius:50%;border:1px solid #a6aeb96a;background:transparent;}
-.axis-light-toggle[aria-pressed="true"]>span{background:#e1c17f;border-color:#e1c17f;box-shadow:0 0 5px #f2d68a5c;}
-.axis-light-toggle:hover,.axis-light-toggle:focus-visible{outline:1px solid #cbb99655;}
 @media(max-width:940px){html[data-auth="signed-in"] .axis-row{min-width:126px;}}
 
 .reflection-evidence-slot:empty{display:none;}
@@ -879,8 +872,7 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
 @media(prefers-reduced-motion:reduce){.sphere-halo{transition:none;}}
 
 
-/* One mobile gallery grid for public and authorized destinations.
-   Reserve an identical axis strip even in the moon-only view. */
+/* One mobile gallery grid for public and authorized destinations. */
 @media(max-width:680px){
  html{--mobile-gallery-gutter:14px;--mobile-axis-strip:64px;--mobile-moon-width:min(96%,max(140px,calc(100svh - 218px)));--mobile-hint-height:44px;}
  .welcome-guide,
@@ -901,7 +893,6 @@ html[data-auth="signed-in"] .axis-button[aria-pressed="true"] .axis-glyph,.guide
  .guide-axis-row{flex:0 0 100px;width:100px;min-height:44px;}
  html[data-auth="signed-in"] .axis-row{width:132px;min-width:132px;flex:0 0 132px;}
  html[data-auth="signed-in"] .axis-row .axis-button{min-height:44px;padding:3px 5px;gap:4px;}
- html[data-auth="signed-in"] .axis-light-toggle{width:30px;height:44px;}
  html[data-auth="signed-in"] .axis-overview-button{flex:0 0 105px;min-height:44px;margin:0;position:static;}
  .welcome-guide .guide-plane,
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .sphere-section .moonphase-sphere{
@@ -954,4 +945,36 @@ html[data-auth="signed-in"][data-screen="account"] #evidence-explorer{display:bl
  #account-dialog{max-height:calc(100svh - 28px);padding:22px 18px;}
  html[data-auth="signed-in"] #account-dialog{width:min(420px,100%);grid-template-columns:minmax(0,1fr);gap:14px;}
  html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:0;border-top:1px solid #cbb99622;padding:14px 0 0;}
+}
+
+/* Compact Reflection uses the same axis focus under its observation, never a horizontal list. */
+.axis-stepper {display:none;align-items:center;justify-content:center;gap:12px;color:#c0ad87;font:500 .78rem/1.4 var(--font-ui);margin-top:14px;}
+.axis-stepper button {min-width:44px;min-height:44px;border:0;background:transparent;color:#aeb6c4;font:400 1.35rem/1 var(--font-ui);cursor:pointer;}
+.axis-stepper button:hover,.axis-stepper button:focus-visible {color:#ffe181;outline:1px solid #cbb99655;border-radius:5px;}
+.axis-stepper span {min-width:72px;text-align:center;}
+.moonphase-import-status {grid-column:1/-1;color:#aeb6c4;font-size:.75rem;text-align:center;margin:5px 12px;}
+.registration-guide {display:grid;gap:10px;font-size:.85rem;color:#e8dec8;}
+.registration-guide h2,.registration-guide h3,.registration-guide p {margin:0;}
+.registration-providers {display:grid;grid-template-columns:1fr;gap:8px;}
+html[data-auth="signed-in"][data-account-mode="registration"] #account-dialog {width:min(420px,100%);grid-template-columns:minmax(0,1fr);}
+html[data-auth="signed-in"][data-account-mode="registration"] #account-records {display:none;}
+html[data-auth="signed-in"][data-account-mode="registration"] #account-app {padding:0;border:0;}
+@media(max-width:940px) {
+ .guide-axis-nav,html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > .axis-nav {display:none;}
+ .axis-stepper {display:flex;}
+ .welcome-grid {grid-template-areas:"orbit guide";grid-template-columns:minmax(0,1fr) minmax(180px,238px);grid-template-rows:auto;}
+ .welcome-axis-spacer,html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel::before {display:none;}
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel {grid-template-areas:"moon detail";grid-template-rows:auto;}
+ html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel {grid-template-areas:"moon .";grid-template-rows:auto;}
+}
+@media(max-width:680px) {
+ .welcome-grid {grid-template-areas:"orbit" "guide";grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;padding-top:20px;}
+ .welcome-grid.welcome-moonphase {grid-template-areas:"orbit" "guide" "look";grid-template-rows:auto auto auto;}
+ .welcome-moonphase .welcome-orbit {display:contents;}
+ .welcome-moonphase .guide-plane {grid-area:orbit;justify-self:center;}
+ .welcome-moonphase .guide-hint {grid-area:look;justify-self:center;}
+ .welcome-moonphase .welcome-quote {grid-area:guide;margin:8px 0 8px;}
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel {grid-template-areas:"moon" "detail";grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;padding-top:20px;}
+ html[data-auth="signed-in"][data-public-screen="moonphase"] .results-panel {grid-template-areas:"moon";grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding-top:20px;}
+ .guide-detail,html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail {padding-bottom:16px;}
 }

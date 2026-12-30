@@ -2,11 +2,12 @@ import { statusKo, messageKo, slotLabelKo } from "../ui-ko.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
-import { allAxisIds, toggleAxisSelection, toggleAllAxes, emptySlotPath, buildMoonphaseMarkers, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
+import { allAxisIds, toggleAllAxes, emptySlotPath, buildMoonphaseMarkers, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values } from "./guide-values.js";
 import PersonalMoonScene from "./personal-moon-scene.jsx";
+import AxisStepper from "./axis-stepper.jsx";
 import meaningLabels,{mapVersion as labelMapVersion} from "eidos:meaning-labels";
 import {representativeContexts,conciseObservationDetail} from "./representative-contexts.js";
 import {axisLitRatios,moonHaloIntensity,animalAxisMuted} from "./animal-color.js";
@@ -56,16 +57,13 @@ function MoonParticles({ markers }) {
   })}</>;
 }
 
-function AxisNavigation({ selected, focused, focusAxis, toggleAxis, profiles, animalRatios }) {
+function AxisNavigation({ selected, focused, focusAxis, profiles, animalRatios }) {
   return <>{profiles.map(profile => {
-    const [id, fallbackName, fallbackAnimal, shape] = axes.find(([axisId]) => axisId === profile.axis_id);
-    const animal = values[id]?.[3] || profile.animal || fallbackAnimal;
-    const on = selected.includes(id);
+    const [id, fallbackName, , shape] = axes.find(([axisId]) => axisId === profile.axis_id);
     return <div className="axis-row" key={id}>
       <button className="axis-button" type="button" data-axis-id={id} aria-pressed={focused===id} onClick={() => focusAxis(id)}><AxisGlyph id={id} shape={shape} lightFraction={animalRatios?.[id]} muted={animalAxisMuted(selected,id)} /><span className="axis-animal">{values[id]?.[0] || fallbackName}</span>
         {Number.isInteger(profile.active_cell_count) && <span className="axis-profile-count">{profile.active_cell_count}개 점등</span>}
       </button>
-      <button className="axis-light-toggle" type="button" data-axis-toggle={id} aria-label={animal+" 점등 "+(on?"끄기":"켜기")} aria-pressed={on} onClick={()=>toggleAxis(id)}><span aria-hidden="true"/></button>
     </div>;
   })}</>;
 }
@@ -101,13 +99,13 @@ function CellList({ cells, selectedAxis, projected }) {
   </article>)}</>;
 }
 
-function AccountCoverage({snapshot,cells,selectedAxis,selectedAxes}) {
+function AccountCoverage({snapshot,cells,selectedAxis}) {
   // Thousands of observed cell cards are expensive even inside hidden details.
   // Keep the coverage summary, and materialize technical evidence only on demand.
   const [expanded,setExpanded]=useState(false);
   return <><div id="summary" className="summary"><SnapshotSummary snapshot={snapshot}/></div>
     <details className="cell-details" onToggle={event=>setExpanded(event.currentTarget.open)}><summary>개별 점등 확인</summary>
-      {expanded && <div id="cells" className="cells" aria-live="polite">{selectedAxes.length === 0 ? <p className="empty-state">모든 동물의 빛이 꺼져 있습니다. 동물을 선택해 근거를 확인하세요.</p> : <CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/>}</div>}
+      {expanded && <div id="cells" className="cells" aria-live="polite"><CellList cells={cells} selectedAxis={selectedAxis} projected={Boolean(snapshot)}/></div>}
     </details></>;
 }
 
@@ -118,9 +116,21 @@ export default function MoonphasePanel() {
   const [accountOpen,setAccountOpen]=useState(()=>document.documentElement.dataset.screen==="account");
   const [signedIn, setSignedIn] = useState(() => document.documentElement.dataset.auth === "signed-in");
   const [gpuReady, setGpuReady] = useState(false);
+  const [recordState, setRecordState] = useState(null);
+  const [importStatus, setImportStatus] = useState(null);
+  useEffect(() => {
+    const records = event => setRecordState(event.detail);
+    const progress = event => setImportStatus(previous => !event.detail ? null : {...event.detail, notice:event.detail.running ? null : event.detail.notice || previous?.notice || null});
+    document.addEventListener("eidos:record-state", records);
+    document.addEventListener("eidos:import-display", progress);
+    return () => {
+      document.removeEventListener("eidos:record-state", records);
+      document.removeEventListener("eidos:import-display", progress);
+    };
+  }, []);
   useEffect(() => {
     const root = document.documentElement;
-    const sync = () => { const on=root.dataset.auth === "signed-in"; setSignedIn(on); if(!on){setSelectedAxis(null);setAutoAxis(null);setFocusRequest(null);} };
+    const sync = () => { const on=root.dataset.auth === "signed-in"; setSignedIn(on); if(!on){setSelectedAxis(null);setAutoAxis(null);setFocusRequest(null);setSelectedAxes(allAxisIds);setRecordState(null);setImportStatus(null);} };
     const observer = new MutationObserver(sync);
     observer.observe(root, { attributes:true, attributeFilter:["data-auth"] });
     sync();
@@ -199,7 +209,6 @@ export default function MoonphasePanel() {
     document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail"));
   };
   const exploreAxis = (axisId) => { focusAxis(axisId); setFocusRequest({axisId}); };
-  const selectAxis = (axisId) => setSelectedAxes(current => toggleAxisSelection(current, axisId));
   const selectAll = () => setSelectedAxes(current => toggleAllAxes(current));
   const allLightsOn=allAxisIds().every(id=>selectedAxes.includes(id));
   const collapseAnimalDetail = () => { setAnimalDetail(null); document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail")); };
@@ -208,8 +217,8 @@ export default function MoonphasePanel() {
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
-    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></section>
-    <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} profiles={profiles} animalRatios={animalRatios}/></nav>
+    <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/><AxisStepper ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis}/></section>
+    <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} profiles={profiles} animalRatios={animalRatios}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
         {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
@@ -234,10 +243,12 @@ export default function MoonphasePanel() {
           {emptyPath && <path className="empty-slot-grid" d={emptyPath} aria-hidden="true" pointerEvents="none"/>}
           {useFallback && <g id="sphere-slots"><MoonParticles markers={markers}/></g>}
         </svg>
-        {screen === "moonphase" ? <a className="moonphase-explore" href={snapshot ? "#main" : "#account-app"}>{snapshot ? "들여다보기" : "로그인"}</a> : <button className="moonphase-hint moonphase-all-toggle" type="button" aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</button>}
+        {screen === "moonphase" ? recordState==="empty"&&!snapshot ? <a className="moonphase-explore" href="#record-registration">기록 등록</a> : snapshot ? <a className="moonphase-explore" href="#main">들여다보기</a> : null : <button className="moonphase-hint moonphase-all-toggle" type="button" aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</button>}
+        {screen==="moonphase"&&signedIn&&importStatus?.running&&<p className="moonphase-import-status" role="status">{importStatus.label}</p>}
+        {screen==="moonphase"&&signedIn&&importStatus?.notice&&<p className="moonphase-import-status" role="status">{importStatus.notice} <button type="button" className="welcome-entry-link" onClick={()=>setImportStatus(current=>({...current,notice:null}))}>확인</button></p>}
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error ? messageKo(geometryState.error) : (geometryMatches ? "10,800개 좌표를 불러왔습니다. 기간을 선택하여 월상을 확인하세요." : "기간을 선택하세요.") : geometryState?.error ? messageKo(geometryState.error) : !geometryMatches ? "전체 좌표를 확인할 수 없어 서버가 반환한 점등 셀만 표시합니다." : `${cells.length}개 셀 관측`}</p>
       </div>
     </section>
-    {accountOpen && signedIn && snapshot && createPortal(<AccountCoverage snapshot={snapshot} cells={cells} selectedAxis={selectedAxis} selectedAxes={selectedAxes}/>, document.getElementById("account-coverage"))}
+    {accountOpen && signedIn && snapshot && createPortal(<AccountCoverage snapshot={snapshot} cells={observedCells} selectedAxis={selectedAxis}/>, document.getElementById("account-coverage"))}
   </section>;
 }

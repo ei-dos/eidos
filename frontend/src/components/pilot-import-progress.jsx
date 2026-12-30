@@ -12,6 +12,7 @@ export default function PilotImportProgress() {
     let active = true;
     let timer;
     let controller;
+    let previousRunningJob=null;
     async function refresh() {
       controller = new AbortController();
       let nextDelay = 30_000;
@@ -33,6 +34,15 @@ export default function PilotImportProgress() {
         }
         if (!active) return;
         setJob(latest);
+        const running=latest&&["pending","running"].includes(latest.state);
+        const notice=previousRunningJob&&latest?.job_id===previousRunningJob &&
+          (!running&&(latest.state==="failed"||latest.state==="cancelled"||(latest.quarantined_items??0)>0))
+          ? "일부 기록이 반영되지 않았습니다. Account에서 확인할 수 있습니다." : null;
+        if(running)previousRunningJob=latest.job_id;
+        else previousRunningJob=null;
+        const done=Number.isInteger(latest?.items_completed)?latest.items_completed:"미확인";
+        const total=Number.isInteger(latest?.items_total)?latest.items_total:"미확인";
+        document.dispatchEvent(new CustomEvent("eidos:import-display",{detail:{running:Boolean(running),label:"기록 처리 "+done+" / "+total+"건",notice}}));
         setPreview(committedPreview?.status === "partial" ? committedPreview : null);
         setMessage(latest ? "" : "등록된 분석 작업이 없습니다.");
         if (latest && ["pending", "running"].includes(latest.state)) nextDelay = 5_000;
@@ -42,12 +52,13 @@ export default function PilotImportProgress() {
         setJob(null);
         setPreview(null);
         setMessage(error.message || "등록 진행 상황을 확인할 수 없습니다.");
+        document.dispatchEvent(new CustomEvent("eidos:import-display",{detail:{running:false,label:null,notice:null}}));
       } finally {
         if (active) timer = window.setTimeout(refresh, nextDelay);
       }
     }
     void refresh();
-    return () => { active = false; window.clearTimeout(timer); controller?.abort(); };
+    return () => { active = false; window.clearTimeout(timer); controller?.abort(); document.dispatchEvent(new CustomEvent("eidos:import-display",{detail:null})); };
   }, []);
 
   const completed = job?.items_completed;

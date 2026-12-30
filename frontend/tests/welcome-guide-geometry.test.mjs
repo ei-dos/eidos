@@ -23,7 +23,7 @@ test("drag and selected-axis alignment retain unit directions and finite interpo
  }
 });
 
-test("public dots are precisely the approved 10,800 unit coordinate positions",()=>{
+test("approved guide catalog retains precisely 10,800 unit coordinate positions",()=>{
  assert.equal(source.rows.length,10800);
  assert.equal(new Set(source.rows.map(row=>row.production_id)).size,10800);
  assert.ok(source.rows.every(row=>row.coordinates.length===3&&row.coordinates.every(Number.isFinite)&&Math.abs(Math.hypot(...row.coordinates)-1)<1e-8));

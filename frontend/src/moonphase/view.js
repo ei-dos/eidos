@@ -21,9 +21,10 @@ export function allAxisIds() {
   return axes.map(([id]) => id);
 }
 
-export function toggleAxisSelection(selected, axisId) {
-  if (!allAxisIds().includes(axisId)) return selected;
-  return selected.includes(axisId) ? selected.filter(id => id !== axisId) : [...selected, axisId];
+export function adjacentAxis(ids, current, direction) {
+  if (!Array.isArray(ids) || !ids.length || ![-1, 1].includes(direction)) return null;
+  const index = ids.indexOf(current);
+  return ids[index < 0 ? (direction > 0 ? 0 : ids.length - 1) : (index + direction + ids.length) % ids.length];
 }
 
 export function toggleAllAxes(selected) {

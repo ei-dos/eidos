@@ -116,6 +116,9 @@ export default function EvidenceExplorer() {
     document.addEventListener("eidos:screen-changed",listener);
     return()=>document.removeEventListener("eidos:screen-changed",listener);
   }, []);
+  useEffect(() => {
+    document.dispatchEvent(new CustomEvent("eidos:record-state", {detail: identity && phase==="empty" ? "empty" : null}));
+  }, [identity,phase]);
   const [error, setError] = useState("");
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -208,7 +211,7 @@ export default function EvidenceExplorer() {
         setTimeIndex("0");
         await loadCurrentSnapshot(anchor.choice, anchor.time, anchor.selectionGeneration, true);
       }
-      return Boolean(anchor);
+      return anchor ? true : options.conversations?.length === 0 ? "empty" : false;
     } catch (loadError) {
       if (loadError.name === "AbortError" || generation !== identityGeneration.current) return;
       setError(loadError.message || "The evidence service is unavailable.");
@@ -557,7 +560,7 @@ export default function EvidenceExplorer() {
     {phase === "loading" && <p className="e83-state" role="status">대화 기록을 불러오는 중…</p>}
     {identity && phase === "empty" && <p className="e83-state" role="status">열람 가능한 대화 기록이 없습니다.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{messageKo(error)}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>다시 불러오기</button></div>}
-    {identity?.kind === "pilot" && <RecordFilesPanel>
+    {identity?.kind === "pilot" && <RecordFilesPanel onUpload={()=>{window.location.hash="#record-registration";}}>
       <PilotImportProgress key={pilotDataGeneration} />
       <PilotDeletionPanel
         onDeletionComplete={refreshAfterDeletion}

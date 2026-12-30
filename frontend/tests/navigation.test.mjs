@@ -6,7 +6,7 @@ test("Moonphase and Records route independently without rewriting evidence scope
   assert.equal(screenForHash(""), "moonphase");
   assert.equal(screenForHash("#moonphase"), "moonphase");
   for (const hash of ["#main", "#axis-nav", "#axis-detail", "#sphere-heading"]) assert.equal(screenForHash(hash), "moon");
-  for (const hash of ["#evidence-explorer", "#e83-heading", "#e83-query"]) assert.equal(screenForHash(hash), "account");
+  for (const hash of ["#evidence-explorer", "#e83-heading", "#e83-query", "#record-registration"]) assert.equal(screenForHash(hash), "account");
   assert.equal(screenForHash("#account-app"), "account");
   const events = new Map();
   const win = { location: { hash: "" }, addEventListener: (name, callback) => events.set(name, callback), requestAnimationFrame: (callback) => callback() };

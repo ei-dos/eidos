@@ -1,8 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import RecordRegistrationGuide from "./record-registration-guide.jsx";
 
 export default function AccountShell({ identity, onSignOut }) {
   const [mode,setMode]=useState("login");
+  const [registration,setRegistration]=useState(()=>window.location.hash==="#record-registration");
+  useEffect(()=>{
+    const sync=()=>setRegistration(window.location.hash==="#record-registration"&&Boolean(identity));
+    window.addEventListener("hashchange",sync);sync();
+    return()=>window.removeEventListener("hashchange",sync);
+  },[identity]);
   const closeModal=()=>{window.location.hash=document.documentElement.dataset.publicScreen==="moon"?"#main":"#moonphase";};
   useEffect(() => { document.documentElement.dataset.auth = identity ? "signed-in" : "signed-out"; }, [identity]);
   useEffect(()=>{
@@ -46,6 +53,7 @@ export default function AccountShell({ identity, onSignOut }) {
   return <>
     {createPortal(<button type="button" className="auth-modal-close" aria-label="닫기" onClick={closeModal}>×</button>, document.getElementById("account-close-slot"))}
     {createPortal(<section className="account-page panel">
+      {identity && registration ? <RecordRegistrationGuide/> : <>
       <h2 id="account-dialog-title">{identity ? "설정" : mode==="signup"?"회원가입":"로그인"}</h2>
       {identity ? <>
         <div className="account-profile"><p className="eyebrow">로그인 계정</p><p className="account-name">{identity.userId}</p></div>
@@ -69,6 +77,7 @@ export default function AccountShell({ identity, onSignOut }) {
         </div>}
       </>}
       <details className="account-credits"><summary>출처</summary><p>달 표면 관측 이미지: <a href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noreferrer">NASA / LROC · CGI Moon Kit</a></p><p>인용문: 마르틴 하이데거, <a href="https://www.cambridge.org/core/books/abs/pathmarks/letter-on-humanism-1946/389DCBF26D507AE92A6FE12EE34036E3" target="_blank" rel="noreferrer">Letter on Humanism (1946)</a></p></details>
+      </>}
     </section>, document.getElementById("account-content"))}
 
   </>;

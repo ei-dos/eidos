@@ -1,7 +1,7 @@
 import React, {useEffect,useMemo,useRef,useState} from "react";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
-import GuideDots from "../moonphase/guide-dots.jsx";
+import AxisStepper from "../moonphase/axis-stepper.jsx";
 import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
 import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
 import { axisClearance } from "eidos:guide-cells";
@@ -100,7 +100,6 @@ export default function WelcomeGuide(){
       <div className="welcome-axis-spacer" aria-hidden="true"/>
       <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
         <GuideMoonSurface rotation={rotation} active={visible}/>
-        <GuideDots rotation={rotation} active={visible}/>
       </div><div className="guide-hint"><a className="welcome-entry-link" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></div></div>
       <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>
     </div>:<div className="welcome-grid">
@@ -114,7 +113,6 @@ export default function WelcomeGuide(){
       <div className="welcome-orbit">
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
           <GuideMoonSurface rotation={rotation} active={visible}/>
-          <GuideDots rotation={rotation} active={visible}/>
           <LunarPointCanvas rotation={rotation} active={visible} points={emptyEvidencePoints} anchors={animalAnchors} onReady={setAnimalGpuReady} className="guide-animal-points"/>
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" data-gpu-anchor={animalGpuReady} tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={values[id][3]+" · "+values[id][0]} style={{left:x+"%",top:y+"%",width:(axisClearance[id]?.artworkPercent||8.3)+"%",padding:0,zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             {!animalGpuReady&&<AxisGlyph id={id} shape={shape}/>}
@@ -126,6 +124,7 @@ export default function WelcomeGuide(){
           <h2 className="guide-question-heading">{axis?selectedValue[2]:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>
           <p className="guide-perspective-name">{axis?selectedValue[3]+" · "+selectedValue[0]:""}</p>
           <p className="guide-perspective-copy">{axis?selectedValue[1]:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
+          <AxisStepper ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}/>
         </>}
       </aside>
     </div>}
