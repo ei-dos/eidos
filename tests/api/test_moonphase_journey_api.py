@@ -158,6 +158,23 @@ def test_journey_preserves_distinct_observations_with_duplicate_evidence_ids(jou
     assert body["frames"][-1]["cells"][0]["brightness"] == repository.snapshot.cell_states[0].brightness
 
 
+def test_journey_accepts_legacy_snapshot_with_rights_fenced_observation_lineage(journey_client):
+    client, repository = journey_client
+    repository.snapshot.cell_states = (SimpleNamespace(
+        slot_id=SLOT_ID, evidence_ids=(), brightness=0.5,
+    ),)
+
+    response = client.get("/v1/moonphase/journey?conversation_choice=1&selection_generation=1")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["frames"][-1]["cells"] == [{"slot_id": SLOT_ID, "brightness": 0.5}]
+
+    repository.revoked = True
+    revoked = client.get("/v1/moonphase/journey?conversation_choice=1&selection_generation=1")
+    assert revoked.status_code == 404
+    assert revoked.headers["cache-control"] == "no-store"
+
+
 @pytest.fixture
 def journey_client(monkeypatch):
     monkeypatch.setenv("EIDOS_DATABASE_URL", "postgresql+psycopg://local:local@127.0.0.1:55439/eidos_m1_test")
