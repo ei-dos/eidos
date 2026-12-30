@@ -6,8 +6,8 @@ const SWIPE_THRESHOLD = 40;
 const WHEEL_IDLE_MS = 180;
 const WHEEL_STEP_MS = 220;
 
-export default function AxisStepper({ ids, current, onSelect, children }) {
-  const region = useRef(null), latest = useRef({ ids, current, onSelect });
+export function useAxisStepper(region, { ids, current, onSelect }) {
+  const latest = useRef({ ids, current, onSelect });
   latest.current = { ids, current, onSelect };
   const move = direction => {
     const state = latest.current;
@@ -17,17 +17,12 @@ export default function AxisStepper({ ids, current, onSelect, children }) {
   useEffect(() => {
     const node = region.current;
     if (!node) return;
-    const panel = node.closest(".guide-detail, .axis-detail");
-    const canScrollText = direction => {
-      if (!panel || panel.scrollHeight <= panel.clientHeight + 2) return false;
-      return direction < 0 ? panel.scrollTop > 2 : panel.scrollTop + panel.clientHeight < panel.scrollHeight - 2;
-    };
     let wheelTotal = 0, lastWheelStep = -Infinity, wheelTimer, touch = null;
     const resetWheel = () => { wheelTotal = 0; lastWheelStep = -Infinity; };
     const wheel = event => {
       if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1);
-      if (!delta || canScrollText(Math.sign(delta))) return;
+      if (!delta) return;
       if (event.cancelable) event.preventDefault();
       clearTimeout(wheelTimer);
       wheelTimer = setTimeout(resetWheel, WHEEL_IDLE_MS);
@@ -42,14 +37,14 @@ export default function AxisStepper({ ids, current, onSelect, children }) {
       }
     };
     const startTouch = event => {
-      if (event.touches.length !== 1 || event.target.closest?.("button, a, input, textarea, select")) { touch = null; return; }
+      if (event.touches.length !== 1) { touch = null; return; }
       touch = { x: event.touches[0].clientX, y: event.touches[0].clientY, claimed: false, native: false };
     };
     const moveTouch = event => {
       if (!touch || event.touches.length !== 1 || touch.native) { touch = null; return; }
       const dx = event.touches[0].clientX - touch.x, dy = touch.y - event.touches[0].clientY;
       if (!touch.claimed && Math.abs(dy) < 6) return;
-      if (!touch.claimed && (Math.abs(dx) >= Math.abs(dy) || canScrollText(Math.sign(dy)))) { touch.native = true; return; }
+      if (!touch.claimed && Math.abs(dx) >= Math.abs(dy)) { touch.native = true; return; }
       touch.claimed = true;
       if (event.cancelable) event.preventDefault();
     };
@@ -75,17 +70,20 @@ export default function AxisStepper({ ids, current, onSelect, children }) {
       node.removeEventListener("touchcancel", cancelTouch);
     };
   }, []);
-  useEffect(() => {
-    const panel = region.current?.closest(".guide-detail, .axis-detail");
-    if (panel) panel.scrollTop = 0;
-  }, [current]);
-  return <div className="axis-stepper" ref={region} role="region" tabIndex={0}
-      aria-label="동물 관점 이동: 위아래 스크롤 또는 방향키"
-      onKeyDown={event => {
-        if (event.target !== event.currentTarget || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
-        event.preventDefault();
-        move(event.key === "ArrowUp" ? -1 : 1);
-      }}>
-    <div className="axis-stepper-copy">{children}</div>
-  </div>;
+  return event=>{
+    if(!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(event.key))return;
+    event.preventDefault();
+    move(event.key==="ArrowUp"||event.key==="ArrowLeft"?-1:1);
+  };
+}
+
+// Observation text retains normal reading/scrolling; only the animal atlas
+// uses the stepper gestures and keys.
+export function AxisObservation({current,children}){
+  const region=useRef(null);
+  useEffect(()=>{
+    const panel=region.current?.closest(".guide-detail, .axis-detail");
+    if(panel)panel.scrollTop = 0;
+  },[current]);
+  return <div className="axis-stepper" ref={region}><div className="axis-stepper-copy">{children}</div></div>;
 }

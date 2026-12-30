@@ -1,7 +1,7 @@
 import React, {useEffect,useMemo,useRef,useState} from "react";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
-import AxisStepper from "../moonphase/axis-stepper.jsx";
+import { AxisObservation } from "../moonphase/axis-stepper.jsx";
 import AxisGrid from "../moonphase/axis-grid.jsx";
 import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryCopy } from "../moonphase/gallery-frame.jsx";
 import { JourneyControls } from "../moonphase/journey-guide.jsx";
@@ -109,11 +109,11 @@ export default function WelcomeGuide(){
         </div></div>
       <GalleryAction><GalleryActionControl href="#journey">드러내기</GalleryActionControl></GalleryAction>
       <aside className="guide-detail" aria-live={selected?"polite":"off"}>
-        {<AxisStepper ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}>
+        {<AxisObservation current={displayed}>
           <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} caption={axis?axisName(displayed):""}>
             <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           </GalleryCopy>
-        </AxisStepper>}
+        </AxisObservation>}
       </aside>
       {<AxisGrid ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}/>}
     </GalleryFrame>}

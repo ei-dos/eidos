@@ -75,6 +75,17 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(moonCaption.style,"italic");
       assert.equal(reflectedCaption.style,"normal");
       assert.equal(reflectedCaption.color,moonCaption.color);
+      const selectedAnimal=()=>evalJS('document.querySelector(".reflection-axis-grid button[aria-pressed=true]")?.ariaLabel');
+      const original=await selectedAnimal();
+      await evalJS('document.querySelector(".guide-detail .axis-stepper").dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:120}))');
+      await sleep(80);assert.equal(await selectedAnimal(),original,"description wheel no longer changes animals");
+      await evalJS('document.querySelector(".reflection-axis-grid").dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:120}))');
+      await until(async()=>{const now=await selectedAnimal();return now&&now!==original;},"animal list wheel selects next");
+      if(width<=720){
+        const wheelAnimal=await selectedAnimal();
+        await evalJS(`(()=>{const n=document.querySelector(".reflection-axis-grid"),b=n.querySelector("button"),t=(y)=>new Touch({identifier:1,target:b,clientX:40,clientY:y});b.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[t(120)]}));b.dispatchEvent(new TouchEvent("touchmove",{bubbles:true,cancelable:true,touches:[t(65)]}));b.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[t(65)]}));})()`);
+        await until(async()=>{const now=await selectedAnimal();return now&&now!==wheelAnimal;},"animal button swipe selects next");
+      }
       assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<2,"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);
       const publicJourney=await layout();compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
