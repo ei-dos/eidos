@@ -1,13 +1,14 @@
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import GuideMoonSurface from "./guide-moon-surface.jsx";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
-import { identity, getGalleryRotation, setGalleryRotation, alignAxis, interpolate, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
+import { getGalleryRotation, setGalleryRotation, alignAxis, interpolate, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
 import { buildAnimalAnchorParticles } from "./animal-anchor-particles.js";
 import LunarPointCanvas from "./lunar-point-canvas.jsx";
 
 export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null,activeAxes=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const latest=useRef(getGalleryRotation()),moving=useRef(false);
+ const consumedFocus=useRef(null);
  const points=useMemo(()=>markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[markers]);
  const anchors=useMemo(()=>showAnimalAnchors?buildAnimalAnchorParticles(selectedAxis,false,animalRatios,activeAxes):[],[showAnimalAnchors,selectedAxis,animalRatios,activeAxes]);
  latest.current=rotation;
@@ -21,9 +22,10 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
  },[rotation,active,interactive,onFrontAxis]);
 
  useEffect(()=>{
-  if(!active||!ready||!interactive||!focusRequest)return;
+  if(!active||!ready||!interactive||!focusRequest||consumedFocus.current===focusRequest)return;
   const target=axis_centers.find(axis=>axis.axis_id===focusRequest.axisId)?.coordinates;
   if(!target)return;
+  consumedFocus.current=focusRequest;
   const from=latest.current,to=alignAxis(from,target);
   const update=q=>{latest.current=q;setGalleryRotation(q);setRotation(q);};
   if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){update(to);return;}
@@ -49,7 +51,7 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
   frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
  },[active,ready]);
  return <>
-  <GuideMoonSurface rotation={active&&ready?rotation:identity} active={active} className="moonphase-sphere personal-moon-surface"/>
+  <GuideMoonSurface rotation={rotation} active={active} className="moonphase-sphere personal-moon-surface"/>
   <LunarPointCanvas rotation={rotation} active={active} points={points} anchors={anchors} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>
  </>;
 }

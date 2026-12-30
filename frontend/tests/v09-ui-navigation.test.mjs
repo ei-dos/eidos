@@ -129,3 +129,12 @@ test("all interface colors derive from the shared lunar palette",()=>{
   assert.match(styles,/--reflection-question-ink:var\(--eidos-ivory\)/);
   assert.match(panel,/stopColor="var\(--eidos-gold\)"/);
 });
+
+test("Reflection navigation never replays an explicit axis rotation",async()=>{
+  const scene=await readFile(new URL("../src/moonphase/personal-moon-scene.jsx",import.meta.url),"utf8");
+  assert.match(panel,/if\(next!=="moon"\)\{setFocusRequest\(null\);setSelectedAxis\(null\);setAutoAxis\(null\);/);
+  assert.match(panel,/focusRequest=\{screen==="moon"\?focusRequest:null\}/);
+  assert.match(scene,/consumedFocus\.current===focusRequest/);
+  assert.match(scene,/consumedFocus\.current=focusRequest/);
+  assert.match(scene,/<GuideMoonSurface rotation=\{rotation\}/);
+});

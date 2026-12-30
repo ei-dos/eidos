@@ -128,7 +128,16 @@ export default function MoonphasePanel() {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    const listener = event => { const next=event.detail?.screen || "moonphase";setAccountOpen(next==="account");if(next!=="account")setScreen(next); };
+    const listener = event => {
+      const next=event.detail?.screen || "moonphase";
+      setAccountOpen(next==="account");
+      if(next!=="account"){
+        // Navigation preserves the current orientation, never replays a prior
+        // deliberate axis selection when returning to Reflection.
+        if(next!=="moon"){setFocusRequest(null);setSelectedAxis(null);setAutoAxis(null);setAnimalDetail(null);}
+        setScreen(next);
+      }
+    };
     document.addEventListener("eidos:screen-changed", listener);
     return () => document.removeEventListener("eidos:screen-changed", listener);
   }, []);
@@ -215,7 +224,7 @@ export default function MoonphasePanel() {
     {screen === "moon" && <AxisGrid id="axis-nav" ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis} lightRatios={animalRatios} activeAxes={selectedAxes} counts={profileCounts}/>}
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
-        {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
+        {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={screen==="moon"?focusRequest:null} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
         <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>

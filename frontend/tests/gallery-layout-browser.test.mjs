@@ -132,6 +132,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await until(()=>evalJS('!document.querySelector(".gallery-loading")'),"Moonphase initial loading finished");
       await go("#moonphase");const privateMoon=await layout();
       await go("#main");const privateReflection=await layout();
+      await evalJS('window.__sameMoonSurface=document.querySelector(".personal-moon-surface");document.querySelector("#axis-nav button:last-child").click()');
+      await go("#moonphase");await go("#main");
+      assert.equal(await evalJS('window.__sameMoonSurface===document.querySelector(".personal-moon-surface")'),true,"signed-in gallery keeps its rendered moon on route changes");
       await go("#journey");const privateJourney=await layout();
       await evalJS('document.querySelector(".brand-link").click()');
       await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"personal brand returns to Moonphase");
