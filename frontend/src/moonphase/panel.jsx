@@ -4,7 +4,7 @@ import {decodeExpressionValues} from "./expression-contract.js";
 import {MOON_RADIUS} from "./projection-style.js";
 import {expressionSummary} from "./expression-buffer.js";
 import { statusKo, messageKo, slotLabelKo } from "../ui-ko.js";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
 import { allAxisIds, toggleAllAxes, revealExploredAxis, buildMoonphaseMarkers, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
@@ -117,6 +117,9 @@ export default function MoonphasePanel() {
   const [accountOpen,setAccountOpen]=useState(()=>document.documentElement.dataset.screen==="account");
   const [signedIn, setSignedIn] = useState(() => document.documentElement.dataset.auth === "signed-in");
   const [gpuReady, setGpuReady] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const zoomPointers = useRef(new Map());
+  const pinchDistance = useRef(0);
   const [recordState, setRecordState] = useState(null);
   const [importStatus, setImportStatus] = useState(null);
   useEffect(() => {
@@ -220,6 +223,37 @@ export default function MoonphasePanel() {
     const best=Object.entries(summary.counts).sort((a,b)=>b[1]-a[1])[0];
     if(best?.[1]>0)setFocusRequest({axisId:best[0]});
   });
+  const clampZoom = value => Math.max(1,Math.min(1.55,value));
+  const toggleJourneyZoom = () => setZoom(value => value > 1.01 ? 1 : 1.45);
+  const onJourneyWheel = event => {
+    if(screen!=="journey"||!signedIn)return;
+    if(event.cancelable)event.preventDefault();
+    const delta=event.deltaY*(event.deltaMode===1?64:event.deltaMode===2?event.currentTarget.clientHeight:1);
+    setZoom(value=>clampZoom(value*Math.exp(-delta*.0015)));
+  };
+  const onJourneyPointerDown = event => {
+    if(screen!=="journey"||!signedIn||event.pointerType!=="touch")return;
+    zoomPointers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if(zoomPointers.current.size===2){
+      const [a,b]=[...zoomPointers.current.values()];
+      pinchDistance.current=Math.hypot(a.x-b.x,a.y-b.y);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+  };
+  const onJourneyPointerMove = event => {
+    const pointer=zoomPointers.current.get(event.pointerId);
+    if(screen!=="journey"||!signedIn||!pointer)return;
+    zoomPointers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if(zoomPointers.current.size!==2)return;
+    const [a,b]=[...zoomPointers.current.values()],distance=Math.hypot(a.x-b.x,a.y-b.y);
+    if(pinchDistance.current>0&&distance>0)setZoom(value=>clampZoom(value*distance/pinchDistance.current));
+    pinchDistance.current=distance;
+    if(event.cancelable)event.preventDefault();
+  };
+  const onJourneyPointerEnd = event => {
+    zoomPointers.current.delete(event.pointerId);
+    if(zoomPointers.current.size<2)pinchDistance.current=0;
+  };
   const viewingCurrent=journey.phase==="playing"&&screen==="journey"?{...expressionCurrent,values:journey.values}:expressionCurrent;
   const expressionDetails=useMemo(()=>viewingCurrent?expressionSummary(viewingCurrent.values,displayAxes):null,[viewingCurrent,displayAxes]);
   const profileCounts=expressionDetails?.counts||baseProfileCounts;
@@ -248,9 +282,9 @@ export default function MoonphasePanel() {
     {screen==="moonphase" && signedIn && (recordState==="loading"&&!snapshot || importStatus?.running) && <LoadingAtlas label={importStatus?.running ? importStatus.label : "월상을 불러오는 중…"} completed={importStatus?.running ? importStatus.completed : null} total={importStatus?.running ? importStatus.total : null}/>}
     {screen === "moon" && <AxisGrid id="axis-nav" ids={personalGalleryOrbit.ids} current={effectiveAxis} onSelect={exploreAxis} counts={profileCounts}/>}
     <section className="sphere-section" aria-labelledby="sphere-heading">
-      <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
-        {signedIn && <PersonalMoonScene markers={markers} expressionGeometry={expressionGeometryState?.geometry || null} expressionCurrent={viewingCurrent} replaying={journey.phase==="playing"} selectionGeneration={snapshot?.selection_generation ?? null} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={screen==="moon"||screen==="journey"?focusRequest:null} onFrontAxis={screen==="moon"&&!selectedAxis?setAutoAxis:null} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"||screen==="journey"&&journey.phase!=="playing"} onReady={setGpuReady}/>}
-        <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
+      <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout" data-zoom-input={screen==="journey"?"true":undefined} onWheel={onJourneyWheel} onPointerDown={onJourneyPointerDown} onPointerMove={onJourneyPointerMove} onPointerUp={onJourneyPointerEnd} onPointerCancel={onJourneyPointerEnd}>
+        {signedIn && <PersonalMoonScene markers={markers} expressionGeometry={expressionGeometryState?.geometry || null} zoom={zoom} expressionCurrent={viewingCurrent} replaying={journey.phase==="playing"} selectionGeneration={snapshot?.selection_generation ?? null} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={screen==="moon"||screen==="journey"?focusRequest:null} onFrontAxis={screen==="moon"&&!selectedAxis?setAutoAxis:null} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"||screen==="journey"&&journey.phase!=="playing"} onReady={setGpuReady}/>}
+        <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" style={{"--moon-camera-zoom":zoom}} viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>
           <defs>
@@ -274,7 +308,7 @@ export default function MoonphasePanel() {
       </div>
     </section>
     <GalleryAction>
-        {screen === "journey" ? <JourneyControls signedIn={signedIn} journey={journey} available={Boolean(expressionCurrent&&snapshot?.journey_choice)}/> : screen === "moonphase" ? recordState==="loading"&&!snapshot&&!importStatus?.running ? <p className="gallery-loading" role="status">월상을 불러오는 중…</p> : recordState==="error"&&!snapshot ? <GalleryActionControl href="#account-app">기록 다시 불러오기</GalleryActionControl> : recordState==="empty"&&!snapshot ? <GalleryActionControl href="#record-registration">기록 등록</GalleryActionControl> : snapshot ? <GalleryActionControl href="#main">들여다보기</GalleryActionControl> : null : <GalleryActionControl aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</GalleryActionControl>}
+        {screen === "journey" ? <JourneyControls signedIn={signedIn} journey={journey} available={Boolean(expressionCurrent&&snapshot?.journey_choice)} zoom={zoom} onToggleZoom={toggleJourneyZoom}/> : screen === "moonphase" ? recordState==="loading"&&!snapshot&&!importStatus?.running ? <p className="gallery-loading" role="status">월상을 불러오는 중…</p> : recordState==="error"&&!snapshot ? <GalleryActionControl href="#account-app">기록 다시 불러오기</GalleryActionControl> : recordState==="empty"&&!snapshot ? <GalleryActionControl href="#record-registration">기록 등록</GalleryActionControl> : snapshot ? <GalleryActionControl href="#main">들여다보기</GalleryActionControl> : null : <GalleryActionControl aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</GalleryActionControl>}
         {screen==="moonphase"&&signedIn&&importStatus?.running&&<p className="gallery-loading" role="status">{importStatus.label}</p>}
         {screen==="moonphase"&&signedIn&&importStatus?.notice&&<p className="moonphase-import-status" role="status">{importStatus.notice} <button type="button" className="welcome-entry-link" onClick={()=>setImportStatus(current=>({...current,notice:null}))}>확인</button></p>}
     </GalleryAction>

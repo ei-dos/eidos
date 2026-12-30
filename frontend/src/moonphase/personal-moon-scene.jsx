@@ -9,7 +9,7 @@ import {createExpressionBuffer,updateExpressionBuffer} from "./expression-buffer
 
 export const personalGalleryOrbit=sharedGalleryOrbit(axis_centers);
 
-export default function PersonalMoonScene({replaying=false,markers,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null,activeAxes=null}){
+export default function PersonalMoonScene({replaying=false,markers,zoom=1,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null,activeAxes=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const latest=useRef(getGalleryRotation()),moving=useRef(false);
  const consumedFocus=useRef(null);
@@ -49,7 +49,7 @@ export default function PersonalMoonScene({replaying=false,markers,expressionGeo
   const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
   let frame=0,previous=null,advance=null;
   const tick=now=>{
-   if(document.hidden||reduced.matches||moving.current){previous=null;advance=null;}
+   if(document.hidden||reduced.matches||moving.current||zoom>1.01){previous=null;advance=null;}
    else if(previous===null){previous=now;advance=createGalleryOrbitStepper();}
    else if(now-previous>=1000/30){
     const step=Math.min(100,now-previous)*(replaying?4:1);previous=now;
@@ -58,9 +58,9 @@ export default function PersonalMoonScene({replaying=false,markers,expressionGeo
    frame=requestAnimationFrame(tick);
   };
   frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
- },[active,ready,replaying]);
+ },[active,ready,replaying,zoom]);
  return <>
-  <GuideMoonSurface rotation={rotation} active={active} className="moonphase-sphere personal-moon-surface"/>
-  <LunarPointCanvas rotation={rotation} active={active} points={points} anchors={anchors} expressionState={expressionReady?expressionState:null} expressionUpdate={expressionUpdate} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>
+  <GuideMoonSurface rotation={rotation} zoom={zoom} active={active} className="moonphase-sphere personal-moon-surface"/>
+  <LunarPointCanvas rotation={rotation} zoom={zoom} active={active} points={points} anchors={anchors} expressionState={expressionReady?expressionState:null} expressionUpdate={expressionUpdate} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>
  </>;
 }

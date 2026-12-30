@@ -18,7 +18,9 @@ html[data-auth="signed-out"] :is(#main,#eidos-app) {display:none!important;}
 .sphere-layout > :is(.personal-moon-surface,.personal-moon-points,#moonphase-sphere) {grid-area:1/1;position:relative;inset:auto;aspect-ratio:1;}
 .sphere-layout > .personal-moon-surface {z-index:0;pointer-events:none;height:auto;align-self:center;}
 .sphere-layout > #moonphase-sphere {z-index:1;}
+.sphere-layout > #moonphase-sphere {transform:scale(var(--moon-camera-zoom,1));transform-origin:center;}
 .sphere-layout > .personal-moon-points {z-index:2;pointer-events:none;height:auto;align-self:center;}
+.sphere-layout[data-zoom-input="true"] {touch-action:none;}
 .personal-moon-points[data-ready="false"] {visibility:hidden;}
 #moonphase-sphere[data-gpu-ready="true"] #sphere-slots {display:none;}
 .moonphase-sphere .sphere-body {fill:none;}

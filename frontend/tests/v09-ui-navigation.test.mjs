@@ -35,7 +35,7 @@ test("record guide does not accept or send unsupported participant data",()=>{
   assert.doesNotMatch(registration,/type="file"|fetch\(|localStorage|FormData/);
 });
 
-test("public and personal Reflection use one shared six-axis cyclic atlas with one step per gesture",()=>{
+test("desktop Reflection shows all twelve axes and compact Reflection uses one 3x2 cyclic atlas",()=>{
   assert.doesNotMatch(styles,/\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
   assert.match(styles,/--gallery-grid-areas:"axes moon copy" "axes action copy"/);
   assert.match(styles,/--gallery-grid-areas:"moon" "copy" "axes" "action"/);
@@ -44,7 +44,8 @@ test("public and personal Reflection use one shared six-axis cyclic atlas with o
   assert.match(panel,/<AxisGrid id="axis-nav" ids=\{personalGalleryOrbit.ids\}/);
   assert.match(guide,/<AxisGrid ids=\{orbit.ids/);
   assert.match(grid,/visible.map\(\(axisId,index\)/);
-  assert.match(grid,/compact \? pairedAxisWindow\(ids,current\) : axisWindow\(ids,current,2\)/);
+  assert.match(grid,/compact \? pairedAxisWindow\(ids,current\) : axisWindow\(ids,current,2,12\)/);
+  assert.match(styles,/height:calc\(var\(--axis-cell\)\*12\);max-height:none/);
   assert.doesNotMatch(panel,/function AxisNavigation/);
   assert.doesNotMatch(guide,/<nav className="guide-axis-nav"/);
   assert.match(stepper,/createAxisWheelGesture\(\)/);
