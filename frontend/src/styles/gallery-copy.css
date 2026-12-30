@@ -28,8 +28,33 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel.gallery-fr
 .gallery-copy-content .gallery-copy-body:empty {min-height:0;}
 @media(max-width:1079px){.gallery-frame{--gallery-copy-pad-x:12px;}}
 .gallery-copy-content[data-caption="true"][data-philosophical="true"] {
- grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);
- height:calc(var(--gallery-copy-height) - 2 * var(--gallery-copy-pad-y));
+ grid-template-rows:minmax(min-content,1fr) auto minmax(min-content,1fr);
+ min-height:calc(var(--gallery-copy-height) - 2 * var(--gallery-copy-pad-y));
 }
 
 
+
+/* Keep narrow rail text readable even at a breakpoint or large font setting;
+   long content grows and can be read in the existing detail region. */
+.gallery-copy-content :is(.gallery-copy-headline,.gallery-copy-caption,.gallery-copy-body) {
+ min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:keep-all;
+}
+@media(min-width:721px) and (max-width:1079px) {
+ .gallery-frame {
+  --reflection-question-size:clamp(.88rem,1.65vw,1.12rem);
+  --gallery-copy-size:clamp(.76rem,1.05vw,.86rem);
+ }
+}
+@media(max-width:720px) {
+ .gallery-frame {
+  --reflection-question-size:clamp(.86rem,4.25vw,1.12rem);
+  --reflection-caption-size:clamp(.68rem,3.1vw,.76rem);
+  --gallery-copy-pad-y:clamp(8px,1.2svh,14px);
+  --gallery-copy-size:clamp(.70rem,3.4vw,.76rem);
+  --gallery-caption-offset:clamp(5px,1.7vw,10px);
+ }
+ .gallery-copy-content[data-caption="true"] {gap:6px;}
+ .gallery-copy-content .gallery-copy-headline,
+ html[data-auth="signed-in"] .personal-reflection-copy > p:first-child {line-height:1.45;}
+ .gallery-copy-content .guide-perspective-copy {line-height:1.5;}
+}

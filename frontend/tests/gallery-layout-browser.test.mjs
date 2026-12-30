@@ -64,7 +64,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     })()`);
     const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
-    for(const [width,height] of [[1440,900],[960,800],[960,1100],[432,852],[393,852]]){
+    for(const [width,height] of [[1440,900],[960,800],[960,1100],[760,800],[432,852],[393,852],[320,740]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".brand-link")).color'),await evalJS('getComputedStyle(document.querySelector(".welcome-quote .gallery-copy-headline")).color'));
@@ -74,8 +74,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"public brand returns to Moonphase");await go("#main");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".reflection-axis-grid")).scrollbarWidth'),"none");
       const verifyCarousel=async()=> {
-        const rail=await evalJS('(()=>{const n=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#axis-nav":"#welcome-screen .axis-carousel"),r=n.getBoundingClientRect(),b=[...n.querySelectorAll("button")],q=b.map(e=>e.getBoundingClientRect()),selected=b.findIndex(e=>e.ariaPressed==="true"),horizontal=innerWidth<=720;const visible=t=>horizontal?(Math.min(t.right,r.right)-Math.max(t.left,r.left))/t.width:(Math.min(t.bottom,r.bottom)-Math.max(t.top,r.top))/t.height;return {count:b.length,selected,first:visible(q[0]),last:visible(q.at(-1)),background:getComputedStyle(n).backgroundColor,overflow:getComputedStyle(n).overflow,track:!!document.querySelector(".axis-scroll-track"),hint:getComputedStyle(b[selected],"::after").content}})()');
+        const rail=await evalJS('(()=>{const n=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#axis-nav":"#welcome-screen .axis-carousel"),r=n.getBoundingClientRect(),b=[...n.querySelectorAll("button")],q=b.map(e=>e.getBoundingClientRect()),selected=b.findIndex(e=>e.ariaPressed==="true"),horizontal=innerWidth<=720;const visible=t=>horizontal?(Math.min(t.right,r.right)-Math.max(t.left,r.left))/t.width:(Math.min(t.bottom,r.bottom)-Math.max(t.top,r.top))/t.height;const labels=b.map(e=>e.querySelector(".reflection-axis-value").getBoundingClientRect());return {labels:labels.every(t=>t.left>=r.left-.5&&t.right<=r.right+.5&&t.top>=r.top-.5&&t.bottom<=r.bottom+.5),count:b.length,selected,first:visible(q[0]),last:visible(q.at(-1)),background:getComputedStyle(n).backgroundColor,overflow:getComputedStyle(n).overflow,track:!!document.querySelector(".axis-scroll-track"),hint:getComputedStyle(b[selected],"::after").content}})()');
         assert.equal(rail.count,6);
+        assert.ok(rail.labels,"all visible animal labels remain inside viewport "+width+" "+JSON.stringify(rail));
         assert.equal(rail.selected,width<=720?1:2);
         assert.ok(Math.abs(rail.first-2/3)<.04 && Math.abs(rail.last-2/3)<.04,"edge cells are clipped to two thirds: "+JSON.stringify(rail));
         assert.equal(rail.background,"rgba(0, 0, 0, 0)");
@@ -99,6 +100,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         }
       };
       await verifyAxisPalette();
+      const copyBounds=await evalJS('(()=>{const n=document.querySelector(".guide-detail"),q=n.getBoundingClientRect(),items=[...n.querySelectorAll(".gallery-copy-headline,.gallery-copy-caption,.gallery-copy-body p")].map(e=>e.getBoundingClientRect());return {fitsHorizontally:items.every(r=>r.left>=q.left-.5&&r.right<=q.right+.5),noOverlap:items.every((r,i)=>i===0||r.top>=items[i-1].bottom-.5),fitsVertically:items.every(r=>r.top>=q.top-.5&&r.bottom<=q.bottom+.5)}})()');
+      assert.ok(copyBounds.fitsHorizontally&&copyBounds.noOverlap&&copyBounds.fitsVertically,"public copy readable without clipping at "+width+" "+JSON.stringify(copyBounds));
       const reflectedCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
       assert.equal(reflectedCaption.size,moonCaption.size);
       assert.equal(reflectedCaption.weight,moonCaption.weight);
@@ -118,7 +121,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         await evalJS(`(()=>{const n=document.querySelector(".axis-carousel"),b=n.querySelector("button"),t=(x)=>new Touch({identifier:1,target:b,clientX:x,clientY:60});b.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[t(120)]}));b.dispatchEvent(new TouchEvent("touchmove",{bubbles:true,cancelable:true,touches:[t(65)]}));b.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[t(65)]}));})()`);
         await until(async()=>await selectedAnimal()===nextSwipe,"horizontal swipe selects exactly next animal");
       }
-      assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<2,"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
+      assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<(width<=320?8:2),"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);
       const publicJourney=await layout();compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
       assert.equal(await evalJS('document.querySelector(".welcome-grid .gallery-action-control").textContent'),"회원가입");

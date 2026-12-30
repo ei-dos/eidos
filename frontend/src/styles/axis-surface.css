@@ -15,6 +15,14 @@
  min-height:0;height:var(--axis-cell);
  transform:translateY(-33.3333%);
 }
+.gallery-frame > .axis-carousel .reflection-axis-value {
+ flex:none;white-space:nowrap;word-break:keep-all;overflow-wrap:normal;
+}
+@media(min-width:721px) {
+ /* Edge shapes may be cropped, but keep value text inside the visible band. */
+ .gallery-frame > .axis-carousel > button:first-child .reflection-axis-value {transform:translateY(calc(var(--axis-cell)/6));}
+ .gallery-frame > .axis-carousel > button:last-child .reflection-axis-value {transform:translateY(calc(var(--axis-cell)/-6));}
+}
 .gallery-frame > .axis-carousel > button[aria-pressed="true"] {
  color:var(--reflection-caption-ink);
 }
@@ -34,5 +42,9 @@
  .gallery-frame > .axis-carousel > button {
   transform:translateX(-33.3333%);
  }
+ /* Reserve the clipped third for the edge artwork, never for its label. */
+ .gallery-frame > .axis-carousel > button:nth-child(3n+1) {padding-inline-start:calc(100% / 3 + 2px);}
+ .gallery-frame > .axis-carousel > button:nth-child(3n) {padding-inline-end:calc(100% / 3 + 2px);}
+ .gallery-frame > .axis-carousel > button .axis-glyph {width:clamp(18px,5.2vw,30px);height:auto;max-height:var(--axis-cell);}
  .gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {content:"↔";}
 }
