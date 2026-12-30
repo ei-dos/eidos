@@ -1,10 +1,8 @@
 import React, { useEffect, useRef } from "react";
 import { adjacentAxis } from "./view.js";
+import { createAxisWheelGesture } from "./axis-wheel-gesture.js";
 
-const WHEEL_THRESHOLD = 90;
 const SWIPE_THRESHOLD = 55;
-const WHEEL_IDLE_MS = 180;
-const WHEEL_STEP_MS = 320;
 
 export function useAxisStepper(region, { ids, current, onSelect }) {
   const latest = useRef({ ids, current, onSelect });
@@ -17,26 +15,15 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
   useEffect(() => {
     const node = region.current;
     if (!node) return;
-    let wheelTotal = 0, lastWheelStep = -Infinity, wheelTimer, touch = null;
-    const resetWheel = () => { wheelTotal = 0; lastWheelStep = -Infinity; };
+    const stepWheel=createAxisWheelGesture();
+    let touch=null;
     const wheel = event => {
       if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const delta = event.deltaY * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? node.clientHeight : 1);
       if (!delta) return;
       if (event.cancelable) event.preventDefault();
-      clearTimeout(wheelTimer);
-      wheelTimer = setTimeout(resetWheel, WHEEL_IDLE_MS);
-      const now=performance.now();
-      // Ignore inertia during cooldown rather than accumulating a queued step.
-      if (now-lastWheelStep < WHEEL_STEP_MS) return;
-      if (wheelTotal && Math.sign(wheelTotal) !== Math.sign(delta)) wheelTotal = 0;
-      wheelTotal += delta;
-      if (Math.abs(wheelTotal) >= WHEEL_THRESHOLD) {
-        const direction = Math.sign(wheelTotal);
-        wheelTotal = 0;
-        lastWheelStep = now;
-        move(direction);
-      }
+      const direction=stepWheel(delta,performance.now());
+      if(direction)move(direction);
     };
     const startTouch = event => {
       if (event.touches.length !== 1) { touch = null; return; }
@@ -64,7 +51,6 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
     node.addEventListener("touchend", endTouch, { passive: true });
     node.addEventListener("touchcancel", cancelTouch, { passive: true });
     return () => {
-      clearTimeout(wheelTimer);
       node.removeEventListener("wheel", wheel);
       node.removeEventListener("touchstart", startTouch);
       node.removeEventListener("touchmove", moveTouch);

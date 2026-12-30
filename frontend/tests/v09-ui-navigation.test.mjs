@@ -45,7 +45,7 @@ test("public and personal Reflection use one shared six-axis cyclic atlas with o
   assert.match(grid,/axisWindow\(ids, current, compact \? 1 : 2\)/);
   assert.doesNotMatch(panel,/function AxisNavigation/);
   assert.doesNotMatch(guide,/<nav className="guide-axis-nav"/);
-  assert.match(stepper,/now-lastWheelStep < WHEEL_STEP_MS/);
+  assert.match(stepper,/createAxisWheelGesture\(\)/);
   assert.match(grid,/function AxisItem/);
   assert.match(grid,/className="axis-item-content"/);
   assert.doesNotMatch(styles,/\.axis-carousel[^{}]*\.axis-glyph[^{}]*\{[^}]*position:absolute/);

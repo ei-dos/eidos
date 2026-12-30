@@ -124,9 +124,12 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await evalJS(`(()=>{const n=document.querySelector(".axis-carousel");for(let i=0;i<5;i++) n.dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:120}));})()`);
       await until(async()=>await selectedAnimal()===nextAnimal,"one wheel burst selects exactly next animal");
       const nextContinuous=await evalJS('(()=>{const b=[...document.querySelectorAll(".axis-carousel button")];return b[b.findIndex(e=>e.ariaPressed==="true")+1].ariaLabel})()');
-      // Continuous wheel stream (no idle gap) crosses the step cooldown.
-      for(let i=0;i<5;i++){await sleep(70);await evalJS('document.querySelector(".axis-carousel").dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:120}))');}
-      await until(async()=>await selectedAnimal()===nextContinuous,"continuous wheel stream advances one further step");
+      // Even sustained momentum events after the old cooldown do not step again.
+      for(let i=0;i<7;i++){await sleep(70);await evalJS('document.querySelector(".axis-carousel").dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:120}))');}
+      assert.equal(await selectedAnimal(),nextAnimal,"continuous scroll remains locked to one animal");
+      await sleep(190);
+      await evalJS('document.querySelector(".axis-carousel").dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:120}))');
+      await until(async()=>await selectedAnimal()===nextContinuous,"a fresh gesture advances exactly one further step");
       if(width<=720){
         const nextSwipe=await evalJS('(()=>{const b=[...document.querySelectorAll(".axis-carousel button")];return b[b.findIndex(e=>e.ariaPressed==="true")+1].ariaLabel})()');
         await evalJS(`(()=>{const n=document.querySelector(".axis-carousel"),b=n.querySelector("button"),t=(y)=>new Touch({identifier:1,target:b,clientX:40,clientY:y});b.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[t(120)]}));b.dispatchEvent(new TouchEvent("touchmove",{bubbles:true,cancelable:true,touches:[t(55)]}));b.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[t(55)]}));})()`);
