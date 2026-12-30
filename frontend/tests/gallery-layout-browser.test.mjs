@@ -76,15 +76,25 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const railStyle=await evalJS('(()=>{const n=document.querySelector(".reflection-axis-grid"),t=document.querySelector(".axis-scroll-track");return {background:getComputedStyle(n).backgroundColor,radius:getComputedStyle(n).borderRadius,track:getComputedStyle(t).backgroundColor,thumb:getComputedStyle(t.firstElementChild).backgroundColor,thumbHeight:t.firstElementChild.getBoundingClientRect().height,thumbWidth:t.firstElementChild.getBoundingClientRect().width}})()');
       assert.match(railStyle.background,/204, 208, 215/);
       assert.equal(railStyle.track,"rgba(0, 0, 0, 0)");
-      assert.equal(railStyle.thumb,"rgb(255, 225, 129)");
+      assert.equal(railStyle.thumb,"rgb(255, 255, 0)");
       assert.ok(Math.abs(railStyle.thumbHeight-Math.min(36,Math.max(24,height*.035)))<.1 && Math.abs(railStyle.thumbWidth-Math.min(7,Math.max(5,width*.0055)))<.1,"responsive larger thumb");
       assert.equal(railStyle.radius,"12px");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid > .guide-detail")).scrollbarWidth'),"none");
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
       const highlight=await evalJS('(()=>{const b=document.querySelector(".reflection-axis-grid button[aria-pressed=true]"),s=getComputedStyle(b,"::after");return {height:b.getBoundingClientRect().height,inset:parseFloat(s.left),pointer:s.pointerEvents}})()');
-      assert.ok(highlight.height>=38 && highlight.inset>=3 && highlight.pointer==="none","selected outline is inset from usable button");
+      assert.ok(highlight.height>=38 && highlight.inset>=(width>720?10:3) && highlight.pointer==="none","selected outline is inset from usable button");
       const centers=await evalJS('(()=>{const b=document.querySelector(".reflection-axis-grid button[aria-pressed=true]"),r=b.getBoundingClientRect(),i=b.querySelector(".axis-glyph").getBoundingClientRect(),t=b.querySelector(".reflection-axis-value").getBoundingClientRect();return {button:(r.left+r.right)/2,group:(Math.min(i.left,t.left)+Math.max(i.right,t.right))/2,iconY:(i.top+i.bottom)/2,textY:(t.top+t.bottom)/2}})()');
       assert.ok(Math.abs(centers.button-centers.group)<1.5 && Math.abs(centers.iconY-centers.textY)<1.5,"selected icon and value are centered together");
+      const verifyAxisPalette=async()=>{
+        const colors=await evalJS('(()=>[...document.querySelectorAll(document.documentElement.dataset.auth==="signed-in"?"#main .reflection-axis-grid button":"#welcome-screen .reflection-axis-grid button")].map(b=>({selected:b.getAttribute("aria-pressed")==="true",text:getComputedStyle(b.querySelector(".reflection-axis-value")).color,glyph:getComputedStyle(b.querySelector(".axis-glyph")).color,stroke:getComputedStyle(b.querySelector(".axis-glyph path")).stroke,opacity:getComputedStyle(b.querySelector(".axis-glyph")).opacity})))()');
+        assert.equal(colors.length,12);
+        assert.equal(colors.filter(c=>c.selected).length,1);
+        for(const c of colors){
+          const expected=c.selected?"rgb(255, 255, 0)":"rgb(242, 245, 255)";
+          assert.equal(c.text,expected);assert.equal(c.glyph,expected);assert.equal(c.stroke,expected);assert.equal(c.opacity,"1");
+        }
+      };
+      await verifyAxisPalette();
       const reflectedCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
       assert.equal(reflectedCaption.size,moonCaption.size);
       assert.equal(reflectedCaption.weight,moonCaption.weight);
@@ -158,6 +168,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.ok(Math.abs(track.left-track.atlasLeft)<12 && track.height>=(width<=720?72:120),"selection indicator stays on left of atlas at "+width);
       assert.equal(await evalJS('(()=>{const buttons=document.querySelectorAll("#axis-nav button");buttons[buttons.length-1].click();return buttons.length})()'),12);
       await until(()=>evalJS('Number(document.querySelector(".results-panel > .axis-scroll-track").style.getPropertyValue("--axis-progress"))===1'),"selected animal moves indicator to end");
+      await verifyAxisPalette();
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
       compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
       compare(publicJourney.copy,publicReflection.copy,"Journey copy geometry at "+width);

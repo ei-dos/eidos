@@ -1,11 +1,10 @@
 import React, { useEffect, useRef } from "react";
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values, axisName } from "./guide-values.js";
-import { animalAxisMuted } from "./animal-color.js";
 import { useAxisStepper } from "./axis-stepper.jsx";
 
 const byId = new Map(axes.map(axis => [axis[0], axis]));
-export default function AxisGrid({ ids, current, onSelect, lightRatios, activeAxes, counts, id }) {
+export default function AxisGrid({ ids, current, onSelect, counts, id }) {
   const list = useRef(null);
   const onKeyDown=useAxisStepper(list,{ids,current,onSelect});
   useEffect(() => {
@@ -24,8 +23,7 @@ export default function AxisGrid({ ids, current, onSelect, lightRatios, activeAx
       const label = axisName(axisId) + (Number.isInteger(counts?.[axisId]) ? " · " + counts[axisId] + "개 점등" : "");
       return <button key={axisId} type="button" aria-label={label} title={label}
         aria-pressed={current === axisId} onClick={() => onSelect(axisId)}>
-        <AxisGlyph id={axisId} shape={axis[3]} lightFraction={lightRatios?.[axisId]}
-          muted={animalAxisMuted(activeAxes, axisId)}/>
+        <AxisGlyph id={axisId} shape={axis[3]}/>
         <span className="reflection-axis-value">{values[axisId]?.label}</span>
       </button>;
     })}

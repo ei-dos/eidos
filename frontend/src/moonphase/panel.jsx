@@ -221,7 +221,7 @@ export default function MoonphasePanel() {
     <section id="axis-detail" className="axis-detail" aria-live="polite"><AxisObservation current={effectiveAxis}><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></AxisObservation></section>
     {screen==="journey" && <JourneyGuide signedIn={signedIn}/>}
     {screen==="moonphase" && signedIn && (recordState==="loading"&&!snapshot || importStatus?.running) && <LoadingAtlas label={importStatus?.running ? importStatus.label : "월상을 불러오는 중…"} completed={importStatus?.running ? importStatus.completed : null} total={importStatus?.running ? importStatus.total : null}/>}
-    {screen === "moon" && <AxisGrid id="axis-nav" ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis} lightRatios={animalRatios} activeAxes={selectedAxes} counts={profileCounts}/>}
+    {screen === "moon" && <AxisGrid id="axis-nav" ids={profileAxisIds} current={effectiveAxis} onSelect={exploreAxis} counts={profileCounts}/>}
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
         {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={screen==="moon"?focusRequest:null} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
