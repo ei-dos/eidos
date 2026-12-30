@@ -71,6 +71,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".brand-link")).color'),await evalJS('getComputedStyle(document.querySelector(".welcome-quote .gallery-copy-headline")).color'));
       const moonCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
       await go("#main");const publicReflection=await layout();
+      if(width===1440)assert.equal(await evalJS('document.querySelector("#welcome-screen .axis-carousel button[aria-pressed=true]")?.ariaLabel'),"여우 · 탐구","fresh gallery starts at fox");
+
       await evalJS('document.querySelector(".brand-link").click()');
       await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"public brand returns to Moonphase");await go("#main");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".reflection-axis-grid")).scrollbarWidth'),"none");
@@ -158,7 +160,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       }
       assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<(width<=320?8:2),"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       if(width<=720){
-        for(const [animal,question] of [["코끼리 · 판단","무엇이 선택의 기준인가요?"],["바다거북 · 목적","어디를 향해 나아가나요?"]]){
+        for(const [animal,question] of [["코끼리 · 판단","당신은 무엇을 기준 삼아 선택하나요?"],["바다거북 · 목적","당신은 무엇을 향해 나아가고 있나요?"]]){
           await evalJS(`[...document.querySelectorAll(".guide-animal")].find(x=>x.ariaLabel===${JSON.stringify(animal)}).click()`);
           await until(()=>evalJS(`document.querySelector(".guide-detail .gallery-copy-headline").textContent===${JSON.stringify(question)}`),"short philosophical question");
           const lines=await evalJS('(()=>{const n=document.querySelector(".guide-detail .gallery-copy-headline"),r=document.createRange();r.selectNodeContents(n);return new Set([...r.getClientRects()].map(b=>Math.round(b.top))).size})()');

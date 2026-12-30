@@ -10,8 +10,10 @@ import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.j
 import { axisClearance } from "eidos:guide-cells";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
 import { values, axisName } from "../moonphase/guide-values.js";
-import { getGalleryRotation, setGalleryRotation, alignAxis, interpolate, projectAxis, quatMultiply, axisRotation, publicSpinAxis } from "../moonphase/guide-geometry.js";
+import { getGalleryRotation, setGalleryRotation, interpolate, projectAxis } from "../moonphase/guide-geometry.js";
 
+import {sharedGalleryOrbit,createGalleryOrbitStepper,setGalleryOrbitPhase} from "../moonphase/gallery-orbit.js";
+const orbit=sharedGalleryOrbit(axis_centers);
 const emptyEvidencePoints=[];
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
@@ -26,17 +28,17 @@ function WelcomeDescription(){
 export default function WelcomeGuide(){
   const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(getGalleryRotation);
   const [screen,setScreen]=useState(()=>document.documentElement.dataset.publicScreen||"moonphase");
-  const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(null);
+  const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(()=>orbit.frontAt(getGalleryRotation()));
   const [visible,setVisible]=useState(false),[motionAllowed,setMotionAllowed]=useState(()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const latest=useRef(getGalleryRotation()),anim=useRef(0),spin=useRef(0);
   const setView=q=>{latest.current=q;setGalleryRotation(q);setRotation(q);};
   const cancel=()=>{if(anim.current)cancelAnimationFrame(anim.current);anim.current=0;};
   const stopSpin=()=>{if(spin.current)cancelAnimationFrame(spin.current);spin.current=0;};
   function face(id,duration=1000,onDone=()=>{}){
-    cancel();const from=latest.current,to=alignAxis(from,coordinates.get(id));
-    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setView(to);onDone();return;}
+    cancel();const from=latest.current,phase=orbit.ids.indexOf(id);if(phase<0)return;const to=orbit.rotationAt(phase);
+    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setView(to);setGalleryOrbitPhase(phase);onDone();return;}
     const start=performance.now();
-    const frame=now=>{const t=Math.min(1,(now-start)/duration);setView(interpolate(from,to,1-Math.pow(1-t,3)));if(t<1)anim.current=requestAnimationFrame(frame);else {anim.current=0;onDone();}};
+    const frame=now=>{const t=Math.min(1,(now-start)/duration);setView(interpolate(from,to,1-Math.pow(1-t,3)));if(t<1)anim.current=requestAnimationFrame(frame);else {anim.current=0;setGalleryOrbitPhase(phase);onDone();}};
     anim.current=requestAnimationFrame(frame);
   }
   useEffect(()=>{
@@ -53,19 +55,16 @@ export default function WelcomeGuide(){
   },[screen]);
   useEffect(()=>{
     if(!visible||!motionAllowed||!playing)return;
-    // A constant angular velocity, not a series of jumps between axes.
+    // Smooth closed viewing orbit, with continuous angular direction.
     let previous=null;
-    const revolutionMs=60000,frameInterval=1000/30;
+    const advance=createGalleryOrbitStepper(orbit,latest.current),frameInterval=1000/30;
     function tick(now){
       if(previous===null)previous=now;
       const delta=now-previous;
       if(delta>=frameInterval){
         previous=now;
-        const q=quatMultiply(axisRotation(publicSpinAxis,Math.min(delta,100)*2*Math.PI/revolutionMs),latest.current);
-        setView(q);
-        let front=null,depth=-Infinity;
-        for(const [id] of axes){const d=projectAxis(q,coordinates.get(id)).depth;if(d>depth){front=id;depth=d;}}
-        setPreview(front);
+        const q=advance(Math.min(delta,100));
+        setView(q);setPreview(orbit.frontAt(q));
       }
       spin.current=requestAnimationFrame(tick);
     }
@@ -77,7 +76,7 @@ export default function WelcomeGuide(){
     stopSpin();setPlaying(false);setPreview(id);setSelected(id);
     face(id,650,()=>{if(motionAllowed)setSelected(null);setPlaying(true);});
   }
-  function returnToAll(){cancel();setSelected(null);setPreview(null);setPlaying(true);}
+  function returnToAll(){cancel();setSelected(null);setPreview(orbit.frontAt(latest.current));setPlaying(true);}
   useEffect(()=>{
     const onNavigate=event=>{
 
@@ -109,13 +108,13 @@ export default function WelcomeGuide(){
         </div></div>
       <GalleryAction><GalleryActionControl href="#journey">드러내기</GalleryActionControl></GalleryAction>
       <aside className="guide-detail" aria-live={selected?"polite":"off"}>
-        {<AxisObservation current={displayed} ids={axes.map(([id])=>id)} onSelect={choose}>
+        {<AxisObservation current={displayed} ids={orbit.ids} onSelect={choose}>
           <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} caption={axis?axisName(displayed):""}>
             <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           </GalleryCopy>
         </AxisObservation>}
       </aside>
-      {<AxisGrid ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}/>}
+      {<AxisGrid ids={orbit.ids} current={displayed} onSelect={choose}/>}
     </GalleryFrame>}
   </div>;
 }
