@@ -154,6 +154,12 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     const afterBoundary=await layout();
     assert.ok(Math.abs(beforeBoundary.moon[1]-afterBoundary.moon[1])<2 && Math.abs(beforeBoundary.moon[2]-afterBoundary.moon[2])<2,"continuous 721/720 moon geometry "+JSON.stringify({before:beforeBoundary.moon,after:afterBoundary.moon}));
     console.log("Breakpoint moon",JSON.stringify({before:beforeBoundary.moon,after:afterBoundary.moon}));
+    await send("Emulation.setDeviceMetricsOverride",{width:560,height:800,deviceScaleFactor:1,mobile:false});await sleep(150);
+    const midCompact=await layout();
+    await send("Emulation.setDeviceMetricsOverride",{width:393,height:800,deviceScaleFactor:1,mobile:false});await sleep(150);
+    const smallCompact=await layout();
+    assert.ok(midCompact.moon[2]>=smallCompact.moon[2] && midCompact.moon[2]>=afterBoundary.moon[2]*.8 && midCompact.moon[2]<=afterBoundary.moon[2]+1,"intermediate compact moon stays substantial "+JSON.stringify({mid:midCompact.moon,small:smallCompact.moon}));
+    console.log("Compact moon diameter",JSON.stringify({boundary:afterBoundary.moon[2],mid:midCompact.moon[2],small:smallCompact.moon[2]}));
   } finally {
     ws?.close();
     if(child.exitCode===null && child.signalCode===null){
