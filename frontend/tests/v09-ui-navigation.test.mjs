@@ -1,0 +1,146 @@
+import { readStyleSource } from "../style-source.mjs";
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFile} from "node:fs/promises";
+const [panel,guide,styles,registration,account,stepper,grid] = await Promise.all(["moonphase/panel.jsx","components/welcome-guide.jsx","styles.css","components/record-registration-guide.jsx","components/account-shell.jsx","moonphase/axis-stepper.jsx","moonphase/axis-grid.jsx"].map(path=>path==="styles.css"?readStyleSource():readFile(new URL("../src/"+path,import.meta.url),"utf8")));
+test("public and personal views share gesture-based axis navigation with no independent lighting toggle",()=>{
+  assert.match(panel,/<AxisObservation current=\{effectiveAxis\}/);
+  assert.match(guide,/<AxisObservation current=\{displayed\}/);
+  assert.match(grid,/useAxisStepper\(list, \{ ids, current, onSelect \}\)/);
+  assert.doesNotMatch(panel,/axis-light-toggle|toggleAxisSelection|data-axis-toggle/);
+  assert.match(panel,/onClick=\{selectAll\}/);
+  assert.match(panel,/setSelectedAxes\(current => revealExploredAxis\(current,axisId\)\)/);
+  assert.match(styles,/\.axis-stepper \{display:grid;/);
+  assert.match(stepper,/addEventListener\("wheel", wheel/);
+  assert.match(stepper,/addEventListener\("touchmove", moveTouch/);
+  assert.doesNotMatch(stepper,/axis-scroll-track/);
+  assert.doesNotMatch(grid,/axis-scroll-track|axis-scroll-thumb/);
+  assert.doesNotMatch(stepper,/<button/);
+  assert.match(panel,/<AxisObservation current=\{effectiveAxis\}[\s\S]*?<AxisDetail[\s\S]*?<\/AxisObservation>/);
+  assert.match(guide,/<AxisObservation current=\{displayed\}[\s\S]*?GalleryCopy[\s\S]*?<\/AxisObservation>/);
+  assert.match(panel,/AccountCoverage snapshot=\{snapshot\} cells=\{observedCells\}/);
+});
+test("public moon no longer renders decorative catalog boundaries, preserving animal GPU anchor and real evidence",()=>{
+  assert.doesNotMatch(guide,/GuideDots/);
+  assert.match(guide,/LunarPointCanvas/);
+  assert.match(panel,/PersonalMoonScene markers=\{markers\} directionalGeometry=/);
+  assert.match(panel,/snapshotCells=\{snapshot\?\.cell_states\}/);
+  assert.doesNotMatch(panel,/emptySlotPath\(markers\)|empty-slot-grid/);
+});
+test("record guide does not accept or send unsupported participant data",()=>{
+  assert.match(panel,/recordState==="empty"&&!snapshot/);
+  assert.match(account,/RecordRegistrationGuide/);
+  assert.match(registration,/파일을 선택하거나 전송하지 않습니다/);
+  assert.doesNotMatch(registration,/type="file"|fetch\(|localStorage|FormData/);
+});
+
+test("public and personal Reflection use one shared six-axis cyclic atlas with one step per gesture",()=>{
+  assert.match(styles,/@media\(max-width:1079px\)[\s\S]*?\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
+  assert.match(styles,/grid-template-areas:"axes moon copy" "axes action copy"/);
+  assert.match(styles,/grid-template-areas:"moon" "copy" "axes" "action"/);
+  assert.doesNotMatch(styles,/grid-template-areas:"axes orbit guide"|"orbit" "guide" "axes"|"moon" "detail" "axes"/);
+  assert.match(grid,/reflection-axis-value/);
+  assert.match(panel,/<AxisGrid id="axis-nav" ids=\{profileAxisIds\}/);
+  assert.match(guide,/<AxisGrid ids=\{axes\.map/);
+  assert.match(grid,/visible.map\(axisId/);
+  assert.match(grid,/axisWindow\(ids, current, compact \? 1 : 2\)/);
+  assert.doesNotMatch(panel,/function AxisNavigation/);
+  assert.doesNotMatch(guide,/<nav className="guide-axis-nav"/);
+  assert.match(stepper,/createAxisWheelGesture\(\)/);
+  assert.match(grid,/function AxisItem/);
+  assert.match(grid,/className="axis-item-content"/);
+  assert.doesNotMatch(styles,/\.axis-carousel[^{}]*\.axis-glyph[^{}]*\{[^}]*position:absolute/);
+  assert.match(styles,/grid-template-columns:repeat\(3,calc\(100% \* 3\/7\)\)/);
+});
+
+test("Reflection observation and glyph sizes have stable responsive bounds",()=>{
+  assert.match(styles,/--reflection-copy-height:clamp\(220px,42svh,400px\)/);
+  assert.match(styles,/height:var\(--reflection-copy-height\)/);
+  assert.match(styles,/--reflection-copy-height:clamp\(185px,30svh,285px\)/);
+  assert.match(styles,/width:var\(--mobile-moon-width,96%\)/);
+  assert.match(stepper,/panel.scrollTop = 0/);
+});
+
+test("Moonphase quote and animal captions share one editorial component and typography",()=>{
+  assert.match(guide,/<GalleryCopy philosophical headlineAs="p"[^>]+captionAs="cite"/);
+  assert.match(panel,/<GalleryCopy headlineAs="div" captionAs="h3"/);
+  assert.match(styles,/\.gallery-copy-content \.gallery-copy-caption \{font:500 var\(--reflection-caption-size\)[^}]+color:var\(--reflection-caption-ink\)/);
+  assert.match(styles,/\.gallery-copy-content\[data-philosophical="true"\] \.gallery-copy-headline \{font-style:italic;font-family:var\(--font-philosophy\)/);
+});
+
+test("Reflection description remains centered in the stable observation frame",()=>{
+  assert.match(styles,/\.axis-stepper \{min-height:100%;align-items:center;\}/);
+  assert.match(styles,/\.axis-stepper-copy \{text-align:center;\}/);
+});
+
+test("all four gallery destinations reuse one frame and common moon anchor",()=>{
+  assert.match(guide,/<GalleryFrame mode=\{screen\}/);
+  assert.match(guide,/<GalleryFrame mode="reflection"/);
+  assert.match(panel,/<GalleryFrame as="section" mode=/);
+  assert.match(styles,/grid-template-rows:var\(--gallery-diameter\) var\(--gallery-action-height\)/);
+  assert.match(styles,/grid-template-areas:"moon" "copy" "axes" "action"/);
+});
+
+test("narrow galleries reserve the same action slot below the animal atlas",()=>{
+  assert.match(styles,/grid-template-areas:"moon" "copy" "axes" "action"/);
+  assert.match(styles,/grid-template-rows:var\(--gallery-diameter\) var\(--gallery-copy-height\) var\(--gallery-atlas-height\) var\(--gallery-action-height\)/);
+  assert.match(styles,/--gallery-atlas-height:clamp\(148px,18svh,166px\)/);
+});
+
+test("middle gallery keeps compact one-column axis list, only narrow uses three columns",()=>{
+  assert.match(styles,/--gallery-side-width:clamp\(120px,14.5vw,152px\)/);
+  assert.match(styles,/grid-template-columns:var\(--gallery-side-width\) minmax\(0,1fr\) var\(--gallery-side-width\)/);
+  assert.match(styles,/\.gallery-frame > \.reflection-axis-grid \{\s*grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(styles,/--gallery-axis-glyph:clamp\(32px,4.2vw,44px\)/);
+});
+
+test("one wide, middle and narrow/mobile breakpoint contract",()=>{
+  const thresholds = [...styles.matchAll(/@media[^{}]+/g)].flatMap(match=>[...match[0].matchAll(/(?:min|max)-width:\s*(\d+)px/g)].map(value=>Number(value[1])));
+  assert.deepEqual([...new Set(thresholds)].sort((a,b)=>a-b),[720,721,1079,1080]);
+});
+
+test("narrow animal atlas centers every glyph and value within its three-column grid",()=>{
+  assert.match(styles,/\.reflection-axis-grid \{width:var\(--mobile-moon-width,96%\);max-width:100%;justify-self:center;/);
+  assert.match(styles,/\.axis-item \{\s*position:relative;display:flex;align-items:center;justify-content:center;[^}]+text-align:center;/);
+});
+
+test("reveal uses the left atlas rail for introduction, with no internal scroll or pilot note",()=>{
+  assert.match(guide,/data-intro=\{screen==="journey"\}/);
+  assert.match(guide,/screen==="journey" \? <aside className="guide-intro-lead"/);
+  assert.doesNotMatch(guide,/guide-pilot-note/);
+  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-intro-lead \{\s*grid-area:copy/);
+  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-detail \{\s*grid-area:axes;\s*height:var\(--gallery-copy-height\);max-height:none;overflow:visible/);
+});
+
+test("public and personal galleries share the action slot and button component",()=>{
+  assert.match(guide,/<GalleryAction>/);
+  assert.match(guide,/<GalleryActionControl href="#journey">드러내기/);
+  assert.match(panel,/<GalleryAction>/);
+  assert.match(panel,/<GalleryActionControl/);
+  assert.match(styles,/\.gallery-action-control \{min-width:76px;margin:0;padding:0;/);
+});
+
+test("Journey uses the common gallery typography and user-facing introduction",()=>{
+  assert.match(guide,/나의 여정 확인/);
+  assert.match(guide,/<GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요\?"/);
+  assert.match(styles,/\.gallery-copy-content \.gallery-copy-headline \{font:400 var\(--reflection-question-size\)/);
+  assert.match(styles,/--gallery-copy-size:clamp/);
+});
+
+test("all interface colors derive from the shared lunar palette",()=>{
+  const declarations=[...styles.matchAll(/(?:[;{]\s*)(?:--[\w-]+|[\w-]+)\s*:\s*([^;{}]+)/g)].map(m=>m[1]);
+  assert.equal([...styles.matchAll(/--eidos-[\w-]+-rgb:\d+ \d+ \d+;/g)].length,14);
+  assert.doesNotMatch(declarations.join(" "),/#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\da-f])/i);
+  assert.match(styles,/--moon-particle-gold:var\(--eidos-gold\)/);
+  assert.match(styles,/--reflection-question-ink:var\(--eidos-ivory\)/);
+  assert.match(panel,/stopColor="var\(--eidos-gold\)"/);
+});
+
+test("Reflection navigation never replays an explicit axis rotation",async()=>{
+  const scene=await readFile(new URL("../src/moonphase/personal-moon-scene.jsx",import.meta.url),"utf8");
+  assert.match(panel,/if\(next!=="moon"\)\{setFocusRequest\(null\);setSelectedAxis\(null\);setAutoAxis\(null\);/);
+  assert.match(panel,/focusRequest=\{screen==="moon"\?focusRequest:null\}/);
+  assert.match(scene,/consumedFocus\.current===focusRequest/);
+  assert.match(scene,/consumedFocus\.current=focusRequest/);
+  assert.match(scene,/<GuideMoonSurface rotation=\{rotation\}/);
+});

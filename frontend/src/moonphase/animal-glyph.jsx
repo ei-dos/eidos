@@ -1,5 +1,4 @@
 import React from "react";
-import {animalLightIntensity,mutedAnimalIntensity} from "./animal-color.js";
 
 export const axes = [
   ["interest_topics", "Collector", "Raven", "M7 41 L18 38 Q24 27 39 27 L45 20 Q52 16 58 20 L63 17 L64 23 L77 27 L64 29 Q61 41 48 43 L44 55 L39 55 L39 44 L31 45 L26 55 L21 55 L23 44 L12 48Z"],
@@ -95,20 +94,8 @@ function stipple(id,shape){
 
 export const animalParticleSamples=(id,shape)=>stipple(id,shape).samples;
 
-export const AxisGlyph=React.memo(function AxisGlyph({id,shape,lightFraction,muted=false}){
+export const AxisGlyph=React.memo(function AxisGlyph({id,shape}){
  const glyph=stipple(id,shape);
- if(muted&&Number.isFinite(lightFraction)){
-  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"} style={{opacity:mutedAnimalIntensity(lightFraction,1)}}>
-   <path d={glyph.dim+" "+glyph.middle+" "+glyph.bright} fill="none" stroke="#a3b0c2" strokeWidth="1.85" strokeLinecap="round"/>
-  </svg>;
- }
- if(Number.isFinite(lightFraction)){
-  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"} style={{opacity:animalLightIntensity(lightFraction)}}>
-   <path d={glyph.dim} fill="none" stroke="#ffe181" strokeWidth="1.85" strokeLinecap="round" opacity=".38"/>
-   <path d={glyph.middle} fill="none" stroke="#ffe181" strokeWidth="1.85" strokeLinecap="round" opacity=".76"/>
-   <path d={glyph.bright} fill="none" stroke="#ffe181" strokeWidth="1.85" strokeLinecap="round" opacity="1"/>
-  </svg>;
- }
  // Degenerate zero-length path segments with round caps draw uniform dots, never lines.
  return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"}>
    <path d={glyph.dim} fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" opacity=".38"/>

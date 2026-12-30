@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { emptySlotPath, allAxisIds, toggleAxisSelection, toggleAllAxes, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
+import { emptySlotPath, allAxisIds, adjacentAxis, axisWindow, toggleAllAxes, revealExploredAxis, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
 import { readApiJson, readEvidenceJson, scopeParams } from "../src/api/client.js";
 
 test("approved and predecessor slot IDs use the same axis selection", () => {
@@ -40,20 +40,23 @@ test("shared API decoder preserves HTTP status and bounded selection params", as
     "conversation_choice=1&selection_generation=2&start_utc=A&end_utc=B");
 });
 
-test("multiple animals switch visible light only; all-off and all-on are reversible", () => {
+test("whole-moon off/on preserves original brightness and coordinates", () => {
   const a="pdm:v0.7-m4/preferences/r01/m001", b="pdm:v0.7-m4/goals_aspirations/r01/m001", c="pdm:v0.7-m4/core_values/r01/m001";
   const known=new Map([[a,[0,0,1]],[b,[1,0,0]],[c,[0,1,0]]]);
   const cells=[{slot_id:a,display_brightness:99},{slot_id:b,display_brightness:50},{slot_id:c,display_brightness:20}];
-  let axes=toggleAllAxes(allAxisIds());
-  assert.deepEqual(axes,[]);
-  assert.ok(buildMoonphaseMarkers(known,cells,axes).markers.every(m=>!m.emphasized && m.opacity===0));
-  axes=toggleAxisSelection(toggleAxisSelection(axes,"preferences"),"goals_aspirations");
-  const selected=buildMoonphaseMarkers(known,cells,axes).markers;
-  assert.deepEqual(selected.map(m=>m.emphasized),[true,true,false]);
-  assert.deepEqual(selected.map(m=>m.brightness),[99,50,20]);
-  assert.deepEqual(selected.map(m=>m.opacity),[.99,.5,0]);
-  assert.deepEqual(toggleAxisSelection(axes,"preferences"),["goals_aspirations"]);
-  assert.deepEqual(toggleAllAxes(axes),allAxisIds());
+  const axes=allAxisIds();
+  const off=toggleAllAxes(axes);
+  assert.deepEqual(off,[]);
+  const inactive=buildMoonphaseMarkers(known,cells,off).markers;
+  assert.ok(inactive.every(m=>!m.emphasized && m.opacity===0));
+  assert.equal(adjacentAxis(axes,axes.at(-1),1),axes[0]);
+  assert.equal(adjacentAxis(axes,axes[0],-1),axes.at(-1));
+  assert.equal(adjacentAxis(axes,null,1),axes[0]);
+  assert.equal(adjacentAxis([],null,1),null);
+  const active=buildMoonphaseMarkers(known,cells,toggleAllAxes(off)).markers;
+  assert.deepEqual(active.map(m=>m.brightness),[99,50,20]);
+  assert.deepEqual(active.map(m=>m.coordinates),inactive.map(m=>m.coordinates));
+  assert.deepEqual(active.map(m=>m.opacity),[.99,.5,.2]);
 });
 
 test("all-off dots include only actually luminous evidence-backed positions, never blank candidates", () => {
@@ -74,4 +77,35 @@ test("partial selection keeps only other evidence-backed lights as dormant dots"
   const markers=buildMoonphaseMarkers(known,[{slot_id:a,display_brightness:50},{slot_id:b,display_brightness:40}],["preferences"]).markers;
   assert.equal(emptySlotPath(markers),emptySlotPath([markers[1]]));
   assert.equal(emptySlotPath([markers[0],markers[2]]),"");
+});
+
+test("concealed moon reveals exactly the explored axis; full moon remains fully lit", () => {
+  const full = allAxisIds();
+  const off = toggleAllAxes(full);
+  const first = revealExploredAxis(off, "preferences");
+  assert.deepEqual(first, ["preferences"]);
+  const second = revealExploredAxis(first, "goals_aspirations");
+  assert.deepEqual(second, ["goals_aspirations"]);
+  assert.equal(revealExploredAxis(full, "preferences"), full);
+  assert.equal(revealExploredAxis(second, "invalid"), second);
+  assert.deepEqual(toggleAllAxes(second), full);
+  const a="pdm:v0.7-m4/preferences/r01/m001", b="pdm:v0.7-m4/goals_aspirations/r01/m001";
+  const known=new Map([[a,[0,0,1]],[b,[1,0,0]]]);
+  const cells=[{slot_id:a,display_brightness:50},{slot_id:b,display_brightness:40}];
+  const markers=buildMoonphaseMarkers(known,cells,second).markers;
+  assert.deepEqual(markers.map(m=>m.emphasized),[false,true]);
+  assert.deepEqual(markers.map(m=>m.brightness),[50,40]);
+});
+
+test("six-axis cyclic window keeps selected anchor across wrap and narrow layout", () => {
+ const ids=allAxisIds();
+ assert.deepEqual(axisWindow(ids,ids[0],1),[ids[11],ids[0],ids[1],ids[2],ids[3],ids[4]]);
+ assert.deepEqual(axisWindow(ids,ids[11],2),[ids[9],ids[10],ids[11],ids[0],ids[1],ids[2]]);
+ for(const id of ids) {
+  const window=axisWindow(ids,id,1);
+  assert.equal(window.length,6);
+  assert.equal(window[1],id);
+  assert.equal(new Set(window).size,6);
+ }
+ assert.deepEqual(axisWindow([],null),[]);
 });

@@ -1,9 +1,10 @@
+import { readStyleSource } from "../style-source.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
-const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+const styles = await readStyleSource();
 const importProgress = await readFile(new URL("../src/components/pilot-import-progress.jsx", import.meta.url), "utf8");
 let deletionPanel;
 try {
@@ -23,7 +24,7 @@ test("issued users can preview file and all-data impact before explicit confirma
   for (const field of ["file_count", "request_count", "request_item_count", "import_count", "retained_import_count", "quarantine_count", "active_item_count", "job_count", "pending_outbox_count"]) {
     assert.ok(deletionPanel.includes(field), `missing preview impact field ${field}`);
   }
-  assert.match(deletionPanel, /I understand/);
+  assert.match(deletionPanel, /삭제에 동의합니다/);
   assert.match(deletionPanel, /credentials: "same-origin"/);
 });
 
@@ -37,7 +38,7 @@ test("stale or denied preview clears confirmation and refreshes remaining pilot 
   assert.match(explorer, /loadIdentityOptions\(identityGeneration\.current\)/);
   assert.match(explorer, /clearSelection\(/);
   assert.match(styles, /\.e103-deletion-panel/);
-  assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.e103-impact-grid/);
+  assert.match(styles, /@media \(max-width: 720px\)[\s\S]*?\.e103-impact-grid/);
 });
 
 test("confirmed deletion immediately remounts partial progress and a stale file 404 refreshes files without logging out", () => {

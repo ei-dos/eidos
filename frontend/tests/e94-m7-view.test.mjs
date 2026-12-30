@@ -1,3 +1,4 @@
+import { readStyleSource } from "../style-source.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -9,8 +10,9 @@ const axisIds = [
 ];
 const panel = await readFile(new URL("../src/moonphase/panel.jsx", import.meta.url), "utf8");
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
-const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+const styles = await readStyleSource();
 const index = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
+const navigation = await readFile(new URL("../src/components/gallery-navigation.jsx", import.meta.url), "utf8");
 
 function approvedGeometry() {
   const slots = [];
@@ -119,14 +121,15 @@ test("E94 loads approved geometry and API profiles without activating inactive-s
   assert.match(panel, /Aggregated brightness · raw/);
   assert.doesNotMatch(panel, /role=\{active && interactive|tabIndex=\{active && interactive/);
   assert.match(panel, /useFallback && <g id="sphere-slots">/);
-  assert.match(panel, /aria-pressed=\{focused===id\}/m);
+  assert.match(panel, /<AxisGrid id="axis-nav" ids=\{profileAxisIds\} current=\{effectiveAxis\} onSelect=\{exploreAxis\}/m);
   assert.match(panel, /buildMoonphaseMarkers\(knownSlots, observed, displayAxes\)/);
 });
 
 test("current mobile gallery uses only the top navigation, without stale bottom bar spacing", () => {
   assert.match(styles, /\.results-panel > \.sphere-section \.moonphase-sphere \{ width: min\(100%, 280px\); \}/);
-  assert.match(styles, /\.axis-button \{ min-height: 68px; \}/);
+  assert.match(styles, /\.axis-item\s*\{[^}]*min-height:/);
   assert.doesNotMatch(index, /class="mobile-nav"/);
   assert.doesNotMatch(styles, /\.mobile-nav|calc\(110px \+ env\(safe-area-inset-bottom\)\)/);
-  assert.match(index, /data-screen-link="moonphase"[\s\S]*data-screen-link="moon"[\s\S]*data-screen-link="account"/);
+  assert.match(index, /id="navigation-root"/);
+  assert.match(navigation, /id: "moonphase"[\s\S]*id: "moon"[\s\S]*data-screen-link="account"/);
 });

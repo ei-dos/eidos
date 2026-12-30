@@ -21,14 +21,33 @@ export function allAxisIds() {
   return axes.map(([id]) => id);
 }
 
-export function toggleAxisSelection(selected, axisId) {
-  if (!allAxisIds().includes(axisId)) return selected;
-  return selected.includes(axisId) ? selected.filter(id => id !== axisId) : [...selected, axisId];
+export function adjacentAxis(ids, current, direction) {
+  if (!Array.isArray(ids) || !ids.length || ![-1, 1].includes(direction)) return null;
+  const index = ids.indexOf(current);
+  return ids[index < 0 ? (direction > 0 ? 0 : ids.length - 1) : (index + direction + ids.length) % ids.length];
+}
+
+// A cyclic six-item window keeps the selected axis anchored in the viewport.
+export function axisWindow(ids, current, offset = 1, size = 6) {
+  if (!ids.length) return [];
+  const count = Math.min(size, ids.length);
+  const selected = Math.max(0, ids.indexOf(current));
+  const start = (selected - Math.min(offset, count - 1) + ids.length) % ids.length;
+  return Array.from({ length: count }, (_, index) => ids[(start + index) % ids.length]);
 }
 
 export function toggleAllAxes(selected) {
   return allAxisIds().every(id => selected.includes(id)) ? [] : allAxisIds();
 }
+
+// Full moon remains fully lit. Concealed/solo mode reveals only the explicitly
+// explored axis; no observation, brightness value, or stored record is changed.
+export function revealExploredAxis(selected, axisId) {
+  const ids = allAxisIds();
+  if (!ids.includes(axisId) || ids.every(id => selected.includes(id))) return selected;
+  return selected.length === 1 && selected[0] === axisId ? selected : [axisId];
+}
+
 
 export function isSlotOnAxis(slotId, selectedAxis) {
   if (Array.isArray(selectedAxis)) return selectedAxis.includes(axisIdForSlot(slotId));

@@ -2,15 +2,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { readApiJson } from "../api/client.js";
 
 const IMPACT_FIELDS = [
-  ["file_count", "Files"],
-  ["request_count", "Requests"],
-  ["request_item_count", "Request items"],
-  ["import_count", "Imports"],
-  ["retained_import_count", "Retained imports"],
-  ["quarantine_count", "Quarantined items"],
-  ["active_item_count", "Active items"],
-  ["job_count", "Jobs"],
-  ["pending_outbox_count", "Pending notices"],
+  ["file_count", "파일"],
+  ["request_count", "요청"],
+  ["request_item_count", "요청 항목"],
+  ["import_count", "등록 기록"],
+  ["retained_import_count", "유지되는 등록 기록"],
+  ["quarantine_count", "격리 항목"],
+  ["active_item_count", "처리 중 항목"],
+  ["job_count", "작업"],
+  ["pending_outbox_count", "대기 알림"],
 ];
 
 async function requestJson(path, { method = "GET", body, signal } = {}) {
@@ -38,7 +38,7 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
   const [preview, setPreview] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState("");
-  const [message, setMessage] = useState("Review the impact before removing an imported file or all your pilot data.");
+  const [message, setMessage] = useState("삭제할 파일 또는 전체 기록을 선택하세요.");
   const [error, setError] = useState("");
   const controllerRef = useRef(null);
   const generationRef = useRef(0);
@@ -63,7 +63,7 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
       const result = await requestJson("/v1/pilot/deletion/files", { signal: controller.signal });
       if (generation !== generationRef.current) return;
       setFiles(Array.isArray(result.files) ? result.files : []);
-      if (!quiet) setMessage(result.files?.length ? "Choose a file to review, or review all pilot data." : "No imported files are available to delete.");
+      if (!quiet) setMessage(result.files?.length ? "파일을 선택하여 삭제 범위를 확인하세요." : "등록된 파일이 없습니다.");
     } catch (requestError) {
       if (requestError.name === "AbortError" || generation !== generationRef.current) return;
       setError(requestError.message || "The file list could not be loaded.");
@@ -179,33 +179,33 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
 
   return <section className="e103-deletion-panel" aria-labelledby="e103-deletion-heading">
     <div className="e103-deletion-heading">
-      <div><h3 id="e103-deletion-heading">Delete pilot data</h3>
-        <p>Review the server-calculated impact for your issued account before confirming. Retained imports are shown separately.</p></div>
-      <button className="button button-secondary" type="button" onClick={() => void loadFiles()} disabled={busy !== ""}>Refresh files</button>
+      <div><h3 id="e103-deletion-heading">등록 파일</h3>
+        <p>삭제 전 영향 범위를 확인할 수 있습니다.</p></div>
+      <button className="button button-secondary" type="button" onClick={() => void loadFiles()} disabled={busy !== ""}>새로고침</button>
     </div>
     <p className="e103-deletion-message" role="status">{message}</p>
     {error && <p className="e103-deletion-error" role="alert">{error}</p>}
     <div className="e103-deletion-actions">
       {files.map((file) => <div className="e103-file-row" key={file.file_id}>
-        <span>{file.display_name || "Imported file"}</span>
+        <span>{file.display_name || "등록 파일"}</span>
         <button className="button button-secondary" type="button" onClick={() => void previewDeletion("file", file)} disabled={busy !== ""}>
-          {busy === "preview" && preview?.file?.file_id === file.file_id ? "Checking impact…" : "Review file deletion"}
+          {busy === "preview" && preview?.file?.file_id === file.file_id ? "확인 중…" : "삭제 검토"}
         </button>
       </div>)}
       <button className="button button-secondary" type="button" onClick={() => void previewDeletion("all_data")} disabled={busy !== ""}>
-        {busy === "preview" && preview?.scope === "all_data" ? "Checking impact…" : "Review all-data deletion"}
+        {busy === "preview" && preview?.scope === "all_data" ? "확인 중…" : "전체 기록 삭제 검토"}
       </button>
     </div>
     {preview && <div className="e103-impact" aria-labelledby="e103-impact-heading">
-      <h4 id="e103-impact-heading">{preview.scope === "all_data" ? "All-data deletion impact" : `File deletion impact · ${preview.file.display_name || "Imported file"}`}</h4>
+      <h4 id="e103-impact-heading">{preview.scope === "all_data" ? "전체 기록 삭제 범위" : `파일 삭제 범위 · ${preview.file.display_name || "등록 파일"}`}</h4>
       <dl className="e103-impact-grid">{IMPACT_FIELDS.map(([field, label]) => <div key={field}>
-        <dt>{label}</dt><dd>{preview.impact[field] ?? "Unknown"}</dd>
+        <dt>{label}</dt><dd>{preview.impact[field] ?? "미확인"}</dd>
       </div>)}</dl>
       <label className="e103-confirm-choice"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={busy !== ""} />
-        <span>I understand the impact shown above and want to confirm this deletion.</span>
+        <span>위 삭제 범위를 확인했으며 삭제에 동의합니다.</span>
       </label>
       <button className="button e103-confirm-button" type="button" onClick={() => void confirmDeletion()} disabled={!confirmed || busy !== ""}>
-        {busy === "confirm" ? "Confirming…" : "Confirm deletion"}
+        {busy === "confirm" ? "처리 중…" : "삭제 확정"}
       </button>
     </div>}
   </section>;

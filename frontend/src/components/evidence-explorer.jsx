@@ -1,7 +1,7 @@
 import { statusKo, messageKo, optionKo } from "../ui-ko.js";
 import RecordFilesPanel from "./record-files-panel.jsx";
-import { createPortal } from "react-dom";
 import AccountShell from "./account-shell.jsx";
+import { navigateTo, screenForHash } from "../navigation.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { clearVisibleMoonphase, publishApprovedMoonphaseGeometry, publishDirectionalMoonphaseCurrent, publishDirectionalMoonphaseGeometry, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
 import { presentFusionMatch } from "./evidence-search-result.js";
@@ -96,6 +96,7 @@ function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
 
 export default function EvidenceExplorer() {
   const [phase, setPhase] = useState("signed-out");
+  const [sessionTransition, setSessionTransition] = useState(false);
   const [identity, setIdentity] = useState(null);
   const [logoutUnconfirmed, setLogoutUnconfirmed] = useState(false);
   const [userId, setUserId] = useState("");
@@ -116,6 +117,9 @@ export default function EvidenceExplorer() {
     document.addEventListener("eidos:screen-changed",listener);
     return()=>document.removeEventListener("eidos:screen-changed",listener);
   }, []);
+  useEffect(() => {
+    document.dispatchEvent(new CustomEvent("eidos:record-state", {detail: !identity ? null : sessionTransition || phase==="loading" ? "loading" : phase==="empty" ? "empty" : phase==="error" ? "error" : null}));
+  }, [identity,phase,sessionTransition]);
   const [error, setError] = useState("");
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -145,6 +149,7 @@ export default function EvidenceExplorer() {
   }
 
   function clearIdentityState(message = "Sign in to choose an available conversation.") {
+    setSessionTransition(false);
     identityGeneration.current += 1;
     requestGeneration.current += 1;
     optionsController.current?.abort();
@@ -221,7 +226,7 @@ export default function EvidenceExplorer() {
         setTimeIndex("0");
         await loadCurrentSnapshot(anchor.choice, anchor.time, anchor.selectionGeneration, true);
       }
-      return Boolean(anchor);
+      return anchor ? true : options.conversations?.length === 0 ? "empty" : false;
     } catch (loadError) {
       if (loadError.name === "AbortError" || generation !== identityGeneration.current) return;
       setError(loadError.message || "The evidence service is unavailable.");
@@ -232,8 +237,9 @@ export default function EvidenceExplorer() {
   }
 
   async function beginSession(credentials) {
-    if (logoutUnconfirmed) return;
+    if (logoutUnconfirmed || sessionTransition) return;
     clearIdentityState();
+    setSessionTransition(true);
     const generation = identityGeneration.current;
     setPhase("loading");
     setError("");
@@ -250,8 +256,8 @@ export default function EvidenceExplorer() {
       if (generation !== identityGeneration.current) return;
       setIdentity({ kind: "pilot", userId: credentials.user_id });
       setPassword("");
-      const hasMoonphase = await loadIdentityOptions(generation);
-      if (hasMoonphase && generation === identityGeneration.current && window.location.hash === "#account-app") window.location.hash = "#moonphase";
+      if (screenForHash(window.location.hash) === "account") navigateTo("#moonphase");
+      await loadIdentityOptions(generation);
     } catch (sessionError) {
       if (sessionError.name === "AbortError" || generation !== identityGeneration.current) return;
       setIdentity(null);
@@ -259,6 +265,7 @@ export default function EvidenceExplorer() {
       setError(sessionError.message || "Sign-in is unavailable.");
       setPhase("signed-out");
     } finally {
+      if (generation === identityGeneration.current) setSessionTransition(false);
       if (optionsController.current === controller) optionsController.current = null;
     }
   }
@@ -568,14 +575,7 @@ export default function EvidenceExplorer() {
   const cellResult = result?.kind === "cell" ? result.evidence : null;
   const searchResult = result?.kind === "search" ? result.search : null;
 
-  return <section className="panel e83-explorer" aria-labelledby="e83-heading">
-    <div className="e83-heading">
-      <div><p className="eyebrow">나의 데이터</p><h2 id="e83-heading">기록</h2></div>
-      {identity ? <div className="e98-session"><span className="pill pill-muted">로그인됨</span>
-        </div> : <span className="pill pill-muted">파일럿 이용</span>}
-    </div>
-    <p className="e83-help">월상을 이루는 대화 기록을 찾아볼 수 있습니다.</p>
-    {!identity && phase !== "loading" && createPortal(<div className="e98-login-wrap">
+  const loginForm = sessionTransition ? <p className="e83-state" role="status">월상을 불러오는 중…</p> : !identity && phase !== "loading" ? <div className="e98-login-wrap">
       <form className="e98-login" onSubmit={signIn}>
         <div className="e83-field"><label htmlFor="e98-user-id">사용자 ID</label><input id="e98-user-id" name="user_id" value={userId} onChange={(event) => setUserId(event.target.value)} autoComplete="username" required /></div>
         <div className="e83-field"><label htmlFor="e98-password">비밀번호</label><input id="e98-password" name="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></div>
@@ -583,12 +583,20 @@ export default function EvidenceExplorer() {
       </form>
       {error && <p className="e83-state e83-error" role="alert">{messageKo(error)}</p>}
       {logoutUnconfirmed && <button className="button button-secondary" type="button" onClick={() => void retryServerLogout()}>로그아웃 다시 시도</button>}
-    </div>, document.getElementById("account-auth-slot"))}
+    </div> : !identity ? <p role="status">로그인 중…</p> : null;
+
+  const records = <section className="panel e83-explorer" aria-labelledby="e83-heading">
+    <div className="e83-heading">
+      <div><p className="eyebrow">나의 데이터</p><h2 id="e83-heading">기록</h2></div>
+      {identity ? <div className="e98-session"><span className="pill pill-muted">로그인됨</span>
+        </div> : <span className="pill pill-muted">파일럿 이용</span>}
+    </div>
+    <p className="e83-help">월상을 이루는 대화 기록을 찾아볼 수 있습니다.</p>
     {!identity && <p className="e83-state"><a href="#account-app">로그인</a>하여 기록을 확인하세요.</p>}
     {phase === "loading" && <p className="e83-state" role="status">대화 기록을 불러오는 중…</p>}
     {identity && phase === "empty" && <p className="e83-state" role="status">열람 가능한 대화 기록이 없습니다.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{messageKo(error)}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>다시 불러오기</button></div>}
-    {identity?.kind === "pilot" && <RecordFilesPanel>
+    {identity?.kind === "pilot" && <RecordFilesPanel onUpload={()=>{window.location.hash="#record-registration";}}>
       <PilotImportProgress key={pilotDataGeneration} />
       <PilotDeletionPanel
         onDeletionComplete={refreshAfterDeletion}
@@ -628,6 +636,6 @@ export default function EvidenceExplorer() {
       {(cellResult || searchResult) && <CurrentEvidenceDisclosure key={requestGeneration.current} result={result} scope={currentScope}
         onAccessLost={(accessError) => clearSelection(accessError.message)} />}
     </section>}
-    <AccountShell identity={identity} onSignOut={signOut} />
   </section>;
+  return <AccountShell identity={identity} pending={sessionTransition} onSignOut={signOut} open={screen === "account"} loginForm={loginForm} records={sessionTransition ? null : records} />;
 }

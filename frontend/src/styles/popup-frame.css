@@ -1,0 +1,47 @@
+/* All account popups share the same quiet surface, header and control tokens. */
+.popup-overlay {position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:clamp(14px,3vw,24px);background:color-mix(in srgb,var(--eidos-space) 30%,transparent);backdrop-filter:blur(2px);}
+.popup-overlay[hidden],.popup-frame [hidden] {display:none!important;}
+html[data-screen="account"] body {overflow:hidden;}
+html[data-auth="signed-out"] #main.layout {display:none;}
+.popup-frame {
+ --popup-line:color-mix(in srgb,var(--eidos-caption) 15.69%,transparent);--popup-ink:var(--eidos-ivory);--popup-muted:var(--eidos-dim);--popup-surface:color-mix(in srgb,var(--eidos-surface) 96%,transparent);
+ display:flex;flex-direction:column;min-width:0;width:min(410px,100%);max-height:calc(100svh - 48px);
+ overflow:hidden;border:1px solid var(--popup-line);border-radius:14px;background:var(--popup-surface);
+ box-shadow:0 14px 50px color-mix(in srgb,var(--eidos-shadow) 33.33%,transparent);color:var(--popup-ink);font-family:var(--font-ui);
+}
+.popup-frame[data-size="wide"] {width:min(680px,100%);}
+.popup-frame[data-variant="auth"] {height:min(450px,calc(100svh - 48px));}
+.popup-frame[data-variant="auth"] .popup-body {align-content:start;flex:1;}
+.popup-header {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px 24px 12px;border-bottom:1px solid var(--popup-line);}
+.popup-header h2 {font:400 1.18rem/1.4 var(--font-ui);letter-spacing:-.02em;margin:0;}
+.popup-close {display:grid;place-items:center;flex:0 0 34px;min-height:34px;border:0;border-radius:6px;background:transparent;color:var(--popup-muted);font-size:1.45rem;line-height:1;cursor:pointer;}
+.popup-close:hover {background:color-mix(in srgb,var(--eidos-caption) 6.275%,transparent);color:var(--popup-ink);}
+.popup-body {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;overflow:auto;overscroll-behavior:contain;min-height:0;padding:18px 24px 24px;}
+.popup-frame[data-size="wide"] .popup-body {grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:22px;align-items:start;}
+.popup-frame #account-records,.popup-frame #account-coverage,.popup-frame #account-app {min-width:0;}
+html[data-screen="account"] .popup-frame #account-app {grid-area:auto;width:100%;max-height:none;overflow:visible;padding:0;border:0;background:transparent;box-shadow:none;}
+html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"] #account-app {border-left:1px solid var(--popup-line);padding-left:18px;}
+.popup-frame #account-coverage .cell-details {margin-top:10px;}
+.popup-frame :is(.e83-heading h2,.popup-section-title) {font:400 1.02rem/1.4 var(--font-ui);color:var(--popup-ink);margin:0 0 10px;}
+.popup-frame :is(.account-name,.settings-row,.e83-help,.e103-deletion-panel) {font-size:.8rem;}
+.popup-frame :is(.e83-explorer,.account-page) {padding:0;margin:0;background:transparent;border:0;box-shadow:none;}
+.popup-frame :is(input,select,.button,.records-query-details) {border-color:var(--popup-line);background:color-mix(in srgb,var(--eidos-caption) 3.137%,transparent);color:var(--popup-ink);box-shadow:none;}
+.popup-frame .button {font-weight:500;min-height:40px;border-radius:7px;font-size:.8rem;}
+.popup-frame .button-primary {border-color:color-mix(in srgb,var(--eidos-caption) 31.37%,transparent);background:color-mix(in srgb,var(--eidos-caption) 7.451%,transparent);}
+.popup-frame .button:hover:not(:disabled) {border-color:color-mix(in srgb,var(--eidos-caption) 43.92%,transparent);background:color-mix(in srgb,var(--eidos-caption) 8.235%,transparent);}
+.popup-frame :is(button,input,select,a,summary):focus-visible {outline:1px solid var(--eidos-caption);outline-offset:3px;}
+.popup-frame .e103-deletion-panel {padding:10px 0 0;margin:10px 0 0;border:0;border-top:1px solid var(--popup-line);background:transparent;}
+.popup-frame .e103-file-row {background:transparent;border-color:var(--popup-line);}
+.popup-frame .e103-deletion-heading {align-items:center;}
+.popup-frame .e103-deletion-heading h3 {font-size:.86rem;font-weight:500;}
+.popup-frame .settings-row select {max-width:116px;}
+.popup-frame .e98-login-wrap {margin:0;padding:0;background:transparent;}
+@media(max-width:720px) {
+ .popup-frame {max-height:calc(100svh - 28px);}
+ .popup-frame[data-variant="auth"] {height:min(450px,calc(100svh - 28px));}
+ .popup-frame[data-size="wide"] {width:min(410px,100%);}
+ .popup-frame[data-size="wide"] .popup-body {grid-template-columns:minmax(0,1fr);gap:20px;}
+ .popup-header {padding:15px 18px 10px;}
+ .popup-body {padding:16px 18px 20px;}
+ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"] #account-app {border-left:0;border-top:1px solid var(--popup-line);padding:16px 0 0;}
+}

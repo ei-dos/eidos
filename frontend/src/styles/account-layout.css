@@ -1,0 +1,15 @@
+/* Account is a single quiet reading room, records first and settings alongside. */
+html[data-auth="signed-in"][data-screen="account"] :is(.e83-explorer,.account-page){
+ background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;min-width:0;
+}
+html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:1px solid color-mix(in srgb,var(--eidos-caption) 13.33%,transparent);padding-left:clamp(24px,3vw,40px);}
+html[data-auth="signed-in"][data-screen="account"] .e83-heading h2,
+html[data-auth="signed-in"][data-screen="account"] .account-page h2{font-size:1.32rem;font-weight:400;letter-spacing:-.025em;color:var(--eidos-ivory);}
+html[data-auth="signed-in"][data-screen="account"] .e83-heading .eyebrow{display:none;}
+html[data-auth="signed-in"][data-screen="account"] .records-files{border-color:color-mix(in srgb,var(--eidos-caption) 13.33%,transparent);}
+html[data-auth="signed-in"][data-screen="account"] .settings-row{border-color:color-mix(in srgb,var(--eidos-caption) 13.33%,transparent);}
+html[data-auth="signed-in"][data-screen="account"] :is(.settings-row .button,.records-files .button){border-color:color-mix(in srgb,var(--eidos-caption) 21.96%,transparent);background:color-mix(in srgb,var(--eidos-caption) 3.137%,transparent);color:var(--eidos-ivory);}
+html[data-auth="signed-in"][data-screen="account"] .settings-danger .button{color:var(--eidos-error);}
+@media(max-width:720px){
+ html[data-auth="signed-in"][data-screen="account"] #account-app{border-left:none;border-top:1px solid color-mix(in srgb,var(--eidos-caption) 13.33%,transparent);padding:20px 0 0;}
+}

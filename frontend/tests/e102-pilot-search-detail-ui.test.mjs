@@ -1,10 +1,11 @@
+import { readStyleSource } from "../style-source.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
 const panel = await readFile(new URL("../src/moonphase/panel.jsx", import.meta.url), "utf8");
-const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+const styles = await readStyleSource();
 
 test("pilot 내 기록 검색 uses the authorized hybrid endpoint with all-record and optional scope", () => {
   assert.match(explorer, /identity\.kind === "pilot" && <form className="e83-query-form e102-pilot-search"/);
@@ -37,7 +38,7 @@ test("animal detail clears on selection changes and remains responsive", () => {
   assert.match(explorer, /clearAnimalDetail/);
   assert.match(explorer, /\[401, 403, 404\]\.includes\(detailError\.status\)/);
   assert.match(styles, /\.animal-detail-result/);
-  assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.animal-detail-result/);
+  assert.match(styles, /@media \(max-width: 720px\)[\s\S]*?\.animal-detail-result/);
 });
 
 test("pilot search reveal reauthorizes from its stored request without requiring Moonphase scope", () => {

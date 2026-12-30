@@ -1,10 +1,11 @@
+import { readStyleSource } from "../style-source.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
-const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+const styles = await readStyleSource();
 
 test("E98 pilot login loads only server-scoped choices and logout clears the view", () => {
   assert.match(explorer, /\/v1\/session\/login/);
@@ -59,7 +60,7 @@ test("product has no synthetic manual projection or separate search UI", () => {
 });
 
 test("narrow layout lets navigation and account labels wrap within the viewport", () => {
-  assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.top-nav \{ flex-wrap: wrap; \}/);
+  assert.match(styles, /\.top-nav \{[\s\S]*?grid-template-columns:minmax\(0,1fr\) auto minmax\(0,1fr\)/);
   assert.match(styles, /\.e98-session \.pill \{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
   assert.match(styles, /\.e83-form, \.e83-field, \.e83-query-form \{ min-width: 0; max-width: 100%; \}/);
 });
