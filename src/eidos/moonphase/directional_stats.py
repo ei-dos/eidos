@@ -106,10 +106,13 @@ def build_evidence_axis_cores(
         if (previous.source_id != observation.source_id
                 or previous.source_revision != observation.source_revision
                 or previous.source_message_id != observation.source_message_id
+                or previous.source_message_locator != observation.source_message_locator
                 or previous.content_part_id != observation.content_part_id
                 or previous.evidence_start != observation.evidence_start
                 or previous.evidence_end != observation.evidence_end
                 or previous.evidence_sha256_utf8 != observation.evidence_sha256_utf8
+                or previous.source_time_original != observation.source_time_original
+                or previous.source_time_zone != observation.source_time_zone
                 or previous.source_time_state != observation.source_time_state
                 or previous.source_time_utc != observation.source_time_utc):
             raise ValueError("one evidence ID has conflicting source or time lineage")

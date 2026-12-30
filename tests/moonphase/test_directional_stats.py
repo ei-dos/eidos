@@ -182,6 +182,37 @@ def test_duplicate_evidence_counts_once_and_invalid_rule_cannot_light(axis_vecto
     assert state.directional.center_display_brightness == 80
 
 
+def test_same_evidence_id_with_changed_source_locator_is_not_replay(axis_vectors):
+    original = _observation("locator")
+    changed = replace(
+        original,
+        observation_id="synthetic-observation-changed-locator",
+        source_message_locator="synthetic://different-message-location",
+    )
+    with pytest.raises(ValueError, match="conflicting source or time lineage"):
+        build_evidence_axis_cores(
+            (original, changed), {original.evidence_id: VECTOR}, axis_vectors,
+            fit_axis=_fixed_fit,
+        )
+
+
+def test_same_source_locator_replay_reuses_one_twelve_axis_core(axis_vectors):
+    original = _observation("replay")
+    replay = replace(original, observation_id="synthetic-observation-replay-import")
+    calls = []
+
+    def compare(evidence_id, vector, axis_id, vectors):
+        calls.append((evidence_id, axis_id))
+        return _fixed_fit(evidence_id, vector, axis_id, vectors)
+
+    cores = build_evidence_axis_cores(
+        (replay, original), {original.evidence_id: VECTOR}, axis_vectors,
+        fit_axis=compare,
+    )
+    assert tuple(cores) == (original.evidence_id,)
+    assert len(calls) == 12
+
+
 def test_zero_center_similarity_has_no_sparse_lights(axis_vectors):
     observation = _observation("zero")
     cores = build_evidence_axis_cores(
