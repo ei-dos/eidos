@@ -221,15 +221,15 @@ export default function MoonphasePanel() {
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>
           <defs>
             <radialGradient id="moonphase-slot-glow">
-              <stop offset="0%" stopColor="#fff2b5" stopOpacity=".70"/>
-              <stop offset="32%" stopColor="#ffe181" stopOpacity=".48"/>
-              <stop offset="62%" stopColor="#ffc85a" stopOpacity=".19"/>
-              <stop offset="100%" stopColor="#ffc85a" stopOpacity="0"/>
+              <stop offset="0%" stopColor="var(--eidos-warm-white)" stopOpacity=".70"/>
+              <stop offset="32%" stopColor="var(--eidos-gold)" stopOpacity=".48"/>
+              <stop offset="62%" stopColor="var(--eidos-gold-glow)" stopOpacity=".19"/>
+              <stop offset="100%" stopColor="var(--eidos-gold-glow)" stopOpacity="0"/>
             </radialGradient>
             <radialGradient id="moonphase-sphere-glow">
-              <stop offset="80%" stopColor="#ffd16b" stopOpacity="0"/>
-              <stop offset="89.2%" stopColor="#ffd16b" stopOpacity=".18"/>
-              <stop offset="100%" stopColor="#ffd16b" stopOpacity="0"/>
+              <stop offset="80%" stopColor="var(--eidos-gold)" stopOpacity="0"/>
+              <stop offset="89.2%" stopColor="var(--eidos-gold)" stopOpacity=".18"/>
+              <stop offset="100%" stopColor="var(--eidos-gold)" stopOpacity="0"/>
             </radialGradient>
           </defs>
           <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" style={{opacity:haloCoverage}} aria-hidden="true" pointerEvents="none"/>

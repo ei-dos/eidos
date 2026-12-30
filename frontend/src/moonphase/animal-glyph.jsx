@@ -99,14 +99,14 @@ export const AxisGlyph=React.memo(function AxisGlyph({id,shape,lightFraction,mut
  const glyph=stipple(id,shape);
  if(muted&&Number.isFinite(lightFraction)){
   return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"} style={{opacity:mutedAnimalIntensity(lightFraction,1)}}>
-   <path d={glyph.dim+" "+glyph.middle+" "+glyph.bright} fill="none" stroke="#a3b0c2" strokeWidth="1.85" strokeLinecap="round"/>
+   <path d={glyph.dim+" "+glyph.middle+" "+glyph.bright} fill="none" stroke="var(--eidos-dim)" strokeWidth="1.85" strokeLinecap="round"/>
   </svg>;
  }
  if(Number.isFinite(lightFraction)){
   return <svg className="axis-glyph" viewBox="0 0 84 64" aria-hidden="true" focusable="false" data-mask={glyph.apple?"native":"outline"} style={{opacity:animalLightIntensity(lightFraction)}}>
-   <path d={glyph.dim} fill="none" stroke="#ffe181" strokeWidth="1.85" strokeLinecap="round" opacity=".38"/>
-   <path d={glyph.middle} fill="none" stroke="#ffe181" strokeWidth="1.85" strokeLinecap="round" opacity=".76"/>
-   <path d={glyph.bright} fill="none" stroke="#ffe181" strokeWidth="1.85" strokeLinecap="round" opacity="1"/>
+   <path d={glyph.dim} fill="none" stroke="var(--eidos-gold)" strokeWidth="1.85" strokeLinecap="round" opacity=".38"/>
+   <path d={glyph.middle} fill="none" stroke="var(--eidos-gold)" strokeWidth="1.85" strokeLinecap="round" opacity=".76"/>
+   <path d={glyph.bright} fill="none" stroke="var(--eidos-gold)" strokeWidth="1.85" strokeLinecap="round" opacity="1"/>
   </svg>;
  }
  // Degenerate zero-length path segments with round caps draw uniform dots, never lines.
