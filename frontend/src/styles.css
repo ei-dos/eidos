@@ -788,10 +788,15 @@ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"
 
 /* Shared animal list: old left column on wide screens, 4x3 at the bottom on narrow screens. */
 .reflection-axis-grid {grid-area:axes;display:grid;grid-template-columns:minmax(0,1fr);gap:3px;align-self:center;width:100%;min-width:0;max-height:calc(100svh - 100px);overflow:auto;padding:8px 4px;touch-action:pan-x pinch-zoom;}
-.reflection-axis-grid > button {display:grid;grid-template-columns:36px minmax(0,1fr);align-items:center;gap:7px;text-align:left;width:100%;min-width:0;min-height:42px;padding:3px 8px;border:1px solid transparent;border-radius:6px;background:transparent;color:#ced0cd;cursor:pointer;transition:color .2s ease;}
+.reflection-axis-grid > button {position:relative;display:grid;grid-template-columns:36px minmax(0,1fr);align-items:center;gap:7px;text-align:left;width:100%;min-width:0;min-height:42px;padding:3px 8px;border:1px solid transparent;border-radius:6px;background:transparent;color:#ced0cd;cursor:pointer;transition:color .2s ease;}
 .reflection-axis-grid > button .axis-glyph {display:block;width:36px;height:30px;color:#e8e7dd;opacity:.72;}
 .reflection-axis-value {min-width:0;font:500 .86rem/1.25 var(--font-ui);word-break:keep-all;overflow-wrap:break-word;}
-.reflection-axis-grid > button[aria-pressed="true"],.reflection-axis-grid > button:hover {color:#ffe3a1;border-color:#cbb99625;}
+.reflection-axis-grid > button[aria-pressed="true"],.reflection-axis-grid > button:hover {color:#ffe3a1;}
+/* The outline is a compact visual affordance, not a smaller touch target. */
+.reflection-axis-grid > button[aria-pressed="true"]::after,.reflection-axis-grid > button:hover::after {
+ content:"";position:absolute;inset:4px 8px;border:1px solid #cbb99625;border-radius:7px;pointer-events:none;
+}
+@media(max-width:720px){.reflection-axis-grid > button[aria-pressed="true"]::after,.reflection-axis-grid > button:hover::after {inset:3px 3px;}}
 .reflection-axis-grid > button[aria-pressed="true"] .axis-glyph {color:var(--moon-particle-gold,#ffe181);opacity:1;}
 .reflection-axis-grid > button:focus-visible {outline:1px solid #cbb99688;}
 @media(min-width:1080px){
