@@ -1,5 +1,5 @@
 /* Shared Reflection: scroll/swipe the animal atlas to move across axes. */
-.axis-stepper {display:grid;grid-template-columns:minmax(0,1fr) 3px;gap:12px;align-items:stretch;min-width:0;outline:none;}
+.axis-stepper {display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;min-width:0;outline:none;}
 .axis-stepper:focus-visible {outline:1px solid color-mix(in srgb,var(--eidos-caption) 33.33%,transparent);outline-offset:4px;border-radius:5px;}
 .axis-stepper-copy {min-width:0;}
 .moonphase-import-status {grid-column:1/-1;color:var(--eidos-dim);font-size:.75rem;text-align:center;margin:5px 12px;}
@@ -16,68 +16,24 @@
 
 
  .welcome-moonphase .welcome-orbit {display:contents;}
- .welcome-moonphase .guide-plane {grid-area:orbit;justify-self:center;}
 
- .welcome-moonphase .welcome-quote {grid-area:guide;margin:8px 0 8px;}
-
-
- .guide-detail,html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail {padding-bottom:16px;}
 }
 
 /* Shared animal list: old left column on wide screens, 4x3 at the bottom on narrow screens. */
 .reflection-axis-grid {grid-area:axes;display:grid;grid-template-columns:minmax(0,1fr);gap:3px;align-self:center;width:100%;min-width:0;max-height:calc(100svh - 100px);overflow:auto;padding:8px 4px;touch-action:pan-x pinch-zoom;}
 
 
-.reflection-axis-value {min-width:0;flex:0 1 auto;text-align:center;font:500 .86rem/1.25 var(--font-ui);word-break:keep-all;overflow-wrap:break-word;}
-
 
 @media(max-width:1079px){
 
  .reflection-axis-grid {grid-template-columns:repeat(4,minmax(0,1fr));width:min(100%,560px);max-height:none;overflow:visible;justify-self:center;margin:8px 0 18px;padding:0;gap:5px 4px;}
 
-
- .reflection-axis-value {font-size:.69rem;line-height:1.25;}
 }
 @media(max-width:720px){
 
  .reflection-axis-grid {width:100%;margin-top:8px;}
 }
 
-/* Stable responsive Reflection frame: text length must not move the moon or axis atlas. */
-.welcome-grid:not(.welcome-moonphase),
-html[data-auth="signed-in"][data-public-screen="moon"] .results-panel {
- --reflection-copy-height:clamp(220px,42svh,400px);
- --reflection-axis-glyph:clamp(30px,3vw,42px);
- --reflection-axis-value-size:clamp(.78rem,1.1vw,.94rem);
-}
-.welcome-grid:not(.welcome-moonphase) > .guide-detail,
-html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail {
- box-sizing:border-box;height:var(--reflection-copy-height);min-height:0;max-height:none;
- align-self:center;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
-}
 .axis-stepper {min-height:100%;align-items:center;}
 .axis-stepper-copy {text-align:center;}
 .axis-stepper-copy :is(.reflection-copy,.personal-reflection-copy,.gallery-copy-headline,.guide-perspective-copy,.gallery-copy-caption,.representative-context-title,.reflection-perspective,.reflection-status) {text-align:center;}
-
-
-.reflection-axis-value {font-size:var(--reflection-axis-value-size);}
-@media(max-width:1079px){
- .welcome-grid:not(.welcome-moonphase),
- html[data-auth="signed-in"][data-public-screen="moon"] .results-panel {
-  --reflection-axis-glyph:clamp(24px,4.4vw,34px);
-  --reflection-axis-value-size:clamp(.68rem,1.25vw,.86rem);
- }
- .reflection-axis-grid {width:min(100%,max(300px,var(--shared-moon-size,96vw)));}
-}
-@media(max-width:720px){
- .welcome-grid:not(.welcome-moonphase),
- html[data-auth="signed-in"][data-public-screen="moon"] .results-panel {
-  --reflection-copy-height:clamp(185px,30svh,285px);
-  --reflection-axis-glyph:clamp(22px,6.3vw,32px);
-  --reflection-axis-value-size:clamp(.66rem,2.5vw,.82rem);
- }
- .welcome-grid:not(.welcome-moonphase) > .guide-detail,
- html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail {align-self:start;}
- .reflection-axis-grid {width:var(--mobile-moon-width,96%);max-width:100%;justify-self:center;}
-}
-

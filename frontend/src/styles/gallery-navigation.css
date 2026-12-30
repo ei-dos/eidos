@@ -1,5 +1,11 @@
 /* Shared navigation and stage shell: identical geometry for every auth state. */
-:root {--gallery-shell-width:min(1540px,calc(100% - 24px));--gallery-header-height:64px;}
+/* Shell dimensions are shared by navigation, all galleries and their actions. */
+:root {
+ --gallery-shell-max:96.25rem;
+ --gallery-shell-gutter:1.5rem;
+ --gallery-header-height:4rem;
+ --gallery-shell-width:min(var(--gallery-shell-max),calc(100% - var(--gallery-shell-gutter)));
+}
 #navigation-root {height:var(--gallery-header-height);}
 .top-nav {
  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;
@@ -19,7 +25,7 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 }
 html[data-auth="signed-out"] #main.layout {display:none;}
 @media(max-width:720px) {
- :root {--gallery-shell-width:calc(100% - 28px);}
+ :root {--gallery-shell-gutter:1.75rem;}
  .top-nav {gap:clamp(5px,1.4vw,10px);padding:0 2px;}
  .top-nav .brand {font-size:clamp(.80rem,3.55vw,1.15rem);letter-spacing:.12em;}
  .gallery-nav-destinations {gap:clamp(6px,2.1vw,12px);}
