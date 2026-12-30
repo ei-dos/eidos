@@ -19,9 +19,30 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
       set("--gallery-compact-blend",String(factors.compact));
       set("--gallery-middle-blend",String(factors.middle));
       if(width<=GALLERY_COMPACT_MAX){
+        if(mode==="reflection"){
+          const cue=frame.querySelector(".axis-gesture-cues"),headline=frame.querySelector(".gallery-copy-headline");
+          const animals=[...frame.querySelectorAll(".axis-carousel-viewport .axis-item-content")];
+          if(cue&&headline&&animals.length){
+            // Layout coordinates ignore the transient scroll animations. Mirror
+            // the existing lower cue's distance to the visible content, not
+            // the larger, empty copy and atlas containers.
+            const top=node=>{let y=0;for(let n=node;n;n=n.offsetParent)y+=n.offsetTop;return y;};
+            const lower=getComputedStyle(cue,"::after"),size=parseFloat(lower.height),inset=parseFloat(lower.bottom);
+            const contentBottom=Math.max(...animals.map(n=>top(n)+n.offsetHeight));
+            const lowerGap=top(cue)+cue.offsetHeight-inset-size-contentBottom;
+            const desired=top(headline)-top(cue)-size-lowerGap;
+            const upper=Math.max(size/2,desired);
+            set("--axis-compact-upper-cue-top",upper.toFixed(2)+"px");
+            // Only the heading's ink shifts when the cue would touch the moon.
+            // Caption, description, atlas and footer keep their shared anchors.
+            set("--axis-compact-heading-shift",(upper-desired).toFixed(2)+"px");
+          }
+        }
         frame.style.removeProperty("--gallery-action-fixed-top");
         return;
       }
+      frame.style.removeProperty("--axis-compact-upper-cue-top");
+      frame.style.removeProperty("--axis-compact-heading-shift");
       const nav=document.querySelector(".gallery-nav-destinations [aria-current=page]")||document.querySelector(".gallery-nav-destinations");
       const moon=frame.querySelector(".guide-plane,.personal-moon-surface,.moonphase-sphere");
       const action=frame.querySelector(".gallery-action");
@@ -44,7 +65,8 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
     const action=frame.querySelector(".gallery-action");
     if(action)observer.observe(action);
     const changes=new MutationObserver(request);
-    if(action)changes.observe(action,{childList:true,subtree:true});
+    if(mode==="reflection")changes.observe(frame,{childList:true,subtree:true,characterData:true});
+    else if(action)changes.observe(action,{childList:true,subtree:true});
     window.addEventListener("resize",request);
     measure();
     return()=>{cancelAnimationFrame(scheduled);observer.disconnect();changes.disconnect();window.removeEventListener("resize",request);};
