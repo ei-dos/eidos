@@ -74,7 +74,7 @@ def expression_attributes(layout: ExpressionLayout, counts: np.ndarray, brightne
     return np.column_stack((np.where(active,brightness[layout.meaning_indices],0),active)).astype(np.uint8)
 
 
-def _assign_progressive(points,seeds,capacity,tau,seed):
+def _assign_progressive(points,seeds,capacity,tau,seed,core_fraction):
  R=np.random.default_rng(seed);k=len(seeds);n=len(points)
  # Gumbel-max gives a fixed sample of a smooth softmax distribution.
  affinity=points@seeds.T
@@ -84,7 +84,7 @@ def _assign_progressive(points,seeds,capacity,tau,seed):
  theta=np.arccos(np.clip(affinity[np.arange(n),nearest_axis],-1,1))
  dots=seeds@seeds.T;np.fill_diagonal(dots,-1)
  boundary=.5*np.arccos(np.clip(dots.max(1),-1,1))
- radius=boundary[nearest_axis];core=radius*.35
+ radius=boundary[nearest_axis];core=radius*core_fraction
  t=np.clip((theta-core)/np.maximum(radius-core,1e-5),0,1)
  strength=tau*t**3
  logits=affinity-strength[:,None]*np.log(-np.log(u))
@@ -123,7 +123,7 @@ def _assign_progressive(points,seeds,capacity,tau,seed):
  assert np.all(counts==capacity) and np.all(label[locked]==nearest_axis[locked])
  return label.astype(np.uint8),moved,affinity
 
-def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray) -> np.ndarray:
+def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray, config: dict) -> np.ndarray:
     """Fixed multi-scale continuous suitability field; never uses personal data.
 
     Reorder activation within a meaning only. Positions and semantic ownership
@@ -138,7 +138,10 @@ def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray) -> np.ndar
     r = np.sqrt(1 - z*z)
     a = idx * np.pi * (3 - np.sqrt(5))
     xyz = np.stack((r*np.cos(a), r*np.sin(a), z), axis=1)
-    rng = np.random.default_rng(20261231)
+    weights=config["weights"]; scales=config["scales"]
+    if len(weights)!=3 or len(scales)!=3 or any(w<0 for w in weights) or not math.isclose(sum(weights),1) or any(s<=0 for s in scales):
+        raise ValueError("invalid urban field configuration")
+    rng = np.random.default_rng(config["seed"])
 
     def field(scale):
         q = (xyz + 1.05) / scale + 1
@@ -154,8 +157,8 @@ def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray) -> np.ndar
                     v += lattice[k[:,0]+dx,k[:,1]+dy,k[:,2]+dz] * (t[:,0] if dx else 1-t[:,0]) * (t[:,1] if dy else 1-t[:,1]) * (t[:,2] if dz else 1-t[:,2])
         return v/v.std()
 
-    urban = .70*field(.12) + .23*field(.041) + .07*field(.014)
-    priority = urban + .18*(1-tie_rank.astype(float)/99)
+    urban = sum(w*field(scale) for w,scale in zip(weights,scales) if w>0)
+    priority = urban + config["tie_rank_weight"]*(1-tie_rank.astype(float)/99)
     order = np.lexsort((idx,-priority,meaning))
     if not np.all(meaning[order].reshape(-1,100) == np.arange(MEANING_COUNT)[:,None]):
         raise ValueError("urban meaning capacities differ")
@@ -163,15 +166,18 @@ def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray) -> np.ndar
     ranks[order] = np.tile(np.arange(100,dtype=np.uint8),MEANING_COUNT)
     return ranks
 
-def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Reproduce the pinned urban layout from public geometry and frozen seeds."""
-    meta=json.loads((_ROOT/"expression-layout-draft.json").read_text())
+def _build_expression_mapping(positions: np.ndarray, meta: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Build the public map from its fixed layout parameters."""
     points=np.asarray(positions,dtype="<f4")
     if points.shape!=(POSITION_COUNT,3) or sha256(points.tobytes()).hexdigest()!=meta["point_sha256"]:
         raise ValueError("positions differ from draft Fibonacci geometry")
     seeds=np.array([row["coordinates"] for row in meta["axes"]],dtype=np.float32)
     rng=np.random.default_rng(meta["seed"])
-    axis,_,_=_assign_progressive(points,seeds,90000,meta["axis_tau_max"],meta["seed"])
+    # The fixed public address reference reproduces the original approved
+    # allocation; changing only the axis core must not re-shuffle all
+    # regional/semantic addresses. Use the same seed and preserve residents.
+    axis,_,_=_assign_progressive(points,seeds,90000,meta["axis_tau_max"],meta["seed"],meta["address_reference_core_fraction"])
+    target_axis,_,_=_assign_progressive(points,seeds,90000,meta["axis_tau_max"],meta["seed"],meta["axis_protected_center_fraction"])
     region=np.empty(POSITION_COUNT,dtype=np.uint8)
     for a in range(12):
         ix=np.flatnonzero(axis==a)
@@ -179,7 +185,7 @@ def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np
         d=1-centers@centers.T
         np.fill_diagonal(d,np.inf)
         tau=max(.012,float(np.median(d.min(1)))*meta["region_tau_scale"])
-        local,_,_=_assign_progressive(points[ix],centers,10000,tau,meta["seed"]+a*113)
+        local,_,_=_assign_progressive(points[ix],centers,10000,tau,meta["seed"]+a*113,meta["region_protected_center_fraction"])
         region[ix]=a*9+local
     meaning=np.empty(POSITION_COUNT,dtype=np.uint16)
     rank=np.empty(POSITION_COUNT,dtype=np.uint8)
@@ -189,7 +195,59 @@ def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np
         shuffle=rng.permutation(ix)
         meaning[shuffle]=np.repeat(np.arange(r*100,(r+1)*100,dtype=np.uint16),100)
         rank[shuffle]=np.tile(np.arange(100,dtype=np.uint8),100)
-    rank=urban_activation_ranks(meaning,rank)
+    # Conservation: transfer only points whose value-axis ownership changed.
+    # Fill region vacancies by affinity and then occupy the exact vacated
+    # meaning/rank slots. All unchanged axis residents keep their addresses.
+    old_meaning=meaning.copy()
+    old_tie=rank.copy()
+    moved=axis!=target_axis
+    for a in range(12):
+        incoming=np.flatnonzero(moved & (target_axis==a))
+        outgoing=np.flatnonzero(moved & (axis==a))
+        assert len(incoming)==len(outgoing)
+        if not len(incoming):
+            continue
+        centers=np.asarray(meta["region_centers"][a],dtype=np.float32)
+        affinities=points[incoming]@centers.T
+        old_regions=old_meaning[outgoing]//100-a*9
+        capacity=np.bincount(old_regions,minlength=9)
+        assignments=np.full(len(incoming),-1,dtype=np.int16)
+        # The nearest-center protected region core takes precedence when
+        # available. It remains fixed for all unaffected resident points.
+        nearest=affinities.argmax(1)
+        center_dots=centers@centers.T; np.fill_diagonal(center_dots,-1)
+        boundary=.5*np.arccos(np.clip(center_dots.max(1),-1,1))
+        theta=np.arccos(np.clip(affinities[np.arange(len(incoming)),nearest],-1,1))
+        locked=theta<=boundary[nearest]*meta["region_protected_center_fraction"]
+        for i in np.flatnonzero(locked):
+            b=int(nearest[i])
+            if capacity[b]==0:
+                raise ValueError("protected region capacity unavailable")
+            assignments[i]=b;capacity[b]-=1
+        for flat in np.argsort(-affinities.ravel(),kind="stable"):
+            i,b=divmod(int(flat),9)
+            if assignments[i]<0 and capacity[b]>0:
+                assignments[i]=b;capacity[b]-=1
+        if np.any(assignments<0) or np.any(capacity):
+            raise ValueError("incomplete region vacancy allocation")
+        for b in range(9):
+            dst=incoming[assignments==b]
+            src=outgoing[old_regions==b]
+            assert len(dst)==len(src)
+            meaning[dst]=old_meaning[src]
+            rank[dst]=old_tie[src]
+    if not np.array_equal(meaning[~moved],old_meaning[~moved]):
+        raise ValueError("unaffected meaning address changed")
+    if not np.array_equal(meaning//900,target_axis):
+        raise ValueError("new axis ownership mismatch")
+    rank=urban_activation_ranks(meaning,rank,meta["urban_field"])
+    return meaning,rank
+
+def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Reproduce the pinned urban layout from public geometry and frozen seeds."""
+    meta=json.loads((_ROOT/"expression-layout-draft.json").read_text())
+    meaning, rank = _build_expression_mapping(positions,meta)
     blob=meaning.astype("<u2").tobytes()+rank.tobytes()
-    if sha256(blob).hexdigest()!=meta["packed_sha256"]:raise ValueError("recreated layout differs from pinned draft")
+    if sha256(blob).hexdigest()!=meta["packed_sha256"]:
+        raise ValueError("recreated layout differs from pinned draft")
     return meaning,rank

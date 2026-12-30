@@ -1,7 +1,8 @@
+from hashlib import sha256
 import numpy as np
 from eidos.moonphase.expression_layout import (
     read_expression_layout, expression_count, mean_similarity_brightness, expression_attributes,
-    POSITION_COUNT,MEANING_COUNT,
+    regenerate_expression_mapping, POSITION_COUNT,MEANING_COUNT,
 )
 
 def test_exact_layout_capacity_and_independent_channels():
@@ -37,3 +38,18 @@ def test_activation_is_nested_and_ownership_preserved():
     assert first[:,1].sum()==25 and second[:,1].sum()==58
     assert np.all(second[first[:,1]>0,0]==87)
     assert np.all(layout.meaning_indices[second[:,1]>0]==0)
+
+def test_urban_v2_regeneration_matches_pinned_packed_hash():
+    layout=read_expression_layout()
+    index=np.arange(POSITION_COUNT,dtype=np.float64)
+    z=1-2*(index+.5)/POSITION_COUNT
+    radius=np.sqrt(1-z*z)
+    golden=np.pi*(3-np.sqrt(5))
+    angle=index*golden
+    points=np.stack((radius*np.cos(angle),radius*np.sin(angle),z),axis=1).astype("<f4")
+    assert sha256(points.tobytes()).hexdigest()==layout.coordinate_sha256
+    meaning,ranks=regenerate_expression_mapping(points)
+    packed=meaning.astype("<u2").tobytes()+ranks.tobytes()
+    assert sha256(packed).hexdigest()=="eee04dcc9997c317b3b94a1698b8cd45bc61032c565c40d9c2790388130a5755"
+    assert np.array_equal(meaning,layout.meaning_indices)
+    assert np.array_equal(ranks,layout.activation_ranks)
