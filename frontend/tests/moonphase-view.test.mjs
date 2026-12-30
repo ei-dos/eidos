@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { emptySlotPath, allAxisIds, adjacentAxis, axisWindow, toggleAllAxes, revealExploredAxis, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
+import { emptySlotPath, allAxisIds, adjacentAxis, axisWindow, pairedAxisWindow, toggleAllAxes, revealExploredAxis, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
 import { readApiJson, readEvidenceJson, scopeParams } from "../src/api/client.js";
 
 test("approved and predecessor slot IDs use the same axis selection", () => {
@@ -108,4 +108,19 @@ test("six-axis cyclic window keeps selected anchor across wrap and narrow layout
   assert.equal(new Set(window).size,6);
  }
  assert.deepEqual(axisWindow([],null),[]);
+});
+
+test("compact paired window preserves odd/even rows across all twelve, stepping vertically first",()=>{
+ const ids=allAxisIds();
+ assert.deepEqual(pairedAxisWindow(ids,ids[0]),[ids[10],ids[11],ids[0],ids[1],ids[2],ids[3]]);
+ assert.deepEqual(pairedAxisWindow(ids,ids[0]),pairedAxisWindow(ids,ids[1]));
+ for(let i=0;i<ids.length;i++){
+  const visible=pairedAxisWindow(ids,ids[i]);
+  assert.equal(visible.length,6);assert.equal(new Set(visible).size,6);
+  assert.equal(visible[2+i%2],ids[i]);
+  visible.forEach((id,k)=>assert.equal(ids.indexOf(id)%2,k%2));
+  assert.equal(adjacentAxis(ids,ids[i],1),ids[(i+1)%ids.length]);
+ }
+ assert.deepEqual(pairedAxisWindow([],null),[]);
+ assert.deepEqual(pairedAxisWindow(["a","b","c"],"c"),["a","b","c",null]);
 });

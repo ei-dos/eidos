@@ -75,19 +75,23 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"public brand returns to Moonphase");await go("#main");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".reflection-axis-grid")).scrollbarWidth'),"none");
       const verifyCarousel=async()=> {
-        const rail=await evalJS('(()=>{const n=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#axis-nav":"#welcome-screen .axis-carousel"),r=n.getBoundingClientRect(),b=[...n.querySelectorAll("button")],q=b.map(e=>e.getBoundingClientRect()),selected=b.findIndex(e=>e.ariaPressed==="true"),horizontal=innerWidth<=720;const visible=t=>horizontal?(Math.min(t.right,r.right)-Math.max(t.left,r.left))/t.width:(Math.min(t.bottom,r.bottom)-Math.max(t.top,r.top))/t.height;const labels=b.map(e=>e.querySelector(".reflection-axis-value").getBoundingClientRect());const aligned=b.every(e=>{const i=e.querySelector(".axis-glyph").getBoundingClientRect(),t=e.querySelector(".reflection-axis-value").getBoundingClientRect();return Math.abs((i.top+i.bottom-t.top-t.bottom)/2)<1.5&&i.right<=t.left+.5});return {aligned,labels:labels.every(t=>t.left>=r.left-.5&&t.right<=r.right+.5&&t.top>=r.top-.5&&t.bottom<=r.bottom+.5),count:b.length,selected,first:visible(q[0]),last:visible(q.at(-1)),background:getComputedStyle(n).backgroundColor,overflow:getComputedStyle(n.querySelector(".axis-carousel-viewport")).overflow,track:!!document.querySelector(".axis-scroll-track"),glyphFirst:visible(b[0].querySelector(".axis-glyph").getBoundingClientRect()),glyphLast:visible(b.at(-1).querySelector(".axis-glyph").getBoundingClientRect()),hintTop:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").borderTopWidth,hintBottom:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::after").borderTopWidth,hintColor:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").borderTopColor,hintGap:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").top,lowerGap:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::after").bottom,selectedFrame:getComputedStyle(b[selected].querySelector(".axis-item-content"),"::after").opacity,neutralFrames:b.filter(x=>x.ariaPressed!=="true").every(x=>getComputedStyle(x.querySelector(".axis-item-content"),"::after").opacity==="0")}})()');
+        const rail=await evalJS('(()=>{const n=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#axis-nav":"#welcome-screen .axis-carousel"),r=n.getBoundingClientRect(),b=[...n.querySelectorAll("button")],q=b.map(e=>e.getBoundingClientRect()),selected=b.findIndex(e=>e.ariaPressed==="true"),horizontal=innerWidth<=720;const visible=t=>horizontal?(Math.min(t.right,r.right)-Math.max(t.left,r.left))/t.width:(Math.min(t.bottom,r.bottom)-Math.max(t.top,r.top))/t.height;const labels=b.map(e=>e.querySelector(".reflection-axis-value").getBoundingClientRect());const aligned=b.every(e=>{const i=e.querySelector(".axis-glyph").getBoundingClientRect(),t=e.querySelector(".reflection-axis-value").getBoundingClientRect();return Math.abs((i.top+i.bottom-t.top-t.bottom)/2)<1.5&&i.right<=t.left+.5});return {aligned,labels:labels.every(t=>t.left>=r.left-.5&&t.right<=r.right+.5&&t.top>=r.top-.5&&t.bottom<=r.bottom+.5),count:b.length,selected,first:visible(q[0]),last:visible(q.at(-1)),background:getComputedStyle(n).backgroundColor,overflow:getComputedStyle(n.querySelector(".axis-carousel-viewport")).overflow,track:!!document.querySelector(".axis-scroll-track"),glyphFirst:visible(b[0].querySelector(".axis-glyph").getBoundingClientRect()),glyphLast:visible(b.at(-1).querySelector(".axis-glyph").getBoundingClientRect()),hintTop:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").borderTopWidth,hintBottom:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::after").borderTopWidth,hintColor:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").borderTopColor,hintGap:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").top,lowerGap:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::after").bottom,selectedFrame:getComputedStyle(n.querySelector(".axis-selection-frame")).opacity,neutralFrames:n.querySelectorAll(".axis-selection-frame").length===1}})()');
         assert.equal(rail.count,6);
         assert.ok(rail.labels,"all visible animal labels remain inside viewport "+width+" "+JSON.stringify(rail));
-        assert.equal(rail.selected,width<=720?1:2);
+        if(width<=720){
+          const placements=await evalJS('(()=>[...document.querySelectorAll(document.documentElement.dataset.auth==="signed-in"?"#axis-nav .axis-item":"#welcome-screen .axis-item")].map(b=>{const r=b.getBoundingClientRect();return {rank:Number(b.dataset.axisPosition),x:r.x,y:r.y,selected:b.ariaPressed==="true"}}))()');
+          assert.ok(rail.selected===2||rail.selected===3,"selected pair remains in center column");
+          for(let i=0;i<placements.length;i+=2){const top=placements[i],bottom=placements[i+1];assert.equal(top.rank%2,1);assert.equal(bottom.rank,top.rank+1);assert.ok(Math.abs(top.x-bottom.x)<1&&bottom.y>top.y,"odd animal immediately above even animal");}
+        }else assert.equal(rail.selected,2);
         assert.ok(Math.abs(rail.first-1)<.04 && Math.abs(rail.last-1)<.04,"all edge cells are fully visible: "+JSON.stringify(rail));
         assert.equal(rail.background,"rgba(0, 0, 0, 0)");
         assert.equal(rail.overflow,"hidden");assert.equal(rail.track,false);
-        assert.ok(parseFloat(rail.hintTop)>=1&&parseFloat(rail.hintBottom)>=1);assert.equal(rail.hintColor,"rgb(242, 245, 255)");assert.equal(rail.hintGap,width<=720?"0px":"-16px");assert.equal(rail.lowerGap,"-16px");assert.equal(rail.selectedFrame,"1");assert.ok(rail.neutralFrames);
+        assert.ok(parseFloat(rail.hintTop)>=1&&parseFloat(rail.hintBottom)>=1);assert.equal(rail.hintColor,"rgb(242, 245, 255)");assert.equal(rail.hintGap,width<=720?"16px":"-16px");assert.equal(rail.lowerGap,"-16px");assert.equal(rail.selectedFrame,"1");assert.ok(rail.neutralFrames);
         assert.ok(rail.aligned,"icon and value must share one center and order "+width+" "+JSON.stringify(rail));
         const cueBounds=await evalJS('(()=>{const f=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#main .gallery-frame":"#welcome-screen .gallery-frame"),c=f.querySelector(".axis-gesture-cues").getBoundingClientRect(),n=f.querySelector(".axis-carousel").getBoundingClientRect(),d=f.querySelector(".axis-stepper").closest(".guide-detail,.axis-detail").getBoundingClientRect();return {cue:[c.x+c.width/2,c.top,c.bottom],axis:[n.x+n.width/2,n.top,n.bottom],copy:[d.x+d.width/2,d.top,d.bottom]}})()');
         assert.ok(Math.abs(cueBounds.cue[0]-cueBounds.copy[0])<1,"cue centered on description");
         if(width>720)assert.ok(Math.abs(cueBounds.cue[1]-cueBounds.axis[1])<1&&Math.abs(cueBounds.cue[2]-cueBounds.axis[2])<1,"wide arrows keep original animal rail height");
-        else assert.ok(cueBounds.cue[1]<cueBounds.copy[1]&&Math.abs(cueBounds.cue[2]-cueBounds.axis[2])<1,"compact arrows span copy and animal rail");
+        else assert.ok(cueBounds.cue[1]+16<=cueBounds.copy[1]+.5&&Math.abs(cueBounds.cue[2]-cueBounds.axis[2])<1&&Math.abs(cueBounds.axis[1]-cueBounds.copy[2])<1,"compact cues frame adjoining copy and animal rail");
         assert.ok(Math.abs(rail.glyphFirst-1)<.05&&Math.abs(rail.glyphLast-1)<.05,"both edge animals fully visible");
         const proportions=await evalJS('(()=>[...document.querySelectorAll(document.documentElement.dataset.auth==="signed-in"?"#axis-nav .axis-item":"#welcome-screen .axis-item")].map(b=>{const g=b.querySelector(".axis-glyph").getBoundingClientRect(),v=b.querySelector(".reflection-axis-value"),r=b.getBoundingClientRect(),c=b.querySelector(".axis-item-content").getBoundingClientRect();return {ratio:g.width/parseFloat(getComputedStyle(v).fontSize),aspect:g.height/g.width,fits:c.left>=r.left-.5&&c.right<=r.right+.5}}))()');
         assert.equal(proportions.length,6);
@@ -136,8 +140,11 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await wheel(0,20,3);assert.equal(await selectedAnimal(),original,"small accidental wheel movement does not change selection");
       await sleep(190);
       const nextAnimal=await evalJS('(()=>{const b=[...document.querySelectorAll(".axis-carousel button")];return b[b.findIndex(e=>e.ariaPressed==="true")+1].ariaLabel})()');
+      const selectedBox=()=>evalJS('(()=>{const n=document.querySelector(".axis-carousel button[aria-pressed=true]"),r=n.getBoundingClientRect();return {x:r.x,y:r.y,rank:Number(n.dataset.axisPosition)}})()');
+      const beforeStep=await selectedBox();
       await wheel(0,120,5);
       await until(async()=>await selectedAnimal()===nextAnimal,"one wheel burst selects exactly next animal");
+      if(width<=720&&beforeStep.rank%2===1){const afterStep=await selectedBox();assert.ok(Math.abs(afterStep.x-beforeStep.x)<1&&afterStep.y>beforeStep.y&&afterStep.rank===beforeStep.rank+1,"first vertical step moves straight to lower animal");}
       const nextContinuous=await evalJS('(()=>{const b=[...document.querySelectorAll(".axis-carousel button")];return b[b.findIndex(e=>e.ariaPressed==="true")+1].ariaLabel})()');
       for(let i=0;i<7;i++){await sleep(70);await wheel(0,8);}
       assert.equal(await selectedAnimal(),nextAnimal,"weak momentum does not skip an extra animal");
@@ -190,7 +197,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await until(()=>evalJS('!document.querySelector(".gallery-loading")'),"Moonphase initial loading finished");
       await go("#moonphase");const privateMoon=await layout();
       await go("#main");const privateReflection=await layout();
-      await evalJS('window.__sameMoonSurface=document.querySelector(".personal-moon-surface");document.querySelector("#axis-nav button:last-child").click()');
+      await evalJS('window.__sameMoonSurface=document.querySelector(".personal-moon-surface");[...document.querySelectorAll("#axis-nav button")].at(-1).click()');
       await go("#moonphase");await go("#main");
       assert.equal(await evalJS('window.__sameMoonSurface===document.querySelector(".personal-moon-surface")'),true,"signed-in gallery keeps its rendered moon on route changes");
       await go("#journey");const privateJourney=await layout();
@@ -265,6 +272,21 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     const tiny=await layout();
     for(let i=1;i<tiny.header.length;i++)assert.ok(tiny.header[i][0]>=tiny.header[i-1][0]+tiny.header[i-1][2],"320px nav does not overlap");
     assert.equal(tiny.overflow,false);
+    // Actual normal-motion scroll: the viewport/selection frame stay in place
+    // while content moves, including a passive outgoing glyph.
+    await send("Emulation.setDeviceMetricsOverride",{width:960,height:800,deviceScaleFactor:1,mobile:false});
+    await go("#main");
+    await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+    await evalJS('document.querySelector(".axis-carousel button:first-child").click()');await sleep(350);
+    const railMotion=()=>evalJS('(()=>{const n=document.querySelector(".axis-carousel-viewport"),s=n.querySelector(".axis-selection-frame"),r=n.getBoundingClientRect(),b=s.getBoundingClientRect();return {viewport:[r.x,r.y,r.width,r.height],frame:[b.x,b.y,b.width,b.height],moving:[...n.querySelectorAll("button")].some(e=>e.getAnimations().some(a=>a.playState==="running")),ghosts:n.querySelectorAll(".axis-item-exit").length}})()');
+    const fixedBefore=await railMotion();
+    await evalJS('document.querySelector(".axis-stepper").dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:240}))');
+    await until(async()=>{const m=await railMotion();return m.moving&&m.ghosts>0},"items physically slide through fixed rail");
+    const during=await railMotion();
+    compare(during.viewport,fixedBefore.viewport,"viewport remains fixed while items scroll");
+    assert.ok(Math.abs(during.frame[1]-fixedBefore.frame[1])<1,"selection box stays vertically fixed while content moves");
+    await sleep(350);
+    assert.equal((await railMotion()).ghosts,0,"temporary offscreen item removed after motion");
     // Explicitly exercise the normal-motion shared idle controller. The rest
     // of this fixture uses reduced motion to keep geometry checks deterministic.
     await send("Emulation.setDeviceMetricsOverride",{width:393,height:852,deviceScaleFactor:1,mobile:false});
