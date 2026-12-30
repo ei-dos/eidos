@@ -1,10 +1,10 @@
 import React, { useEffect, useRef } from "react";
 import { adjacentAxis } from "./view.js";
 
-const WHEEL_THRESHOLD = 48;
-const SWIPE_THRESHOLD = 40;
+const WHEEL_THRESHOLD = 90;
+const SWIPE_THRESHOLD = 55;
 const WHEEL_IDLE_MS = 180;
-const WHEEL_STEP_MS = 220;
+const WHEEL_STEP_MS = 320;
 
 export function useAxisStepper(region, { ids, current, onSelect }) {
   const latest = useRef({ ids, current, onSelect });
@@ -21,15 +21,17 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
     const resetWheel = () => { wheelTotal = 0; lastWheelStep = -Infinity; };
     const wheel = event => {
       if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1);
+      const delta = event.deltaY * (event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? node.clientHeight : 1);
       if (!delta) return;
       if (event.cancelable) event.preventDefault();
       clearTimeout(wheelTimer);
       wheelTimer = setTimeout(resetWheel, WHEEL_IDLE_MS);
+      const now=performance.now();
+      // Ignore inertia during cooldown rather than accumulating a queued step.
+      if (now-lastWheelStep < WHEEL_STEP_MS) return;
       if (wheelTotal && Math.sign(wheelTotal) !== Math.sign(delta)) wheelTotal = 0;
       wheelTotal += delta;
-      const now=performance.now();
-      if (Math.abs(wheelTotal) >= WHEEL_THRESHOLD && now-lastWheelStep >= WHEEL_STEP_MS) {
+      if (Math.abs(wheelTotal) >= WHEEL_THRESHOLD) {
         const direction = Math.sign(wheelTotal);
         wheelTotal = 0;
         lastWheelStep = now;

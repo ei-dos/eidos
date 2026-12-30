@@ -96,16 +96,11 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   grid-template-columns:minmax(0,1fr);width:100%;max-height:calc(100svh - 100px);
   padding:4px;gap:1px;overflow-y:auto;overflow-x:hidden;align-self:center;justify-self:stretch;
  }
- .gallery-frame > .reflection-axis-grid > button {
-  min-height:max(38px,calc(var(--gallery-axis-glyph)*.83 + 6px));gap:5px;padding:2px 3px;
- }
- .gallery-frame > .reflection-axis-grid > button .axis-glyph {width:var(--gallery-axis-glyph);height:calc(var(--gallery-axis-glyph)*.83);}
+
+
  .gallery-frame > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.8rem,1.2vw,.94rem);}
  .gallery-frame > .guide-detail,
  html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame > #axis-detail {height:var(--gallery-copy-height);}
-}
-@media(min-width:721px) and (max-width:1079px) and (pointer:coarse){
- .gallery-frame > .reflection-axis-grid > button {min-height:44px;}
 }
 
 /* Symmetric side rails reserve identical area, while glyphs use fluid sizing. */
@@ -119,8 +114,8 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {
   grid-template-columns:var(--gallery-side-width) minmax(0,1fr) var(--gallery-side-width);
  }
- .gallery-frame > .reflection-axis-grid > button {min-height:max(44px,calc(var(--gallery-axis-glyph)*.83 + 6px));gap:6px;padding:2px 3px;}
- .gallery-frame > .reflection-axis-grid > button .axis-glyph {width:var(--gallery-axis-glyph);height:calc(var(--gallery-axis-glyph)*.83);}
+
+
  .gallery-frame > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.84rem,1.05vw,.98rem);}
 }
 

@@ -45,7 +45,7 @@ test("public and personal Reflection use one shared six-axis cyclic atlas with o
   assert.match(grid,/axisWindow\(ids, current, compact \? 1 : 2\)/);
   assert.doesNotMatch(panel,/function AxisNavigation/);
   assert.doesNotMatch(guide,/<nav className="guide-axis-nav"/);
-  assert.match(stepper,/now-lastWheelStep >= WHEEL_STEP_MS/);
+  assert.match(stepper,/now-lastWheelStep < WHEEL_STEP_MS/);
   assert.match(grid,/function AxisItem/);
   assert.match(grid,/className="axis-item-content"/);
   assert.doesNotMatch(styles,/\.axis-carousel[^{}]*\.axis-glyph[^{}]*\{[^}]*position:absolute/);
@@ -100,7 +100,7 @@ test("one wide, middle and narrow/mobile breakpoint contract",()=>{
 
 test("narrow animal atlas centers every glyph and value within its three-column grid",()=>{
   assert.match(styles,/\.reflection-axis-grid \{width:var\(--mobile-moon-width,96%\);max-width:100%;justify-self:center;/);
-  assert.match(styles,/\.reflection-axis-grid > button \{position:relative;display:flex;align-items:center;justify-content:center;[^}]+text-align:center;/);
+  assert.match(styles,/\.axis-item \{\s*position:relative;display:flex;align-items:center;justify-content:center;[^}]+text-align:center;/);
 });
 
 test("reveal uses the left atlas rail for introduction, with no internal scroll or pilot note",()=>{

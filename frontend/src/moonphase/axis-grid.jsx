@@ -33,7 +33,9 @@ export default function AxisGrid({ ids, current, onSelect, counts, id }) {
   return <nav ref={list} id={id} className="reflection-axis-grid axis-carousel" tabIndex={0}
     aria-label="열두 동물 관점: 위아래 스크롤 또는 방향키"
     onKeyDown={onKeyDown}>
-    {visible.map(axisId => <AxisItem key={axisId} axisId={axisId} selected={current===axisId}
-      count={counts?.[axisId]} onSelect={onSelect}/>)}
+    <div className="axis-carousel-viewport">
+      {visible.map(axisId => <AxisItem key={axisId} axisId={axisId} selected={current===axisId}
+        count={counts?.[axisId]} onSelect={onSelect}/>)}
+    </div>
   </nav>;
 }
