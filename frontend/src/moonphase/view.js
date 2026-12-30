@@ -27,6 +27,15 @@ export function adjacentAxis(ids, current, direction) {
   return ids[index < 0 ? (direction > 0 ? 0 : ids.length - 1) : (index + direction + ids.length) % ids.length];
 }
 
+// A cyclic six-item window keeps the selected axis anchored in the viewport.
+export function axisWindow(ids, current, offset = 1, size = 6) {
+  if (!ids.length) return [];
+  const count = Math.min(size, ids.length);
+  const selected = Math.max(0, ids.indexOf(current));
+  const start = (selected - Math.min(offset, count - 1) + ids.length) % ids.length;
+  return Array.from({ length: count }, (_, index) => ids[(start + index) % ids.length]);
+}
+
 export function toggleAllAxes(selected) {
   return allAxisIds().every(id => selected.includes(id)) ? [] : allAxisIds();
 }

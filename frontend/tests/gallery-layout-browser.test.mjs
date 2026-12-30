@@ -48,7 +48,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     let seq=0;const pending=new Map();
     ws.addEventListener("message",e=>{const m=JSON.parse(e.data);const p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}});
     const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
-    const evalJS=async expression=>{const r=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(r.exceptionDetails)throw new Error("Browser expression failed");return r.result.value;};
+    const evalJS=async expression=>{const r=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(r.exceptionDetails)throw new Error("Browser expression failed: "+JSON.stringify(r.exceptionDetails.exception?.description||r.exceptionDetails.text));return r.result.value;};
     await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
     await send("Page.navigate",{url});
     await until(()=>evalJS('!!document.querySelector(".gallery-nav-destinations")'),"nav mounted");
@@ -73,23 +73,25 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await evalJS('document.querySelector(".brand-link").click()');
       await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"public brand returns to Moonphase");await go("#main");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".reflection-axis-grid")).scrollbarWidth'),"none");
-      const railStyle=await evalJS('(()=>{const n=document.querySelector(".reflection-axis-grid"),t=document.querySelector(".axis-scroll-track");return {background:getComputedStyle(n).backgroundColor,radius:getComputedStyle(n).borderRadius,track:getComputedStyle(t).backgroundColor,thumb:getComputedStyle(t.firstElementChild).backgroundColor,thumbHeight:t.firstElementChild.getBoundingClientRect().height,thumbWidth:t.firstElementChild.getBoundingClientRect().width}})()');
-      assert.match(railStyle.background,/204, 208, 215/);
-      assert.equal(railStyle.track,"rgba(0, 0, 0, 0)");
-      assert.equal(railStyle.thumb,moonCaption.color);
-      assert.ok(Math.abs(railStyle.thumbHeight-Math.min(36,Math.max(24,height*.035)))<.1 && Math.abs(railStyle.thumbWidth-Math.min(7,Math.max(5,width*.0055)))<.1,"responsive larger thumb");
-      assert.equal(railStyle.radius,"12px");
+      const verifyCarousel=async()=> {
+        const rail=await evalJS('(()=>{const n=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#axis-nav":"#welcome-screen .axis-carousel"),r=n.getBoundingClientRect(),b=[...n.querySelectorAll("button")],q=b.map(e=>e.getBoundingClientRect()),selected=b.findIndex(e=>e.ariaPressed==="true"),horizontal=innerWidth<=720;const visible=t=>horizontal?(Math.min(t.right,r.right)-Math.max(t.left,r.left))/t.width:(Math.min(t.bottom,r.bottom)-Math.max(t.top,r.top))/t.height;return {count:b.length,selected,first:visible(q[0]),last:visible(q.at(-1)),background:getComputedStyle(n).backgroundColor,overflow:getComputedStyle(n).overflow,track:!!document.querySelector(".axis-scroll-track"),hint:getComputedStyle(b[selected],"::after").content}})()');
+        assert.equal(rail.count,6);
+        assert.equal(rail.selected,width<=720?1:2);
+        assert.ok(Math.abs(rail.first-2/3)<.04 && Math.abs(rail.last-2/3)<.04,"edge cells are clipped to two thirds: "+JSON.stringify(rail));
+        assert.equal(rail.background,"rgba(0, 0, 0, 0)");
+        assert.equal(rail.overflow,"hidden");assert.equal(rail.track,false);
+        assert.equal(rail.hint,width<=720?'"↔"':'"↕"');
+      };
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid > .guide-detail")).scrollbarWidth'),"none");
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
-      const highlight=await evalJS('(()=>{const b=document.querySelector(".reflection-axis-grid button[aria-pressed=true]"),s=getComputedStyle(b,"::after");return {height:b.getBoundingClientRect().height,inset:parseFloat(s.left),pointer:s.pointerEvents}})()');
-      assert.ok(highlight.height>=38 && highlight.inset>=(width>720?10:3) && highlight.pointer==="none","selected outline is inset from usable button");
+      await verifyCarousel();
       const centers=await evalJS('(()=>{const b=document.querySelector(".reflection-axis-grid button[aria-pressed=true]"),r=b.getBoundingClientRect(),i=b.querySelector(".axis-glyph").getBoundingClientRect(),t=b.querySelector(".reflection-axis-value").getBoundingClientRect();return {button:(r.left+r.right)/2,group:(Math.min(i.left,t.left)+Math.max(i.right,t.right))/2,iconY:(i.top+i.bottom)/2,textY:(t.top+t.bottom)/2}})()');
       assert.ok(Math.abs(centers.button-centers.group)<1.5 && Math.abs(centers.iconY-centers.textY)<1.5,"selected icon and value are centered together");
       const atlasCenter=await evalJS('(()=>{const n=document.querySelector("#welcome-screen .reflection-axis-grid"),r=n.getBoundingClientRect(),buttons=[...n.querySelectorAll("button")].map(b=>b.getBoundingClientRect());return {surface:(r.left+r.right)/2,group:(Math.min(...buttons.map(b=>b.left))+Math.max(...buttons.map(b=>b.right)))/2}})()');
       assert.ok(Math.abs(atlasCenter.surface-atlasCenter.group)<1,"whole atlas is centered independently of the indicator");
       const verifyAxisPalette=async()=>{
         const colors=await evalJS('(()=>[...document.querySelectorAll(document.documentElement.dataset.auth==="signed-in"?"#main .reflection-axis-grid button":"#welcome-screen .reflection-axis-grid button")].map(b=>({selected:b.getAttribute("aria-pressed")==="true",text:getComputedStyle(b.querySelector(".reflection-axis-value")).color,glyph:getComputedStyle(b.querySelector(".axis-glyph")).color,stroke:getComputedStyle(b.querySelector(".axis-glyph path")).stroke,opacity:getComputedStyle(b.querySelector(".axis-glyph")).opacity})))()');
-        assert.equal(colors.length,12);
+        assert.equal(colors.length,6);
         assert.equal(colors.filter(c=>c.selected).length,1);
         for(const c of colors){
           const expected=c.selected?moonCaption.color:"rgb(242, 245, 255)";
@@ -108,12 +110,13 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const original=await selectedAnimal();
       await evalJS('document.querySelector(".guide-detail .axis-stepper").dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:120}))');
       await sleep(80);assert.equal(await selectedAnimal(),original,"description wheel no longer changes animals");
-      await evalJS('document.querySelector(".reflection-axis-grid").dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:120}))');
-      await until(async()=>{const now=await selectedAnimal();return now&&now!==original;},"animal list wheel selects next");
+      const nextAnimal=await evalJS('(()=>{const b=[...document.querySelectorAll(".axis-carousel button")];return b[b.findIndex(e=>e.ariaPressed==="true")+1].ariaLabel})()');
+      await evalJS(`(()=>{const n=document.querySelector(".axis-carousel");for(let i=0;i<5;i++) n.dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,${width<=720?"deltaX":"deltaY"}:120}));})()`);
+      await until(async()=>await selectedAnimal()===nextAnimal,"one wheel burst selects exactly next animal");
       if(width<=720){
-        const wheelAnimal=await selectedAnimal();
-        await evalJS(`(()=>{const n=document.querySelector(".reflection-axis-grid"),b=n.querySelector("button"),t=(y)=>new Touch({identifier:1,target:b,clientX:40,clientY:y});b.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[t(120)]}));b.dispatchEvent(new TouchEvent("touchmove",{bubbles:true,cancelable:true,touches:[t(65)]}));b.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[t(65)]}));})()`);
-        await until(async()=>{const now=await selectedAnimal();return now&&now!==wheelAnimal;},"animal button swipe selects next");
+        const nextSwipe=await evalJS('(()=>{const b=[...document.querySelectorAll(".axis-carousel button")];return b[b.findIndex(e=>e.ariaPressed==="true")+1].ariaLabel})()');
+        await evalJS(`(()=>{const n=document.querySelector(".axis-carousel"),b=n.querySelector("button"),t=(x)=>new Touch({identifier:1,target:b,clientX:x,clientY:60});b.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[t(120)]}));b.dispatchEvent(new TouchEvent("touchmove",{bubbles:true,cancelable:true,touches:[t(65)]}));b.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[t(65)]}));})()`);
+        await until(async()=>await selectedAnimal()===nextSwipe,"horizontal swipe selects exactly next animal");
       }
       assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<2,"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);
@@ -165,11 +168,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         assert.equal(item.overflow,false,"horizontal overflow at "+width);
       }
       await go("#main");
-      const track=await evalJS('(()=>{const n=document.querySelector(".results-panel > .axis-scroll-track"),q=n.getBoundingClientRect(),p=document.querySelector("#axis-nav").getBoundingClientRect();return {display:getComputedStyle(n).display,left:q.left,right:q.right,height:q.height,atlasLeft:p.left,atlasRight:p.right}})()');
-      assert.notEqual(track.display,"none","selection indicator visible at "+width);
-      assert.ok(Math.abs(track.left-track.atlasLeft)<12 && track.height>=(width<=720?72:120),"selection indicator stays on left of atlas at "+width);
-      assert.equal(await evalJS('(()=>{const buttons=document.querySelectorAll("#axis-nav button");buttons[buttons.length-1].click();return buttons.length})()'),12);
-      await until(()=>evalJS('Number(document.querySelector(".results-panel > .axis-scroll-track").style.getPropertyValue("--axis-progress"))===1'),"selected animal moves indicator to end");
+      assert.equal(await evalJS('(()=>{const buttons=document.querySelectorAll("#axis-nav button");buttons[buttons.length-1].click();return buttons.length})()'),6);
+      await sleep(150);
+      await verifyCarousel();
       await verifyAxisPalette();
       const privateAtlasCenter=await evalJS('(()=>{const n=document.querySelector("#axis-nav"),r=n.getBoundingClientRect(),buttons=[...n.querySelectorAll("button")].map(b=>b.getBoundingClientRect());return {surface:(r.left+r.right)/2,group:(Math.min(...buttons.map(b=>b.left))+Math.max(...buttons.map(b=>b.right)))/2}})()');
       assert.ok(Math.abs(privateAtlasCenter.surface-privateAtlasCenter.group)<1,"personal atlas is centered independently of indicator");

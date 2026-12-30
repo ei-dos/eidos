@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { emptySlotPath, allAxisIds, adjacentAxis, toggleAllAxes, revealExploredAxis, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
+import { emptySlotPath, allAxisIds, adjacentAxis, axisWindow, toggleAllAxes, revealExploredAxis, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
 import { readApiJson, readEvidenceJson, scopeParams } from "../src/api/client.js";
 
 test("approved and predecessor slot IDs use the same axis selection", () => {
@@ -95,4 +95,17 @@ test("concealed moon reveals exactly the explored axis; full moon remains fully 
   const markers=buildMoonphaseMarkers(known,cells,second).markers;
   assert.deepEqual(markers.map(m=>m.emphasized),[false,true]);
   assert.deepEqual(markers.map(m=>m.brightness),[50,40]);
+});
+
+test("six-axis cyclic window keeps selected anchor across wrap and narrow layout", () => {
+ const ids=allAxisIds();
+ assert.deepEqual(axisWindow(ids,ids[0],1),[ids[11],ids[0],ids[1],ids[2],ids[3],ids[4]]);
+ assert.deepEqual(axisWindow(ids,ids[11],2),[ids[9],ids[10],ids[11],ids[0],ids[1],ids[2]]);
+ for(const id of ids) {
+  const window=axisWindow(ids,id,1);
+  assert.equal(window.length,6);
+  assert.equal(window[1],id);
+  assert.equal(new Set(window).size,6);
+ }
+ assert.deepEqual(axisWindow([],null),[]);
 });

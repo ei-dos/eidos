@@ -37,9 +37,6 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 }
 .gallery-frame > .sphere-section .sphere-layout {grid-template-rows:var(--gallery-diameter);justify-items:center;}
 .gallery-frame .axis-stepper {position:relative;grid-template-columns:minmax(0,1fr);}
-/* Selection progress is anchored to the shared animal atlas, not the prose. */
-.gallery-frame > .axis-scroll-track {grid-area:axes;position:relative;justify-self:start;align-self:center;margin-inline-start:6px;height:clamp(140px,46svh,370px);z-index:1;}
-@media(max-width:720px){.gallery-frame > .axis-scroll-track {height:clamp(84px,16svh,124px);margin-inline-start:calc((100% - var(--mobile-moon-width,96%))/2 + 4px);}}
 .gallery-frame .axis-stepper-copy {padding-inline:10px;}
 .gallery-frame > .welcome-quote {padding-inline:22px;}
 @media(max-width:720px){

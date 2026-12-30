@@ -2,9 +2,6 @@
 .axis-stepper {display:grid;grid-template-columns:minmax(0,1fr) 3px;gap:12px;align-items:stretch;min-width:0;outline:none;}
 .axis-stepper:focus-visible {outline:1px solid color-mix(in srgb,var(--eidos-caption) 33.33%,transparent);outline-offset:4px;border-radius:5px;}
 .axis-stepper-copy {min-width:0;}
-.axis-scroll-track {--axis-indicator-width:clamp(5px,.55vw,7px);--axis-thumb-height:clamp(24px,3.5svh,36px);position:relative;align-self:center;width:var(--axis-indicator-width);height:clamp(56px,16svh,120px);border-radius:8px;background:transparent;pointer-events:none;}
-.axis-scroll-thumb {position:absolute;left:0;top:calc(var(--axis-progress,0) * (100% - var(--axis-thumb-height)));width:var(--axis-indicator-width);height:var(--axis-thumb-height);border-radius:8px;background:var(--reflection-caption-ink);transition:top .24s ease;}
-@media(prefers-reduced-motion:reduce){.axis-scroll-thumb{transition:none;}}
 .moonphase-import-status {grid-column:1/-1;color:var(--eidos-dim);font-size:.75rem;text-align:center;margin:5px 12px;}
 .registration-guide {display:grid;gap:10px;font-size:.85rem;color:var(--eidos-ivory);}
 .registration-guide h2,.registration-guide h3,.registration-guide p {margin:0;}
@@ -34,11 +31,6 @@
 .reflection-axis-grid > button .axis-glyph {display:block;flex:none;width:36px;height:30px;color:inherit;opacity:1;filter:none;}
 .reflection-axis-value {min-width:0;flex:0 1 auto;text-align:center;font:500 .86rem/1.25 var(--font-ui);word-break:keep-all;overflow-wrap:break-word;}
 .reflection-axis-grid > button[aria-pressed="true"] {color:var(--reflection-caption-ink);}
-/* The outline is a compact visual affordance, not a smaller touch target. */
-.reflection-axis-grid > button[aria-pressed="true"]::after {
- content:"";position:absolute;inset:6px clamp(10px,1.4vw,22px);border:1px solid color-mix(in srgb,var(--eidos-caption) 14.51%,transparent);border-radius:7px;pointer-events:none;
-}
-@media(max-width:720px){.reflection-axis-grid > button[aria-pressed="true"]::after {inset:3px 3px;}}
 .reflection-axis-grid > button:focus-visible {outline:1px solid color-mix(in srgb,var(--eidos-caption) 53.33%,transparent);}
 @media(min-width:1080px){
  .welcome-grid:not(.welcome-moonphase){grid-template-areas:"axes orbit guide";}

@@ -20,3 +20,21 @@
 .journey-controls {display:flex;gap:18px;align-items:center;justify-content:center;}
 .journey-controls button:disabled {opacity:.45;cursor:default;}
 
+
+.gallery-frame > .gallery-loading-atlas {
+ --axis-cell:clamp(44px,6.3svh,58px);
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ grid-template-rows:repeat(6,minmax(0,1fr));
+ height:calc(var(--axis-cell)*16/3);
+ gap:0;padding:0;max-height:none;
+}
+.gallery-frame > .gallery-loading-atlas .loading-moon-slot {min-height:0;}
+@media(max-width:720px) {
+ .gallery-frame > .gallery-loading-atlas {
+  --axis-cell:clamp(44px,6.3svh,56px);
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  grid-template-rows:repeat(3,minmax(0,1fr));
+  height:calc(var(--axis-cell)*2);
+  padding:0;
+ }
+}

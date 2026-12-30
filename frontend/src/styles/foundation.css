@@ -29,8 +29,8 @@
 }
 
 /* Native scrollbars stay invisible across web and compact app layouts.
-   Keep normal scroll, keyboard and touch access; AxisGrid's custom indicator
-   represents selection progress, not browser scroll position. */
+   Keep normal scroll, keyboard and touch access; AxisGrid moves a bounded
+   cyclic viewport with directional gesture hints. */
 * { box-sizing: border-box; scrollbar-width:none; }
 *::-webkit-scrollbar { display:none; width:0; height:0; }
 body { margin: 0; min-width: 320px; color: var(--ink); background: var(--eidos-space); line-height: 1.5; }

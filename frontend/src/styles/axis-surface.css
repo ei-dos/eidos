@@ -1,10 +1,38 @@
-/* The entire animal atlas is one quiet lunar-silver interaction surface.
-   Its matching selection indicator is deliberately distinct from browser chrome. */
-.gallery-frame > .reflection-axis-grid {
- background:rgb(var(--gallery-lunar-neutral) / .065);
- border-radius:12px;
- padding-inline:8px;
+/* Six-axis cyclic viewport, clear lunar background. Fractional edge cells
+   imply the next/previous axis without a separate scrollbar. */
+.gallery-frame > .reflection-axis-grid.axis-carousel {
+ --axis-cell:clamp(44px,6.3svh,58px);
+ background:transparent;border:0;border-radius:0;
+ grid-template-columns:minmax(0,1fr);
+ grid-auto-rows:var(--axis-cell);
+ gap:0;padding:0;overflow:hidden;
+ height:calc(var(--axis-cell)*16/3);
+ max-height:none;
+ align-content:start;
+ touch-action:pan-x pinch-zoom;
 }
-@media(max-width:720px){
- .gallery-frame > .reflection-axis-grid {padding-inline:6px;}
+.gallery-frame > .axis-carousel > button {
+ min-height:0;height:var(--axis-cell);
+ transform:translateY(-33.3333%);
+}
+.gallery-frame > .axis-carousel > button[aria-pressed="true"] {
+ color:var(--reflection-caption-ink);
+}
+.gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {
+ content:"↕";position:absolute;inset-inline-end:4px;
+ color:inherit;font-size:.7rem;line-height:1;pointer-events:none;
+}
+@media(max-width:720px) {
+ .gallery-frame > .reflection-axis-grid.axis-carousel {
+  --axis-cell:clamp(44px,6.3svh,56px);
+  grid-template-columns:repeat(3,calc(100% * 3/7));
+  grid-auto-rows:var(--axis-cell);
+  height:calc(var(--axis-cell)*2);
+  justify-content:start;
+  touch-action:pan-y pinch-zoom;
+ }
+ .gallery-frame > .axis-carousel > button {
+  transform:translateX(-33.3333%);
+ }
+ .gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {content:"↔";}
 }

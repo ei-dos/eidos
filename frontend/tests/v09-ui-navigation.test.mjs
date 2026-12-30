@@ -6,7 +6,7 @@ const [panel,guide,styles,registration,account,stepper,grid] = await Promise.all
 test("public and personal views share gesture-based axis navigation with no independent lighting toggle",()=>{
   assert.match(panel,/<AxisObservation current=\{effectiveAxis\}/);
   assert.match(guide,/<AxisObservation current=\{displayed\}/);
-  assert.match(grid,/useAxisStepper\(list,\{ids,current,onSelect\}\)/);
+  assert.match(grid,/useAxisStepper\(list, \{ ids, current, onSelect, horizontal: compact \}\)/);
   assert.doesNotMatch(panel,/axis-light-toggle|toggleAxisSelection|data-axis-toggle/);
   assert.match(panel,/onClick=\{selectAll\}/);
   assert.match(panel,/setSelectedAxes\(current => revealExploredAxis\(current,axisId\)\)/);
@@ -14,7 +14,7 @@ test("public and personal views share gesture-based axis navigation with no inde
   assert.match(stepper,/addEventListener\("wheel", wheel/);
   assert.match(stepper,/addEventListener\("touchmove", moveTouch/);
   assert.doesNotMatch(stepper,/axis-scroll-track/);
-  assert.match(grid,/axis-scroll-track/);
+  assert.doesNotMatch(grid,/axis-scroll-track|axis-scroll-thumb/);
   assert.doesNotMatch(stepper,/<button/);
   assert.match(panel,/<AxisObservation current=\{effectiveAxis\}[\s\S]*?<AxisDetail[\s\S]*?<\/AxisObservation>/);
   assert.match(guide,/<AxisObservation current=\{displayed\}[\s\S]*?GalleryCopy[\s\S]*?<\/AxisObservation>/);
@@ -33,7 +33,7 @@ test("record guide does not accept or send unsupported participant data",()=>{
   assert.doesNotMatch(registration,/type="file"|fetch\(|localStorage|FormData/);
 });
 
-test("public and personal Reflection use one shared four-column animal atlas and repeat scroll steps",()=>{
+test("public and personal Reflection use one shared six-axis cyclic atlas with one step per gesture",()=>{
   assert.match(styles,/@media\(max-width:1079px\)[\s\S]*?\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
   assert.match(styles,/grid-template-areas:"axes orbit guide"/);
   assert.match(styles,/grid-template-areas:"orbit" "guide" "axes"/);
@@ -41,11 +41,12 @@ test("public and personal Reflection use one shared four-column animal atlas and
   assert.match(grid,/reflection-axis-value/);
   assert.match(panel,/<AxisGrid id="axis-nav" ids=\{profileAxisIds\}/);
   assert.match(guide,/<AxisGrid ids=\{axes\.map/);
-  assert.match(grid,/ids.map\(axisId/);
+  assert.match(grid,/visible.map\(axisId/);
+  assert.match(grid,/axisWindow\(ids, current, compact \? 1 : 2\)/);
   assert.doesNotMatch(panel,/function AxisNavigation/);
   assert.doesNotMatch(guide,/<nav className="guide-axis-nav"/);
-  assert.match(stepper,/now - lastWheelStep >= WHEEL_STEP_MS/);
-  assert.doesNotMatch(stepper,/wheelLocked/);
+  assert.match(stepper,/if \(wheelLocked\) return/);
+  assert.match(styles,/grid-template-columns:repeat\(3,calc\(100% \* 3\/7\)\)/);
 });
 
 test("Reflection observation and glyph sizes have stable responsive bounds",()=>{
@@ -82,7 +83,7 @@ test("narrow galleries reserve the same action slot below the animal atlas",()=>
   assert.match(styles,/--gallery-atlas-height:clamp\(148px,18svh,166px\)/);
 });
 
-test("middle gallery keeps compact one-column axis list, only narrow uses four columns",()=>{
+test("middle gallery keeps compact one-column axis list, only narrow uses three columns",()=>{
   assert.match(styles,/--gallery-side-width:clamp\(120px,14.5vw,152px\)/);
   assert.match(styles,/grid-template-columns:var\(--gallery-side-width\) minmax\(0,1fr\) var\(--gallery-side-width\)/);
   assert.match(styles,/\.gallery-frame > \.reflection-axis-grid \{\s*grid-template-columns:minmax\(0,1fr\)/);
@@ -94,7 +95,7 @@ test("one wide, middle and narrow/mobile breakpoint contract",()=>{
   assert.deepEqual([...new Set(thresholds)].sort((a,b)=>a-b),[720,721,1079,1080]);
 });
 
-test("narrow animal atlas centers every glyph and value within its four-column grid",()=>{
+test("narrow animal atlas centers every glyph and value within its three-column grid",()=>{
   assert.match(styles,/\.reflection-axis-grid \{width:var\(--mobile-moon-width,96%\);max-width:100%;justify-self:center;/);
   assert.match(styles,/\.reflection-axis-grid > button \{position:relative;display:flex;align-items:center;justify-content:center;[^}]+text-align:center;/);
 });
