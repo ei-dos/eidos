@@ -178,7 +178,7 @@ class DirectionalSparseCache:
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             _lock_deletion_scope(connection, tenant_id)
-            if _lock_current_input(connection, tenant_id, request_id, item_order, key) is None:
+            if not _lock_current_input(connection, tenant_id, request_id, item_order, key):
                 return None
             row = connection.execute(text(
                 "SELECT request_id,item_order,selection_generation,source_sha256,evidence_fingerprint,"
@@ -192,7 +192,7 @@ class DirectionalSparseCache:
             payload = row["payload"]
             if isinstance(payload, str):
                 payload = json.loads(payload)
-            return payload
+            return _validated_payload(payload, key)
 
 
 def _lock_current_input(

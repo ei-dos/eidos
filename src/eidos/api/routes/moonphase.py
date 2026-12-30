@@ -8,6 +8,7 @@ from functools import lru_cache
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 from eidos import application
 from eidos.application.animal_observation_detail import (
@@ -23,6 +24,8 @@ from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
 from eidos.api.schemas import (
     CellEvidenceResponse,
     CellSummary,
+    CurrentDirectionalLightResponse,
+    CurrentDirectionalSparseResponse,
     AnimalDetailClaim,
     AnimalDetailEvidenceRef,
     AnimalDetailPeriod,
@@ -40,6 +43,7 @@ from eidos.api.schemas import (
     VisibleDirectionalGeometryResponse,
     VisibleMoonphaseSnapshotResponse,
 )
+from eidos.application.directional_runtime import read_current_directional_sparse
 from eidos.moonphase import Snapshot
 from eidos.moonphase.geometry import (
     APPROVED_GEOMETRY_VERSION,
@@ -53,6 +57,7 @@ from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSS
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
+from eidos.storage.directional_cache import DirectionalCacheConflict, DirectionalSparseCache
 from eidos.storage.repositories.common import native_span_source_allowed
 
 
@@ -114,6 +119,10 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
     @lru_cache(maxsize=1)
     def approved_meaning_labels():
         return {meaning.production_id: meaning.label for meaning in approved_catalog().meanings}
+
+    @lru_cache(maxsize=1)
+    def directional_sparse_cache():
+        return DirectionalSparseCache(engine) if engine is not None else None
 
     def current_owner_local_provider():
         return owner_local_grant_provider(
@@ -427,6 +436,82 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 ) for cell in snapshot.cell_states
                     if cell.slot_id.split("/")[1] == state.profile.axis_id),
             ) for state in profile_states),
+        )
+
+    @app.get(
+        "/v1/moonphase/current/directional",
+        response_model=CurrentDirectionalSparseResponse,
+    )
+    def read_current_directional(
+        conversation_choice: int = Query(ge=1),
+        selection_generation: int = Query(ge=1),
+        start_utc: datetime = Query(),
+        end_utc: datetime = Query(),
+        principal: Principal = Depends(current_principal),
+        repository: PostgresRepository = Depends(_repository),
+    ) -> CurrentDirectionalSparseResponse:
+        if not principal.visible_browser_session:
+            raise HTTPException(403, "authorized browser selection required")
+        if (start_utc.utcoffset() is None or end_utc.utcoffset() is None
+                or end_utc <= start_utc):
+            raise HTTPException(422, "invalid UTC period")
+        selection = repository.get_active_import_selection(principal.tenant_id)
+        if (selection is None or selection.generation != selection_generation
+                or conversation_choice > len(selection.aliases)):
+            raise HTTPException(404, "current directional selection is unavailable")
+        request_id, item_order, selected_import_id = selection.aliases[conversation_choice - 1]
+        stored = authorized_current_item(
+            principal, repository, request_id, item_order, str(selected_import_id),
+        )
+        source_sha256 = stored.get("request_provenance", {}).get("source_sha256")
+        evidence = repository.get_request_evidence(
+            principal.tenant_id, request_id, item_order,
+        )
+        if (not isinstance(source_sha256, str) or evidence is None
+                or any(not isinstance(row.get("evidence_id"), str) for row in evidence)):
+            raise HTTPException(404, "current directional input is unavailable")
+        evidence_ids = tuple(sorted(row["evidence_id"] for row in evidence))
+        if len(evidence_ids) != len(set(evidence_ids)):
+            raise HTTPException(404, "current directional input is unavailable")
+        cache = getattr(app.state, "directional_sparse_cache", None)
+        if cache is None:
+            cache = directional_sparse_cache()
+        if cache is None:
+            raise HTTPException(503, "directional cache is unavailable")
+        try:
+            result = read_current_directional_sparse(
+                cache,
+                tenant_id=principal.tenant_id,
+                request_id=request_id,
+                item_order=item_order,
+                selection_generation=selection.generation,
+                source_sha256=source_sha256,
+                evidence_ids=evidence_ids,
+                map_version=APPROVED_MAP_VERSION,
+                start_utc=start_utc,
+                end_utc=end_utc,
+            )
+        except (DirectionalCacheConflict, ValueError) as exc:
+            raise HTTPException(404, "current directional result is unavailable") from exc
+        except SQLAlchemyError as exc:
+            raise HTTPException(503, "directional cache is unavailable") from exc
+        if result is None:
+            raise HTTPException(404, "current directional result is unavailable")
+        return CurrentDirectionalSparseResponse(
+            status=result.status,
+            selection_generation=result.selection_generation,
+            start_utc=result.start_utc,
+            end_utc=result.end_utc,
+            map_version=result.map_version,
+            model_revision=result.model_revision,
+            embedding_version=result.embedding_version,
+            address_version=result.address_version,
+            layout_version=result.layout_version,
+            formula_version=result.formula_version,
+            lights=tuple(CurrentDirectionalLightResponse(
+                address_id=light.address_id,
+                display_brightness=light.display_brightness,
+            ) for light in result.lights),
         )
 
     @app.get(

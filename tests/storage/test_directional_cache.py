@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,6 +37,56 @@ RIGHTS_SHA256 = "e6c23c54c561f9dc5122f0ba8e188abf53043775fd3e43ec6ef7f5582f93e8c
 
 _TENANTS: set[str] = set()
 _CENTER_ID = f"pdm:v0.7-m4/{EXPECTED_AXES[0]}/r01/m001"
+
+
+def test_directional_cache_read_stops_before_lookup_when_current_fence_fails(monkeypatch) -> None:
+    class Result:
+        def mappings(self):
+            return self
+
+        def one_or_none(self):
+            return None
+
+    class Connection:
+        def __init__(self):
+            self.cache_selects = 0
+
+        def execute(self, statement, _params=None):
+            if "FROM eidos_directional_sparse_cache" in str(statement):
+                self.cache_selects += 1
+            return Result()
+
+    connection = Connection()
+
+    class Engine:
+        def begin(self):
+            return nullcontext(connection)
+
+    monkeypatch.setattr("eidos.storage.directional_cache._set_tenant", lambda *_args: None)
+    monkeypatch.setattr(
+        "eidos.storage.directional_cache._lock_deletion_scope", lambda *_args: None,
+    )
+    monkeypatch.setattr(
+        "eidos.storage.directional_cache._lock_current_input", lambda *_args: False,
+    )
+    key = DirectionalCacheKey(
+        selection_generation=1,
+        source_sha256="a" * 64,
+        evidence_ids=("synthetic-evidence",),
+        map_version=APPROVED_MAP_VERSION,
+        model_revision=MODEL_REVISION,
+        embedding_version=EMBEDDING_VERSION,
+        address_version=ADDRESS_VERSION,
+        layout_version=LAYOUT_VERSION,
+        formula_version=FORMULA_VERSION,
+        period_start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        period_end_utc=datetime(2026, 2, 1, tzinfo=timezone.utc),
+    )
+
+    assert DirectionalSparseCache(Engine()).read(
+        "synthetic-tenant", "synthetic-request", 0, key,
+    ) is None
+    assert connection.cache_selects == 0
 
 
 def _selected_synthetic_import(repository, tenant_id: str, request_id: str):

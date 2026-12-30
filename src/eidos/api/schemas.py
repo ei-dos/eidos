@@ -148,6 +148,31 @@ class VisibleDirectionalGeometryResponse(BaseModel):
     index_manifest: DirectionalGeometryIndexManifest
 
 
+class CurrentDirectionalLightResponse(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    address_id: str
+    display_brightness: int = Field(ge=1, le=99)
+
+
+class CurrentDirectionalSparseResponse(BaseModel):
+    """Current selected directional result without source or storage identities."""
+
+    model_config = ConfigDict(frozen=True)
+
+    status: Literal["ready", "empty"]
+    selection_generation: int
+    start_utc: datetime
+    end_utc: datetime
+    map_version: str
+    model_revision: str
+    embedding_version: str
+    address_version: str
+    layout_version: str
+    formula_version: str
+    lights: tuple[CurrentDirectionalLightResponse, ...]
+
+
 class PilotLoginRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
