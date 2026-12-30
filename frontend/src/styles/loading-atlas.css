@@ -24,7 +24,7 @@
 .gallery-frame > .gallery-loading-atlas {
  grid-template-columns:repeat(2,minmax(0,1fr));
  grid-template-rows:repeat(6,minmax(0,1fr));
- height:calc(var(--axis-cell)*16/3);
+ height:calc(var(--axis-cell)*6);
  gap:0;padding:0;max-height:none;
 }
 .gallery-frame > .gallery-loading-atlas .loading-moon-slot {min-height:0;}

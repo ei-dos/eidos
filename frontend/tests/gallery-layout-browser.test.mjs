@@ -64,6 +64,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     })()`);
     const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
+    let compactMeasure=null;
     for(const [width,height] of [[1440,900],[960,800],[960,1100],[760,800],[432,852],[393,852],[320,740]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
@@ -78,16 +79,21 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         assert.equal(rail.count,6);
         assert.ok(rail.labels,"all visible animal labels remain inside viewport "+width+" "+JSON.stringify(rail));
         assert.equal(rail.selected,width<=720?1:2);
-        assert.ok(Math.abs(rail.first-2/3)<.04 && Math.abs(rail.last-2/3)<.04,"edge cells are clipped to two thirds: "+JSON.stringify(rail));
+        assert.ok(Math.abs(rail.first-1)<.04 && Math.abs(rail.last-1)<.04,"all edge cells are fully visible: "+JSON.stringify(rail));
         assert.equal(rail.background,"rgba(0, 0, 0, 0)");
         assert.equal(rail.overflow,"hidden");assert.equal(rail.track,false);
         assert.ok(parseFloat(rail.hintTop)>=1&&parseFloat(rail.hintBottom)>=1);assert.equal(rail.hintColor,"rgb(242, 245, 255)");assert.equal(rail.hintGap,"-16px");assert.equal(rail.lowerGap,"-16px");assert.equal(rail.selectedFrame,"1");assert.ok(rail.neutralFrames);
         assert.ok(rail.aligned,"icon and value must share one center and order "+width+" "+JSON.stringify(rail));
-        if(width<=720)assert.ok(Math.abs(rail.glyphFirst-2/3)<.05&&Math.abs(rail.glyphLast-1)<.05,"left artwork clipped, right word aligned to edge");
+        assert.ok(Math.abs(rail.glyphFirst-1)<.05&&Math.abs(rail.glyphLast-1)<.05,"both edge animals fully visible");
       };
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid > .guide-detail")).scrollbarWidth'),"none");
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
       await verifyCarousel();
+      if(width<=720){
+        const metric=await evalJS('(()=>{const n=document.querySelector(".axis-carousel"),b=n.querySelector(".axis-item"),g=b.querySelector(".axis-glyph"),v=b.querySelector(".reflection-axis-value");return [n.getBoundingClientRect().width,n.getBoundingClientRect().height,b.getBoundingClientRect().width,g.getBoundingClientRect().width,parseFloat(getComputedStyle(v).fontSize)].map(x=>Math.round(x*10)/10)})()');
+        if(compactMeasure===null)compactMeasure=metric;
+        else assert.deepEqual(metric,compactMeasure,"33 and mobile share identical compact item geometry");
+      }
       const centers=await evalJS('(()=>{const b=document.querySelector(".reflection-axis-grid button[aria-pressed=true]"),r=b.getBoundingClientRect(),i=b.querySelector(".axis-glyph").getBoundingClientRect(),t=b.querySelector(".reflection-axis-value").getBoundingClientRect();return {button:(r.left+r.right)/2,group:(Math.min(i.left,t.left)+Math.max(i.right,t.right))/2,iconY:(i.top+i.bottom)/2,textY:(t.top+t.bottom)/2}})()');
       assert.ok(Math.abs(centers.button-centers.group)<1.5 && Math.abs(centers.iconY-centers.textY)<1.5,"selected icon and value are centered together");
       const atlasCenter=await evalJS('(()=>{const n=document.querySelector("#welcome-screen .reflection-axis-grid"),r=n.getBoundingClientRect(),buttons=[...n.querySelectorAll("button")].map(b=>b.getBoundingClientRect());return {surface:(r.left+r.right)/2,group:(Math.min(...buttons.map(b=>b.left))+Math.max(...buttons.map(b=>b.right)))/2}})()');

@@ -49,7 +49,7 @@ test("public and personal Reflection use one shared six-axis cyclic atlas with o
   assert.match(grid,/function AxisItem/);
   assert.match(grid,/className="axis-item-content"/);
   assert.doesNotMatch(styles,/\.axis-carousel[^{}]*\.axis-glyph[^{}]*\{[^}]*position:absolute/);
-  assert.match(styles,/grid-template-columns:repeat\(3,calc\(100% \* 3\/7\)\)/);
+  assert.match(styles,/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
 });
 
 test("Reflection observation and glyph sizes have stable responsive bounds",()=>{
