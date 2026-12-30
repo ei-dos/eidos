@@ -32,7 +32,7 @@ test("inactive evidence stays zero-brightness and anchors preserve compact flags
   assert.equal(packed.activeCount, 0);
 });
 
-test("zoom transforms the shared GPU view without changing point glow sizing or shader", () => {
+test("zoom transforms the shared GPU view without changing active brightness or glow radius", () => {
   const vertex = canvasSource.match(/const vertex=`([\s\S]*?)`;/)?.[1];
   const fragment = canvasSource.match(/const fragment=`([\s\S]*?)`;/)?.[1];
   assert.ok(vertex);
@@ -40,13 +40,14 @@ test("zoom transforms the shared GPU view without changing point glow sizing or 
   assert.match(vertex, /uniform float u_zoom;/);
   assert.match(vertex, /p\.xy\*\(120\.0\/140\.0\)\*u_zoom/);
   assert.match(vertex, /gl_PointSize=max\(1\.0,basePointSize\*sizeScale\)/);
-  assert.match(vertex, /a_brightness\/100\.0:0\.57/);
+  assert.match(vertex, /a_brightness\/100\.0:0\.03/);
   assert.match(fragment, /0\.48\*exp\(-4\.2\*r\*r\)/);
   assert.match(fragment, /length\(gl_PointCoord-0\.5\)\*2\.0\/max\(v_radius_scale/);
   assert.match(vertex, /v_radius_scale=sizeScale\*basePointSize\/gl_PointSize/);
   assert.doesNotMatch(fragment, /u_zoom/);
   assert.match(canvasSource, /u_point_scale/);
   assert.match(canvasSource, /u_active_scale/);
+  assert.match(canvasSource, /activeScale=Math\.max\(densityScale,0\.3\)/);
   assert.match(canvasSource, /Math\.sqrt\(10_800\/Math\.max\(10_800,points\.length\)\)/);
   assert.match(canvasSource, /packed\.activeCount/);
   assert.match(canvasSource, /activeScale=Math\.sqrt\(densityScale\*activeDensityScale\)/);
