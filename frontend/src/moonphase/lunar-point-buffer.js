@@ -114,6 +114,13 @@ export function updateDirectionalActiveBuffer(state, lights = []) {
   return { activeCount: next.size, dirtyRanges };
 }
 
+export function hasUsableDirectionalResult(state, current, expectedGeneration) {
+  return Boolean(state && Number.isInteger(expectedGeneration)
+    && current?.selection_generation === expectedGeneration
+    && (current.status === "ready" || current.status === "empty")
+    && Array.isArray(current.lights));
+}
+
 export function decodeDirectionalPositions(response) {
   if (response?.status !== "approved" || response.coordinate_format !== "interleaved-f32le-xyz"
       || !Number.isInteger(response.position_count) || response.position_count < 1

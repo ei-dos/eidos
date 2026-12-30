@@ -387,7 +387,7 @@ export default function EvidenceExplorer() {
       } catch (directionalError) {
         if (directionalError.name === "AbortError" || localGeneration !== requestGeneration.current) return;
         // A missing directional cache must not alter the existing personal UI.
-        publishDirectionalMoonphaseCurrent({ status: "empty", selection_generation: requestedGeneration, lights: [] });
+        publishDirectionalMoonphaseCurrent({ status: "unavailable", selection_generation: requestedGeneration, lights: [] });
       }
     } catch (loadError) {
       if (loadError.name === "AbortError" || localGeneration !== requestGeneration.current) return;

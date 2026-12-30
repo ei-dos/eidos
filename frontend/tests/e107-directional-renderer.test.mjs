@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const bufferModule = await import("../src/moonphase/lunar-point-buffer.js");
 const canvasSource = readFileSync(new URL("../src/moonphase/lunar-point-canvas.jsx", import.meta.url), "utf8");
+const sceneSource = readFileSync(new URL("../src/moonphase/personal-moon-scene.jsx", import.meta.url), "utf8");
 
 const indexManifest = {
   address_version: "moonphase-direction-address:v0.9-m1:v1",
@@ -46,4 +47,23 @@ test("sparse directional updates write only active bytes and clear prior lights"
 test("the WebGL renderer initializes geometry once and subupdates only active attributes", () => {
   assert.match(canvasSource, /if\(directionalUploaded!==state\)[\s\S]*?bufferData\(gl\.ARRAY_BUFFER,state\.positions,gl\.STATIC_DRAW\)/);
   assert.match(canvasSource, /bufferSubData\(gl\.ARRAY_BUFFER,range\.offset,state\.active\.subarray/);
+});
+
+test("unavailable directional data keeps snapshot lights, ready data uses sparse buffers, and clear removes them", () => {
+  assert.equal(typeof bufferModule.hasUsableDirectionalResult, "function");
+  const positions = new Float32Array([0, 0, 1, 1, 0, 0, 0, 1, 0]);
+  const state = bufferModule.createDirectionalBufferState(positions, indexManifest);
+  const expectedGeneration = 8;
+  const marker = { brightness: 67, coordinates: [0, 0, 1] };
+
+  assert.equal(bufferModule.hasUsableDirectionalResult(state, { status: "unavailable", selection_generation: 8, lights: [] }, expectedGeneration), false);
+  assert.equal(bufferModule.hasUsableDirectionalResult(state, { status: "ready", selection_generation: 8, lights: [{ address_id: `${indexManifest.address_version}|meaning-1|center`, display_brightness: 67 }] }, expectedGeneration), true);
+  assert.equal(bufferModule.hasUsableDirectionalResult(state, { status: "empty", selection_generation: 8, lights: [] }, expectedGeneration), true);
+  assert.equal(bufferModule.hasUsableDirectionalResult(state, { status: "ready", selection_generation: 7, lights: [] }, expectedGeneration), false);
+  assert.match(sceneSource, /directionalReady\?\[\]:markers\.filter/);
+  assert.equal(bufferModule.updateDirectionalActiveBuffer(state, [
+    { address_id: `${indexManifest.address_version}|meaning-1|center`, display_brightness: marker.brightness },
+  ]).activeCount, 1);
+  assert.equal(bufferModule.updateDirectionalActiveBuffer(state, []).activeCount, 0);
+  assert.deepEqual([...state.active], [0, 0, 0, 0, 0, 0]);
 });
