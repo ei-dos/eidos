@@ -855,7 +855,7 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-de
  --gallery-stage-height:max(220px,calc(100svh - 82px));
  --gallery-diameter:min(var(--shared-moon-size,96vw),max(140px,calc(100svh - 186px)),max(140px,calc(min(1540px,100vw - 24px) - 512px)));
  --gallery-action-height:44px;
- --gallery-action-offset:clamp(24px,4.4svh,38px);
+ --gallery-action-offset:clamp(28px,5svh,44px);
  --gallery-copy-height:clamp(220px,42svh,400px);
  --gallery-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-action-height))/2));
 }
@@ -900,7 +900,7 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   --gallery-copy-height:clamp(155px,22svh,220px);
   --gallery-diameter:min(calc((100vw - 28px)*.96),max(140px,calc(100svh - 218px)),max(140px,calc(100svh - 96px - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
   --gallery-top:20px;
-  --gallery-action-offset:clamp(14px,2.5svh,24px);
+  --gallery-action-offset:clamp(16px,3svh,27px);
  }
  .gallery-frame.welcome-grid,
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {
@@ -1077,4 +1077,37 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel.gallery-fr
 .gallery-copy-content[data-caption="true"][data-philosophical="true"] {
  grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);
  height:calc(var(--gallery-copy-height) - 2 * var(--gallery-copy-pad-y));
+}
+
+/* Compact Reflection uses the same left animal rail as wide and medium.
+   Preserve the shared stage/copy/action heights; the smaller moon fits beside
+   the scrollable one-column atlas, while other gallery modes keep their layout. */
+@media(max-width:720px) {
+ .gallery-frame[data-gallery-mode="reflection"] {
+  --compact-axis-width:clamp(68px,20vw,96px);
+  --compact-reflection-orb:min(var(--gallery-diameter),calc(100vw - 28px - var(--compact-axis-width) - 8px));
+ }
+ .gallery-frame.welcome-grid[data-gallery-mode="reflection"],
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel.gallery-frame[data-gallery-mode="reflection"] {
+  grid-template-columns:var(--compact-axis-width) minmax(0,1fr);
+  grid-template-areas:"axes moon" "copy copy" ". ." "action action";
+  column-gap:8px;
+ }
+ .gallery-frame[data-gallery-mode="reflection"] > .reflection-axis-grid {
+  grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-auto-rows:minmax(44px,auto);
+  width:100%;max-width:100%;max-height:var(--gallery-diameter);align-self:center;justify-self:stretch;
+  overflow-y:auto;overflow-x:hidden;scrollbar-width:none;padding:0 2px;gap:0;
+ }
+ .gallery-frame[data-gallery-mode="reflection"] > .reflection-axis-grid::-webkit-scrollbar {display:none;}
+ .gallery-frame[data-gallery-mode="reflection"] > .reflection-axis-grid > button {
+  grid-template-columns:clamp(20px,5.6vw,28px) minmax(0,1fr);gap:3px;padding:2px 1px;justify-content:start;text-align:left;
+ }
+ .gallery-frame[data-gallery-mode="reflection"] > .reflection-axis-grid > button .axis-glyph {width:100%;height:auto;}
+ .gallery-frame[data-gallery-mode="reflection"] > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.64rem,2.4vw,.79rem);white-space:normal;}
+ .gallery-frame[data-gallery-mode="reflection"] > .welcome-orbit > .guide-plane,
+ html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame[data-gallery-mode="reflection"] .sphere-section .moonphase-sphere {
+  width:var(--compact-reflection-orb);
+ }
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel.gallery-frame[data-gallery-mode="reflection"] > .sphere-section {align-self:center;}
+ .gallery-frame[data-gallery-mode="reflection"] > .sphere-section .sphere-layout {grid-template-rows:var(--compact-reflection-orb);}
 }
