@@ -122,7 +122,8 @@ class DirectionalSparseCache:
                 )
             prior = connection.execute(text(
                 "SELECT request_id,item_order,selection_generation,source_sha256,evidence_fingerprint,"
-                "map_version,model_revision,embedding_version,address_version,period_start_utc,"
+                "map_version,model_revision,embedding_version,address_version,layout_version,formula_version,"
+                "period_start_utc,"
                 "period_end_utc,payload FROM eidos_directional_sparse_cache "
                 "WHERE tenant_id=:tenant AND cache_key=:cache_key FOR UPDATE"
             ), {"tenant": tenant_id, "cache_key": cache_key}).mappings().one_or_none()
