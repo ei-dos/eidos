@@ -13,6 +13,7 @@ test("each stable analysis axis has one shared presentation definition", () => {
   }
   assert.equal(axisName("relationship_style"), "늑대 · 관계");
   assert.equal(axisName("unknown"), "");
+  assert.equal(axisName("goals_aspirations"), "바다거북 · 목적");
   assert.equal(axisName("decision_criteria"), "코끼리 · 판단");
   assert.equal(axisName("emotional_responses"), "사슴 · 감정");
   assert.equal(axisName("thinking_style"), "올빼미 · 사고");
