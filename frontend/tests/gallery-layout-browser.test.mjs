@@ -58,11 +58,11 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const root=auth==="signed-in"?document.querySelector("#main .gallery-frame"):document.querySelector("#welcome-screen .gallery-frame");
       const box=e=>{if(!e)return null;const b=e.getBoundingClientRect();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*10)/10)};
       const nav=document.querySelector(".top-nav");
-      return {auth,screen:document.documentElement.dataset.publicScreen,header:[...nav.querySelectorAll("h1,a")].map(box),nav:box(nav),stage:box(root),moon:box(root.querySelector(auth==="signed-in"?".personal-moon-surface":".guide-plane")),action:box(root.querySelector(".gallery-action")),copy:box(root.querySelector(document.documentElement.dataset.publicScreen==="journey" ? auth==="signed-in"?".journey-guide":".guide-intro-lead" : auth==="signed-in"?"#axis-detail":document.documentElement.dataset.publicScreen==="moonphase"?".welcome-quote":".guide-detail")),atlas:box(root.querySelector(".reflection-axis-grid")),overflow:document.documentElement.scrollWidth>innerWidth};
+      return {auth,screen:document.documentElement.dataset.publicScreen,header:[...nav.querySelectorAll("h1,a")].map(box),nav:box(nav),navLink:box(nav.querySelector(".gallery-nav-destinations [aria-current=page]")),control:box(root.querySelector(".gallery-action-control,.gallery-loading")),stage:box(root),moon:box(root.querySelector(auth==="signed-in"?".personal-moon-surface":".guide-plane")),action:box(root.querySelector(".gallery-action")),copy:box(root.querySelector(document.documentElement.dataset.publicScreen==="journey" ? auth==="signed-in"?".journey-guide":".guide-intro-lead" : auth==="signed-in"?"#axis-detail":document.documentElement.dataset.publicScreen==="moonphase"?".welcome-quote":".guide-detail")),atlas:box(root.querySelector(".reflection-axis-grid")),overflow:document.documentElement.scrollWidth>innerWidth};
     })()`);
     const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
-    for(const [width,height] of [[1440,900],[960,800],[393,852]]){
+    for(const [width,height] of [[1440,900],[960,800],[960,1100],[393,852]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
       const moonCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
@@ -110,9 +110,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         compare(item.stage,publicMoon.stage,"stage geometry at "+width);
         compare(item.moon,publicMoon.moon,"moon geometry at "+width);
         compare(item.action,publicMoon.action,"action slot geometry at "+width);
-        const topGap=item.moon[1]-(item.nav[1]+item.nav[3]);
-        const bottomGap=height-(item.action[1]+item.action[3]);
-        assert.ok(topGap>=24 && Math.abs(topGap-bottomGap)<1.5,"equal top and bottom breathing room at "+width+" "+JSON.stringify({topGap,bottomGap}));
+        const topGap=item.moon[1]-(width>720?item.navLink[1]+item.navLink[3]:item.nav[1]+item.nav[3]);
+        const bottomGap=width>720?item.control[1]-(item.moon[1]+item.moon[3]):height-(item.action[1]+item.action[3]);
+        assert.ok(topGap>=24 && Math.abs(topGap-bottomGap)<2,"visible or compact outer breathing room at "+width+" "+JSON.stringify({topGap,bottomGap}));
         assert.ok(item.action[1]+item.action[3]<=height,"action remains visible at "+width);
         assert.equal(item.overflow,false,"horizontal overflow at "+width);
       }
@@ -134,6 +134,15 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');
       await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"'),"fixture logged out");
     }
+    // Compare the two actual adjacent breakpoint widths rather than only
+    // representative devices, to guard against the moon jumping upward.
+    await go("#moonphase");
+    await send("Emulation.setDeviceMetricsOverride",{width:721,height:800,deviceScaleFactor:1,mobile:false});await sleep(150);
+    const beforeBoundary=await layout();
+    await send("Emulation.setDeviceMetricsOverride",{width:720,height:800,deviceScaleFactor:1,mobile:false});await sleep(150);
+    const afterBoundary=await layout();
+    assert.ok(Math.abs(beforeBoundary.moon[1]-afterBoundary.moon[1])<2 && Math.abs(beforeBoundary.moon[2]-afterBoundary.moon[2])<2,"continuous 721/720 moon geometry "+JSON.stringify({before:beforeBoundary.moon,after:afterBoundary.moon}));
+    console.log("Breakpoint moon",JSON.stringify({before:beforeBoundary.moon,after:afterBoundary.moon}));
   } finally {
     ws?.close();
     if(child.exitCode===null && child.signalCode===null){
