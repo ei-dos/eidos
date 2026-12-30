@@ -92,7 +92,10 @@
   grid-row:copy-start / axes-end;grid-column:1;align-self:start;
   height:calc(var(--gallery-copy-height) + var(--gallery-atlas-top) + var(--axis-cell)*2);
  }
- .axis-gesture-cues::before {top:var(--axis-cue-gap);}
+ /* The visible heading mirrors the lower cue's distance; only the heading
+    moves if the cue would touch the moon, preserving the caption anchor. */
+ .gallery-frame[data-gallery-mode="reflection"] .gallery-copy-head {transform:translateY(var(--axis-compact-heading-shift,0px));}
+ .axis-gesture-cues::before {top:var(--axis-compact-upper-cue-top,var(--axis-cue-gap));}
  .axis-gesture-cues::after {bottom:calc(-1.5 * var(--axis-cue-gap));}
 
 

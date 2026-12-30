@@ -88,10 +88,16 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         assert.ok(Math.abs(rail.first-1)<.04 && Math.abs(rail.last-1)<.04,"all edge cells are fully visible: "+JSON.stringify(rail));
         assert.equal(rail.background,"rgba(0, 0, 0, 0)");
         assert.equal(rail.overflow,"hidden");assert.equal(rail.track,false);
-        assert.ok(parseFloat(rail.hintTop)>=1&&parseFloat(rail.hintBottom)>=1);assert.equal(rail.hintColor,"rgb(242, 245, 255)");assert.equal(rail.hintGap,width<=720?"16px":"-16px");assert.equal(rail.lowerGap,width<=720?"-24px":"-16px");assert.equal(rail.selectedFrame,"1");assert.ok(rail.neutralFrames);
+        assert.ok(parseFloat(rail.hintTop)>=1&&parseFloat(rail.hintBottom)>=1);assert.equal(rail.hintColor,"rgb(242, 245, 255)");if(width>720)assert.equal(rail.hintGap,"-16px");assert.equal(rail.lowerGap,width<=720?"-24px":"-16px");assert.equal(rail.selectedFrame,"1");assert.ok(rail.neutralFrames);
         assert.ok(rail.aligned,"icon and value must share one center and order "+width+" "+JSON.stringify(rail));
         const cueBounds=await evalJS('(()=>{const f=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#main .gallery-frame":"#welcome-screen .gallery-frame"),c=f.querySelector(".axis-gesture-cues").getBoundingClientRect(),n=f.querySelector(".axis-carousel").getBoundingClientRect(),d=f.querySelector(".axis-stepper").closest(".guide-detail,.axis-detail").getBoundingClientRect();return {cue:[c.x+c.width/2,c.top,c.bottom],axis:[n.x+n.width/2,n.top,n.bottom],copy:[d.x+d.width/2,d.top,d.bottom]}})()');
         assert.ok(Math.abs(cueBounds.cue[0]-cueBounds.copy[0])<1,"cue centered on description");
+        if(width<=720) {const detail=await evalJS('(()=>{const f=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#main .gallery-frame":"#welcome-screen .gallery-frame"),cue=f.querySelector(".axis-gesture-cues"),c=cue.getBoundingClientRect(),h=f.querySelector(".gallery-copy-headline").getBoundingClientRect(),items=[...f.querySelectorAll(".axis-item-content")].map(n=>n.getBoundingClientRect()),moon=f.querySelector(".guide-plane,.personal-moon-surface").getBoundingClientRect();const before=getComputedStyle(cue,"::before"),after=getComputedStyle(cue,"::after");return {head:h.top,moon:moon.bottom,cue:c.top,top:parseFloat(before.top),bottom:c.bottom,contentBottom:Math.max(...items.map(n=>n.bottom)),lower:parseFloat(after.bottom),size:parseFloat(before.height),auth:document.documentElement.dataset.auth}})()');
+          const upperGap=detail.head-detail.cue-detail.top-detail.size;
+          const lowerGap=detail.bottom-detail.lower-detail.size-detail.contentBottom;
+          assert.ok(Math.abs(upperGap-lowerGap)<2,"compact visible content gaps match: "+JSON.stringify({width,detail,upperGap,lowerGap}));
+          assert.ok(detail.cue+detail.top>=detail.moon,"compact upper cue remains outside moon");
+        }
         if(width>720)assert.ok(Math.abs(cueBounds.cue[1]-cueBounds.axis[1])<1&&Math.abs(cueBounds.cue[2]-cueBounds.axis[2])<1,"wide arrows keep original animal rail height");
         else assert.ok(cueBounds.cue[1]+16<=cueBounds.copy[1]+.5&&Math.abs(cueBounds.cue[2]-cueBounds.axis[2])<1&&Math.abs(cueBounds.axis[1]-cueBounds.copy[2])<1,"compact cues frame adjoining copy and animal rail");
         assert.ok(Math.abs(rail.glyphFirst-1)<.05&&Math.abs(rail.glyphLast-1)<.05,"both edge animals fully visible");
