@@ -1133,3 +1133,15 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
  .gallery-frame > .guide-detail,
  html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame > #axis-detail {height:var(--gallery-copy-height);}
 }
+
+/* Intermediate two-column gallery: reserve atlas/action before sizing moon.
+   Every state uses the identical height-aware budget, not an independent offset. */
+@media(min-width:681px) and (max-width:940px){
+ .gallery-frame {
+  --gallery-diameter:min(var(--shared-moon-size,96vw),max(140px,calc(100svh - 186px)),max(140px,calc(100vw - 280px)),max(140px,calc(var(--gallery-stage-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
+  --gallery-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-atlas-height) - var(--gallery-action-height))/2));
+  --gallery-copy-height:min(clamp(160px,42svh,400px),var(--gallery-diameter));
+ }
+ .gallery-frame > .guide-detail,
+ html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame > #axis-detail {height:var(--gallery-copy-height);}
+}

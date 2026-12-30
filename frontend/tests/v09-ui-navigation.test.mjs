@@ -76,3 +76,8 @@ test("narrow galleries reserve the same action slot below the animal atlas",()=>
   assert.match(styles,/grid-template-rows:var\(--gallery-diameter\) var\(--gallery-copy-height\) var\(--gallery-atlas-height\) var\(--gallery-action-height\)/);
   assert.match(styles,/--gallery-atlas-height:clamp\(148px,18svh,166px\)/);
 });
+
+test("intermediate gallery reserves atlas and action before calculating lunar size",()=>{
+  assert.match(styles,/var\(--gallery-stage-height\) - var\(--gallery-atlas-height\) - var\(--gallery-action-height\)/);
+  assert.match(styles,/var\(--gallery-stage-height\) - var\(--gallery-diameter\) - var\(--gallery-atlas-height\) - var\(--gallery-action-height\)/);
+});
