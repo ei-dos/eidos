@@ -37,7 +37,7 @@ test("animal detail clears on selection changes and remains responsive", () => {
   assert.match(explorer, /clearAnimalDetail/);
   assert.match(explorer, /\[401, 403, 404\]\.includes\(detailError\.status\)/);
   assert.match(styles, /\.animal-detail-result/);
-  assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.animal-detail-result/);
+  assert.match(styles, /@media \(max-width: 720px\)[\s\S]*?\.animal-detail-result/);
 });
 
 test("pilot search reveal reauthorizes from its stored request without requiring Moonphase scope", () => {

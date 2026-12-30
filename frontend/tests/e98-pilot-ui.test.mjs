@@ -59,7 +59,7 @@ test("product has no synthetic manual projection or separate search UI", () => {
 });
 
 test("narrow layout lets navigation and account labels wrap within the viewport", () => {
-  assert.match(styles, /@media \(max-width: 680px\)[\s\S]*?\.top-nav \{ flex-wrap: wrap; \}/);
+  assert.match(styles, /@media \(max-width: 720px\)[\s\S]*?\.top-nav \{ flex-wrap: wrap; \}/);
   assert.match(styles, /\.e98-session \.pill \{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
   assert.match(styles, /\.e83-form, \.e83-field, \.e83-query-form \{ min-width: 0; max-width: 100%; \}/);
 });

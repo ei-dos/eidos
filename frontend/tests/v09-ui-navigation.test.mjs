@@ -30,7 +30,7 @@ test("record guide does not accept or send unsupported participant data",()=>{
 });
 
 test("public and personal Reflection use one shared four-column animal atlas and repeat scroll steps",()=>{
-  assert.match(styles,/@media\(max-width:940px\)[\s\S]*?\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
+  assert.match(styles,/@media\(max-width:1079px\)[\s\S]*?\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
   assert.match(styles,/grid-template-areas:"axes orbit guide"/);
   assert.match(styles,/grid-template-areas:"orbit" "guide" "axes"/);
   assert.match(styles,/grid-template-areas:"moon" "detail" "axes"/);
@@ -80,4 +80,9 @@ test("narrow galleries reserve the same action slot below the animal atlas",()=>
 test("intermediate gallery reserves atlas and action before calculating lunar size",()=>{
   assert.match(styles,/var\(--gallery-stage-height\) - var\(--gallery-atlas-height\) - var\(--gallery-action-height\)/);
   assert.match(styles,/var\(--gallery-stage-height\) - var\(--gallery-diameter\) - var\(--gallery-atlas-height\) - var\(--gallery-action-height\)/);
+});
+
+test("one wide, middle and narrow/mobile breakpoint contract",()=>{
+  const thresholds = [...styles.matchAll(/@media[^{}]+/g)].flatMap(match=>[...match[0].matchAll(/(?:min|max)-width:\s*(\d+)px/g)].map(value=>Number(value[1])));
+  assert.deepEqual([...new Set(thresholds)].sort((a,b)=>a-b),[720,721,1079,1080]);
 });
