@@ -1,10 +1,11 @@
+import { readStyleSource } from "../style-source.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const html = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
-const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+const styles = await readStyleSource();
 
 test("E98 pilot login loads only server-scoped choices and logout clears the view", () => {
   assert.match(explorer, /\/v1\/session\/login/);

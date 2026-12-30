@@ -1,9 +1,10 @@
+import { readStyleSource } from "../style-source.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
-const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+const styles = await readStyleSource();
 const importProgress = await readFile(new URL("../src/components/pilot-import-progress.jsx", import.meta.url), "utf8");
 let deletionPanel;
 try {

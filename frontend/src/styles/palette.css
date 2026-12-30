@@ -1,0 +1,36 @@
+/* EIDOS palette: 12 gallery RGB anchors plus 2 semantic status anchors.
+   Cell shader endpoints (gold, gold-glow, white, white-glow and dim) are unchanged.
+   All other shades are derived from these bases; never add screen-local colors. */
+:root {
+  --eidos-space-rgb:7 11 19;
+  --eidos-space:rgb(var(--eidos-space-rgb));
+  --eidos-surface-rgb:17 24 33;
+  --eidos-surface:rgb(var(--eidos-surface-rgb));
+  --eidos-shadow-rgb:0 0 0;
+  --eidos-shadow:rgb(var(--eidos-shadow-rgb));
+  --eidos-ivory-rgb:232 222 200;
+  --eidos-ivory:rgb(var(--eidos-ivory-rgb));
+  --eidos-caption-rgb:192 173 135;
+  --eidos-caption:rgb(var(--eidos-caption-rgb));
+  --eidos-dim-rgb:163 176 194;
+  --eidos-dim:rgb(var(--eidos-dim-rgb));
+  --eidos-silver-rgb:204 208 215;
+  --eidos-silver:rgb(var(--eidos-silver-rgb));
+  --eidos-gold-rgb:255 225 129;
+  --eidos-gold:rgb(var(--eidos-gold-rgb));
+  --eidos-gold-glow-rgb:255 184 92;
+  --eidos-gold-glow:rgb(var(--eidos-gold-glow-rgb));
+  --eidos-white-rgb:242 245 255;
+  --eidos-white:rgb(var(--eidos-white-rgb));
+  --eidos-white-glow-rgb:186 196 212;
+  --eidos-white-glow:rgb(var(--eidos-white-glow-rgb));
+  --eidos-warm-white-rgb:255 242 181;
+  --eidos-warm-white:rgb(var(--eidos-warm-white-rgb));
+  --eidos-error-rgb:255 157 164;
+  --eidos-error:rgb(var(--eidos-error-rgb));
+  --eidos-success-rgb:126 213 166;
+  --eidos-success:rgb(var(--eidos-success-rgb));
+  --eidos-raised:color-mix(in srgb,var(--eidos-surface) 91%,var(--eidos-dim));
+  --eidos-line:color-mix(in srgb,var(--eidos-surface) 74%,var(--eidos-dim));
+}
+

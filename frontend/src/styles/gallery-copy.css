@@ -1,0 +1,35 @@
+/* Common EIDOS gallery typography; philosophical quotations/questions retain italic serif. */
+.guide-intro-lead .guide-perspective-copy {margin:0;}
+
+
+/* One editorial block, caption baseline, and typography across the gallery. */
+.gallery-frame {--gallery-copy-pad-y:16px;--gallery-copy-pad-x:22px;--gallery-caption-offset:clamp(8px,1.5svh,14px);}
+.gallery-frame > .welcome-quote,
+.gallery-frame.welcome-grid:not(.welcome-moonphase) > .guide-detail,
+html[data-auth="signed-in"][data-public-screen="moon"] .results-panel.gallery-frame > #axis-detail {
+ padding:var(--gallery-copy-pad-y) var(--gallery-copy-pad-x);
+}
+.gallery-frame .axis-stepper-copy {padding-inline:0;}
+.gallery-copy-content {min-width:0;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:10px;}
+.gallery-copy-content[data-caption="true"] {
+ display:grid;grid-template-rows:minmax(min-content,1fr) auto minmax(min-content,1fr);
+ min-height:calc(var(--gallery-copy-height) - 2 * var(--gallery-copy-pad-y));
+ gap:8px;
+}
+.gallery-copy-content[data-caption="true"] .gallery-copy-head {align-self:end;}
+.gallery-copy-content[data-caption="true"] .gallery-copy-body {align-self:start;}
+.gallery-copy-content[data-caption="true"] :is(.gallery-copy-caption,.gallery-copy-body) {position:relative;inset-block-start:var(--gallery-caption-offset);}
+.gallery-copy-content .gallery-copy-headline {font:400 var(--reflection-question-size)/1.65 var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0;word-break:keep-all;overflow-wrap:break-word;}
+.gallery-copy-content[data-philosophical="true"] .gallery-copy-headline {font-style:italic;font-family:var(--font-philosophy);font-synthesis:style;}
+.gallery-copy-content .gallery-copy-caption {font:500 var(--reflection-caption-size)/1.55 var(--font-ui);letter-spacing:.015em;color:var(--reflection-caption-ink);margin:0;text-align:center;}
+.gallery-copy-content cite.gallery-copy-caption {font-style:italic;font-family:var(--font-philosophy);font-synthesis:style;}
+.gallery-copy-content .gallery-copy-body > p {margin:0;}
+.gallery-copy-content .personal-reflection-copy > :last-child {margin-bottom:0;}
+.gallery-copy-content .gallery-copy-body:empty {min-height:0;}
+@media(max-width:1079px){.gallery-frame{--gallery-copy-pad-x:12px;}}
+.gallery-copy-content[data-caption="true"][data-philosophical="true"] {
+ grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);
+ height:calc(var(--gallery-copy-height) - 2 * var(--gallery-copy-pad-y));
+}
+
+

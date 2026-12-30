@@ -1,9 +1,10 @@
+import { readStyleSource } from "../style-source.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = file => readFile(new URL("../src/" + file, import.meta.url), "utf8");
 const [frame, account, explorer, html, styles, files] = await Promise.all(
-  ["components/popup-frame.jsx","components/account-shell.jsx","components/evidence-explorer.jsx","index.html","styles.css","components/record-files-panel.jsx"].map(read)
+  ["components/popup-frame.jsx","components/account-shell.jsx","components/evidence-explorer.jsx","index.html","styles.css","components/record-files-panel.jsx"].map(path=>path==="styles.css"?readStyleSource():read(path))
 );
 test("all account variants share one React popup frame and keep authorized records mounted",()=>{
   assert.match(account,/<PopupFrame open=\{open\} title=\{title\}/);

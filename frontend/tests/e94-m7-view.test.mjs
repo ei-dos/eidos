@@ -1,3 +1,4 @@
+import { readStyleSource } from "../style-source.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -9,7 +10,7 @@ const axisIds = [
 ];
 const panel = await readFile(new URL("../src/moonphase/panel.jsx", import.meta.url), "utf8");
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
-const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
+const styles = await readStyleSource();
 const index = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
 const navigation = await readFile(new URL("../src/components/gallery-navigation.jsx", import.meta.url), "utf8");
 

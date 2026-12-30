@@ -1,7 +1,8 @@
+import { readStyleSource } from "../style-source.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
-const [panel,guide,styles,registration,account,stepper,grid] = await Promise.all(["moonphase/panel.jsx","components/welcome-guide.jsx","styles.css","components/record-registration-guide.jsx","components/account-shell.jsx","moonphase/axis-stepper.jsx","moonphase/axis-grid.jsx"].map(path=>readFile(new URL("../src/"+path,import.meta.url),"utf8")));
+const [panel,guide,styles,registration,account,stepper,grid] = await Promise.all(["moonphase/panel.jsx","components/welcome-guide.jsx","styles.css","components/record-registration-guide.jsx","components/account-shell.jsx","moonphase/axis-stepper.jsx","moonphase/axis-grid.jsx"].map(path=>path==="styles.css"?readStyleSource():readFile(new URL("../src/"+path,import.meta.url),"utf8")));
 test("public and personal views share gesture-based axis navigation with no independent lighting toggle",()=>{
   assert.match(panel,/<AxisObservation current=\{effectiveAxis\}/);
   assert.match(guide,/<AxisObservation current=\{displayed\}/);

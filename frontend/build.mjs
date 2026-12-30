@@ -1,9 +1,10 @@
-import { cp, mkdir, rm, readFile } from "node:fs/promises";
+import { cp, mkdir, rm, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { centerClearance } from "./src/moonphase/center-clearance.js";
+import { readStyleSource } from "./style-source.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const source = resolve(root, "src");
@@ -52,7 +53,7 @@ const guideCellsPlugin = {
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp(resolve(source, "index.html"), resolve(output, "index.html"));
-await cp(resolve(source, "styles.css"), resolve(output, "styles.css"));
+await writeFile(resolve(output, "styles.css"), await readStyleSource());
 await build({
   entryPoints: [resolve(source, "main.jsx")],
   outfile: resolve(output, "app.js"),
