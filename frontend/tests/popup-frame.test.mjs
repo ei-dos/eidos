@@ -33,3 +33,10 @@ test("login and signup share a stable auth popup height at each viewport",()=>{
   assert.match(styles,/\.popup-frame\[data-variant="auth"\] \{height:min\(450px,calc\(100svh - 48px\)\)/);
   assert.match(styles,/\.popup-frame\[data-variant="auth"\] \{height:min\(450px,calc\(100svh - 28px\)\)/);
 });
+
+test("login success routes immediately to Moonphase before loading account options",()=>{
+  assert.match(explorer,/setSessionTransition\(true\)/);
+  assert.match(explorer,/navigateTo\("#moonphase"\);\s*await loadIdentityOptions/);
+  assert.match(explorer,/<AccountShell identity=\{identity\}/);
+  assert.match(account,/disabled=\{pending\}/);
+});

@@ -4,7 +4,7 @@ import RecordRegistrationGuide from "./record-registration-guide.jsx";
 
 const closePopup = () => { window.location.hash = document.documentElement.dataset.publicScreen === "moon" ? "#main" : "#moonphase"; };
 
-export default function AccountShell({ identity, onSignOut, open, loginForm, records }) {
+export default function AccountShell({ identity, pending = false, onSignOut, open, loginForm, records }) {
   const [mode,setMode] = useState(() => window.location.hash === "#account-signup" ? "signup" : "login");
   const [registration,setRegistration] = useState(() => window.location.hash === "#record-registration");
   useEffect(() => {
@@ -38,8 +38,8 @@ export default function AccountShell({ identity, onSignOut, open, loginForm, rec
         <p className="settings-note">회원 탈퇴는 정식 공개 버전에서 지원합니다.</p>
       </> : <>
         <div className="auth-mode-switch" role="group" aria-label="계정 시작">
-          <button type="button" aria-pressed={mode==="login"} onClick={()=>setMode("login")}>로그인</button>
-          <button type="button" aria-pressed={mode==="signup"} onClick={()=>setMode("signup")}>회원가입</button>
+          <button type="button" aria-pressed={mode==="login"} disabled={pending} onClick={()=>setMode("login")}>로그인</button>
+          <button type="button" aria-pressed={mode==="signup"} disabled={pending} onClick={()=>setMode("signup")}>회원가입</button>
         </div>
         {mode==="login" ? null : <div className="auth-signup-preview">
           <p className="account-intro">정식 공개 버전에서 회원가입을 지원합니다.</p>

@@ -8,6 +8,13 @@ export function screenForHash(hash) {
   return hash === "" || hash === "#moonphase" ? "moonphase" : "moon";
 }
 
+// Apply programmatic route transitions synchronously so React can batch the
+// route change with the completed login state, instead of flashing Account.
+export function navigateTo(hash, doc = document, win = window) {
+  win.location.hash = hash;
+  doc.dispatchEvent(new CustomEvent("eidos:route-sync"));
+}
+
 export function installNavigation(doc = document, win = window) {
   const apply = () => {
     const screen = screenForHash(win.location.hash);
@@ -18,6 +25,7 @@ export function installNavigation(doc = document, win = window) {
     doc.dispatchEvent?.(new CustomEvent("eidos:screen-changed", { detail: { screen } }));
   };
   win.addEventListener("hashchange", apply);
+  doc.addEventListener("eidos:route-sync", apply);
   doc.addEventListener("eidos:open-current-cell", () => {
     if (screenForHash(win.location.hash) !== "account") {
       win.location.hash = "#evidence-explorer";

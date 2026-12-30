@@ -23,6 +23,7 @@ test("isolated four-state gallery uses identical header and stage geometry", {sk
     if(path.startsWith("/v1/")){
       if(path==="/v1/session/login")return res.writeHead(204).end();
       if(path==="/v1/session/logout")return res.writeHead(204).end();
+      if(path==="/v1/evidence/options") await sleep(600);
       const payload=path==="/v1/evidence/options"?{selection_generation:1,conversations:[]}:
         path==="/v1/pilot/deletion/files"?{files:[]}:{};
       return res.writeHead(path==="/v1/moonphase/geometry"?404:200,{"content-type":"application/json"}).end(JSON.stringify(payload));
@@ -68,8 +69,20 @@ test("isolated four-state gallery uses identical header and stage geometry", {sk
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
       await input("#e98-user-id","layout-fixture");await input("#e98-password","fixture-only");
       await until(()=>evalJS('!document.querySelector(".e98-login button").disabled'),"login usable");
-      await evalJS('document.querySelector(".e98-login button").click()');
-      await until(()=>evalJS('document.documentElement.dataset.auth==="signed-in"'),"fixture logged in");
+      await evalJS(`(()=>{
+        window.__accountFlash=false;
+        const observer=new MutationObserver(()=>{
+          const open=document.querySelector(".popup-overlay:not([hidden]) .popup-frame[data-size=wide]");
+          if(open)window.__accountFlash=true;
+        });observer.observe(document.getElementById("account-root"),{subtree:true,childList:true,attributes:true});
+        window.__loginFlashObserver=observer;
+        document.querySelector(".e98-login button").click();
+      })()`);
+
+      await until(()=>evalJS('document.documentElement.dataset.auth==="signed-in" && document.documentElement.dataset.screen==="moonphase"'),"fixture logged in and routed");
+      await until(()=>evalJS('!!document.querySelector(".gallery-loading")'),"Moonphase shows loading before account options resolve");
+      assert.equal(await evalJS('window.__loginFlashObserver.disconnect();window.__accountFlash'),false,"account must not flash after login");
+      await until(()=>evalJS('!document.querySelector(".gallery-loading")'),"Moonphase initial loading finished");
       await go("#moonphase");const privateMoon=await layout();
       await go("#main");const privateReflection=await layout();
       for(const item of [publicMoon,publicReflection,privateMoon,privateReflection]){

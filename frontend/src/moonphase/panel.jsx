@@ -239,7 +239,7 @@ export default function MoonphasePanel() {
       </div>
     </section>
     <GalleryAction>
-        {screen === "moonphase" ? recordState==="empty"&&!snapshot ? <GalleryActionControl href="#record-registration">기록 등록</GalleryActionControl> : snapshot ? <GalleryActionControl href="#main">들여다보기</GalleryActionControl> : null : <GalleryActionControl aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</GalleryActionControl>}
+        {screen === "moonphase" ? recordState==="loading"&&!snapshot ? <p className="gallery-loading" role="status">월상을 불러오는 중…</p> : recordState==="error"&&!snapshot ? <GalleryActionControl href="#account-app">기록 다시 불러오기</GalleryActionControl> : recordState==="empty"&&!snapshot ? <GalleryActionControl href="#record-registration">기록 등록</GalleryActionControl> : snapshot ? <GalleryActionControl href="#main">들여다보기</GalleryActionControl> : null : <GalleryActionControl aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</GalleryActionControl>}
         {screen==="moonphase"&&signedIn&&importStatus?.running&&<p className="moonphase-import-status" role="status">{importStatus.label}</p>}
         {screen==="moonphase"&&signedIn&&importStatus?.notice&&<p className="moonphase-import-status" role="status">{importStatus.notice} <button type="button" className="welcome-entry-link" onClick={()=>setImportStatus(current=>({...current,notice:null}))}>확인</button></p>}
     </GalleryAction>

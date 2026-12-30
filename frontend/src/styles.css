@@ -884,6 +884,7 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 .gallery-action-control {margin:0;padding:0;border:0;background:none;position:relative;color:#aeb6c4;cursor:pointer;font:400 .72rem/1.5 var(--font-ui);letter-spacing:.05em;text-align:center;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#cbb99655;}
 .gallery-action-control:hover,.gallery-action-control:focus-visible {color:#e8d9bd;text-decoration-color:currentColor;}
 .gallery-action-control::after {content:"";position:absolute;inset:-10px -12px;}
+.gallery-loading {margin:0;color:#aeb6c4;font:400 .72rem/1.5 var(--font-ui);letter-spacing:.05em;text-align:center;}
 .gallery-frame > .welcome-orbit > .guide-plane,
 html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .gallery-frame .sphere-section .moonphase-sphere {
  width:var(--gallery-diameter);max-width:100%;height:auto;aspect-ratio:1;
