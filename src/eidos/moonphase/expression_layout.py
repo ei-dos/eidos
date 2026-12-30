@@ -123,7 +123,7 @@ def _assign_progressive(points,seeds,capacity,tau,seed,core_fraction):
  assert np.all(counts==capacity) and np.all(label[locked]==nearest_axis[locked])
  return label.astype(np.uint8),moved,affinity
 
-def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray) -> np.ndarray:
+def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray, config: dict) -> np.ndarray:
     """Fixed multi-scale continuous suitability field; never uses personal data.
 
     Reorder activation within a meaning only. Positions and semantic ownership
@@ -138,7 +138,10 @@ def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray) -> np.ndar
     r = np.sqrt(1 - z*z)
     a = idx * np.pi * (3 - np.sqrt(5))
     xyz = np.stack((r*np.cos(a), r*np.sin(a), z), axis=1)
-    rng = np.random.default_rng(20261231)
+    weights=config["weights"]; scales=config["scales"]
+    if len(weights)!=3 or len(scales)!=3 or any(w<0 for w in weights) or not math.isclose(sum(weights),1) or any(s<=0 for s in scales):
+        raise ValueError("invalid urban field configuration")
+    rng = np.random.default_rng(config["seed"])
 
     def field(scale):
         q = (xyz + 1.05) / scale + 1
@@ -154,8 +157,8 @@ def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray) -> np.ndar
                     v += lattice[k[:,0]+dx,k[:,1]+dy,k[:,2]+dz] * (t[:,0] if dx else 1-t[:,0]) * (t[:,1] if dy else 1-t[:,1]) * (t[:,2] if dz else 1-t[:,2])
         return v/v.std()
 
-    urban = .70*field(.12) + .23*field(.041) + .07*field(.014)
-    priority = urban + .18*(1-tie_rank.astype(float)/99)
+    urban = sum(w*field(scale) for w,scale in zip(weights,scales) if w>0)
+    priority = urban + config["tie_rank_weight"]*(1-tie_rank.astype(float)/99)
     order = np.lexsort((idx,-priority,meaning))
     if not np.all(meaning[order].reshape(-1,100) == np.arange(MEANING_COUNT)[:,None]):
         raise ValueError("urban meaning capacities differ")
@@ -237,7 +240,7 @@ def _build_expression_mapping(positions: np.ndarray, meta: dict) -> tuple[np.nda
         raise ValueError("unaffected meaning address changed")
     if not np.array_equal(meaning//900,target_axis):
         raise ValueError("new axis ownership mismatch")
-    rank=urban_activation_ranks(meaning,rank)
+    rank=urban_activation_ranks(meaning,rank,meta["urban_field"])
     return meaning,rank
 
 def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
