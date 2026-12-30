@@ -15,17 +15,20 @@ uniform float u_active_scale;
 varying float v_alpha;
 varying float v_on;
 varying float v_white;
+varying float v_radius_scale;
 void main(){
  vec3 p=u_rotation*a_xyz;
  gl_Position=p.z>0.0?vec4(p.xy*(120.0/140.0)*u_zoom,0.0,1.0):vec4(2.0,2.0,0.0,1.0);
  float on=mod(a_flags,2.0);
  float decor=floor(a_flags/2.0);
  // Decorative animal grains preview the finer 1.08M density without changing real cells.
- gl_PointSize=max(0.1,u_size*(on>0.5?(decor>0.5?2.0:8.0)*u_active_scale:0.9*u_point_scale)/280.0);
- // Stored brightness is unchanged; dense unlit guide opacity falls with screen coverage.
- v_alpha=((on>0.5||decor>0.5)?a_brightness/100.0:0.57*u_point_scale*u_point_scale)*(decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
+ float sizeScale=on>0.5?u_active_scale:u_point_scale;
+ float basePointSize=u_size*(on>0.5?(decor>0.5?2.0:8.0):0.9)/280.0;
+ gl_PointSize=max(1.0,basePointSize*sizeScale);
+ v_alpha=((on>0.5||decor>0.5)?a_brightness/100.0:0.57)*(decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
  v_on=on;
  v_white=step(1.5,decor);
+ v_radius_scale=sizeScale*basePointSize/gl_PointSize;
 }
 `;
 const fragment=`
@@ -33,8 +36,9 @@ precision mediump float;
 varying float v_alpha;
 varying float v_on;
 varying float v_white;
+varying float v_radius_scale;
 void main(){
- float r=length(gl_PointCoord-0.5)*2.0;
+ float r=length(gl_PointCoord-0.5)*2.0/max(v_radius_scale,0.001);
  if(r>1.0)discard;
  float core=1.0-smoothstep(0.23,0.34,r);
  float glow=0.48*exp(-4.2*r*r)*(1.0-smoothstep(0.68,1.0,r));

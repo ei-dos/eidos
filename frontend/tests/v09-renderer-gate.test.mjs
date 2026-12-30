@@ -39,9 +39,11 @@ test("zoom transforms the shared GPU view without changing point glow sizing or 
   assert.ok(fragment);
   assert.match(vertex, /uniform float u_zoom;/);
   assert.match(vertex, /p\.xy\*\(120\.0\/140\.0\)\*u_zoom/);
-  assert.match(vertex, /gl_PointSize=max\(0\.1,u_size\*\(on>0\.5\?/);
-  assert.match(vertex, /a_brightness\/100\.0:0\.57\*u_point_scale\*u_point_scale/);
+  assert.match(vertex, /gl_PointSize=max\(1\.0,basePointSize\*sizeScale\)/);
+  assert.match(vertex, /a_brightness\/100\.0:0\.57/);
   assert.match(fragment, /0\.48\*exp\(-4\.2\*r\*r\)/);
+  assert.match(fragment, /length\(gl_PointCoord-0\.5\)\*2\.0\/max\(v_radius_scale/);
+  assert.match(vertex, /v_radius_scale=sizeScale\*basePointSize\/gl_PointSize/);
   assert.doesNotMatch(fragment, /u_zoom/);
   assert.match(canvasSource, /u_point_scale/);
   assert.match(canvasSource, /u_active_scale/);
