@@ -58,7 +58,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const root=auth==="signed-in"?document.querySelector("#main .gallery-frame"):document.querySelector("#welcome-screen .gallery-frame");
       const box=e=>{if(!e)return null;const b=e.getBoundingClientRect();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*10)/10)};
       const nav=document.querySelector(".top-nav");
-      return {auth,screen:document.documentElement.dataset.publicScreen,header:[...nav.querySelectorAll("h1,a")].map(box),nav:box(nav),stage:box(root),moon:box(root.querySelector(auth==="signed-in"?".personal-moon-surface":".guide-plane")),action:box(root.querySelector(".gallery-action")),copy:box(root.querySelector(auth==="signed-in"?"#axis-detail":".guide-detail")),atlas:box(root.querySelector(".reflection-axis-grid")),overflow:document.documentElement.scrollWidth>innerWidth};
+      return {auth,screen:document.documentElement.dataset.publicScreen,header:[...nav.querySelectorAll("h1,a")].map(box),nav:box(nav),stage:box(root),moon:box(root.querySelector(auth==="signed-in"?".personal-moon-surface":".guide-plane")),action:box(root.querySelector(".gallery-action")),copy:box(root.querySelector(document.documentElement.dataset.publicScreen==="journey" ? auth==="signed-in"?".journey-guide":innerWidth<=720?".guide-intro-lead":".guide-detail" : auth==="signed-in"?"#axis-detail":document.documentElement.dataset.publicScreen==="moonphase"?".welcome-quote":".guide-detail")),atlas:box(root.querySelector(".reflection-axis-grid")),overflow:document.documentElement.scrollWidth>innerWidth};
     })()`);
     const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
@@ -99,6 +99,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         assert.equal(item.overflow,false,"horizontal overflow at "+width);
       }
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
+      compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
+      compare(publicJourney.copy,publicReflection.copy,"Journey copy geometry at "+width);
+      compare(privateJourney.copy,publicReflection.copy,"personal Journey copy geometry at "+width);
       compare(privateReflection.atlas,publicReflection.atlas,"Reflection atlas geometry at "+width);
       const loader=loadingAtlas.atlas;
       assert.ok(loader && Math.abs(loader[0]-privateReflection.atlas[0])<1 && Math.abs(loader[1]-privateReflection.atlas[1])<2 && Math.abs(loader[2]-privateReflection.atlas[2])<1 && Math.abs(loader[3]-privateReflection.atlas[3])<2,"loading atlas uses identical frame at "+width+" "+JSON.stringify({loader,reflection:privateReflection.atlas}));

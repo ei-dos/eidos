@@ -56,7 +56,7 @@ test("Reflection observation and glyph sizes have stable responsive bounds",()=>
 test("Moonphase quote and attribution use Reflection text sizing and ink in italic",()=>{
   assert.match(styles,/\.welcome-tagline \{color:var\(--reflection-question-ink\);font:italic 400 var\(--reflection-question-size\)/);
   assert.match(styles,/\.welcome-quote cite\{font:italic 500 var\(--reflection-caption-size\)[^}]+color:var\(--reflection-caption-ink\)/);
-  assert.match(styles,/\.guide-detail \.guide-question-heading\{font:400 var\(--reflection-question-size\)/);
+  assert.match(styles,/\.guide-detail \.guide-question-heading\{font:italic 400 var\(--reflection-question-size\)/);
 });
 
 test("Reflection description remains centered in the stable observation frame",()=>{
@@ -97,10 +97,10 @@ test("narrow animal atlas centers every glyph and value within its four-column g
 
 test("reveal uses the left atlas rail for introduction, with no internal scroll or pilot note",()=>{
   assert.match(guide,/data-intro=\{screen==="journey"\}/);
-  assert.match(guide,/screen==="journey" \? <p className="guide-intro-lead guide-perspective-copy"/);
+  assert.match(guide,/screen==="journey" \? <aside className="guide-intro-lead"/);
   assert.doesNotMatch(guide,/guide-pilot-note/);
   assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-intro-lead \{\s*grid-area:axes/);
-  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-detail \{\s*height:auto;max-height:none;overflow:visible/);
+  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-detail \{\s*height:var\(--gallery-copy-height\);max-height:none;overflow:visible/);
 });
 
 test("public and personal galleries share the action slot and button component",()=>{
@@ -109,4 +109,11 @@ test("public and personal galleries share the action slot and button component",
   assert.match(panel,/<GalleryAction>/);
   assert.match(panel,/<GalleryActionControl/);
   assert.match(styles,/\.gallery-action-control \{min-width:76px;margin:0;padding:0;/);
+});
+
+test("Journey uses the common gallery typography and user-facing introduction",()=>{
+  assert.match(guide,/나의 여정 확인/);
+  assert.match(guide,/대화로 나를 돌아보기/);
+  assert.match(styles,/\.gallery-prose-heading,\.guide-detail \.gallery-prose-heading \{font:400 var\(--reflection-question-size\)/);
+  assert.match(styles,/--gallery-copy-size:clamp/);
 });

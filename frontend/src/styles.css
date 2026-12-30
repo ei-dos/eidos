@@ -7,6 +7,8 @@
   --reflection-question-ink:#e8dec8;
   --reflection-caption-size:.76rem;
   --reflection-caption-ink:#c0ad87;
+  --gallery-copy-size:clamp(.76rem,1.05vw,.86rem);
+  --gallery-copy-ink:#aeb7c4;
   font-family: var(--font-ui);
   color: #e8e7dd;
   background: #0b1020;
@@ -535,9 +537,9 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 @media(max-width:720px){.welcome-axis-spacer{height:54px;}.welcome-guide .guide-plane{width:min(96%,max(140px,calc(100svh - 218px)));}.welcome-quote{justify-self:end;max-width:100%;text-align:center;margin:10px 20px 24px;padding:0;}}
 
 /* Public reflection: the question is the invitation, symbolism is supporting context. */
-.guide-detail .guide-question-heading{font:400 var(--reflection-question-size)/1.65 var(--font-philosophy);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 24px;word-break:keep-all;overflow-wrap:break-word;}
+.guide-detail .guide-question-heading{font:italic 400 var(--reflection-question-size)/1.65 var(--font-philosophy);font-synthesis:style;letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 24px;word-break:keep-all;overflow-wrap:break-word;}
 .guide-perspective-name{font:500 var(--reflection-caption-size)/1.55 var(--font-ui);letter-spacing:.015em;color:var(--reflection-caption-ink);margin:0 0 8px;}
-.guide-perspective-copy{font:400 .83rem/1.7 var(--font-ui);color:#aeb7c4;margin:0 0 20px;word-break:keep-all;overflow-wrap:break-word;}
+.guide-perspective-copy{font:400 var(--gallery-copy-size)/1.7 var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 20px;word-break:keep-all;overflow-wrap:break-word;}
 
 /* Only the public welcome Moonphase retains full decorative brightness. */
 html[data-auth="signed-out"]:is([data-public-screen="moon"],[data-public-screen="journey"]) .guide-moon-surface,
@@ -569,7 +571,7 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > :is(.axis-nav,#axis-detail){height:auto;max-height:calc(100svh - 100px);align-self:center;overflow:auto;background:transparent;border:0;box-shadow:none;padding:8px 4px;}
 html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail{padding:16px 12px;}
 
-html[data-auth="signed-in"] .personal-reflection-copy > p:first-child{font:400 clamp(1.03rem,1.45vw,1.33rem)/1.6 var(--font-ui);color:#e8dec8;word-break:keep-all;overflow-wrap:break-word;margin-bottom:20px;}
+html[data-auth="signed-in"] .personal-reflection-copy > p:first-child{font:400 var(--reflection-question-size)/1.65 var(--font-ui);color:var(--reflection-question-ink);word-break:keep-all;overflow-wrap:break-word;margin-bottom:20px;}
 html[data-auth="signed-in"] .axis-detail h3.guide-perspective-name{font:500 .76rem/1.55 var(--font-ui);color:#c0ad87;margin:0 0 14px;}
 html[data-auth="signed-in"][data-screen="account"] :is(.account-page,.e83-explorer){background:#101725;border-color:#ffffff12;border-radius:10px;box-shadow:none;}
 html[data-auth="signed-in"][data-screen="account"] :is(.account-page h2,.e83-heading h2){font:400 1.38rem/1.3 var(--font-ui);color:#e8dec8;}
@@ -611,8 +613,8 @@ html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login inpu
 .guide-onboarding-steps{list-style:none;counter-reset:guide-step;margin:16px 0;padding:0;display:grid;gap:12px;}
 .guide-onboarding-steps li{counter-increment:guide-step;position:relative;padding-left:26px;display:grid;gap:3px;}
 .guide-onboarding-steps li::before{content:counter(guide-step,decimal-leading-zero);position:absolute;left:0;top:1px;color:#c0ad87;font-size:.66rem;font-variant-numeric:tabular-nums;}
-.guide-onboarding-steps strong{font:500 .83rem/1.4 var(--font-ui);color:#e8dec8;}
-.guide-onboarding-steps span{font:400 .76rem/1.6 var(--font-ui);color:#aeb6c4;word-break:keep-all;overflow-wrap:break-word;}
+.guide-onboarding-steps strong{font:500 var(--gallery-copy-size)/1.4 var(--font-ui);color:var(--reflection-question-ink);}
+.guide-onboarding-steps span{font:400 var(--gallery-copy-size)/1.7 var(--font-ui);color:var(--gallery-copy-ink);word-break:keep-all;overflow-wrap:break-word;}
 
 /* The onboarding disclosure keeps the moon geometry but hides the animal index. */
 
@@ -703,8 +705,8 @@ html[data-auth="signed-in"][data-screen="account"] .settings-danger .button{colo
 
 html[data-auth="signed-in"] .animal-detail-request{display:inline-block;width:auto;color:#aeb6c4;font-size:.76rem;text-align:left;margin:8px 0;min-height:24px;}
 
-html[data-auth="signed-in"] .representative-context-title{font:400 clamp(1.35rem,2vw,1.95rem)/1.4 var(--font-ui);letter-spacing:-.025em;color:#e8dec8;margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
-html[data-auth="signed-in"] .representative-context-title + .reflection-perspective{font:400 .78rem/1.6 var(--font-ui);color:#aeb6c4;margin:0 0 18px;}
+html[data-auth="signed-in"] .representative-context-title{font:400 var(--reflection-question-size)/1.65 var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
+html[data-auth="signed-in"] .representative-context-title + .reflection-perspective{font:400 var(--gallery-copy-size)/1.7 var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 18px;}
 
 /* All account popups share the same quiet surface, header and control tokens. */
 .popup-overlay {position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:clamp(14px,3vw,24px);background:rgba(7,11,19,.30);backdrop-filter:blur(2px);}
@@ -965,23 +967,25 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
    document flow for its short onboarding steps, not the axis scroll region. */
 .gallery-frame[data-intro="true"] > .guide-intro-lead {
  grid-area:axes;align-self:center;justify-self:center;width:100%;min-width:0;
- margin:0;padding:0 8px;text-align:left;
+ margin:0;padding:0 12px;text-align:left;height:var(--gallery-copy-height);
+ display:flex;flex-direction:column;justify-content:center;
 }
 .gallery-frame[data-intro="true"] > .guide-detail {
- height:auto;max-height:none;overflow:visible;overscroll-behavior:auto;
- align-self:center;padding:0 8px;text-align:left;
+ height:var(--gallery-copy-height);max-height:none;overflow:visible;overscroll-behavior:auto;
+ align-self:center;width:100%;padding:0 12px;text-align:left;display:flex;flex-direction:column;justify-content:center;
 }
 .gallery-frame[data-intro="true"] .guide-onboarding-steps {margin:0 0 12px;gap:10px;}
 @media(max-width:720px) {
  .gallery-frame.welcome-grid[data-intro="true"] {
-  grid-template-areas:"moon" "axes" "copy" "action";
-  grid-template-rows:var(--gallery-diameter) var(--gallery-atlas-height) var(--gallery-copy-height) var(--gallery-action-height);
+  grid-template-areas:"moon" "copy" "axes" "action";
+  grid-template-rows:var(--gallery-diameter) var(--gallery-copy-height) var(--gallery-atlas-height) var(--gallery-action-height);
   row-gap:0;
  }
  .gallery-frame[data-intro="true"] > :is(.guide-intro-lead,.guide-detail) {
-  max-width:min(100%,340px);width:100%;justify-self:center;padding:0 6px;
+  max-width:100%;width:100%;justify-self:center;padding:0 10px;
  }
- .gallery-frame[data-intro="true"] > .guide-intro-lead {align-self:end;padding-bottom:10px;}
+ .gallery-frame[data-intro="true"] > .guide-intro-lead {grid-area:copy;align-self:center;height:var(--gallery-copy-height);text-align:center;}
+ .gallery-frame[data-intro="true"] > .guide-detail {grid-area:axes;height:var(--gallery-atlas-height);width:var(--mobile-moon-width,96%);}
  .gallery-frame[data-intro="true"] .guide-onboarding-steps {gap:6px;}
 }
 
@@ -1036,6 +1040,10 @@ html[data-auth="signed-out"] #main.layout {display:none;}
  .top-nav a {font-size:clamp(.60rem,2.6vw,.71rem);padding-inline:1px;}
  .top-nav .gallery-nav-account {width:clamp(47px,15vw,60px);font-size:clamp(.65rem,2.8vw,.76rem);}
 }
-.journey-guide {grid-area:copy;align-self:center;text-align:center;}
+.gallery-frame > .journey-guide {grid-area:copy;align-self:center;text-align:center;height:var(--gallery-copy-height);max-height:none;width:100%;overflow:visible;display:flex;flex-direction:column;justify-content:center;padding:0 12px;}
 .journey-controls {display:flex;gap:18px;align-items:center;justify-content:center;}
 .journey-controls button:disabled {opacity:.45;cursor:default;}
+
+/* Common EIDOS gallery typography; philosophical quotations/questions retain italic serif. */
+.gallery-prose-heading,.guide-detail .gallery-prose-heading {font:400 var(--reflection-question-size)/1.65 var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 10px;word-break:keep-all;overflow-wrap:break-word;}
+.guide-intro-lead .guide-perspective-copy {margin:0;}
