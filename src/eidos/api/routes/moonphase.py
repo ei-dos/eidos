@@ -315,7 +315,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 evidence = repository.get_snapshot_cell_evidence(
                     principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
                 )
-                if (evidence is None or tuple(sorted(item["evidence_id"] for item in evidence))
+                if (evidence is None or tuple(sorted({item["evidence_id"] for item in evidence}))
                         != cell.evidence_ids):
                     raise HTTPException(404, "current visible evidence is unavailable")
             return stored_snapshot_id, request_id, item_order, snapshot
@@ -488,13 +488,14 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             )
             if evidence is None:
                 raise HTTPException(404, "current Moonphase journey is unavailable")
-            if tuple(sorted(item["evidence_id"] for item in evidence)) != cell.evidence_ids:
+            if tuple(sorted({item["evidence_id"] for item in evidence})) != cell.evidence_ids:
                 raise HTTPException(404, "current Moonphase journey is unavailable")
             for item in evidence:
                 lineage = repository.get_snapshot_cell_lineage(
                     principal.tenant_id, stored_snapshot_id,
                     item.get("request_id", request_id), item.get("item_order", item_order),
                     cell.slot_id, item["evidence_id"],
+                    observation_id=item.get("observation_id"),
                 )
                 if not isinstance(lineage, dict):
                     raise HTTPException(404, "current Moonphase journey is unavailable")
@@ -508,18 +509,20 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                         or versions.get("map_version") != snapshot.map_version
                         or versions.get("crosswalk_version") != snapshot.crosswalk_version
                         or versions.get("geometry_version") != snapshot.geometry_version
+                        or pdm.get("observation_id") != item.get("observation_id")
                         or message.get("source_time_state") != pdm.get("observation_time_state")
                         or message.get("source_time_utc") != pdm.get("observation_time_utc")):
                     raise HTTPException(404, "current Moonphase journey is unavailable")
                 event = {
                     "slot_id": cell.slot_id,
+                    "observation_id": item["observation_id"],
                     "evidence_id": item["evidence_id"],
                     "source_time_state": pdm.get("observation_time_state"),
                     "source_time_utc": pdm.get("observation_time_utc"),
                     "membership_weight": pdm.get("membership_weight"),
                     "cosine_similarity": pdm.get("cosine_similarity"),
                 }
-                key = (cell.slot_id, item["evidence_id"])
+                key = (cell.slot_id, item["observation_id"])
                 prior = observed.get(key)
                 if prior is not None and prior != event:
                     raise HTTPException(404, "current Moonphase journey is unavailable")

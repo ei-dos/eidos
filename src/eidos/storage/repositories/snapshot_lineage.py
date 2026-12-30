@@ -181,6 +181,8 @@ class SnapshotLineageRepository:
         item_order: int,
         slot_id: str,
         evidence_id: str,
+        *,
+        observation_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Read versioned metadata for one current snapshot-cell evidence span.
 
@@ -195,6 +197,10 @@ class SnapshotLineageRepository:
         if isinstance(item_order, bool) or not isinstance(item_order, int) or item_order < 0:
             raise ValueError("item_order must be a non-negative integer")
         if not isinstance(slot_id, str) or not slot_id or not isinstance(evidence_id, str) or not evidence_id.strip():
+            return None
+        if observation_id is not None and (
+            not isinstance(observation_id, str) or not observation_id.strip()
+        ):
             return None
 
         with self._engine.begin() as connection:
@@ -222,6 +228,10 @@ class SnapshotLineageRepository:
             geometry_slots = _snapshot_slots(snapshot)
             if geometry_slots is None or slot_id not in geometry_slots:
                 return None
+            observation_filter = (
+                "AND selected_alias.observation_id=:observation_id "
+                if observation_id is not None else ""
+            )
             rows = connection.execute(text(
                 "SELECT req.request_id,req.status AS request_status,item.item_order,item.import_id AS item_import_id,"
                 "item.import_intent AS item_intent,item.source_id AS item_source_id,"
@@ -274,6 +284,7 @@ class SnapshotLineageRepository:
                 "AND snapshot.stored_snapshot_id=:snapshot_id "
                 "WHERE selected_alias.tenant_id=:tenant AND selected_alias.import_id=:selected_import "
                 "AND selected_alias.evidence_id=:evidence_id "
+                f"{observation_filter}"
                 "AND membership.map_version=snapshot.map_version "
                 "AND membership.crosswalk_version=snapshot.crosswalk_version "
                 "AND EXISTS (SELECT 1 FROM eidos_moonphase_cell_observations cell_ref "
@@ -294,6 +305,7 @@ class SnapshotLineageRepository:
                 "selected_import": selected_import_id,
                 "active_import_ids": [row["import_id"] for row in refs],
                 "evidence_id": evidence_id,
+                **({"observation_id": observation_id} if observation_id is not None else {}),
                 "slot": slot_id,
                 "map_version": snapshot["map_version"],
                 "crosswalk_version": snapshot["crosswalk_version"],

@@ -42,7 +42,7 @@ class JourneyRepository:
             end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc),
             unknown_time_observation_count=0,
             cell_states=(SimpleNamespace(
-                slot_id=SLOT_ID, evidence_ids=(EVIDENCE_ID,),
+                slot_id=SLOT_ID, evidence_ids=(EVIDENCE_ID,), brightness=0.5,
             ),),
         )
 
@@ -80,14 +80,16 @@ class JourneyRepository:
     def get_snapshot_cell_evidence(self, tenant_id, stored_id, request_id, item_order, slot_id, **_kwargs):
         if tenant_id != TENANT or self.revoked or stored_id != SNAPSHOT_ID or slot_id != SLOT_ID:
             return None
-        return [{"evidence_id": EVIDENCE_ID, "request_id": REQUEST_ID, "item_order": 0}]
+        return [{"observation_id": "journey-api-observation", "evidence_id": EVIDENCE_ID,
+                 "request_id": REQUEST_ID, "item_order": 0}]
 
-    def get_snapshot_cell_lineage(self, tenant_id, *_args):
+    def get_snapshot_cell_lineage(self, tenant_id, *_args, observation_id=None):
         if tenant_id != TENANT or self.revoked:
             return None
         return {
             "message": {"source_time_state": "known", "source_time_utc": AT},
             "pdm": {
+                "observation_id": observation_id or "journey-api-observation",
                 "observation_time_state": "known", "observation_time_utc": AT,
                 "membership_weight": 1.0, "cosine_similarity": None,
             },
@@ -115,8 +117,8 @@ def test_journey_unknown_time_is_no_data_and_inconsistent_lineage_fails_closed(j
     repository.snapshot.cell_states = (SimpleNamespace(slot_id=SLOT_ID, evidence_ids=(EVIDENCE_ID,)),)
     lineage = repository.get_snapshot_cell_lineage
 
-    def mismatched_lineage(tenant_id, *args):
-        result = lineage(tenant_id, *args)
+    def mismatched_lineage(tenant_id, *args, **kwargs):
+        result = lineage(tenant_id, *args, **kwargs)
         result["pdm"]["observation_time_utc"] = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
         return result
 
@@ -124,6 +126,36 @@ def test_journey_unknown_time_is_no_data_and_inconsistent_lineage_fails_closed(j
     tampered = client.get(path)
     assert tampered.status_code == 404
     assert tampered.headers["cache-control"] == "no-store"
+
+
+def test_journey_preserves_distinct_observations_with_duplicate_evidence_ids(journey_client):
+    client, repository = journey_client
+    repository.snapshot.cell_states = (SimpleNamespace(
+        slot_id=SLOT_ID, evidence_ids=(EVIDENCE_ID,), brightness=0.6667,
+    ),)
+    duplicate_rows = (
+        {"observation_id": "observation-one", "evidence_id": EVIDENCE_ID,
+         "request_id": REQUEST_ID, "item_order": 0},
+        {"observation_id": "observation-two", "evidence_id": EVIDENCE_ID,
+         "request_id": REQUEST_ID, "item_order": 0},
+    )
+    repository.get_snapshot_cell_evidence = lambda *_args, **_kwargs: list(duplicate_rows)
+    original_lineage = repository.get_snapshot_cell_lineage
+
+    def lineage_for_observation(tenant_id, *args, observation_id=None):
+        lineage = original_lineage(tenant_id, *args)
+        lineage["pdm"]["observation_id"] = observation_id
+        return lineage
+
+    repository.get_snapshot_cell_lineage = lineage_for_observation
+    response = client.get("/v1/moonphase/journey?conversation_choice=1&selection_generation=1")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["frames"]) == 1
+    assert body["frames"][-1]["active_cell_count"] == 1
+    assert body["frames"][-1]["cells"] == [{"slot_id": SLOT_ID, "brightness": 0.6667}]
+    assert body["frames"][-1]["cells"][0]["brightness"] == repository.snapshot.cell_states[0].brightness
 
 
 @pytest.fixture

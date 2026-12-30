@@ -52,18 +52,20 @@ def build_journey_timeline(snapshot: Any, events: Sequence[Mapping[str, Any]]) -
         raise ValueError("journey snapshot period is invalid")
     grouped: dict[datetime, list[Mapping[str, Any]]] = defaultdict(list)
     unknown_count = 0
-    seen_evidence: set[tuple[str, str]] = set()
+    seen_observations: set[tuple[str, str]] = set()
     for event in events:
-        slot_id, evidence_id = event.get("slot_id"), event.get("evidence_id")
+        slot_id = event.get("slot_id")
+        observation_id, evidence_id = event.get("observation_id"), event.get("evidence_id")
         state, instant = event.get("source_time_state"), event.get("source_time_utc")
         weight, similarity = event.get("membership_weight"), event.get("cosine_similarity")
         if (not isinstance(slot_id, str) or not slot_id
+                or not isinstance(observation_id, str) or not observation_id
                 or not isinstance(evidence_id, str) or not evidence_id):
             raise ValueError("journey lineage identity is invalid")
-        identity = (slot_id, evidence_id)
-        if identity in seen_evidence:
-            raise ValueError("journey lineage contains duplicate cell evidence")
-        seen_evidence.add(identity)
+        identity = (slot_id, observation_id)
+        if identity in seen_observations:
+            raise ValueError("journey lineage contains duplicate cell observations")
+        seen_observations.add(identity)
         if (isinstance(weight, bool) or not isinstance(weight, (int, float))
                 or not math.isfinite(weight) or weight <= 0):
             raise ValueError("journey membership weight is invalid")
