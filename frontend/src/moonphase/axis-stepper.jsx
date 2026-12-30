@@ -5,9 +5,9 @@ const WHEEL_THRESHOLD = 48;
 const SWIPE_THRESHOLD = 40;
 const WHEEL_IDLE_MS = 180;
 
-export function useAxisStepper(region, { ids, current, onSelect, horizontal = false }) {
-  const latest = useRef({ ids, current, onSelect, horizontal });
-  latest.current = { ids, current, onSelect, horizontal };
+export function useAxisStepper(region, { ids, current, onSelect }) {
+  const latest = useRef({ ids, current, onSelect });
+  latest.current = { ids, current, onSelect };
   const move = direction => {
     const state = latest.current;
     const id = adjacentAxis(state.ids, state.current, direction);
@@ -19,12 +19,8 @@ export function useAxisStepper(region, { ids, current, onSelect, horizontal = fa
     let wheelTotal = 0, wheelLocked = false, wheelTimer, touch = null;
     const resetWheel = () => { wheelTotal = 0; wheelLocked = false; };
     const wheel = event => {
-      if (event.ctrlKey) return;
-      const horizontal = latest.current.horizontal;
-      const primary = horizontal ? event.deltaX : event.deltaY;
-      const secondary = horizontal ? event.deltaY : event.deltaX;
-      if (Math.abs(primary) <= Math.abs(secondary)) return;
-      const delta = primary * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? (horizontal ? node.clientWidth : node.clientHeight) : 1);
+      if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1);
       if (!delta) return;
       if (event.cancelable) event.preventDefault();
       clearTimeout(wheelTimer);
@@ -41,20 +37,19 @@ export function useAxisStepper(region, { ids, current, onSelect, horizontal = fa
     };
     const startTouch = event => {
       if (event.touches.length !== 1) { touch = null; return; }
-      touch = { x: event.touches[0].clientX, y: event.touches[0].clientY, horizontal: latest.current.horizontal, claimed: false, native: false };
+      touch = { x: event.touches[0].clientX, y: event.touches[0].clientY, claimed: false, native: false };
     };
     const moveTouch = event => {
       if (!touch || event.touches.length !== 1 || touch.native) { touch = null; return; }
       const dx = touch.x - event.touches[0].clientX, dy = touch.y - event.touches[0].clientY;
-      const primary = touch.horizontal ? dx : dy, secondary = touch.horizontal ? dy : dx;
-      if (!touch.claimed && Math.abs(primary) < 6) return;
-      if (!touch.claimed && Math.abs(secondary) >= Math.abs(primary)) { touch.native = true; return; }
+      if (!touch.claimed && Math.abs(dy) < 6) return;
+      if (!touch.claimed && Math.abs(dx) >= Math.abs(dy)) { touch.native = true; return; }
       touch.claimed = true;
       if (event.cancelable) event.preventDefault();
     };
     const endTouch = event => {
       if (touch?.claimed && event.changedTouches.length) {
-        const delta = touch.horizontal ? touch.x - event.changedTouches[0].clientX : touch.y - event.changedTouches[0].clientY;
+        const delta = touch.y - event.changedTouches[0].clientY;
         if (Math.abs(delta) >= SWIPE_THRESHOLD) move(Math.sign(delta));
       }
       touch = null;
@@ -75,9 +70,9 @@ export function useAxisStepper(region, { ids, current, onSelect, horizontal = fa
     };
   }, []);
   return event=>{
-    if(!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(event.key))return;
+    if(!["ArrowUp","ArrowDown"].includes(event.key))return;
     event.preventDefault();
-    move(event.key==="ArrowUp"||event.key==="ArrowLeft"?-1:1);
+    move(event.key==="ArrowUp"?-1:1);
   };
 }
 

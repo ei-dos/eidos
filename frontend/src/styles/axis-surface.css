@@ -20,24 +20,28 @@
 }
 @media(min-width:721px) {
  /* Edge shapes may be cropped, but keep value text inside the visible band. */
- .gallery-frame > .axis-carousel > button:first-child .reflection-axis-value {transform:translateY(calc(var(--axis-cell)/6));}
- .gallery-frame > .axis-carousel > button:last-child .reflection-axis-value {transform:translateY(calc(var(--axis-cell)/-6));}
+ .gallery-frame > .axis-carousel > button:first-child {padding-block-start:calc(var(--axis-cell)/3);padding-block-end:0;}
+ .gallery-frame > .axis-carousel > button:last-child {padding-block-end:calc(var(--axis-cell)/3);padding-block-start:0;}
 }
 .gallery-frame > .axis-carousel > button[aria-pressed="true"] {
  color:var(--reflection-caption-ink);
 }
+.gallery-frame > .axis-carousel > button[aria-pressed="true"]::before,
 .gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {
- content:"↕";position:absolute;inset-inline-end:4px;
- color:inherit;font-size:.7rem;line-height:1;pointer-events:none;
+ position:absolute;left:50%;transform:translateX(-50%);
+ color:inherit;font-size:.62rem;line-height:.8;pointer-events:none;
 }
+.gallery-frame > .axis-carousel > button[aria-pressed="true"]::before {content:"▴";top:0;}
+.gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {content:"▾";bottom:0;}
 @media(max-width:720px) {
  .gallery-frame > .reflection-axis-grid.axis-carousel {
-  --axis-cell:clamp(44px,6.3svh,56px);
+  --axis-cell:clamp(48px,6.3svh,56px);
+  width:min(var(--mobile-moon-width,96%),clamp(240px,80vw,350px));
   grid-template-columns:repeat(3,calc(100% * 3/7));
   grid-auto-rows:var(--axis-cell);
   height:calc(var(--axis-cell)*2);
   justify-content:start;
-  touch-action:pan-y pinch-zoom;
+  touch-action:pan-x pinch-zoom;
  }
  .gallery-frame > .axis-carousel > button {
   transform:translateX(-33.3333%);
@@ -45,6 +49,6 @@
  /* Reserve the clipped third for the edge artwork, never for its label. */
  .gallery-frame > .axis-carousel > button:nth-child(3n+1) {padding-inline-start:calc(100% / 3 + 2px);}
  .gallery-frame > .axis-carousel > button:nth-child(3n) {padding-inline-end:calc(100% / 3 + 2px);}
- .gallery-frame > .axis-carousel > button .axis-glyph {width:clamp(18px,5.2vw,30px);height:auto;max-height:var(--axis-cell);}
- .gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {content:"↔";}
+ .gallery-frame > .axis-carousel > button .axis-glyph {width:clamp(24px,7vw,40px);height:auto;max-height:calc(var(--axis-cell) - 12px);}
+ .gallery-frame > .axis-carousel .reflection-axis-value {font-size:clamp(.78rem,3vw,.92rem);}
 }

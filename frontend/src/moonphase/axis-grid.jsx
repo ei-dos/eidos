@@ -15,10 +15,10 @@ export default function AxisGrid({ ids, current, onSelect, counts, id }) {
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const onKeyDown = useAxisStepper(list, { ids, current, onSelect, horizontal: compact });
+  const onKeyDown = useAxisStepper(list, { ids, current, onSelect });
   const visible = axisWindow(ids, current, compact ? 1 : 2);
   return <nav ref={list} id={id} className="reflection-axis-grid axis-carousel" tabIndex={0}
-    aria-label={"열두 동물 관점: " + (compact ? "좌우" : "위아래") + " 스크롤 또는 방향키"}
+    aria-label="열두 동물 관점: 위아래 스크롤 또는 방향키"
     onKeyDown={onKeyDown}>
     {visible.map(axisId => {
       const axis = byId.get(axisId);
