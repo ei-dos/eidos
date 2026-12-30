@@ -72,8 +72,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".reflection-axis-grid")).scrollbarWidth'),"none");
       const railStyle=await evalJS('(()=>{const n=document.querySelector(".reflection-axis-grid"),t=document.querySelector(".axis-scroll-track");return {background:getComputedStyle(n).backgroundColor,radius:getComputedStyle(n).borderRadius,track:getComputedStyle(t).backgroundColor,thumb:getComputedStyle(t.firstElementChild).backgroundColor}})()');
       assert.match(railStyle.background,/204, 208, 215/);
-      assert.match(railStyle.track,/204, 208, 215/);
-      assert.match(railStyle.thumb,/204, 208, 215/);
+      assert.equal(railStyle.track,"rgba(0, 0, 0, 0)");
+      assert.match(railStyle.thumb,/204, 208, 215, 0.95/);
       assert.equal(railStyle.radius,"12px");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid > .guide-detail")).scrollbarWidth'),"none");
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);

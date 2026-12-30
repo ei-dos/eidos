@@ -760,8 +760,8 @@ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"
 .axis-stepper {display:grid;grid-template-columns:minmax(0,1fr) 3px;gap:12px;align-items:stretch;min-width:0;outline:none;}
 .axis-stepper:focus-visible {outline:1px solid #cbb99655;outline-offset:4px;border-radius:5px;}
 .axis-stepper-copy {min-width:0;}
-.axis-scroll-track {position:relative;align-self:center;width:3px;height:clamp(56px,16svh,120px);border-radius:8px;background:rgb(var(--gallery-lunar-neutral) / .16);pointer-events:none;}
-.axis-scroll-thumb {position:absolute;left:0;top:calc(var(--axis-progress,0) * (100% - 12px));width:3px;height:12px;border-radius:8px;background:rgb(var(--gallery-lunar-neutral) / .62);transition:top .24s ease;}
+.axis-scroll-track {--axis-indicator-width:4px;--axis-thumb-height:16px;position:relative;align-self:center;width:var(--axis-indicator-width);height:clamp(56px,16svh,120px);border-radius:8px;background:transparent;pointer-events:none;}
+.axis-scroll-thumb {position:absolute;left:0;top:calc(var(--axis-progress,0) * (100% - var(--axis-thumb-height)));width:var(--axis-indicator-width);height:var(--axis-thumb-height);border-radius:8px;background:rgb(var(--gallery-lunar-neutral) / .95);box-shadow:0 0 6px rgb(var(--gallery-lunar-neutral) / .40);transition:top .24s ease;}
 @media(prefers-reduced-motion:reduce){.axis-scroll-thumb{transition:none;}}
 .moonphase-import-status {grid-column:1/-1;color:#aeb6c4;font-size:.75rem;text-align:center;margin:5px 12px;}
 .registration-guide {display:grid;gap:10px;font-size:.85rem;color:#e8dec8;}
