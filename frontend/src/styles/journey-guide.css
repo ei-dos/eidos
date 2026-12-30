@@ -1,22 +1,24 @@
-/* Journey keeps the invitation in the shared copy rail and places onboarding
-   steps in the atlas rail, without changing mobile reading order. */
-.gallery-frame[data-intro="true"] > .guide-intro-lead {
+/* The same two rail slots remain reserved. On compact screens, the
+   invitation and onboarding content share one natural-height flow. */
+.gallery-rail-stack {display:contents;}
+.gallery-rail-stack > .guide-intro-lead {
  grid-area:copy;align-self:center;justify-self:center;width:100%;min-width:0;
- margin:0;padding:0 12px;text-align:center;height:var(--gallery-copy-height);
+ margin:0;padding:0 var(--gallery-copy-pad-x);text-align:center;height:var(--gallery-copy-height);
  display:flex;flex-direction:column;justify-content:center;
 }
-.gallery-frame[data-intro="true"] > .guide-detail {
- grid-area:axes;
- height:var(--gallery-copy-height);max-height:none;overflow:visible;overscroll-behavior:auto;
- align-self:var(--gallery-atlas-align,center);margin:var(--gallery-atlas-top,0px) 0 0;width:100%;padding:0 12px;text-align:left;display:flex;flex-direction:column;justify-content:center;
+.gallery-rail-stack > .guide-detail {
+ grid-area:axes;height:var(--gallery-copy-height);max-height:none;overflow:visible;
+ align-self:center;width:100%;margin:0;padding:0 var(--gallery-copy-pad-x);text-align:left;display:flex;flex-direction:column;justify-content:center;
 }
-.gallery-frame[data-intro="true"] .guide-onboarding-steps {margin:0 0 12px;gap:10px;}
+.gallery-rail-stack .guide-onboarding-steps {margin:0;gap:10px;}
 @media(max-width:720px) {
- .gallery-frame[data-intro="true"] > :is(.guide-intro-lead,.guide-detail) {
-  max-width:100%;width:100%;justify-self:center;padding:0 10px;
+ .gallery-rail-stack {
+  grid-row:copy-start / axes-end;grid-column:1;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;
+  gap:var(--gallery-copy-gap);min-width:0;min-height:0;padding:0 var(--gallery-copy-pad-x);
  }
- .gallery-frame[data-intro="true"] > .guide-intro-lead {grid-area:copy;align-self:center;height:var(--gallery-copy-height);text-align:center;}
- .gallery-frame[data-intro="true"] > .guide-detail {grid-area:axes;height:auto;min-height:calc(var(--axis-cell)*2);width:var(--gallery-diameter);justify-content:flex-start;}
- .gallery-frame[data-intro="true"] .guide-onboarding-steps {gap:6px;text-align:left;width:fit-content;max-width:100%;align-self:center;}
+ .gallery-rail-stack > :is(.guide-intro-lead,.guide-detail) {
+  width:100%;height:auto;min-height:0;max-height:none;margin:0;padding:0;justify-content:start;
+ }
+ .gallery-rail-stack .guide-onboarding-steps {gap:6px;text-align:left;width:fit-content;max-width:100%;align-self:center;}
 }
-

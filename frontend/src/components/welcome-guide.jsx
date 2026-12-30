@@ -3,7 +3,7 @@ import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.jso
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import { AxisObservation } from "../moonphase/axis-stepper.jsx";
 import AxisGrid from "../moonphase/axis-grid.jsx";
-import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryCopy } from "../moonphase/gallery-frame.jsx";
+import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryCopy, GalleryRailStack } from "../moonphase/gallery-frame.jsx";
 import { JourneyControls } from "../moonphase/journey-guide.jsx";
 import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
 import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
@@ -93,11 +93,11 @@ export default function WelcomeGuide(){
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
     {screen!=="moon"?<GalleryFrame mode={screen} className="welcome-grid welcome-moonphase" data-intro={screen==="journey"}>
-      {screen==="journey" ? <aside className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p></GalleryCopy></aside> : <div className="welcome-axis-spacer" aria-hidden="true"/>}
+      {screen==="journey" ? <GalleryRailStack><aside className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p></GalleryCopy></aside><aside className="guide-detail"><WelcomeDescription/></aside></GalleryRailStack> : <div className="welcome-axis-spacer" aria-hidden="true"/>}
       <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
         <GuideMoonSurface rotation={rotation} active={visible}/>
       </div></div><GalleryAction>{screen==="journey" ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들여다보기</GalleryActionControl>}</GalleryAction>
-      {screen==="journey" ? <aside className="guide-detail"><WelcomeDescription/></aside> : <blockquote className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="마르틴 하이데거"/></blockquote>}
+      {screen!=="journey" && <blockquote className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="마르틴 하이데거"/></blockquote>}
     </GalleryFrame>:<GalleryFrame mode="reflection" className="welcome-grid">
       <div className="welcome-orbit">
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">

@@ -3,13 +3,13 @@
 
 
 /* One editorial block, caption baseline, and typography across the gallery. */
-.gallery-frame {--gallery-copy-pad-y:16px;--gallery-copy-pad-x:22px;--gallery-caption-offset:clamp(8px,1.5svh,14px);--gallery-headline-line:1.65;--gallery-body-line:1.7;}
+.gallery-frame {--gallery-copy-gap:10px;--gallery-copy-pad-y:16px;--gallery-copy-pad-x:22px;--gallery-caption-offset:clamp(8px,1.5svh,14px);--gallery-headline-line:1.65;--gallery-body-line:1.7;}
 .gallery-frame > .welcome-quote,
 .gallery-frame[data-gallery-mode="reflection"] > :is(.guide-detail,#axis-detail) {
  padding:var(--gallery-copy-pad-y) var(--gallery-copy-pad-x);
 }
 .gallery-frame .axis-stepper-copy {padding-inline:0;}
-.gallery-copy-content {min-width:0;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:10px;}
+.gallery-copy-content {min-width:0;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:var(--gallery-copy-gap);}
 .gallery-copy-content[data-caption="true"] {
  display:grid;grid-template-rows:minmax(min-content,1fr) auto minmax(min-content,1fr);
  min-height:calc(var(--gallery-copy-height) - 2 * var(--gallery-copy-pad-y));
