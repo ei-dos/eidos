@@ -1143,14 +1143,15 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
    The 4x3 bottom atlas and reserved action slot belong to the narrow tier only. */
 @media(min-width:721px) and (max-width:1079px){
  .gallery-frame {
-  --gallery-mid-side:clamp(125px,17.5vw,180px);
-  --gallery-diameter:min(var(--shared-moon-size,96vw),max(140px,calc(100svh - 186px)),max(140px,calc(100vw - 48px - 2 * var(--gallery-mid-side))));
+  --gallery-side-width:clamp(120px,14.5vw,152px);
+  --gallery-axis-glyph:clamp(32px,4.2vw,44px);
+  --gallery-diameter:min(max(140px,calc(100svh - 186px)),max(140px,calc(100vw - 48px - 2 * var(--gallery-side-width))));
   --gallery-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-action-height))/2));
   --gallery-copy-height:min(clamp(160px,42svh,400px),var(--gallery-diameter));
  }
  .gallery-frame.welcome-grid,
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel.gallery-frame {
-  grid-template-columns:var(--gallery-mid-side) minmax(0,1fr) var(--gallery-mid-side);
+  grid-template-columns:var(--gallery-side-width) minmax(0,1fr) var(--gallery-side-width);
   grid-template-areas:"axes moon copy" "axes action copy";
   grid-template-rows:var(--gallery-diameter) var(--gallery-action-height);gap:0 12px;
  }
@@ -1159,13 +1160,29 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   padding:4px;gap:1px;overflow-y:auto;overflow-x:hidden;align-self:center;justify-self:stretch;
  }
  .gallery-frame > .reflection-axis-grid > button {
-  grid-template-columns:25px minmax(0,1fr);min-height:32px;gap:5px;padding:2px 4px;
+  grid-template-columns:var(--gallery-axis-glyph) minmax(0,max-content);justify-content:center;min-height:max(38px,calc(var(--gallery-axis-glyph)*.83 + 6px));gap:5px;padding:2px 3px;
  }
- .gallery-frame > .reflection-axis-grid > button .axis-glyph {width:25px;height:24px;}
- .gallery-frame > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.68rem,1vw,.8rem);}
+ .gallery-frame > .reflection-axis-grid > button .axis-glyph {width:var(--gallery-axis-glyph);height:calc(var(--gallery-axis-glyph)*.83);}
+ .gallery-frame > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.8rem,1.2vw,.94rem);}
  .gallery-frame > .guide-detail,
  html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame > #axis-detail {height:var(--gallery-copy-height);}
 }
 @media(min-width:721px) and (max-width:1079px) and (pointer:coarse){
  .gallery-frame > .reflection-axis-grid > button {min-height:44px;}
+}
+
+/* Symmetric side rails reserve identical area, while glyphs use fluid sizing. */
+@media(min-width:1080px){
+ .gallery-frame {
+  --gallery-side-width:clamp(155px,15vw,210px);
+  --gallery-axis-glyph:clamp(38px,3.4vw,48px);
+  --gallery-diameter:min(max(140px,calc(100svh - 186px)),max(140px,calc(min(1540px,100vw - 24px) - 36px - 2 * var(--gallery-side-width))));
+ }
+ .gallery-frame.welcome-grid,
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel.gallery-frame {
+  grid-template-columns:var(--gallery-side-width) minmax(0,1fr) var(--gallery-side-width);
+ }
+ .gallery-frame > .reflection-axis-grid > button {grid-template-columns:var(--gallery-axis-glyph) minmax(0,max-content);justify-content:center;min-height:max(44px,calc(var(--gallery-axis-glyph)*.83 + 6px));gap:6px;padding:2px 3px;}
+ .gallery-frame > .reflection-axis-grid > button .axis-glyph {width:var(--gallery-axis-glyph);height:calc(var(--gallery-axis-glyph)*.83);}
+ .gallery-frame > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.84rem,1.05vw,.98rem);}
 }
