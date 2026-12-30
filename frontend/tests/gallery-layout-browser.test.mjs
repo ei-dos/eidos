@@ -65,14 +65,20 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     for(const [width,height] of [[1440,900],[960,800],[393,852]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
+      const moonCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,font:s.font,color:s.color}})()');
       await go("#main");const publicReflection=await layout();
+      await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
+      const reflectedCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,font:s.font,color:s.color}})()');
+      assert.equal(reflectedCaption.font,moonCaption.font);
+      assert.equal(reflectedCaption.color,moonCaption.color);
+      assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<2,"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);
       const publicJourney=await layout();compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
       assert.equal(await evalJS('document.querySelector(".welcome-grid .gallery-action-control").textContent'),"회원가입");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-intro-lead")).gridArea'),"copy");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid[data-intro=true] > .guide-detail")).gridArea'),"axes");
-      assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-onboarding-steps")).textAlign'),width<=720?"center":"left");
-      assert.equal(await evalJS('document.querySelector(".guide-intro-lead h2").textContent'),"당신의 모습을 마주할 준비가 되었나요?");
+      assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-onboarding-steps")).textAlign'),"left");
+      assert.equal(await evalJS('document.querySelector(".guide-intro-lead .gallery-copy-headline").textContent'),"당신의 모습을 마주할 준비가 되었나요?");
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
       await input("#e98-user-id","layout-fixture");await input("#e98-password","fixture-only");
       await until(()=>evalJS('!document.querySelector(".e98-login button").disabled'),"login usable");

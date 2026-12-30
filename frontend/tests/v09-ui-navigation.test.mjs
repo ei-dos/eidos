@@ -14,7 +14,7 @@ test("public and personal views share gesture-based axis navigation with no inde
   assert.match(stepper,/axis-scroll-track/);
   assert.doesNotMatch(stepper,/<button/);
   assert.match(panel,/<AxisStepper ids=\{profileAxisIds\}[\s\S]*?<AxisDetail[\s\S]*?<\/AxisStepper>/);
-  assert.match(guide,/<AxisStepper ids=\{axes\.map[\s\S]*?guide-question-heading[\s\S]*?<\/AxisStepper>/);
+  assert.match(guide,/<AxisStepper ids=\{axes\.map[\s\S]*?GalleryCopy[\s\S]*?<\/AxisStepper>/);
   assert.match(panel,/AccountCoverage snapshot=\{snapshot\} cells=\{observedCells\}/);
 });
 test("public moon no longer renders decorative catalog boundaries, preserving animal GPU anchor and real evidence",()=>{
@@ -53,10 +53,11 @@ test("Reflection observation and glyph sizes have stable responsive bounds",()=>
   assert.match(stepper,/panel.scrollTop = 0/);
 });
 
-test("Moonphase quote and attribution use Reflection text sizing and ink in italic",()=>{
-  assert.match(styles,/\.welcome-tagline \{color:var\(--reflection-question-ink\);font:italic 400 var\(--reflection-question-size\)/);
-  assert.match(styles,/\.welcome-quote cite\{font:italic 500 var\(--reflection-caption-size\)[^}]+color:var\(--reflection-caption-ink\)/);
-  assert.match(styles,/\.guide-detail \.guide-question-heading\{font:italic 400 var\(--reflection-question-size\)/);
+test("Moonphase quote and animal captions share one editorial component and typography",()=>{
+  assert.match(guide,/<GalleryCopy philosophical headlineAs="p"[^>]+captionAs="cite"/);
+  assert.match(panel,/<GalleryCopy headlineAs="div" captionAs="h3"/);
+  assert.match(styles,/\.gallery-copy-content \.gallery-copy-caption \{font:500 var\(--reflection-caption-size\)[^}]+color:var\(--reflection-caption-ink\)/);
+  assert.match(styles,/\.gallery-copy-content\[data-philosophical="true"\] \.gallery-copy-headline \{font-style:italic;font-family:var\(--font-philosophy\)/);
 });
 
 test("Reflection description remains centered in the stable observation frame",()=>{
@@ -113,7 +114,7 @@ test("public and personal galleries share the action slot and button component",
 
 test("Journey uses the common gallery typography and user-facing introduction",()=>{
   assert.match(guide,/나의 여정 확인/);
-  assert.match(guide,/<h2 className="guide-question-heading">당신의 모습을 마주할 준비가 되었나요\?<\/h2>/);
-  assert.match(styles,/\.gallery-prose-heading,\.guide-detail \.gallery-prose-heading \{font:400 var\(--reflection-question-size\)/);
+  assert.match(guide,/<GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요\?"/);
+  assert.match(styles,/\.gallery-copy-content \.gallery-copy-headline \{font:400 var\(--reflection-question-size\)/);
   assert.match(styles,/--gallery-copy-size:clamp/);
 });
