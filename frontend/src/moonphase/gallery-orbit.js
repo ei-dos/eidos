@@ -1,99 +1,92 @@
-// One geometric, closed twelve-axis viewing path, shared by public and
-// personal presentation. No rank scores or personal data influence the path.
-import {guideInitial,alignAxis,axisRotation,quatMultiply,interpolate,projectAxis,cameraVector,rotate,publicSpinAxis,getGalleryRotation,setGalleryRotation} from "./guide-geometry.js";
+// One fixed, tilted rotation axis for the public and personal gallery.
+// Axis names follow meridian crossings; the moon never turns to chase them.
+import {guideInitial,alignAxis,axisRotation,quatMultiply,cameraVector,rotate,publicSpinAxis,setGalleryRotation} from "./guide-geometry.js";
 
 const START="inquiry_depth";
 const REVOLUTION_MS=60000;
+const TAU=2*Math.PI;
 const dot=(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0);
-const unit=v=>{const n=Math.hypot(...v);return v.map(x=>x/n);};
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-const tangent=(origin,next)=>unit(next.map((v,i)=>v-dot(origin,next)*origin[i]));
-const inverse=([w,x,y,z])=>[w,-x,-y,-z];
-const near=(a,b)=>dot(a,b)<0?b.map(x=>-x):b;
-const qLog=([w,...v])=>{const n=Math.hypot(...v);return n<1e-10?[0,0,0]:v.map(x=>x*Math.atan2(n,w)/n);};
-const qExp=v=>{const n=Math.hypot(...v);return n<1e-10?[1,0,0,0]:[Math.cos(n),...v.map(x=>x*Math.sin(n)/n)];};
-const wrap=(x,n)=>((x%n)+n)%n;
+const wrap=(x)=>(x%TAU+TAU)%TAU;
+const signedAngle=x=>wrap(x+Math.PI)-Math.PI;
+const unit=v=>{const n=Math.hypot(...v);return v.map(x=>x/n);};
+const FRONT=[0,0,1];
 
-export function frontAxisAt(rotation,centers){
- let front=null,depth=-Infinity;
- for(const axis of centers){const z=projectAxis(rotation,axis.coordinates).depth;if(z>depth){front=axis.axis_id;depth=z;}}
- return front;
+// Select a body axis from the approved geometry, maximizing separation of
+// meridian crossings while keeping each animal well inside the visible disc.
+// The fox stays within 14 degrees of the center. The same axis is used for
+// the entire revolution; no per-animal camera corrections are necessary.
+function chooseSpin(vectors){
+ let best=null;
+ for(let j=-12;j<=12;j++){
+  const z=j/50,r=Math.sqrt(1-z*z);
+  for(let i=0;i<360;i++){
+   const theta=i*TAU/360,c=Math.cos(theta),s=Math.sin(theta);
+   const axis=[r*c,r*s,z],forward=[-z*c,-z*s,r],right=[s,-c,0];
+   const projected=vectors.map(({id,v})=>{
+    const x=dot(v,right),depth=dot(v,forward);
+    return {id,phase:id===START?0:wrap(-Math.atan2(x,depth)),visibility:Math.hypot(x,depth)};
+   }).sort((a,b)=>a.phase-b.phase);
+   const visibility=Math.min(...projected.map(p=>p.visibility));
+   if(visibility<.4)continue;
+   const separation=Math.min(...projected.map((p,k)=>wrap(projected[(k+1)%projected.length].phase-p.phase)));
+   const score=visibility*separation;
+   if(!best||score>best.score+1e-10)best={axis,forward,projected,score};
+  }
+ }
+ if(!best)throw new Error("No sufficiently visible twelve-axis spin");
+ return best;
 }
 
-// Neighbor edges are derived from the approved axis centers. A Hamiltonian
-// cycle minimizes heading changes; the existing tilted spin determines the
-// initial direction among equally smooth candidates.
-export function buildGalleryOrbit(centers,startId=START){
+export function buildGalleryOrbit(centers){
  const sorted=[...centers].sort((a,b)=>a.axis_id.localeCompare(b.axis_id));
- const vectors=sorted.map(a=>unit(cameraVector(a.coordinates)));
- const n=sorted.length,start=sorted.findIndex(a=>a.axis_id===startId);
- if(n!==12||start<0)throw new Error("Expected twelve approved viewing axes");
- const neighbor=vectors.map((v,i)=>{
-  const ds=vectors.map((w,j)=>j===i?-Infinity:dot(v,w)),max=Math.max(...ds);
-  return ds.flatMap((d,j)=>Math.abs(d-max)<1e-8?[j]:[]);
- });
- const initial=alignAxis(guideInitial,sorted[start].coordinates);
- const spinPreference=unit(cross(rotate(inverse(initial),publicSpinAxis).map(v=>-v),vectors[start]));
- const turn=(a,b,c)=>1+dot(tangent(vectors[b],vectors[a]),tangent(vectors[b],vectors[c]));
- let best=null,score=Infinity;
- function walk(path,used,cost){
-  const last=path.at(-1);
-  if(cost>score+1e-10)return;
-  if(path.length===n){
-   if(!neighbor[last].includes(start))return;
-   const total=cost+turn(path[n-2],last,start)+turn(last,start,path[1]);
-   // Small preference only breaks ties, not the smoothness optimum.
-   const tie=total-.0001*dot(tangent(vectors[start],vectors[path[1]]),spinPreference);
-   if(tie<score-1e-10){score=tie;best=[...path];}
-   return;
+ const fox=sorted.find(a=>a.axis_id===START);
+ if(sorted.length!==12||!fox)throw new Error("Expected twelve approved viewing axes");
+ const foxView=alignAxis(guideInitial,fox.coordinates);
+ const vectors=sorted.map(a=>({id:a.axis_id,v:rotate(foxView,cameraVector(a.coordinates))}));
+ const {axis,forward,projected}=chooseSpin(vectors);
+ const tiltCorrection=Math.acos(Math.max(-1,Math.min(1,dot(forward,FRONT))));
+ const centered=tiltCorrection<1e-8?[1,0,0,0]:axisRotation(cross(forward,FRONT),tiltCorrection);
+ const correctedAxis=rotate(centered,axis);
+ const screenTwist=Math.atan2(publicSpinAxis[1],publicSpinAxis[0])-Math.atan2(correctedAxis[1],correctedAxis[0]);
+ const initial=quatMultiply(axisRotation(FRONT,screenTwist),quatMultiply(centered,foxView));
+ const phaseById=new Map(projected.map(p=>[p.id,p.phase]));
+ const rotationAt=angle=>quatMultiply(axisRotation(publicSpinAxis,wrap(angle)),initial);
+ const screenRight=unit(cross(publicSpinAxis,FRONT));
+ // Compare longitude, not raw depth: even high-latitude animals reach their
+ // own front meridian, so all twelve are explored without wobbling the sphere.
+ function frontAt(q){
+  let best=null,score=-Infinity;
+  for(const a of sorted){
+   const v=rotate(q,cameraVector(a.coordinates)),x=dot(v,screenRight);
+   const longitudeScore=v[2]/Math.hypot(x,v[2]);
+   if(longitudeScore>score){score=longitudeScore;best=a.axis_id;}
   }
-  for(const next of neighbor[last])if(!used.has(next)){
-   used.add(next);path.push(next);
-   walk(path,used,cost+(path.length>2?turn(path.at(-3),last,next):0));
-   path.pop();used.delete(next);
-  }
+  return best;
  }
- walk([start],new Set([start]),0);
- if(!best)throw new Error("Approved axes have no closed neighbor cycle");
- const ordered=best.map(i=>sorted[i]);
- // Parallel-transport each orientation along the path. Distribute the closed
- // loop's screen-normal twist across the entire cycle, avoiding a seam.
- const keys=[initial];
- for(let i=1;i<=n;i++)keys.push(near(keys[i-1],alignAxis(keys[i-1],ordered[i%n].coordinates)));
- const closure=quatMultiply(initial,inverse(keys[n]));
- const signedTwist=wrap(2*Math.atan2(closure[3],closure[0])+Math.PI,2*Math.PI)-Math.PI;
- const rotations=keys.slice(0,n).map((q,i)=>quatMultiply(axisRotation([0,0,1],signedTwist*i/n),q));
- // Spherical cubic interpolation keeps angular direction continuous across
- // keyframes and crosses the exact front of every animal, without stopping.
- const controls=rotations.map((q,i)=>{
-  const prev=qLog(quatMultiply(inverse(q),near(q,rotations[(i+n-1)%n])));
-  const next=qLog(quatMultiply(inverse(q),near(q,rotations[(i+1)%n])));
-  return quatMultiply(q,qExp(prev.map((x,j)=>-(x+next[j])/4)));
- });
- function rotationAt(phase){
-  const p=wrap(phase,n),i=Math.floor(p),j=(i+1)%n,t=p-i;
-  return interpolate(interpolate(rotations[i],rotations[j],t),
-                     interpolate(controls[i],controls[j],t),2*t*(1-t));
- }
- return Object.freeze({ids:Object.freeze(ordered.map(a=>a.axis_id)),rotationAt,frontAt:q=>frontAxisAt(q,ordered)});
+ return Object.freeze({ids:Object.freeze(projected.map(p=>p.id)),rotationAt,frontAt,phaseFor:id=>phaseById.get(id)});
 }
 
 let shared=null,phase=0;
 export function sharedGalleryOrbit(centers){
- if(!shared){shared=buildGalleryOrbit(centers);phase=0;setGalleryRotation(shared.rotationAt(0));}
+ if(!shared){shared=buildGalleryOrbit(centers);setGalleryOrbitPhase(0);}
  return shared;
 }
 export const getGalleryOrbitPhase=()=>phase;
-export function setGalleryOrbitPhase(value){phase=wrap(value,shared.ids.length);}
-export function createGalleryOrbitStepper(orbit,current=getGalleryRotation()){
- const initial=current,canonical=orbit.rotationAt(phase);
- // If an interrupted manual focus left an off-path orientation, join the
- // moving orbit gently instead of resetting the camera on route change.
- let remaining=Math.abs(dot(initial,canonical))>.999999?0:650;
- return (delta)=>{
-  setGalleryOrbitPhase(phase+delta*orbit.ids.length/REVOLUTION_MS);
-  const target=orbit.rotationAt(phase);
-  if(remaining>0){remaining=Math.max(0,remaining-delta);const t=1-remaining/650;return interpolate(initial,target,t*t*(3-2*t));}
-  return target;
- };
+export function setGalleryOrbitPhase(value){
+ phase=wrap(value);
+ const q=shared.rotationAt(phase);
+ setGalleryRotation(q);
+ return q;
+}
+export function createGalleryOrbitStepper(){
+ // No camera rejoin interpolation. Angle and orientation have one owner,
+ // including the first frame, interrupted focus and route transitions.
+ return delta=>setGalleryOrbitPhase(phase+delta*TAU/REVOLUTION_MS);
+}
+export function createGalleryFocus(orbit,id){
+ const target=orbit.phaseFor(id);
+ if(target===undefined)return null;
+ const start=phase,delta=signedAngle(target-start);
+ return progress=>setGalleryOrbitPhase(start+delta*(1-Math.pow(1-progress,3)));
 }

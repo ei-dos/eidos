@@ -10,9 +10,9 @@ import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.j
 import { axisClearance } from "eidos:guide-cells";
 import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
 import { values, axisName } from "../moonphase/guide-values.js";
-import { getGalleryRotation, setGalleryRotation, interpolate, projectAxis } from "../moonphase/guide-geometry.js";
+import { getGalleryRotation, projectAxis } from "../moonphase/guide-geometry.js";
 
-import {sharedGalleryOrbit,createGalleryOrbitStepper,setGalleryOrbitPhase} from "../moonphase/gallery-orbit.js";
+import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus} from "../moonphase/gallery-orbit.js";
 const orbit=sharedGalleryOrbit(axis_centers);
 const emptyEvidencePoints=[];
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
@@ -31,20 +31,20 @@ export default function WelcomeGuide(){
   const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(()=>orbit.frontAt(getGalleryRotation()));
   const [visible,setVisible]=useState(false),[motionAllowed,setMotionAllowed]=useState(()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const latest=useRef(getGalleryRotation()),anim=useRef(0),spin=useRef(0);
-  const setView=q=>{latest.current=q;setGalleryRotation(q);setRotation(q);};
+  const setView=q=>{latest.current=q;setRotation(q);};
   const cancel=()=>{if(anim.current)cancelAnimationFrame(anim.current);anim.current=0;};
   const stopSpin=()=>{if(spin.current)cancelAnimationFrame(spin.current);spin.current=0;};
   function face(id,duration=1000,onDone=()=>{}){
-    cancel();const from=latest.current,phase=orbit.ids.indexOf(id);if(phase<0)return;const to=orbit.rotationAt(phase);
-    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setView(to);setGalleryOrbitPhase(phase);onDone();return;}
+    cancel();const focus=createGalleryFocus(orbit,id);if(!focus)return;
+    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setView(focus(1));onDone();return;}
     const start=performance.now();
-    const frame=now=>{const t=Math.min(1,(now-start)/duration);setView(interpolate(from,to,1-Math.pow(1-t,3)));if(t<1)anim.current=requestAnimationFrame(frame);else {anim.current=0;setGalleryOrbitPhase(phase);onDone();}};
+    const frame=now=>{const t=Math.min(1,(now-start)/duration);setView(focus(t));if(t<1)anim.current=requestAnimationFrame(frame);else {anim.current=0;onDone();}};
     anim.current=requestAnimationFrame(frame);
   }
   useEffect(()=>{
     const root=document.documentElement,media=window.matchMedia("(prefers-reduced-motion: reduce)");
     let wasActive=false;
-    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&!document.hidden;setScreen(root.dataset.screen==="account"?(root.dataset.publicScreen||"moonphase"):(root.dataset.screen||"moonphase"));if(active&&!wasActive)setView(getGalleryRotation());wasActive=active;setVisible(active);if(!active){stopSpin();cancel();setPlaying(true);}};
+    const refresh=()=>{const active=root.dataset.auth==="signed-out"&&!document.hidden;setScreen(root.dataset.screen==="account"?(root.dataset.publicScreen||"moonphase"):(root.dataset.screen||"moonphase"));if(active&&!wasActive){const q=getGalleryRotation();setView(q);setPreview(orbit.frontAt(q));}wasActive=active;setVisible(active);if(!active){stopSpin();cancel();setPlaying(true);}};
     const motion=()=>{setMotionAllowed(!media.matches);if(media.matches){stopSpin();cancel();setPlaying(true);}};
     const observer=new MutationObserver(refresh);observer.observe(root,{attributes:true,attributeFilter:["data-auth","data-screen"]});
     document.addEventListener("visibilitychange",refresh);media.addEventListener("change",motion);refresh();
@@ -55,9 +55,9 @@ export default function WelcomeGuide(){
   },[screen]);
   useEffect(()=>{
     if(!visible||!motionAllowed||!playing)return;
-    // Smooth closed viewing orbit, with continuous angular direction.
+    // Constant-speed spin around one tilted axis.
     let previous=null;
-    const advance=createGalleryOrbitStepper(orbit,latest.current),frameInterval=1000/30;
+    const advance=createGalleryOrbitStepper(),frameInterval=1000/30;
     function tick(now){
       if(previous===null)previous=now;
       const delta=now-previous;
