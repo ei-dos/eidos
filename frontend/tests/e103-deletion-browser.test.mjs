@@ -316,8 +316,8 @@ test("opt-in local browser: issued user previews A+B, confirms A, and reads back
       const panel = document.querySelector('.e103-impact');
       return panel ? panel.innerText : false;
     })()`), "file A impact preview did not render");
-    assert.match(impact, /File deletion impact.*synthetic-a\.json/);
-    assert.match(impact, /Request items\s+2/);
+    assert.match(impact, /파일 삭제 범위.*synthetic-a\.json/);
+    assert.match(impact, /요청 항목\s+2/);
     assert.doesNotMatch(impact, /[a-f0-9]{64}/i, "confirmation generation must not be exposed");
     await browser.evaluate("document.querySelector('.e103-confirm-choice input')?.click()");
     await waitFor(async () => browser.evaluate("!document.querySelector('.e103-confirm-button')?.disabled"), "explicit confirmation must enable");
@@ -327,7 +327,7 @@ test("opt-in local browser: issued user previews A+B, confirms A, and reads back
       const rows = [...document.querySelectorAll('.e103-file-row')].map((row) => row.innerText);
       return panel && !document.querySelector('.e103-impact') && rows.length === 1
         && rows[0].includes('synthetic-b.json') && !rows[0].includes('synthetic-a.json')
-        && document.body.innerText.includes('Signed in');
+        && document.body.innerText.includes('로그인됨');
     })()`), "confirmed deletion did not refresh the signed-in file list to B only");
 
     const readback = await browser.evaluate(`(async () => {

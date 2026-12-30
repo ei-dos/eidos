@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+const read = file => readFile(new URL("../src/" + file, import.meta.url), "utf8");
+const [frame, account, explorer, html, styles, files] = await Promise.all(
+  ["components/popup-frame.jsx","components/account-shell.jsx","components/evidence-explorer.jsx","index.html","styles.css","components/record-files-panel.jsx"].map(read)
+);
+test("all account variants share one React popup frame and keep authorized records mounted",()=>{
+  assert.match(account,/<PopupFrame open=\{open\} title=\{title\}/);
+  assert.match(account,/size=\{identity && !showRegistration \? "wide" : "compact"\}/);
+  assert.match(account,/id="account-records" hidden=\{!identity \|\| showRegistration\}/);
+  assert.match(account,/<RecordRegistrationGuide\/>/);
+  assert.match(explorer,/<AccountShell identity=\{identity\}/);
+  assert.match(html,/id="account-root"/);
+  assert.doesNotMatch(html,/id="account-dialog"/);
+  assert.doesNotMatch(files,/records-file-empty|records-file-table|전체 기록 삭제/);
+});
+test("shared popup preserves focus, background isolation, close controls and responsive body",()=>{
+  assert.match(frame,/role="dialog" aria-modal=\{open \? true : undefined\}/);
+  assert.match(frame,/aria-labelledby="account-dialog-title"/);
+  assert.match(frame,/node.inert = true/);
+  assert.match(frame,/node.inert = oldInert\[index\]/);
+  assert.match(frame,/event.key === "Escape"/);
+  assert.match(frame,/event.key !== "Tab"/);
+  assert.match(frame,/previouslyFocused.focus/);
+  assert.match(styles,/\.popup-overlay\[hidden\],\.popup-frame \[hidden\]/);
+  assert.match(styles,/\.popup-frame\[data-size="wide"\] \.popup-body \{grid-template-columns:minmax\(0,1fr\)/);
+});

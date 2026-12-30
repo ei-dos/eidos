@@ -16,7 +16,7 @@ test("ordinary account uses the saved current Moonphase, not a manual synthetic 
 });
 
 test("E92 offers visible selection and keeps unsupported and stale results clear", () => {
-  assert.match(html, /id="evidence-explorer"/);
+  assert.match(html, /id="account-root"/);
   assert.match(explorer, /decision === "abstain"/);
   assert.match(explorer, /selection_generation/);
   assert.match(explorer, /clearSelection\(/);

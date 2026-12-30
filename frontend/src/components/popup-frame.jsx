@@ -1,0 +1,48 @@
+import React, { useEffect, useRef } from "react";
+
+// One presentation and interaction contract for every account-related popup.
+// Keep children mounted to preserve authenticated state while the gallery spins.
+export default function PopupFrame({ open, title, size = "compact", onClose, focusSelector, children }) {
+  const frame = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const panel = frame.current;
+    const previouslyFocused = document.activeElement;
+    const background = ["#welcome-screen", "#main", ".top-nav", ".skip-link"]
+      .map(selector => document.querySelector(selector)).filter(Boolean);
+    const oldInert = background.map(node => node.inert);
+    background.forEach(node => { node.inert = true; });
+    const focusable = () => [...panel.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),summary,[tabindex="0"]')]
+      .filter(node => node.getClientRects().length > 0);
+    function keydown(event) {
+      if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+      if (event.key !== "Tab") return;
+      const items = focusable(), first = items[0], last = items.at(-1);
+      if (!first) { event.preventDefault(); panel.focus(); return; }
+      const outside = !panel.contains(document.activeElement);
+      if (event.shiftKey && (outside || document.activeElement === first)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (outside || document.activeElement === last)) { event.preventDefault(); first.focus(); }
+    }
+    document.addEventListener("keydown", keydown);
+    return () => {
+      document.removeEventListener("keydown", keydown);
+      background.forEach((node, index) => { node.inert = oldInert[index]; });
+      if (previouslyFocused?.isConnected && previouslyFocused !== document.body) previouslyFocused.focus({preventScroll:true});
+      else document.querySelector(document.documentElement.dataset.auth === "signed-in" ? '.top-nav [data-screen-link="account"]' : '.welcome-signin')?.focus({preventScroll:true});
+    };
+  }, [open, onClose]);
+  useEffect(() => {
+    if (!open) return;
+    const id = requestAnimationFrame(() => {
+      const panel = frame.current;
+      (panel.querySelector(focusSelector || ".popup-close") || panel).focus({preventScroll:true});
+    });
+    return () => cancelAnimationFrame(id);
+  }, [open, focusSelector, title]);
+  return <div id="account-overlay" className="popup-overlay" hidden={!open} onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section id="account-dialog" className="popup-frame" data-size={size} ref={frame} role="dialog" aria-modal={open ? true : undefined} aria-labelledby="account-dialog-title" tabIndex={-1}>
+      <header className="popup-header"><h2 id="account-dialog-title">{title}</h2><button type="button" className="popup-close" aria-label="닫기" onClick={onClose}>×</button></header>
+      <div className="popup-body">{children}</div>
+    </section>
+  </div>;
+}

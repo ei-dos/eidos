@@ -23,7 +23,7 @@ test("issued users can preview file and all-data impact before explicit confirma
   for (const field of ["file_count", "request_count", "request_item_count", "import_count", "retained_import_count", "quarantine_count", "active_item_count", "job_count", "pending_outbox_count"]) {
     assert.ok(deletionPanel.includes(field), `missing preview impact field ${field}`);
   }
-  assert.match(deletionPanel, /I understand/);
+  assert.match(deletionPanel, /삭제에 동의합니다/);
   assert.match(deletionPanel, /credentials: "same-origin"/);
 });
 

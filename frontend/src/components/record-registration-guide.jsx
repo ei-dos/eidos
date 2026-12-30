@@ -8,8 +8,7 @@ const providers = [
 
 export default function RecordRegistrationGuide() {
   const [provider,setProvider]=useState(null);
-  return <section className="registration-guide" aria-labelledby="registration-title">
-    <h2 id="registration-title">기록 등록</h2>
+  return <section className="registration-guide" aria-labelledby="account-dialog-title">
     {!provider ? <>
       <p>대화 기록을 가져올 서비스를 선택하세요.</p>
       <div className="registration-providers">{providers.map(item=><button className="button button-secondary" type="button" key={item.name} onClick={()=>setProvider(item)}>{item.name}</button>)}</div>

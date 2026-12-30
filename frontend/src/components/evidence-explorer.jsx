@@ -1,6 +1,5 @@
 import { statusKo, messageKo, optionKo } from "../ui-ko.js";
 import RecordFilesPanel from "./record-files-panel.jsx";
-import { createPortal } from "react-dom";
 import AccountShell from "./account-shell.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { clearVisibleMoonphase, publishApprovedMoonphaseGeometry, publishVisibleMoonphase } from "../moonphase/current-evidence.js";
@@ -540,14 +539,7 @@ export default function EvidenceExplorer() {
   const cellResult = result?.kind === "cell" ? result.evidence : null;
   const searchResult = result?.kind === "search" ? result.search : null;
 
-  return <section className="panel e83-explorer" aria-labelledby="e83-heading">
-    <div className="e83-heading">
-      <div><p className="eyebrow">나의 데이터</p><h2 id="e83-heading">기록</h2></div>
-      {identity ? <div className="e98-session"><span className="pill pill-muted">로그인됨</span>
-        </div> : <span className="pill pill-muted">파일럿 이용</span>}
-    </div>
-    <p className="e83-help">월상을 이루는 대화 기록을 찾아볼 수 있습니다.</p>
-    {!identity && phase !== "loading" && createPortal(<div className="e98-login-wrap">
+  const loginForm = !identity && phase !== "loading" ? <div className="e98-login-wrap">
       <form className="e98-login" onSubmit={signIn}>
         <div className="e83-field"><label htmlFor="e98-user-id">사용자 ID</label><input id="e98-user-id" name="user_id" value={userId} onChange={(event) => setUserId(event.target.value)} autoComplete="username" required /></div>
         <div className="e83-field"><label htmlFor="e98-password">비밀번호</label><input id="e98-password" name="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></div>
@@ -555,7 +547,15 @@ export default function EvidenceExplorer() {
       </form>
       {error && <p className="e83-state e83-error" role="alert">{messageKo(error)}</p>}
       {logoutUnconfirmed && <button className="button button-secondary" type="button" onClick={() => void retryServerLogout()}>로그아웃 다시 시도</button>}
-    </div>, document.getElementById("account-auth-slot"))}
+    </div> : !identity ? <p role="status">로그인 중…</p> : null;
+
+  const records = <section className="panel e83-explorer" aria-labelledby="e83-heading">
+    <div className="e83-heading">
+      <div><p className="eyebrow">나의 데이터</p><h2 id="e83-heading">기록</h2></div>
+      {identity ? <div className="e98-session"><span className="pill pill-muted">로그인됨</span>
+        </div> : <span className="pill pill-muted">파일럿 이용</span>}
+    </div>
+    <p className="e83-help">월상을 이루는 대화 기록을 찾아볼 수 있습니다.</p>
     {!identity && <p className="e83-state"><a href="#account-app">로그인</a>하여 기록을 확인하세요.</p>}
     {phase === "loading" && <p className="e83-state" role="status">대화 기록을 불러오는 중…</p>}
     {identity && phase === "empty" && <p className="e83-state" role="status">열람 가능한 대화 기록이 없습니다.</p>}
@@ -600,6 +600,6 @@ export default function EvidenceExplorer() {
       {(cellResult || searchResult) && <CurrentEvidenceDisclosure key={requestGeneration.current} result={result} scope={currentScope}
         onAccessLost={(accessError) => clearSelection(accessError.message)} />}
     </section>}
-    <AccountShell identity={identity} onSignOut={signOut} />
   </section>;
+  return <AccountShell identity={identity} onSignOut={signOut} open={screen === "account"} loginForm={loginForm} records={records} />;
 }

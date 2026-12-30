@@ -11,6 +11,6 @@ createRoot(document.querySelector("#eidos-app")).render(
   <MoonphasePanel/>
 );
 
-createRoot(document.querySelector("#evidence-explorer")).render(<EvidenceExplorer/>);
+createRoot(document.querySelector("#account-root")).render(<EvidenceExplorer/>);
 
 createRoot(document.querySelector("#welcome-screen")).render(<WelcomeGuide/>);
