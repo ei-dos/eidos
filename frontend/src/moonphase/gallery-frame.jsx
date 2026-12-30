@@ -52,6 +52,11 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
   return <Element {...props} ref={ref} className={`gallery-frame ${className}`} data-gallery-mode={mode}>{children}</Element>;
 }
 
+// Shared natural-flow rail: separate columns on wide screens, one content stack on compact screens.
+export function GalleryRailStack({ children }) {
+  return <div className="gallery-rail-stack">{children}</div>;
+}
+
 // One action slot and typography contract for all gallery states.
 export function GalleryAction({ children }) {
   return <div className="gallery-action">{children}</div>;
