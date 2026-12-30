@@ -65,11 +65,15 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     for(const [width,height] of [[1440,900],[960,800],[393,852]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
-      const moonCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,font:s.font,color:s.color}})()');
+      const moonCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
       await go("#main");const publicReflection=await layout();
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
-      const reflectedCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,font:s.font,color:s.color}})()');
-      assert.equal(reflectedCaption.font,moonCaption.font);
+      const reflectedCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
+      assert.equal(reflectedCaption.size,moonCaption.size);
+      assert.equal(reflectedCaption.weight,moonCaption.weight);
+      assert.equal(reflectedCaption.lineHeight,moonCaption.lineHeight);
+      assert.equal(moonCaption.style,"italic");
+      assert.equal(reflectedCaption.style,"normal");
       assert.equal(reflectedCaption.color,moonCaption.color);
       assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<2,"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);

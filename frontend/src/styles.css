@@ -1063,6 +1063,7 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel.gallery-fr
 .gallery-copy-content .gallery-copy-headline {font:400 var(--reflection-question-size)/1.65 var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0;word-break:keep-all;overflow-wrap:break-word;}
 .gallery-copy-content[data-philosophical="true"] .gallery-copy-headline {font-style:italic;font-family:var(--font-philosophy);font-synthesis:style;}
 .gallery-copy-content .gallery-copy-caption {font:500 var(--reflection-caption-size)/1.55 var(--font-ui);letter-spacing:.015em;color:var(--reflection-caption-ink);margin:0;text-align:center;}
+.gallery-copy-content cite.gallery-copy-caption {font-style:italic;font-family:var(--font-philosophy);font-synthesis:style;}
 .gallery-copy-content .gallery-copy-body > p {margin:0;}
 .gallery-copy-content .personal-reflection-copy > :last-child {margin-bottom:0;}
 .gallery-copy-content .gallery-copy-body:empty {min-height:0;}
