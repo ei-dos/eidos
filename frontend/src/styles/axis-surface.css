@@ -3,8 +3,8 @@
 .gallery-frame > .reflection-axis-grid {
  background:rgb(var(--gallery-lunar-neutral) / .065);
  border-radius:12px;
- padding-inline:12px 8px;
+ padding-inline:8px;
 }
 @media(max-width:720px){
- .gallery-frame > .reflection-axis-grid {padding-inline:12px 6px;}
+ .gallery-frame > .reflection-axis-grid {padding-inline:6px;}
 }
