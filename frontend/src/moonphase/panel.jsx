@@ -5,7 +5,7 @@ import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current
 import { allAxisIds, toggleAllAxes, emptySlotPath, buildMoonphaseMarkers, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 import { axes } from "./animal-glyph.jsx";
-import { values } from "./guide-values.js";
+import { axisName } from "./guide-values.js";
 import PersonalMoonScene from "./personal-moon-scene.jsx";
 import AxisStepper from "./axis-stepper.jsx";
 import AxisGrid from "./axis-grid.jsx";
@@ -28,7 +28,7 @@ function AxisDetail({ detail, profile, animalDetail, onRequest, onCollapse }) {
        :!observed?<p>이 기간에는 관련 근거가 관측되지 않았습니다. 그 가치가 없다는 뜻은 아닙니다.</p>
        :<p>이 관점과 가까운 문맥이 관찰되었습니다.</p>}
     </div>
-    <h3 className="guide-perspective-name">{axis?(values[axis[0]]?values[axis[0]][3]+" · "+values[axis[0]][0]:profile?.name||axis[1]):"나의 월상"}</h3>
+    <h3 className="guide-perspective-name">{axis?(axisName(axis[0])||profile?.name||axis[1]):"나의 월상"}</h3>
     {axis&&observed&&<button className="welcome-entry-link animal-detail-request" type="button" aria-label={personal.length?"간략히 보기":"개인화 설명 요청"} disabled={animalDetail?.state==="pending"} onClick={personal.length?onCollapse:()=>onRequest(axis[0])}>{personal.length?"간략히 보기":"조금 더 알아보기"}</button>}
     {axis&&animalDetail?.state==="pending"&&<p className="reflection-status" role="status">대화의 문맥을 살펴보는 중…</p>}
     {axis&&animalDetail?.state==="error"&&<p className="reflection-status animal-detail-error" role="alert">{messageKo(animalDetail.message)}</p>}

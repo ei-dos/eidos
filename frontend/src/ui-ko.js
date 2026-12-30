@@ -1,6 +1,6 @@
 import { axisIdForSlot } from "./moonphase/view.js";
 import { values } from "./moonphase/guide-values.js";
-export const slotLabelKo=id=>values[axisIdForSlot(id)]?values[axisIdForSlot(id)][0]+" 셀":"월상 셀";
+export const slotLabelKo=id=>values[axisIdForSlot(id)]?values[axisIdForSlot(id)].label+" 셀":"월상 셀";
 const states={ready:"준비 완료",empty:"관측 없음",pending:"대기",running:"처리 중",completed:"완료",failed:"실패",cancelled:"취소",queued:"대기",observed:"관측됨",unobserved:"관측 없음",partial:"부분 완료",known:"확인됨",unknown:"미확인",user:"사용자",assistant:"AI",system:"시스템",direct:"직접 일치",candidate:"유사 후보",abstain:"판별 보류",low:"낮음",medium:"보통",high:"높음",approved:"승인됨"};
 export const statusKo=value=>states[value]??(value==null?"미확인":String(value));
 export const optionKo=label=>typeof label==="string"?label.replace(/^Conversation (\d+)$/,"대화 $1").replace(/^Any time$/,"전체 기간"):label;

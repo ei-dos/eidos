@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
-import { values } from "./guide-values.js";
+import { values, axisName } from "./guide-values.js";
 import { animalAxisMuted } from "./animal-color.js";
 
 const byId = new Map(axes.map(axis => [axis[0], axis]));
@@ -17,12 +17,12 @@ export default function AxisGrid({ ids, current, onSelect, lightRatios, activeAx
     {ids.map(axisId => {
       const axis = byId.get(axisId);
       if (!axis) return null;
-      const label = values[axisId][3] + " · " + values[axisId][0] + (Number.isInteger(counts?.[axisId]) ? " · " + counts[axisId] + "개 점등" : "");
+      const label = axisName(axisId) + (Number.isInteger(counts?.[axisId]) ? " · " + counts[axisId] + "개 점등" : "");
       return <button key={axisId} type="button" aria-label={label} title={label}
         aria-pressed={current === axisId} onClick={() => onSelect(axisId)}>
         <AxisGlyph id={axisId} shape={axis[3]} lightFraction={lightRatios?.[axisId]}
           muted={animalAxisMuted(activeAxes, axisId)}/>
-        <span className="reflection-axis-value">{values[axisId][0]}</span>
+        <span className="reflection-axis-value">{values[axisId]?.label}</span>
       </button>;
     })}
   </nav>;

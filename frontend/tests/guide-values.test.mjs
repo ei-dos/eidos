@@ -1,0 +1,16 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { values, axisName } from "../src/moonphase/guide-values.js";
+import { allAxisIds } from "../src/moonphase/view.js";
+
+test("each stable analysis axis has one shared presentation definition", () => {
+  assert.deepEqual(Object.keys(values).sort(), allAxisIds().sort());
+  for (const [id, value] of Object.entries(values)) {
+    for (const field of ["label", "animal", "description", "question"]) {
+      assert.ok(typeof value[field] === "string" && value[field].length > 0, id + ":" + field);
+    }
+    assert.equal(axisName(id), value.animal + " · " + value.label);
+  }
+  assert.equal(axisName("relationship_style"), "늑대 · 관계");
+  assert.equal(axisName("unknown"), "");
+});
