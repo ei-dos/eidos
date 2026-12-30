@@ -52,6 +52,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
     await send("Page.navigate",{url});
     await until(()=>evalJS('!!document.querySelector(".gallery-nav-destinations")'),"nav mounted");
+    assert.equal(await evalJS('getComputedStyle(document.documentElement).scrollbarWidth'),"none");
+    assert.equal(await evalJS('getComputedStyle(document.body).scrollbarWidth'),"none");
     const go=async hash=>{await evalJS("location.hash="+JSON.stringify(hash));await sleep(150);};
     const layout=async()=>evalJS(`(()=>{
       const auth=document.documentElement.dataset.auth;
@@ -67,6 +69,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await go("#moonphase");const publicMoon=await layout();
       const moonCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
       await go("#main");const publicReflection=await layout();
+      assert.equal(await evalJS('getComputedStyle(document.querySelector(".reflection-axis-grid")).scrollbarWidth'),"none");
+      assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid > .guide-detail")).scrollbarWidth'),"none");
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
       const reflectedCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
       assert.equal(reflectedCaption.size,moonCaption.size);
@@ -95,6 +99,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-onboarding-steps")).textAlign'),"left");
       assert.equal(await evalJS('document.querySelector(".guide-intro-lead .gallery-copy-headline").textContent'),"당신의 모습을 마주할 준비가 되었나요?");
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
+      assert.equal(await evalJS('getComputedStyle(document.querySelector(".popup-body")).scrollbarWidth'),"none");
       await input("#e98-user-id","layout-fixture");await input("#e98-password","fixture-only");
       await until(()=>evalJS('!document.querySelector(".e98-login button").disabled'),"login usable");
       await evalJS(`(()=>{
