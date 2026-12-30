@@ -119,11 +119,10 @@ function App(){
         const percentile=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[Math.min(s.length-1,Math.floor((s.length-1)*p))]:null;};
         const round=x=>x==null?null:+x.toFixed(4);
         const pointScale=Math.min(1,Math.sqrt(10800/Math.max(10800,count)));
-        const activeDensityScale=Math.min(1,Math.sqrt(10800/Math.max(10800,activeCount)));
-        const activeScale=Math.sqrt(pointScale*activeDensityScale);
-        const requestedActivePointDiameterPx=8*activeScale;
+        const activeScale=1;
+        const requestedActivePointDiameterPx=1;
         const pointSizeRange=[...gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)];
-        const activeFragmentRadiusScale=activeScale*8/Math.max(pointSizeRange[0],requestedActivePointDiameterPx);
+        const activeFragmentRadiusScale=requestedActivePointDiameterPx/Math.max(pointSizeRange[0],requestedActivePointDiameterPx);
         const result={scenario,count,activeCount,ready,gpuRenderer,timerAvailable,pointSizeRange,centralSpacing,activeSpacing,pointScale,activeScale,unlitAreaScale:pointScale*pointScale,activeFragmentRadiusScale,requestedActivePointDiameterPx,requestedDiameterOverSpacing:activeSpacing.medianNearestPx?round(requestedActivePointDiameterPx/activeSpacing.medianNearestPx):null,bufferBytes,bufferUploadMs:round(bufferMs),heapBeforeData,heapAfterData,heapAfterUpload,heapAfterGc,drawCalls:drawCount,drawSubmitMedianMs:round(percentile(drawSamples,.5)),drawSubmitP95Ms:round(percentile(drawSamples,.95)),rafMedianMs:round(percentile(frameIntervals.slice(2),.5)),rafP95Ms:round(percentile(frameIntervals,.95)),rafMaxMs:round(percentile(frameIntervals,1)),gpuMedianMs:round(percentile(gpuSamples,.5)),gpuP95Ms:round(percentile(gpuSamples,.95)),gpuSampleCount:gpuSamples.length,finishMs:round(finishMs),rotationSamples:n,zoomMin:round(Math.min(...zoomSamples)),zoomMax:round(Math.max(...zoomSamples)),glowShaderSha256};
         const out=document.getElementById("result");out.textContent=JSON.stringify(result);document.body.dataset.done="true";
       });

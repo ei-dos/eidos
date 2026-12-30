@@ -11,7 +11,6 @@ uniform mat3 u_rotation;
 uniform float u_size;
 uniform float u_zoom;
 uniform float u_point_scale;
-uniform float u_active_scale;
 varying float v_alpha;
 varying float v_on;
 varying float v_white;
@@ -21,9 +20,10 @@ void main(){
  gl_Position=p.z>0.0?vec4(p.xy*(120.0/140.0)*u_zoom,0.0,1.0):vec4(2.0,2.0,0.0,1.0);
  float on=mod(a_flags,2.0);
  float decor=floor(a_flags/2.0);
- // Decorative animal grains preview the finer 1.08M density without changing real cells.
- float sizeScale=on>0.5?u_active_scale:u_point_scale;
- float basePointSize=u_size*(on>0.5?(decor>0.5?2.0:8.0):0.9)/280.0;
+ // Every luminous grain (real or animal, white or gold) shares one
+ // reference diameter; only non-emitting address placeholders are subdued.
+ float sizeScale=(on>0.5||decor>0.5)?1.0:u_point_scale;
+ float basePointSize=u_size/280.0;
  gl_PointSize=max(1.0,basePointSize*sizeScale);
  // Presentation gamma keeps a faint eligible light visible without changing
  // its stored 0-99 brightness or its fixed screen position and size.
@@ -46,7 +46,9 @@ void main(){
  float glow=0.48*exp(-4.2*r*r)*(1.0-smoothstep(0.68,1.0,r));
  vec3 gold=mix(vec3(1.0,0.72,0.36),vec3(1.0,0.88235,0.50588),core);
  vec3 white=mix(vec3(0.73,0.77,0.83),vec3(0.95,0.96,1.0),core);
- gl_FragColor=vec4(v_on>0.5?mix(gold,white,v_white):vec3(0.64,0.69,0.76),v_alpha*(v_on>0.5?max(core,glow):1.0-smoothstep(0.5,1.0,r)));
+ // WebGL rasterizes at least one pixel. Preserve area for subpixel grains.
+ float coverage=min(1.0,v_radius_scale*v_radius_scale);
+ gl_FragColor=vec4(v_on>0.5?mix(gold,white,v_white):vec3(0.64,0.69,0.76),coverage*v_alpha*(v_on>0.5?max(core,glow):1.0-smoothstep(0.5,1.0,r)));
 }
 `;
 function compile(gl,type,code){
@@ -70,9 +72,9 @@ export default function LunarPointCanvas({rotation,zoom=1,active,points,anchors,
   const xyz=gl.getAttribLocation(program,"a_xyz");gl.enableVertexAttribArray(xyz);
   const brightness=gl.getAttribLocation(program,"a_brightness");gl.enableVertexAttribArray(brightness);
   const flags=gl.getAttribLocation(program,"a_flags");gl.enableVertexAttribArray(flags);
-  const matrix=gl.getUniformLocation(program,"u_rotation"),size=gl.getUniformLocation(program,"u_size"),zoomLevel=gl.getUniformLocation(program,"u_zoom"),pointScale=gl.getUniformLocation(program,"u_point_scale"),activePointScale=gl.getUniformLocation(program,"u_active_scale");
+  const matrix=gl.getUniformLocation(program,"u_rotation"),size=gl.getUniformLocation(program,"u_size"),zoomLevel=gl.getUniformLocation(program,"u_zoom"),pointScale=gl.getUniformLocation(program,"u_point_scale");
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  let count=0,stored=null,directionalUploaded=null,densityScale=1,activeScale=1,lost=false;
+  let count=0,stored=null,directionalUploaded=null,densityScale=1,lost=false;
   function draw(){
    if(lost||gl.isContextLost()||!node.clientWidth||!node.clientHeight)return;
    const dpr=Math.min(1.5,window.devicePixelRatio||1),w=Math.round(node.clientWidth*dpr),h=Math.round(node.clientHeight*dpr);
@@ -82,9 +84,6 @@ export default function LunarPointCanvas({rotation,zoom=1,active,points,anchors,
     if(stored.directionalState){
      const state=stored.directionalState;count=state.positionCount;
      densityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,count)));
-     // Keep genuine lights legible when the approved map grows to 1.08M
-     // positions; only their presentation size changes, never their values.
-     activeScale=Math.max(densityScale,0.6);
      gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.vertexAttribPointer(xyz,3,gl.FLOAT,false,12,0);
      gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);gl.vertexAttribPointer(brightness,1,gl.UNSIGNED_BYTE,false,2,0);gl.vertexAttribPointer(flags,1,gl.UNSIGNED_BYTE,false,2,1);
      if(directionalUploaded!==state){
@@ -101,15 +100,13 @@ export default function LunarPointCanvas({rotation,zoom=1,active,points,anchors,
      const {points,anchors}=stored;count=points.length+anchors.length;
      const packed=packLunarPointBuffer(points,anchors);
      densityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,points.length)));
-     const activeDensityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,packed.activeCount)));
-     activeScale=Math.sqrt(densityScale*activeDensityScale);
      gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.vertexAttribPointer(xyz,3,gl.FLOAT,false,12,0);gl.bufferData(gl.ARRAY_BUFFER,packed.positions,gl.STATIC_DRAW);
      gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);gl.vertexAttribPointer(brightness,1,gl.UNSIGNED_BYTE,false,2,0);gl.vertexAttribPointer(flags,1,gl.UNSIGNED_BYTE,false,2,1);gl.bufferData(gl.ARRAY_BUFFER,packed.attributes,gl.STATIC_DRAW);
      directionalUploaded=null;
     }
    }
    gl.uniformMatrix3fv(matrix,false,new Float32Array([[1,0,0],[0,1,0],[0,0,1]].flatMap(v=>rotate(latest.current,v))));
-   gl.uniform1f(size,w);gl.uniform1f(zoomLevel,Math.max(0.5,Math.min(2,Number(latestZoom.current)||1)));gl.uniform1f(pointScale,densityScale);gl.uniform1f(activePointScale,activeScale);gl.drawArrays(gl.POINTS,0,count);
+   gl.uniform1f(size,w);gl.uniform1f(zoomLevel,Math.max(0.5,Math.min(2,Number(latestZoom.current)||1)));gl.uniform1f(pointScale,densityScale);gl.drawArrays(gl.POINTS,0,count);
   }
   renderer.current=draw;const observer=new ResizeObserver(draw);observer.observe(node);
   const detach=bindWebGLContext(node,()=>{lost=true;renderer.current=null;setReady(false);onReady?.(false);},()=>setContextEpoch(value=>value+1));
