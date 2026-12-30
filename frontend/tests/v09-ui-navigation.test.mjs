@@ -6,7 +6,8 @@ const [panel,guide,styles,registration,account,stepper,grid] = await Promise.all
 test("public and personal views share gesture-based axis navigation with no independent lighting toggle",()=>{
   assert.match(panel,/<AxisObservation current=\{effectiveAxis\}/);
   assert.match(guide,/<AxisObservation current=\{displayed\}/);
-  assert.match(grid,/useAxisStepper\(list, \{ ids, current, onSelect \}\)/);
+  assert.match(stepper,/useAxisStepper\(region,\{ids,current,onSelect\}\)/);
+  assert.doesNotMatch(grid,/useAxisStepper/);
   assert.doesNotMatch(panel,/axis-light-toggle|toggleAxisSelection|data-axis-toggle/);
   assert.match(panel,/onClick=\{selectAll\}/);
   assert.match(panel,/setSelectedAxes\(current => revealExploredAxis\(current,axisId\)\)/);

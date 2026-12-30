@@ -1,4 +1,4 @@
-/* Shared Reflection: scroll/swipe the animal atlas to move across axes. */
+/* Shared Reflection: one description-led vertical stepper, also accepting the compact atlas. */
 .axis-stepper {display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;min-width:0;outline:none;}
 .axis-stepper:focus-visible {outline:1px solid color-mix(in srgb,var(--eidos-caption) 33.33%,transparent);outline-offset:4px;border-radius:5px;}
 .axis-stepper-copy {min-width:0;}

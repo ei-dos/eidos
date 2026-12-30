@@ -109,7 +109,7 @@ export default function WelcomeGuide(){
         </div></div>
       <GalleryAction><GalleryActionControl href="#journey">드러내기</GalleryActionControl></GalleryAction>
       <aside className="guide-detail" aria-live={selected?"polite":"off"}>
-        {<AxisObservation current={displayed}>
+        {<AxisObservation current={displayed} ids={axes.map(([id])=>id)} onSelect={choose}>
           <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} caption={axis?axisName(displayed):""}>
             <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           </GalleryCopy>

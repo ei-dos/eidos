@@ -1,7 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { axes, AxisGlyph } from "./animal-glyph.jsx";
 import { values, axisName } from "./guide-values.js";
-import { useAxisStepper } from "./axis-stepper.jsx";
 import { axisWindow } from "./view.js";
 
 const byId = new Map(axes.map(axis => [axis[0], axis]));
@@ -20,7 +19,6 @@ function AxisItem({ axisId, selected, count, onSelect }) {
  </button>;
 }
 export default function AxisGrid({ ids, current, onSelect, counts, id }) {
-  const list = useRef(null);
   const [compact, setCompact] = useState(() => window.matchMedia(GALLERY_COMPACT_MEDIA).matches);
   useEffect(() => {
     const media = window.matchMedia(GALLERY_COMPACT_MEDIA);
@@ -28,11 +26,9 @@ export default function AxisGrid({ ids, current, onSelect, counts, id }) {
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const onKeyDown = useAxisStepper(list, { ids, current, onSelect });
   const visible = axisWindow(ids, current, compact ? 1 : 2);
-  return <nav ref={list} id={id} className="reflection-axis-grid axis-carousel" tabIndex={0}
-    aria-label="열두 동물 관점: 위아래 스크롤 또는 방향키"
-    onKeyDown={onKeyDown}>
+  return <nav id={id} className="reflection-axis-grid axis-carousel" tabIndex={0}
+    aria-label="열두 동물 관점: 선택 또는 방향키">
     <div className="axis-carousel-viewport">
       {visible.map(axisId => <AxisItem key={axisId} axisId={axisId} selected={current===axisId}
         count={counts?.[axisId]} onSelect={onSelect}/>)}

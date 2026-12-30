@@ -3,6 +3,7 @@
 .gallery-frame {
  --axis-cell:clamp(44px,6.3svh,58px);
  --axis-rail-width:100%;
+ --axis-cue-gap:16px;--axis-cue-size:7px;
 }
 .gallery-frame > .reflection-axis-grid.axis-carousel {
  --axis-glyph-to-label:3.1;
@@ -11,7 +12,7 @@
  background:transparent;border:0;border-radius:0;
  width:var(--axis-rail-width);gap:0;padding:0;overflow:visible;
  height:calc(var(--axis-cell)*6);max-height:none;
- touch-action:pan-x pinch-zoom;
+ touch-action:auto;
 }
 .axis-carousel-viewport {
  display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:var(--axis-cell);
@@ -47,14 +48,18 @@
 }
 .axis-item[aria-pressed="true"] .axis-item-content::after {opacity:1;}
 .axis-item:focus-visible {outline:1px solid color-mix(in srgb,var(--eidos-caption) 53.33%,transparent);}
-.axis-carousel::before,.axis-carousel::after {
- content:"";position:absolute;left:50%;width:7px;height:7px;
+.axis-gesture-cues {
+ grid-area:copy;position:relative;align-self:center;justify-self:stretch;
+ height:calc(var(--axis-cell)*6);pointer-events:none;z-index:1;
+}
+.axis-gesture-cues::before,.axis-gesture-cues::after {
+ content:"";position:absolute;left:50%;width:var(--axis-cue-size);height:var(--axis-cue-size);
  border-block-start:1.5px solid var(--eidos-white);
  border-inline-start:1.5px solid var(--eidos-white);
  opacity:1;pointer-events:none;
 }
-.axis-carousel::before {top:-16px;transform:translateX(-50%) rotate(45deg);}
-.axis-carousel::after {bottom:-16px;transform:translateX(-50%) rotate(225deg);}
+.axis-gesture-cues::before {top:calc(-1 * var(--axis-cue-gap));transform:translateX(-50%) rotate(45deg);}
+.axis-gesture-cues::after {bottom:calc(-1 * var(--axis-cue-gap));transform:translateX(-50%) rotate(225deg);}
 @media(min-width:721px) and (max-width:1079px) {
  .gallery-frame > .reflection-axis-grid.axis-carousel {--axis-value-size:clamp(.8rem,1.2vw,.94rem);}
 }
@@ -70,12 +75,19 @@
   container-type:inline-size;
   --axis-value-size:.8rem;
   height:calc(var(--axis-cell)*2);
+  touch-action:pan-x pinch-zoom;
  }
  .axis-carousel-viewport {
   grid-template-columns:repeat(3,minmax(0,1fr));
   justify-content:start;
  }
  .axis-item-content {gap:3px;}
+ .axis-gesture-cues {
+  grid-row:copy-start / axes-end;grid-column:1;align-self:start;
+  height:calc(var(--gallery-copy-height) + var(--gallery-atlas-top) + var(--axis-cell)*2);
+ }
+ .axis-gesture-cues::before {top:0;}
+
 
 }
 @media(prefers-reduced-motion:reduce){.axis-item,.axis-item-content::after{transition:none;}}
