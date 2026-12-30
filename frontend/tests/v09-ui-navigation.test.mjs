@@ -124,7 +124,7 @@ test("Journey uses the common gallery typography and user-facing introduction",(
 
 test("all interface colors derive from the shared lunar palette",()=>{
   const declarations=[...styles.matchAll(/(?:[;{]\s*)(?:--[\w-]+|[\w-]+)\s*:\s*([^;{}]+)/g)].map(m=>m[1]);
-  assert.equal([...styles.matchAll(/--eidos-[\w-]+-rgb:\d+ \d+ \d+;/g)].length,15);
+  assert.equal([...styles.matchAll(/--eidos-[\w-]+-rgb:\d+ \d+ \d+;/g)].length,14);
   assert.doesNotMatch(declarations.join(" "),/#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\da-f])/i);
   assert.match(styles,/--moon-particle-gold:var\(--eidos-gold\)/);
   assert.match(styles,/--reflection-question-ink:var\(--eidos-ivory\)/);

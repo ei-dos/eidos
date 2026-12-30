@@ -76,7 +76,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const railStyle=await evalJS('(()=>{const n=document.querySelector(".reflection-axis-grid"),t=document.querySelector(".axis-scroll-track");return {background:getComputedStyle(n).backgroundColor,radius:getComputedStyle(n).borderRadius,track:getComputedStyle(t).backgroundColor,thumb:getComputedStyle(t.firstElementChild).backgroundColor,thumbHeight:t.firstElementChild.getBoundingClientRect().height,thumbWidth:t.firstElementChild.getBoundingClientRect().width}})()');
       assert.match(railStyle.background,/204, 208, 215/);
       assert.equal(railStyle.track,"rgba(0, 0, 0, 0)");
-      assert.equal(railStyle.thumb,"rgb(255, 255, 0)");
+      assert.equal(railStyle.thumb,moonCaption.color);
       assert.ok(Math.abs(railStyle.thumbHeight-Math.min(36,Math.max(24,height*.035)))<.1 && Math.abs(railStyle.thumbWidth-Math.min(7,Math.max(5,width*.0055)))<.1,"responsive larger thumb");
       assert.equal(railStyle.radius,"12px");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid > .guide-detail")).scrollbarWidth'),"none");
@@ -90,7 +90,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         assert.equal(colors.length,12);
         assert.equal(colors.filter(c=>c.selected).length,1);
         for(const c of colors){
-          const expected=c.selected?"rgb(255, 255, 0)":"rgb(242, 245, 255)";
+          const expected=c.selected?moonCaption.color:"rgb(242, 245, 255)";
           assert.equal(c.text,expected);assert.equal(c.glyph,expected);assert.equal(c.stroke,expected);assert.equal(c.opacity,"1");
         }
       };

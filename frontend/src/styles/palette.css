@@ -1,4 +1,4 @@
-/* EIDOS palette: 12 gallery RGB anchors, 1 navigation selection anchor, and 2 semantic status anchors.
+/* EIDOS palette: 12 gallery RGB anchors plus 2 semantic status anchors.
    Cell shader endpoints (gold, gold-glow, white, white-glow and dim) are unchanged.
    All other shades are derived from these bases; never add screen-local colors. */
 :root {
@@ -20,8 +20,6 @@
   --eidos-gold:rgb(var(--eidos-gold-rgb));
   --eidos-gold-glow-rgb:255 184 92;
   --eidos-gold-glow:rgb(var(--eidos-gold-glow-rgb));
-  --eidos-selection-rgb:255 255 0;
-  --eidos-selection:rgb(var(--eidos-selection-rgb));
   --eidos-white-rgb:242 245 255;
   --eidos-white:rgb(var(--eidos-white-rgb));
   --eidos-white-glow-rgb:186 196 212;
