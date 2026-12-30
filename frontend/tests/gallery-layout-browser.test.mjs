@@ -66,6 +66,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
       await go("#main");const publicReflection=await layout();
+      await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await sleep(80);
+      const revealed=await layout();compare(revealed.action,publicReflection.action,"reveal action stays put at "+width);compare(revealed.moon,publicReflection.moon,"reveal moon stays put at "+width);
+      await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await sleep(80);
       await go("#journey");const publicJourney=await layout();
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
       await input("#e98-user-id","layout-fixture");await input("#e98-password","fixture-only");

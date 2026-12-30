@@ -107,5 +107,5 @@ test("public and personal galleries share the action slot and button component",
   assert.match(guide,/<GalleryAction>/);
   assert.match(panel,/<GalleryAction>/);
   assert.match(panel,/<GalleryActionControl/);
-  assert.match(styles,/\.gallery-action-control \{margin:0;padding:0;/);
+  assert.match(styles,/\.gallery-action-control \{min-width:76px;margin:0;padding:0;/);
 });
