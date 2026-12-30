@@ -51,3 +51,9 @@ test("Reflection observation and glyph sizes have stable responsive bounds",()=>
   assert.match(styles,/width:var\(--mobile-moon-width,96%\)/);
   assert.match(stepper,/panel.scrollTop = 0/);
 });
+
+test("Moonphase quote and attribution use Reflection text sizing and ink in italic",()=>{
+  assert.match(styles,/\.welcome-tagline \{color:var\(--reflection-question-ink\);font:italic 400 var\(--reflection-question-size\)/);
+  assert.match(styles,/\.welcome-quote cite\{font:italic 500 var\(--reflection-caption-size\)[^}]+color:var\(--reflection-caption-ink\)/);
+  assert.match(styles,/\.guide-detail \.guide-question-heading\{font:400 var\(--reflection-question-size\)/);
+});
