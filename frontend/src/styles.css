@@ -1111,3 +1111,25 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
  }
  .gallery-frame > .guide-detail,.gallery-frame > #axis-detail {align-self:center;}
 }
+
+/* Narrow galleries share a reserved bottom action slot; animal atlas precedes it. */
+@media(max-width:940px){
+ .gallery-frame {--gallery-atlas-height:clamp(148px,18svh,166px);}
+ .gallery-frame.welcome-grid,
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel.gallery-frame {
+  grid-template-areas:"moon copy" "axes axes" "action action";
+  grid-template-rows:var(--gallery-diameter) var(--gallery-atlas-height) var(--gallery-action-height);
+ }
+ .gallery-frame > .reflection-axis-grid {align-self:center;margin:0;}
+ .gallery-frame > .welcome-orbit > .guide-hint,.gallery-frame > .gallery-action {justify-self:center;width:100%;}
+}
+@media(max-width:680px){
+ .gallery-frame {--gallery-copy-height:clamp(155px,22svh,220px);}
+ .gallery-frame.welcome-grid,
+ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"]) .results-panel.gallery-frame {
+  grid-template-areas:"moon" "copy" "axes" "action";
+  grid-template-rows:var(--gallery-diameter) var(--gallery-copy-height) var(--gallery-atlas-height) var(--gallery-action-height);
+ }
+ .gallery-frame > .guide-detail,
+ html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame > #axis-detail {height:var(--gallery-copy-height);}
+}

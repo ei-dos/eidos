@@ -70,3 +70,9 @@ test("all four gallery destinations reuse one frame and common moon anchor",()=>
   assert.match(styles,/grid-template-rows:var\(--gallery-diameter\) var\(--gallery-action-height\)/);
   assert.match(styles,/grid-template-areas:"moon" "copy" "action" "axes"/);
 });
+
+test("narrow galleries reserve the same action slot below the animal atlas",()=>{
+  assert.match(styles,/grid-template-areas:"moon" "copy" "axes" "action"/);
+  assert.match(styles,/grid-template-rows:var\(--gallery-diameter\) var\(--gallery-copy-height\) var\(--gallery-atlas-height\) var\(--gallery-action-height\)/);
+  assert.match(styles,/--gallery-atlas-height:clamp\(148px,18svh,166px\)/);
+});
