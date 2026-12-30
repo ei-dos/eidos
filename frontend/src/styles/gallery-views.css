@@ -16,7 +16,6 @@ body::before {
 /* Let the work occupy the available gallery space, not a fixed pixel cap. */
 .results-panel { --reflection-height:max(320px,calc(100svh - 82px)); }
 @media(min-width:1080px) {
-  .results-panel { grid-template-columns:minmax(168px,215px) minmax(0,1fr) minmax(168px,215px); }
   html[data-public-screen="moon"] .results-panel > .sphere-section .moonphase-sphere { width:min(96%,calc(var(--reflection-height) - 12px)); }
 }
 html:is([data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel { min-height:calc(100svh - 80px); }
@@ -57,7 +56,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
  display:block; min-height:100svh; padding:0; text-align:left;
 }
 .welcome-guide {width:min(1540px,calc(100% - 24px)); margin:auto; min-height:100svh; color:var(--eidos-ivory);}
-.welcome-grid {display:grid; grid-template-columns:minmax(180px,238px) minmax(0,1fr) minmax(180px,238px); grid-template-areas:". orbit guide"; align-items:center; gap:6px 18px; min-height:calc(100svh - 82px);}
 .welcome-orbit {grid-area:orbit; min-width:0; display:grid; place-items:center; align-content:center;}
 .guide-plane {position:relative; width:min(100%,var(--shared-moon-size,calc(100svh - 122px)));aspect-ratio:1;touch-action:none; user-select:none;cursor:grab;}
 .guide-plane:active {cursor:grabbing;}
@@ -72,8 +70,7 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 
 .guide-cta {display:inline-flex; align-items:center; justify-content:center; width:100%; padding:10px 12px; border-radius:6px; border:1px solid color-mix(in srgb,var(--eidos-caption) 46.67%,transparent); background:color-mix(in srgb,var(--eidos-caption) 7.843%,transparent); color:var(--eidos-ivory); font:500 .86rem/1.3 var(--font-ui); cursor:pointer; text-decoration:none; text-align:center;}
 .guide-cta:hover {border-color:var(--eidos-gold); background:color-mix(in srgb,var(--eidos-caption) 13.33%,transparent);}
-@media (max-width:1079px) { .welcome-grid {grid-template-columns:minmax(0,1fr) minmax(180px,238px);grid-template-areas:"orbit guide";} }
-@media (max-width:720px) { .welcome-guide {width:calc(100% - 28px);} .welcome-grid {grid-template-columns:minmax(0,1fr);grid-template-areas:"orbit" "guide";gap:0;min-height:auto;}.guide-plane {width:min(96%,calc(100svh - 122px));}.guide-detail {width:100%;max-height:none; padding:14px 10px 30px;}.guide-animal {width:clamp(43px,13vw,70px);}.guide-detail h2 {font-size:1.6rem;} }
+@media (max-width:720px) { .welcome-guide {width:calc(100% - 28px);} .guide-plane {width:min(96%,calc(100svh - 122px));}.guide-detail {width:100%;max-height:none; padding:14px 10px 30px;}.guide-animal {width:clamp(43px,13vw,70px);}.guide-detail h2 {font-size:1.6rem;} }
 
 .guide-animal {width:clamp(48px,7vw,80px);}
 .guide-animal .axis-glyph {color:currentColor;}
@@ -83,7 +80,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 @media(max-width:720px){.guide-animal{width:clamp(36px,11vw,58px);}}
 
 /* Welcome sequence: one unranked axis at a time, same Reflection side panel. */
-.welcome-grid {grid-template-areas:"axes orbit guide";}
 
 .guide-plane {cursor:default;touch-action:pan-y;}
 .guide-plane:active {cursor:default;}
@@ -91,8 +87,6 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-animal[data-preview="true"] .axis-glyph {filter:drop-shadow(0 0 6px color-mix(in srgb,var(--eidos-gold) 40%,transparent));}
 .guide-animal:not([data-preview="true"]):not([aria-pressed="true"]) {color:var(--eidos-dim);}
 
-@media(max-width:1079px){.welcome-grid{grid-template-areas:"axes axes" "orbit guide";}}
-@media(max-width:720px){.welcome-grid{grid-template-areas:"axes" "orbit" "guide";}}
 
 .guide-moon-surface {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 
@@ -131,9 +125,9 @@ html[data-auth="signed-in"] .personal-moon-surface{opacity:.3;}
    The underlying projected snapshot, interaction handlers and evidence stay unchanged. */
 html[data-auth="signed-in"] body::before{background:var(--eidos-space);}
 html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) #main.layout{width:min(1540px,calc(100% - 24px));margin:0 auto;}
-html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel{width:100%;min-height:calc(100svh - 82px);align-items:center;align-content:center;gap:6px 18px;grid-template-columns:minmax(180px,238px) minmax(0,1fr) minmax(180px,238px);grid-template-rows:auto;padding:0;}
-html[data-auth="signed-in"][data-public-screen="moon"] .results-panel{grid-template-areas:"axes moon detail";}
-html[data-auth="signed-in"]:is([data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel{grid-template-areas:". moon .";}
+
+
+
 html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel > .sphere-section{height:auto;min-height:0;align-self:center;display:grid;place-items:center;padding:0;min-width:0;}
 html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .sphere-layout{width:100%;grid-template-columns:minmax(0,1fr);gap:0;}
 html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .sphere-section .moonphase-sphere{width:min(100%,var(--shared-moon-size,96vw),max(140px,calc(100svh - 186px)));}
@@ -144,19 +138,9 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-de
 html[data-auth="signed-in"] .personal-reflection-copy > p:first-child{font:400 var(--reflection-question-size)/1.65 var(--font-ui);color:var(--reflection-question-ink);word-break:keep-all;overflow-wrap:break-word;margin-bottom:20px;}
 html[data-auth="signed-in"][data-screen="account"] :is(.account-page,.e83-explorer){background:var(--eidos-surface);border-color:color-mix(in srgb,var(--eidos-white) 7.059%,transparent);border-radius:10px;box-shadow:none;}
 html[data-auth="signed-in"][data-screen="account"] :is(.account-page h2,.e83-heading h2){font:400 1.38rem/1.3 var(--font-ui);color:var(--eidos-ivory);}
-@media(min-width:721px) and (max-width:1079px){
- html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel{grid-template-columns:minmax(0,1fr) minmax(180px,238px);grid-template-rows:auto auto;}
- html[data-auth="signed-in"][data-public-screen="moon"] .results-panel{grid-template-areas:"axes axes" "moon detail";}
- html[data-auth="signed-in"]:is([data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel{grid-template-areas:"axes axes" "moon .";}
- html[data-auth="signed-in"]:is([data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel::before{content:"";grid-area:axes;height:80px;visibility:hidden;}
-
-}
 @media(max-width:720px){
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) #main.layout{width:calc(100% - 28px);}
- html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel{grid-template-columns:minmax(0,1fr);min-height:auto;grid-template-rows:auto;gap:0;}
- html[data-auth="signed-in"][data-public-screen="moon"] .results-panel{grid-template-areas:"axes" "moon" "detail";}
- html[data-auth="signed-in"]:is([data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel{grid-template-areas:"axes" "moon";}
- html[data-auth="signed-in"]:is([data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel::before{content:"";grid-area:axes;height:54px;visibility:hidden;}
+
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .sphere-section .moonphase-sphere{width:min(96%,max(140px,calc(100svh - 218px)));}
  html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail{max-height:none;}
 }

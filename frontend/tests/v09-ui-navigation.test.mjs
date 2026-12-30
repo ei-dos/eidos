@@ -35,9 +35,9 @@ test("record guide does not accept or send unsupported participant data",()=>{
 
 test("public and personal Reflection use one shared six-axis cyclic atlas with one step per gesture",()=>{
   assert.match(styles,/@media\(max-width:1079px\)[\s\S]*?\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
-  assert.match(styles,/grid-template-areas:"axes orbit guide"/);
-  assert.match(styles,/grid-template-areas:"orbit" "guide" "axes"/);
-  assert.match(styles,/grid-template-areas:"moon" "detail" "axes"/);
+  assert.match(styles,/grid-template-areas:"axes moon copy" "axes action copy"/);
+  assert.match(styles,/grid-template-areas:"moon" "copy" "axes" "action"/);
+  assert.doesNotMatch(styles,/grid-template-areas:"axes orbit guide"|"orbit" "guide" "axes"|"moon" "detail" "axes"/);
   assert.match(grid,/reflection-axis-value/);
   assert.match(panel,/<AxisGrid id="axis-nav" ids=\{profileAxisIds\}/);
   assert.match(guide,/<AxisGrid ids=\{axes\.map/);
