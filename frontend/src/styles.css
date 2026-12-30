@@ -1050,7 +1050,8 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-de
  }
  .welcome-grid:not(.welcome-moonphase) > .guide-detail,
  html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail {align-self:start;}
- .reflection-axis-grid {width:var(--mobile-moon-width,96%);max-width:100%;}
+ .reflection-axis-grid {width:var(--mobile-moon-width,96%);max-width:100%;justify-self:center;}
+ .reflection-axis-grid > button {grid-template-columns:var(--reflection-axis-glyph) minmax(0,max-content);justify-content:center;text-align:center;}
 }
 
 /* Canonical GalleryFrame geometry shared by all four screens. The Moonphase

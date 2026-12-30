@@ -88,3 +88,8 @@ test("one wide, middle and narrow/mobile breakpoint contract",()=>{
   const thresholds = [...styles.matchAll(/@media[^{}]+/g)].flatMap(match=>[...match[0].matchAll(/(?:min|max)-width:\s*(\d+)px/g)].map(value=>Number(value[1])));
   assert.deepEqual([...new Set(thresholds)].sort((a,b)=>a-b),[720,721,1079,1080]);
 });
+
+test("narrow animal atlas centers every glyph and value within its four-column grid",()=>{
+  assert.match(styles,/\.reflection-axis-grid \{width:var\(--mobile-moon-width,96%\);max-width:100%;justify-self:center;/);
+  assert.match(styles,/\.reflection-axis-grid > button \{grid-template-columns:var\(--reflection-axis-glyph\) minmax\(0,max-content\);justify-content:center;text-align:center;/);
+});
