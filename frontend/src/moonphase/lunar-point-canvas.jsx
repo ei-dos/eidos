@@ -1,12 +1,12 @@
 import React,{useLayoutEffect,useMemo,useRef,useState} from "react";
 import {rotate} from "./guide-geometry.js";
 import {bindWebGLContext} from "./webgl-context.js";
+import {packLunarPointBuffer} from "./lunar-point-buffer.js";
 // The stored slot coordinates and brightness are inputs, not recomputed.
 const vertex=`
 attribute vec3 a_xyz;
 attribute float a_brightness;
-attribute float a_on;
-attribute float a_decor;
+attribute float a_flags;
 uniform mat3 u_rotation;
 uniform float u_size;
 varying float v_alpha;
@@ -15,11 +15,13 @@ varying float v_white;
 void main(){
  vec3 p=u_rotation*a_xyz;
  gl_Position=p.z>0.0?vec4(p.xy*(120.0/140.0),0.0,1.0):vec4(2.0,2.0,0.0,1.0);
+ float on=mod(a_flags,2.0);
+ float decor=floor(a_flags/2.0);
  // Decorative animal grains preview the finer 1.08M density without changing real cells.
- gl_PointSize=max(1.0,u_size*(a_on>0.5?(a_decor>0.5?2.0:8.0):0.9)/280.0);
- v_alpha=((a_on>0.5||a_decor>0.5)?a_brightness:0.57)*(a_decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
- v_on=a_on;
- v_white=step(1.5,a_decor);
+ gl_PointSize=max(1.0,u_size*(on>0.5?(decor>0.5?2.0:8.0):0.9)/280.0);
+ v_alpha=((on>0.5||decor>0.5)?a_brightness/100.0:0.57)*(decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
+ v_on=on;
+ v_white=step(1.5,decor);
 }
 `;
 const fragment=`
@@ -54,10 +56,10 @@ export default function LunarPointCanvas({rotation,active,points,anchors,onReady
   if(!vs||!fs){if(vs)gl.deleteShader(vs);if(fs)gl.deleteShader(fs);setReady(false);onReady?.(false);return;}
   const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);setReady(false);onReady?.(false);return;}
-  const buffer=gl.createBuffer();gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-  for(const [name,size,offset] of [["a_xyz",3,0],["a_brightness",1,12],["a_on",1,16],["a_decor",1,20]]){
-   const loc=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,24,offset);
-  }
+  const positionBuffer=gl.createBuffer(),attributeBuffer=gl.createBuffer();gl.useProgram(program);
+  const xyz=gl.getAttribLocation(program,"a_xyz");gl.enableVertexAttribArray(xyz);
+  const brightness=gl.getAttribLocation(program,"a_brightness");gl.enableVertexAttribArray(brightness);
+  const flags=gl.getAttribLocation(program,"a_flags");gl.enableVertexAttribArray(flags);
   const matrix=gl.getUniformLocation(program,"u_rotation"),size=gl.getUniformLocation(program,"u_size");
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   let count=0,stored=null,lost=false;
@@ -68,10 +70,9 @@ export default function LunarPointCanvas({rotation,active,points,anchors,onReady
    gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
    if(stored!==data.current){stored=data.current;
     const {points,anchors}=stored;count=points.length+anchors.length;
-    const packed=new Float32Array(count*6);
-    anchors.forEach((p,i)=>packed.set([...p.camera,p.light,p.on??1,p.decor??1],i*6));
-    points.forEach((p,i)=>packed.set([...p.camera,p.brightness/100,p.emphasized?1:0,0],(i+anchors.length)*6));
-    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,packed,gl.STATIC_DRAW);
+    const packed=packLunarPointBuffer(points,anchors);
+    gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.vertexAttribPointer(xyz,3,gl.FLOAT,false,12,0);gl.bufferData(gl.ARRAY_BUFFER,packed.positions,gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);gl.vertexAttribPointer(brightness,1,gl.UNSIGNED_BYTE,false,2,0);gl.vertexAttribPointer(flags,1,gl.UNSIGNED_BYTE,false,2,1);gl.bufferData(gl.ARRAY_BUFFER,packed.attributes,gl.STATIC_DRAW);
    }
    gl.uniformMatrix3fv(matrix,false,new Float32Array([[1,0,0],[0,1,0],[0,0,1]].flatMap(v=>rotate(latest.current,v))));
    gl.uniform1f(size,w);gl.drawArrays(gl.POINTS,0,count);
@@ -79,7 +80,7 @@ export default function LunarPointCanvas({rotation,active,points,anchors,onReady
   renderer.current=draw;const observer=new ResizeObserver(draw);observer.observe(node);
   const detach=bindWebGLContext(node,()=>{lost=true;renderer.current=null;setReady(false);onReady?.(false);},()=>setContextEpoch(value=>value+1));
   draw();setReady(true);onReady?.(true);
-  return()=>{observer.disconnect();detach();renderer.current=null;if(!lost){gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);}};
+  return()=>{observer.disconnect();detach();renderer.current=null;if(!lost){gl.deleteBuffer(positionBuffer);gl.deleteBuffer(attributeBuffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);}};
  },[active,onReady,contextEpoch]);
  useLayoutEffect(()=>{renderer.current?.();},[rotation,renderData]);
  return <canvas ref={canvas} className={className} width={280} height={280}
