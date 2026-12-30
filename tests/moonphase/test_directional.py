@@ -3,6 +3,7 @@
 from hashlib import sha256
 from itertools import islice
 import math
+import struct
 from dataclasses import replace
 
 import pytest
@@ -13,6 +14,7 @@ from eidos.moonphase.directional import (
     SimilarityHit,
     directional_brightness,
     iter_direction_addresses,
+    pack_approved_directions,
     top_three_axis_fit,
 )
 from eidos.moonphase.geometry import load_approved_geometry
@@ -71,6 +73,32 @@ def test_changed_approved_geometry_cannot_reuse_a_frozen_table_label(approved_ge
                                                  *remaining))
     with pytest.raises(ValueError, match="byte-pinned"):
         next(iter_direction_addresses(tampered))
+
+
+def test_gpu_pack_matches_every_approved_address_index_and_sampled_position(approved_geometry):
+    packed = pack_approved_directions(approved_geometry)
+    assert packed.count == 1_080_000
+    assert len(packed.positions_f32le) == 1_080_000 * 3 * 4
+    assert packed.address_version == next(iter_direction_addresses(approved_geometry)).address_version
+    samples = {0, 1, 9, 10, 99, 100, 5_400, 539_999, 1_079_900, 1_079_999}
+    sparse = directional_brightness(
+        MEANING_ID, (EvidenceDirection("evidence:sparse", 0.9),),
+        _fits("evidence:sparse", 0.8),
+    )
+    sparse_id = sparse.peripheral[0].address_id
+    sparse_index = None
+    for index, address in enumerate(iter_direction_addresses(approved_geometry)):
+        assert packed.index_of(address.address_id) == index
+        if index in samples:
+            xyz = struct.unpack_from("<fff", packed.positions_f32le, index * 12)
+            assert xyz == pytest.approx(address.coordinates, abs=1e-7)
+        if address.address_id == sparse_id:
+            sparse_index = index
+    assert index + 1 == packed.count
+    assert sparse_index is not None
+    assert packed.index_of(sparse_id) == sparse_index
+    with pytest.raises(ValueError, match="outside the approved directional layout"):
+        packed.index_of("unversioned|" + MEANING_ID + "|center")
 
 
 def _unit(x, y):

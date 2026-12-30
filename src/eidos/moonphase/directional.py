@@ -8,10 +8,12 @@ approved, version-matched meaning vectors.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 import math
 import re
+import struct
+from types import MappingProxyType
 
 from eidos.hlm.embedding import validated_embedding
 from eidos.moonphase.display import display_brightness
@@ -29,6 +31,7 @@ ADDRESS_VERSION = "moonphase-direction-address:v0.9-m1:v1"
 LAYOUT_VERSION = "moonphase-direction-layout:v0.9-m1:v1"
 FORMULA_VERSION = "moonphase-direction-formula:v0.9-m1:v1"
 _ID = re.compile(r"^pdm:v0\.7-m4/([a-z_]+)/r(0[1-9])/m(\d{3})$")
+_PERIPHERAL = re.compile(r"^([a-z_]+):d([1-9])$")
 _AXIS_INDEX = {axis_id: index for index, axis_id in enumerate(EXPECTED_AXES)}
 _BIN_WIDTH = 0.08
 
@@ -187,6 +190,79 @@ def iter_direction_addresses(geometry: ApprovedGeometry) -> Iterator[DirectionAd
                                    for a, b in zip(center, direction))
                 yield DirectionAddress(_address_id(slot.production_id, target_axis, distance),
                                        slot.production_id, target_axis, distance, coordinate)
+
+
+@dataclass(frozen=True, slots=True)
+class PackedDirectionGeometry:
+    """Little-endian interleaved XYZ float32 for one approved GPU position buffer.
+
+    Address indices remain stable even when only sparse active brightness changes.
+    Neither positions nor address lookup contain evidence or user-specific state.
+    """
+
+    positions_f32le: bytes
+    meaning_indices: Mapping[str, int]
+    spoke_axes: tuple[tuple[str, ...], ...]
+    count: int = 1_080_000
+    address_version: str = ADDRESS_VERSION
+    layout_version: str = LAYOUT_VERSION
+    geometry_sha256: str = APPROVED_TABLE_SHA256
+
+    def index_of(self, address_id: str) -> int:
+        if not isinstance(address_id, str):
+            raise ValueError("address ID is outside the approved directional layout")
+        parts = address_id.split("|")
+        if len(parts) != 3 or parts[0] != self.address_version:
+            raise ValueError("address ID is outside the approved directional layout")
+        meaning_id, suffix = parts[1:]
+        try:
+            meaning_index = self.meaning_indices[meaning_id]
+        except KeyError as exc:
+            raise ValueError("address ID has no approved meaning") from exc
+        base = meaning_index * 100
+        if suffix == "center":
+            return base
+        match = _PERIPHERAL.fullmatch(suffix)
+        if match is None:
+            raise ValueError("address ID is outside the approved directional layout")
+        try:
+            spoke = self.spoke_axes[meaning_index].index(match.group(1))
+        except ValueError as exc:
+            raise ValueError("address target is outside the approved directional layout") from exc
+        return base + 1 + spoke * 9 + int(match.group(2)) - 1
+
+
+def pack_approved_directions(geometry: ApprovedGeometry) -> PackedDirectionGeometry:
+    """Pack the frozen 1.08M addresses once; sparse updates reuse their indices."""
+    positions = bytearray(1_080_000 * 12)
+    meaning_ids: list[str] = []
+    spoke_axes: list[list[str]] = []
+    count = 0
+    for index, address in enumerate(iter_direction_addresses(geometry)):
+        if index >= 1_080_000:
+            raise ValueError("approved directional layout exceeds 1.08M addresses")
+        struct.pack_into("<fff", positions, index * 12, *address.coordinates)
+        offset = index % 100
+        if offset == 0:
+            if address.target_axis_id is not None or address.distance_level != 0:
+                raise ValueError("approved directional center order differs")
+            meaning_ids.append(address.meaning_id)
+            spoke_axes.append([])
+        elif (offset - 1) % 9 == 0:
+            if address.target_axis_id is None or address.distance_level != 1:
+                raise ValueError("approved directional spoke order differs")
+            spoke_axes[-1].append(address.target_axis_id)
+        count = index + 1
+    if (count != 1_080_000 or len(meaning_ids) != 10_800
+            or len(set(meaning_ids)) != 10_800
+            or any(len(axes) != 11 or len(set(axes)) != 11 for axes in spoke_axes)):
+        raise ValueError("approved directional layout is incomplete or duplicated")
+    return PackedDirectionGeometry(
+        positions_f32le=bytes(positions),
+        meaning_indices=MappingProxyType({meaning_id: index
+                                          for index, meaning_id in enumerate(meaning_ids)}),
+        spoke_axes=tuple(tuple(axes) for axes in spoke_axes),
+    )
 
 
 @dataclass(frozen=True, slots=True)
