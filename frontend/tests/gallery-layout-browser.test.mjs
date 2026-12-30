@@ -77,7 +77,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(reflectedCaption.color,moonCaption.color);
       assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<2,"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);
-      const publicJourney=await layout();compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,width<=720?publicMoon.moon:publicReflection.moon,"Journey moon uses its stable shared stage at "+width);
+      const publicJourney=await layout();compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
       assert.equal(await evalJS('document.querySelector(".welcome-grid .gallery-action-control").textContent'),"회원가입");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-intro-lead")).gridArea'),"copy");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid[data-intro=true] > .guide-detail")).gridArea'),"axes");
@@ -108,10 +108,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         compare(item.header,publicMoon.header,"header geometry at "+width);
         compare(item.nav,publicMoon.nav,"nav geometry at "+width);
         compare(item.stage,publicMoon.stage,"stage geometry at "+width);
-        if(width<=720 && (item===publicReflection || item===privateReflection)) {
-          compare(item.moon,publicReflection.moon,"compact public/private Reflection moon geometry");
-          assert.ok(item.atlas[0]+item.atlas[2]<=item.moon[0]+1,"compact atlas is left of moon");
-        } else compare(item.moon,publicMoon.moon,"moon geometry at "+width);
+        compare(item.moon,publicMoon.moon,"moon geometry at "+width);
         compare(item.action,publicMoon.action,"action slot geometry at "+width);
         assert.ok(item.action[1]-(item.moon[1]+item.moon[3])>=(width<=720?14:24),"breathing room under moon at "+width);
         assert.ok(item.action[1]+item.action[3]<=height,"action remains visible at "+width);
@@ -119,8 +116,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       }
       await go("#main");
       const track=await evalJS('(()=>{const n=document.querySelector(".results-panel > .axis-scroll-track"),q=n.getBoundingClientRect(),p=document.querySelector("#axis-nav").getBoundingClientRect();return {display:getComputedStyle(n).display,left:q.left,right:q.right,height:q.height,atlasLeft:p.left,atlasRight:p.right}})()');
-      if(width<=720)assert.equal(track.display,"none","compact selection indicator hidden");
-      else assert.ok(track.left>=track.atlasLeft && track.right<=track.atlasRight && track.height>=120,"selection indicator stays within atlas at "+width);
+      assert.notEqual(track.display,"none","selection indicator visible at "+width);
+      assert.ok(Math.abs(track.left-track.atlasLeft)<12 && track.height>=(width<=720?72:120),"selection indicator stays on left of atlas at "+width);
       assert.equal(await evalJS('(()=>{const buttons=document.querySelectorAll("#axis-nav button");buttons[buttons.length-1].click();return buttons.length})()'),12);
       await until(()=>evalJS('Number(document.querySelector(".results-panel > .axis-scroll-track").style.getPropertyValue("--axis-progress"))===1'),"selected animal moves indicator to end");
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
@@ -129,8 +126,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       compare(privateJourney.copy,publicReflection.copy,"personal Journey copy geometry at "+width);
       compare(privateReflection.atlas,publicReflection.atlas,"Reflection atlas geometry at "+width);
       const loader=loadingAtlas.atlas;
-      if(width>720) assert.ok(loader && Math.abs(loader[0]-privateReflection.atlas[0])<1 && Math.abs(loader[1]-privateReflection.atlas[1])<2 && Math.abs(loader[2]-privateReflection.atlas[2])<1 && Math.abs(loader[3]-privateReflection.atlas[3])<2,"loading atlas uses identical desktop frame at "+width+" "+JSON.stringify({loader,reflection:privateReflection.atlas}));
-      else assert.ok(loader && loader[1]>publicMoon.moon[1]+publicMoon.moon[3],"compact loading atlas stays below Moonphase");
+      assert.ok(loader && Math.abs(loader[0]-privateReflection.atlas[0])<1 && Math.abs(loader[1]-privateReflection.atlas[1])<2 && Math.abs(loader[2]-privateReflection.atlas[2])<1 && Math.abs(loader[3]-privateReflection.atlas[3])<2,"loading atlas uses identical frame at "+width+" "+JSON.stringify({loader,reflection:privateReflection.atlas}));
       console.log(JSON.stringify({width,header:publicMoon.header,moon:publicMoon.moon,action:publicMoon.action,copy:publicReflection.copy,atlas:publicReflection.atlas}));
       await go("#account-app");
       await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');
