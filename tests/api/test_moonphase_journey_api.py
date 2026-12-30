@@ -131,7 +131,7 @@ def test_journey_unknown_time_is_no_data_and_inconsistent_lineage_fails_closed(j
 def test_journey_preserves_distinct_observations_with_duplicate_evidence_ids(journey_client):
     client, repository = journey_client
     repository.snapshot.cell_states = (SimpleNamespace(
-        slot_id=SLOT_ID, evidence_ids=(EVIDENCE_ID,), brightness=0.6667,
+        slot_id=SLOT_ID, evidence_ids=(EVIDENCE_ID, EVIDENCE_ID), brightness=0.6667,
     ),)
     duplicate_rows = (
         {"observation_id": "observation-one", "evidence_id": EVIDENCE_ID,

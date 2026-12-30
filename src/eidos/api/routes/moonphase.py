@@ -315,7 +315,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 evidence = repository.get_snapshot_cell_evidence(
                     principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
                 )
-                if (evidence is None or tuple(sorted({item["evidence_id"] for item in evidence}))
+                if (evidence is None or tuple(sorted(item["evidence_id"] for item in evidence))
                         != cell.evidence_ids):
                     raise HTTPException(404, "current visible evidence is unavailable")
             return stored_snapshot_id, request_id, item_order, snapshot
@@ -488,7 +488,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             )
             if evidence is None:
                 raise HTTPException(404, "current Moonphase journey is unavailable")
-            if tuple(sorted({item["evidence_id"] for item in evidence})) != cell.evidence_ids:
+            if tuple(sorted(item["evidence_id"] for item in evidence)) != cell.evidence_ids:
                 raise HTTPException(404, "current Moonphase journey is unavailable")
             for item in evidence:
                 lineage = repository.get_snapshot_cell_lineage(
