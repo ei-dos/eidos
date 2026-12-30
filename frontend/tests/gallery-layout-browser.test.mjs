@@ -125,7 +125,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         compare(item.action,publicMoon.action,"action slot geometry at "+width);
         const topGap=item.moon[1]-(width>720?item.navLink[1]+item.navLink[3]:item.nav[1]+item.nav[3]);
         const bottomGap=width>720?item.control[1]-(item.moon[1]+item.moon[3]):height-(item.action[1]+item.action[3]);
-        assert.ok(topGap>=24 && Math.abs(topGap-bottomGap)<2,"visible or compact outer breathing room at "+width+" "+JSON.stringify({topGap,bottomGap}));
+        assert.ok(topGap>=24 && (width>720?Math.abs(topGap-bottomGap)<2:Math.abs(topGap-bottomGap-Math.min(12,Math.max(8,height*.014)))<2),"visible or compact outer breathing room at "+width+" "+JSON.stringify({topGap,bottomGap}));
         assert.ok(item.action[1]+item.action[3]<=height,"action remains visible at "+width);
         assert.equal(item.overflow,false,"horizontal overflow at "+width);
       }

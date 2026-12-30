@@ -906,7 +906,8 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   --gallery-phone-diameter:min(calc((393px - 28px)*.96),max(140px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-compact-top) - var(--gallery-phone-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
   --gallery-interpolated-diameter:calc(var(--gallery-phone-diameter) + (var(--gallery-boundary-diameter) - var(--gallery-phone-diameter)) * var(--gallery-compact-blend,0));
   --gallery-diameter:min(calc((100vw - 28px)*.96),max(140px,var(--gallery-interpolated-diameter),calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
-  --gallery-action-offset:max(0px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-diameter) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height)));
+  --gallery-compact-action-extra:clamp(8px,1.4svh,12px);
+  --gallery-action-offset:calc(max(0px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-diameter) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))) + var(--gallery-compact-action-extra));
  }
  .gallery-frame.welcome-grid,
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {
@@ -916,7 +917,7 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
  }
  .gallery-frame > .reflection-axis-grid {align-self:center;margin:0;}
  .gallery-frame > .gallery-action {justify-self:center;width:100%;}
- .gallery-frame.welcome-grid,html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {padding-bottom:calc(var(--gallery-action-offset) + var(--gallery-top));}
+ .gallery-frame.welcome-grid,html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {padding-bottom:calc(var(--gallery-action-offset) + var(--gallery-top) - var(--gallery-compact-action-extra));}
  .gallery-frame.welcome-grid:not(.welcome-moonphase):not([data-intro="true"]) > .guide-detail,
  html[data-auth="signed-in"][data-public-screen="moon"] .gallery-frame > #axis-detail {height:var(--gallery-copy-height);align-self:center;}
 }
