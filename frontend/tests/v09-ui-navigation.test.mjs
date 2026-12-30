@@ -99,8 +99,8 @@ test("reveal uses the left atlas rail for introduction, with no internal scroll 
   assert.match(guide,/data-intro=\{screen==="journey"\}/);
   assert.match(guide,/screen==="journey" \? <aside className="guide-intro-lead"/);
   assert.doesNotMatch(guide,/guide-pilot-note/);
-  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-intro-lead \{\s*grid-area:axes/);
-  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-detail \{\s*height:var\(--gallery-copy-height\);max-height:none;overflow:visible/);
+  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-intro-lead \{\s*grid-area:copy/);
+  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-detail \{\s*grid-area:axes;\s*height:var\(--gallery-copy-height\);max-height:none;overflow:visible/);
 });
 
 test("public and personal galleries share the action slot and button component",()=>{

@@ -963,14 +963,15 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
  .gallery-frame > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.84rem,1.05vw,.98rem);}
 }
 
-/* The reveal state uses the empty atlas rail for the introduction and natural
-   document flow for its short onboarding steps, not the axis scroll region. */
+/* Journey keeps the invitation in the shared copy rail and places onboarding
+   steps in the atlas rail, without changing mobile reading order. */
 .gallery-frame[data-intro="true"] > .guide-intro-lead {
- grid-area:axes;align-self:center;justify-self:center;width:100%;min-width:0;
- margin:0;padding:0 12px;text-align:left;height:var(--gallery-copy-height);
+ grid-area:copy;align-self:center;justify-self:center;width:100%;min-width:0;
+ margin:0;padding:0 12px;text-align:center;height:var(--gallery-copy-height);
  display:flex;flex-direction:column;justify-content:center;
 }
 .gallery-frame[data-intro="true"] > .guide-detail {
+ grid-area:axes;
  height:var(--gallery-copy-height);max-height:none;overflow:visible;overscroll-behavior:auto;
  align-self:center;width:100%;padding:0 12px;text-align:left;display:flex;flex-direction:column;justify-content:center;
 }
