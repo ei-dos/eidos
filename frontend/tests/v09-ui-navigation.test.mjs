@@ -42,8 +42,8 @@ test("public and personal Reflection use one shared six-axis cyclic atlas with o
   assert.match(grid,/reflection-axis-value/);
   assert.match(panel,/<AxisGrid id="axis-nav" ids=\{profileAxisIds\}/);
   assert.match(guide,/<AxisGrid ids=\{axes\.map/);
-  assert.match(grid,/visible.map\(axisId/);
-  assert.match(grid,/axisWindow\(ids, current, compact \? 1 : 2\)/);
+  assert.match(grid,/visible.map\(\(axisId,index\)/);
+  assert.match(grid,/compact \? pairedAxisWindow\(ids,current\) : axisWindow\(ids,current,2\)/);
   assert.doesNotMatch(panel,/function AxisNavigation/);
   assert.doesNotMatch(guide,/<nav className="guide-axis-nav"/);
   assert.match(stepper,/createAxisWheelGesture\(\)/);

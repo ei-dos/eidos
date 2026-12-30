@@ -36,6 +36,16 @@ export function axisWindow(ids, current, offset = 1, size = 6) {
   return Array.from({ length: count }, (_, index) => ids[(start + index) % ids.length]);
 }
 
+// Compact view moves whole adjacent pairs: odd ranks on top, even below.
+export function pairedAxisWindow(ids, current, columns=3) {
+  if(!ids.length)return [];
+  const pairs=Array.from({length:Math.ceil(ids.length/2)},(_,i)=>[ids[i*2],ids[i*2+1]??null]);
+  const selectedPair=Math.floor(Math.max(0,ids.indexOf(current))/2);
+  const count=Math.min(columns,pairs.length);
+  const start=(selectedPair-Math.floor(count/2)+pairs.length)%pairs.length;
+  return Array.from({length:count},(_,i)=>pairs[(start+i)%pairs.length]).flat();
+}
+
 export function toggleAllAxes(selected) {
   return allAxisIds().every(id => selected.includes(id)) ? [] : allAxisIds();
 }

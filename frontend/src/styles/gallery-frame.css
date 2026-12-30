@@ -54,7 +54,7 @@
 @media(max-width:720px){
  .gallery-frame {
   --gallery-atlas-height:clamp(148px,18svh,166px);
-  --gallery-atlas-align:start;--gallery-copy-top:var(--axis-cue-gap);--gallery-atlas-top:calc(8px + var(--gallery-copy-top));
+  --gallery-atlas-align:start;--gallery-copy-top:var(--axis-cue-gap);--gallery-atlas-top:var(--gallery-copy-top);
   --gallery-copy-height:max(130px,calc(clamp(155px,22svh,220px) - 2 * max(0px,var(--gallery-top) - 30px)));
   --gallery-boundary-diameter:min(max(140px,calc(100svh - 186px)),433px);
   --gallery-top:var(--gallery-compact-top);

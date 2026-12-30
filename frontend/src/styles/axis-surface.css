@@ -79,6 +79,7 @@
  }
  .axis-carousel-viewport {
   grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-rows:repeat(2,var(--axis-cell));grid-auto-flow:column;
   justify-content:start;
  }
  .axis-item-content {gap:3px;}
@@ -86,7 +87,7 @@
   grid-row:copy-start / axes-end;grid-column:1;align-self:start;
   height:calc(var(--gallery-copy-height) + var(--gallery-atlas-top) + var(--axis-cell)*2);
  }
- .axis-gesture-cues::before {top:0;}
+ .axis-gesture-cues::before {top:calc(var(--axis-cue-gap)/2);}
 
 
 }
