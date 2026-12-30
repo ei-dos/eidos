@@ -74,7 +74,7 @@ def expression_attributes(layout: ExpressionLayout, counts: np.ndarray, brightne
     return np.column_stack((np.where(active,brightness[layout.meaning_indices],0),active)).astype(np.uint8)
 
 
-def _assign_progressive(points,seeds,capacity,tau,seed):
+def _assign_progressive(points,seeds,capacity,tau,seed,core_fraction):
  R=np.random.default_rng(seed);k=len(seeds);n=len(points)
  # Gumbel-max gives a fixed sample of a smooth softmax distribution.
  affinity=points@seeds.T
@@ -84,7 +84,7 @@ def _assign_progressive(points,seeds,capacity,tau,seed):
  theta=np.arccos(np.clip(affinity[np.arange(n),nearest_axis],-1,1))
  dots=seeds@seeds.T;np.fill_diagonal(dots,-1)
  boundary=.5*np.arccos(np.clip(dots.max(1),-1,1))
- radius=boundary[nearest_axis];core=radius*.35
+ radius=boundary[nearest_axis];core=radius*core_fraction
  t=np.clip((theta-core)/np.maximum(radius-core,1e-5),0,1)
  strength=tau*t**3
  logits=affinity-strength[:,None]*np.log(-np.log(u))
@@ -163,15 +163,14 @@ def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray) -> np.ndar
     ranks[order] = np.tile(np.arange(100,dtype=np.uint8),MEANING_COUNT)
     return ranks
 
-def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Reproduce the pinned urban layout from public geometry and frozen seeds."""
-    meta=json.loads((_ROOT/"expression-layout-draft.json").read_text())
+def _build_expression_mapping(positions: np.ndarray, meta: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Build the public map from its fixed layout parameters."""
     points=np.asarray(positions,dtype="<f4")
     if points.shape!=(POSITION_COUNT,3) or sha256(points.tobytes()).hexdigest()!=meta["point_sha256"]:
         raise ValueError("positions differ from draft Fibonacci geometry")
     seeds=np.array([row["coordinates"] for row in meta["axes"]],dtype=np.float32)
     rng=np.random.default_rng(meta["seed"])
-    axis,_,_=_assign_progressive(points,seeds,90000,meta["axis_tau_max"],meta["seed"])
+    axis,_,_=_assign_progressive(points,seeds,90000,meta["axis_tau_max"],meta["seed"],meta["axis_protected_center_fraction"])
     region=np.empty(POSITION_COUNT,dtype=np.uint8)
     for a in range(12):
         ix=np.flatnonzero(axis==a)
@@ -179,7 +178,7 @@ def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np
         d=1-centers@centers.T
         np.fill_diagonal(d,np.inf)
         tau=max(.012,float(np.median(d.min(1)))*meta["region_tau_scale"])
-        local,_,_=_assign_progressive(points[ix],centers,10000,tau,meta["seed"]+a*113)
+        local,_,_=_assign_progressive(points[ix],centers,10000,tau,meta["seed"]+a*113,meta["region_protected_center_fraction"])
         region[ix]=a*9+local
     meaning=np.empty(POSITION_COUNT,dtype=np.uint16)
     rank=np.empty(POSITION_COUNT,dtype=np.uint8)
@@ -190,6 +189,13 @@ def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np
         meaning[shuffle]=np.repeat(np.arange(r*100,(r+1)*100,dtype=np.uint16),100)
         rank[shuffle]=np.tile(np.arange(100,dtype=np.uint8),100)
     rank=urban_activation_ranks(meaning,rank)
+    return meaning,rank
+
+def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Reproduce the pinned urban layout from public geometry and frozen seeds."""
+    meta=json.loads((_ROOT/"expression-layout-draft.json").read_text())
+    meaning, rank = _build_expression_mapping(positions,meta)
     blob=meaning.astype("<u2").tobytes()+rank.tobytes()
-    if sha256(blob).hexdigest()!=meta["packed_sha256"]:raise ValueError("recreated layout differs from pinned draft")
+    if sha256(blob).hexdigest()!=meta["packed_sha256"]:
+        raise ValueError("recreated layout differs from pinned draft")
     return meaning,rank
