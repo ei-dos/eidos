@@ -80,6 +80,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
       const highlight=await evalJS('(()=>{const b=document.querySelector(".reflection-axis-grid button[aria-pressed=true]"),s=getComputedStyle(b,"::after");return {height:b.getBoundingClientRect().height,inset:parseFloat(s.left),pointer:s.pointerEvents}})()');
       assert.ok(highlight.height>=38 && highlight.inset>=3 && highlight.pointer==="none","selected outline is inset from usable button");
+      const centers=await evalJS('(()=>{const b=document.querySelector(".reflection-axis-grid button[aria-pressed=true]"),r=b.getBoundingClientRect(),i=b.querySelector(".axis-glyph").getBoundingClientRect(),t=b.querySelector(".reflection-axis-value").getBoundingClientRect();return {button:(r.left+r.right)/2,group:(Math.min(i.left,t.left)+Math.max(i.right,t.right))/2,iconY:(i.top+i.bottom)/2,textY:(t.top+t.bottom)/2}})()');
+      assert.ok(Math.abs(centers.button-centers.group)<1.5 && Math.abs(centers.iconY-centers.textY)<1.5,"selected icon and value are centered together");
       const reflectedCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
       assert.equal(reflectedCaption.size,moonCaption.size);
       assert.equal(reflectedCaption.weight,moonCaption.weight);

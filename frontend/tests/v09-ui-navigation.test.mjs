@@ -95,7 +95,7 @@ test("one wide, middle and narrow/mobile breakpoint contract",()=>{
 
 test("narrow animal atlas centers every glyph and value within its four-column grid",()=>{
   assert.match(styles,/\.reflection-axis-grid \{width:var\(--mobile-moon-width,96%\);max-width:100%;justify-self:center;/);
-  assert.match(styles,/\.reflection-axis-grid > button \{grid-template-columns:var\(--reflection-axis-glyph\) minmax\(0,max-content\);justify-content:center;text-align:center;/);
+  assert.match(styles,/\.reflection-axis-grid > button \{position:relative;display:flex;align-items:center;justify-content:center;[^}]+text-align:center;/);
 });
 
 test("reveal uses the left atlas rail for introduction, with no internal scroll or pilot note",()=>{
