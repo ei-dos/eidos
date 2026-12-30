@@ -71,6 +71,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('document.querySelector(".welcome-grid .gallery-action-control").textContent'),"회원가입");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-intro-lead")).gridArea'),"copy");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid[data-intro=true] > .guide-detail")).gridArea'),"axes");
+      assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-onboarding-steps")).textAlign'),width<=720?"center":"left");
+      assert.equal(await evalJS('document.querySelector(".guide-intro-lead h2").textContent'),"당신의 모습을 마주할 준비가 되었나요?");
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
       await input("#e98-user-id","layout-fixture");await input("#e98-password","fixture-only");
       await until(()=>evalJS('!document.querySelector(".e98-login button").disabled'),"login usable");

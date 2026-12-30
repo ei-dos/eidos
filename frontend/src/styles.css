@@ -987,7 +987,10 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
  }
  .gallery-frame[data-intro="true"] > .guide-intro-lead {grid-area:copy;align-self:center;height:var(--gallery-copy-height);text-align:center;}
  .gallery-frame[data-intro="true"] > .guide-detail {grid-area:axes;height:var(--gallery-atlas-height);width:var(--mobile-moon-width,96%);}
- .gallery-frame[data-intro="true"] .guide-onboarding-steps {gap:6px;}
+ .gallery-frame[data-intro="true"] .guide-onboarding-steps {gap:6px;text-align:center;}
+ .gallery-frame[data-intro="true"] .guide-onboarding-steps li {padding-left:0;}
+ .gallery-frame[data-intro="true"] .guide-onboarding-steps li::before {content:none;}
+ .gallery-frame[data-intro="true"] .guide-onboarding-steps strong::before {content:counter(guide-step,decimal-leading-zero);margin-right:8px;color:#c0ad87;font-size:.66rem;font-variant-numeric:tabular-nums;}
 }
 
 /* Shared navigation and stage shell: identical geometry for every auth state. */

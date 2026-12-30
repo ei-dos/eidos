@@ -113,7 +113,7 @@ test("public and personal galleries share the action slot and button component",
 
 test("Journey uses the common gallery typography and user-facing introduction",()=>{
   assert.match(guide,/나의 여정 확인/);
-  assert.match(guide,/<h2 className="guide-question-heading">당신의 모습을 마주할 준비가 되어 있나요\?<\/h2>/);
+  assert.match(guide,/<h2 className="guide-question-heading">당신의 모습을 마주할 준비가 되었나요\?<\/h2>/);
   assert.match(styles,/\.gallery-prose-heading,\.guide-detail \.gallery-prose-heading \{font:400 var\(--reflection-question-size\)/);
   assert.match(styles,/--gallery-copy-size:clamp/);
 });
