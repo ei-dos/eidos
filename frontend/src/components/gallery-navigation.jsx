@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { installGalleryChrome } from "../moonphase/gallery-chrome.js";
 
 const destinations = [
   { id: "moonphase", href: "#moonphase", label: "Moonphase" },
@@ -12,6 +13,7 @@ function readNavigation() {
 
 export default function GalleryNavigation() {
   const [navigation, setNavigation] = useState(readNavigation);
+  useEffect(()=>installGalleryChrome(),[]);
   useEffect(() => {
     const refresh = () => setNavigation(readNavigation());
     const observer = new MutationObserver(refresh);

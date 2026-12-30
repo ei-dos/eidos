@@ -151,6 +151,10 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<(width<=320?8:2),"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);
       const publicJourney=await layout();compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
+      if(width<=720){
+        const onboardingTop=await evalJS('document.querySelector(".gallery-frame[data-intro=true] > .guide-detail").getBoundingClientRect().top');
+        assert.ok(Math.abs(onboardingTop-publicReflection.atlas[1])<1,"compact onboarding and animals share the same upper rail anchor "+JSON.stringify({width,onboardingTop,animalTop:publicReflection.atlas[1]}));
+      }
       assert.equal(await evalJS('document.querySelector(".welcome-grid .gallery-action-control").textContent'),"회원가입");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-intro-lead")).gridArea'),"copy");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid[data-intro=true] > .guide-detail")).gridArea'),"axes");
@@ -259,6 +263,41 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     const tiny=await layout();
     for(let i=1;i<tiny.header.length;i++)assert.ok(tiny.header[i][0]>=tiny.header[i-1][0]+tiny.header[i-1][2],"320px nav does not overlap");
     assert.equal(tiny.overflow,false);
+    // Explicitly exercise the normal-motion shared idle controller. The rest
+    // of this fixture uses reduced motion to keep geometry checks deterministic.
+    await send("Emulation.setDeviceMetricsOverride",{width:393,height:852,deviceScaleFactor:1,mobile:false});
+    await go("#moonphase");
+    await evalJS('document.activeElement?.blur();window.scrollTo(0,0)');
+    await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+    await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:195,y:260});
+    const awake=await layout();
+    assert.equal(await evalJS('document.documentElement.dataset.galleryChrome'),"visible");
+    await until(()=>evalJS('document.documentElement.dataset.galleryChrome==="hidden"'),"both bars hide after idle");
+    await sleep(650);
+    const faded=await layout();
+    compare(faded.moon,awake.moon,"idle fade does not move the moon");
+    compare(faded.action,awake.action,"idle fade does not move the action");
+    compare(faded.header,awake.header,"idle fade does not move the header");
+    assert.deepEqual(await evalJS('[...document.querySelectorAll(".top-nav,#welcome-screen .gallery-action")].map(n=>getComputedStyle(n).opacity)'),["0","0"]);
+    const actionPoint=await evalJS('(()=>{const r=document.querySelector("#welcome-screen .gallery-action-control").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+    const initialHash=await evalJS('location.hash');
+    await send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[actionPoint]});
+    await send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await until(()=>evalJS('document.documentElement.dataset.galleryChrome==="visible"'),"touch wakes both bars");
+    assert.equal(await evalJS('location.hash'),initialHash,"touch into hidden button does not navigate");
+    await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:195,y:260});
+    await until(()=>evalJS('document.documentElement.dataset.galleryChrome==="hidden"'),"idle after wake");
+    await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab"});
+    await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab"});
+    await evalJS('document.querySelector(".brand-link").focus()');
+    await sleep(1250);
+    assert.equal(await evalJS('document.documentElement.dataset.galleryChrome'),"visible","keyboard focus keeps controls visible");
+    await go("#account-app");await sleep(1500);
+    assert.equal(await evalJS('document.documentElement.dataset.galleryChrome'),"visible","modal keeps controls visible");
+    await go("#moonphase");await evalJS('document.activeElement?.blur()');
+    await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+    await sleep(1250);
+    assert.equal(await evalJS('document.documentElement.dataset.galleryChrome'),"visible","reduced-motion chrome remains visible");
   } finally {
     ws?.close();
     if(child.exitCode===null && child.signalCode===null){

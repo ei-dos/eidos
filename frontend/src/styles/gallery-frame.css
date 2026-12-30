@@ -12,6 +12,7 @@
  --gallery-side-width:clamp(155px,15vw,210px);
  --gallery-diameter:min(max(140px,calc(100svh - 186px)),max(140px,calc(min(var(--gallery-shell-max),100vw - var(--gallery-shell-gutter)) - 2 * var(--gallery-column-gap) - 2 * var(--gallery-side-width))));
  --gallery-action-height:44px;
+ --gallery-action-width:calc(min(var(--gallery-shell-max),100vw - var(--gallery-shell-gutter)) - 2 * var(--gallery-side-width) - 2 * var(--gallery-column-gap));
  --gallery-action-offset:max(0px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-diameter) - var(--gallery-action-height)));
  --gallery-copy-height:clamp(220px,42svh,400px);
  --gallery-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-action-height))/2));
@@ -37,7 +38,7 @@
 }
 .gallery-frame > .gallery-action {
  grid-area:action;display:flex;flex-direction:column;align-items:center;justify-content:center;
- min-height:var(--gallery-action-height);height:var(--gallery-action-height);margin:0;position:relative;inset-block-start:var(--gallery-measured-action-offset,var(--gallery-action-offset));
+ min-height:var(--gallery-action-height);height:var(--gallery-action-height);margin:0;position:fixed;left:50%;transform:translateX(-50%);width:var(--gallery-action-width);z-index:4;inset-block-start:var(--gallery-action-fixed-top,calc(var(--gallery-header-height) + var(--gallery-top) + var(--gallery-diameter) + var(--gallery-action-offset)));
 }
 .gallery-frame > .gallery-action > .moonphase-import-status {position:absolute;top:100%;margin:0;width:100%;max-width:100%;}
 .gallery-action-control {min-width:76px;margin:0;padding:0;border:0;background:none;position:relative;color:var(--eidos-dim);cursor:pointer;font:400 .72rem/1.5 var(--font-ui);letter-spacing:.05em;text-align:center;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--eidos-caption) 33.33%,transparent);}
@@ -53,6 +54,7 @@
 @media(max-width:720px){
  .gallery-frame {
   --gallery-atlas-height:clamp(148px,18svh,166px);
+  --gallery-atlas-align:start;--gallery-atlas-top:8px;
   --gallery-copy-height:max(130px,calc(clamp(155px,22svh,220px) - 2 * max(0px,var(--gallery-top) - 30px)));
   --gallery-boundary-diameter:min(max(140px,calc(100svh - 186px)),433px);
   --gallery-top:var(--gallery-compact-top);
@@ -70,7 +72,6 @@
   --gallery-column-gap:0;
   --gallery-stage-bottom:calc(var(--gallery-action-offset) + var(--gallery-top) - var(--gallery-compact-action-extra));
  }
- .gallery-frame > .reflection-axis-grid {align-self:center;margin:0;}
  /* Keep the shared primary action reachable even when the compact content
     needs vertical scrolling; the reserved grid row/padding clears the footer. */
  .gallery-frame > .gallery-action {
