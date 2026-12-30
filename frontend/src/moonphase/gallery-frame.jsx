@@ -49,7 +49,7 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
     measure();
     return()=>{cancelAnimationFrame(scheduled);observer.disconnect();changes.disconnect();window.removeEventListener("resize",request);};
   },[mode]);
-  return <Element {...props} ref={ref} className={`gallery-frame ${className}`} data-gallery-mode={mode}>{children}</Element>;
+  return <Element {...props} ref={ref} className={`gallery-frame ${className}`} data-gallery-mode={mode}>{children}{mode==="reflection"&&<div className="axis-gesture-cues" aria-hidden="true"/>}</Element>;
 }
 
 // One action slot and typography contract for all gallery states.

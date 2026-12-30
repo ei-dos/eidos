@@ -1,6 +1,6 @@
 // A single idle controller for both gallery bars. Visibility never changes
 // layout, route, camera or interaction state.
-export const GALLERY_CHROME_IDLE_MS = 1000;
+export const GALLERY_CHROME_IDLE_MS = 2000;
 export function createGalleryChromeIdle({schedule, cancel, held, setVisible, idleMs=GALLERY_CHROME_IDLE_MS}) {
   let timer=null, visible=true;
   const clear=()=>{if(timer!==null){cancel(timer);timer=null;}};
