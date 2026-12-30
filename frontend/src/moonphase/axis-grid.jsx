@@ -13,7 +13,9 @@ export default function AxisGrid({ ids, current, onSelect, lightRatios, activeAx
     if (inner.top < outer.top) node.scrollTop += inner.top - outer.top;
     else if (inner.bottom > outer.bottom) node.scrollTop += inner.bottom - outer.bottom;
   }, [current]);
-  return <nav ref={list} id={id} className="reflection-axis-grid" aria-label="열두 동물 관점">
+  const position = Math.max(0, ids.indexOf(current));
+  const progress = ids.length > 1 ? position / (ids.length - 1) : 0;
+  return <><nav ref={list} id={id} className="reflection-axis-grid" aria-label="열두 동물 관점">
     {ids.map(axisId => {
       const axis = byId.get(axisId);
       if (!axis) return null;
@@ -25,5 +27,7 @@ export default function AxisGrid({ ids, current, onSelect, lightRatios, activeAx
         <span className="reflection-axis-value">{values[axisId]?.label}</span>
       </button>;
     })}
-  </nav>;
+  </nav><div className="axis-scroll-track" aria-hidden="true" style={{ "--axis-progress": progress }}>
+    <span className="axis-scroll-thumb"/>
+  </div></>;
 }

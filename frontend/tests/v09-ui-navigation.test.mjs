@@ -11,7 +11,8 @@ test("public and personal views share gesture-based axis navigation with no inde
   assert.match(styles,/\.axis-stepper \{display:grid;/);
   assert.match(stepper,/addEventListener\("wheel", wheel/);
   assert.match(stepper,/addEventListener\("touchmove", moveTouch/);
-  assert.match(stepper,/axis-scroll-track/);
+  assert.doesNotMatch(stepper,/axis-scroll-track/);
+  assert.match(grid,/axis-scroll-track/);
   assert.doesNotMatch(stepper,/<button/);
   assert.match(panel,/<AxisStepper ids=\{profileAxisIds\}[\s\S]*?<AxisDetail[\s\S]*?<\/AxisStepper>/);
   assert.match(guide,/<AxisStepper ids=\{axes\.map[\s\S]*?GalleryCopy[\s\S]*?<\/AxisStepper>/);

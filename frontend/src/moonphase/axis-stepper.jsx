@@ -79,8 +79,6 @@ export default function AxisStepper({ ids, current, onSelect, children }) {
     const panel = region.current?.closest(".guide-detail, .axis-detail");
     if (panel) panel.scrollTop = 0;
   }, [current]);
-  const position = Math.max(0, ids.indexOf(current));
-  const progress = ids.length > 1 ? position / (ids.length - 1) : 0;
   return <div className="axis-stepper" ref={region} role="region" tabIndex={0}
       aria-label="동물 관점 이동: 위아래 스크롤 또는 방향키"
       onKeyDown={event => {
@@ -89,8 +87,5 @@ export default function AxisStepper({ ids, current, onSelect, children }) {
         move(event.key === "ArrowUp" ? -1 : 1);
       }}>
     <div className="axis-stepper-copy">{children}</div>
-    <div className="axis-scroll-track" aria-hidden="true" style={{ "--axis-progress": progress }}>
-      <span className="axis-scroll-thumb"/>
-    </div>
   </div>;
 }

@@ -115,8 +115,11 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         assert.equal(item.overflow,false,"horizontal overflow at "+width);
       }
       await go("#main");
-      const track=await evalJS('(()=>{const q=document.querySelector("#axis-detail .axis-scroll-track").getBoundingClientRect();const p=document.querySelector("#axis-detail .axis-stepper-copy").getBoundingClientRect();return {left:q.left,right:q.right,top:q.top,bottom:q.bottom,height:q.height,textLeft:p.left}})()');
-      assert.ok(track.right<track.textLeft && track.height>=56,"longer scroll track stays to left of text at "+width);
+      const track=await evalJS('(()=>{const n=document.querySelector(".results-panel > .axis-scroll-track"),q=n.getBoundingClientRect(),p=document.querySelector("#axis-nav").getBoundingClientRect();return {display:getComputedStyle(n).display,left:q.left,right:q.right,height:q.height,atlasLeft:p.left,atlasRight:p.right}})()');
+      if(width<=720)assert.equal(track.display,"none","compact selection indicator hidden");
+      else assert.ok(track.left>=track.atlasLeft && track.right<=track.atlasRight && track.height>=120,"selection indicator stays within atlas at "+width);
+      assert.equal(await evalJS('(()=>{const buttons=document.querySelectorAll("#axis-nav button");buttons[buttons.length-1].click();return buttons.length})()'),12);
+      await until(()=>evalJS('Number(document.querySelector(".results-panel > .axis-scroll-track").style.getPropertyValue("--axis-progress"))===1'),"selected animal moves indicator to end");
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
       compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
       compare(publicJourney.copy,publicReflection.copy,"Journey copy geometry at "+width);
