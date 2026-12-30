@@ -157,6 +157,14 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         await until(async()=>await selectedAnimal()===nextSwipe,"vertical swipe selects exactly next animal");
       }
       assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<(width<=320?8:2),"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
+      if(width<=720){
+        for(const [animal,question] of [["코끼리 · 판단","무엇이 선택의 기준인가요?"],["바다거북 · 목적","어디를 향해 나아가나요?"]]){
+          await evalJS(`[...document.querySelectorAll(".guide-animal")].find(x=>x.ariaLabel===${JSON.stringify(animal)}).click()`);
+          await until(()=>evalJS(`document.querySelector(".guide-detail .gallery-copy-headline").textContent===${JSON.stringify(question)}`),"short philosophical question");
+          const lines=await evalJS('(()=>{const n=document.querySelector(".guide-detail .gallery-copy-headline"),r=document.createRange();r.selectNodeContents(n);return new Set([...r.getClientRects()].map(b=>Math.round(b.top))).size})()');
+          assert.equal(lines,1,"compact philosophical question fits on one line at "+width);
+        }
+      }
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);
       const publicJourney=await layout();compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
       if(width<=720){
