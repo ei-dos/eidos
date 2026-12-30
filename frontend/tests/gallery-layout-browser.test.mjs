@@ -64,7 +64,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     })()`);
     const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
-    for(const [width,height] of [[1440,900],[960,800],[960,1100],[393,852]]){
+    for(const [width,height] of [[1440,900],[960,800],[960,1100],[432,852],[393,852]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".brand-link")).color'),await evalJS('getComputedStyle(document.querySelector(".welcome-quote .gallery-copy-headline")).color'));
@@ -171,6 +171,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('(()=>{const buttons=document.querySelectorAll("#axis-nav button");buttons[buttons.length-1].click();return buttons.length})()'),12);
       await until(()=>evalJS('Number(document.querySelector(".results-panel > .axis-scroll-track").style.getPropertyValue("--axis-progress"))===1'),"selected animal moves indicator to end");
       await verifyAxisPalette();
+      const privateAtlasCenter=await evalJS('(()=>{const n=document.querySelector("#axis-nav"),r=n.getBoundingClientRect(),buttons=[...n.querySelectorAll("button")].map(b=>b.getBoundingClientRect());return {surface:(r.left+r.right)/2,group:(Math.min(...buttons.map(b=>b.left))+Math.max(...buttons.map(b=>b.right)))/2}})()');
+      assert.ok(Math.abs(privateAtlasCenter.surface-privateAtlasCenter.group)<1,"personal atlas is centered independently of indicator");
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
       compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
       compare(publicJourney.copy,publicReflection.copy,"Journey copy geometry at "+width);
