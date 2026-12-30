@@ -9,6 +9,7 @@
   --reflection-caption-ink:#c0ad87;
   --gallery-copy-size:clamp(.76rem,1.05vw,.86rem);
   --gallery-copy-ink:#aeb7c4;
+  --gallery-lunar-neutral:204 208 215;
   font-family: var(--font-ui);
   color: #e8e7dd;
   background: #0b1020;
@@ -759,8 +760,8 @@ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"
 .axis-stepper {display:grid;grid-template-columns:minmax(0,1fr) 3px;gap:12px;align-items:stretch;min-width:0;outline:none;}
 .axis-stepper:focus-visible {outline:1px solid #cbb99655;outline-offset:4px;border-radius:5px;}
 .axis-stepper-copy {min-width:0;}
-.axis-scroll-track {position:relative;align-self:center;width:3px;height:clamp(56px,16svh,120px);border-radius:8px;background:#aeb6c41d;pointer-events:none;}
-.axis-scroll-thumb {position:absolute;left:0;top:calc(var(--axis-progress,0) * (100% - 12px));width:3px;height:12px;border-radius:8px;background:#cbb9968c;transition:top .24s ease;}
+.axis-scroll-track {position:relative;align-self:center;width:3px;height:clamp(56px,16svh,120px);border-radius:8px;background:rgb(var(--gallery-lunar-neutral) / .16);pointer-events:none;}
+.axis-scroll-thumb {position:absolute;left:0;top:calc(var(--axis-progress,0) * (100% - 12px));width:3px;height:12px;border-radius:8px;background:rgb(var(--gallery-lunar-neutral) / .62);transition:top .24s ease;}
 @media(prefers-reduced-motion:reduce){.axis-scroll-thumb{transition:none;}}
 .moonphase-import-status {grid-column:1/-1;color:#aeb6c4;font-size:.75rem;text-align:center;margin:5px 12px;}
 .registration-guide {display:grid;gap:10px;font-size:.85rem;color:#e8dec8;}
@@ -891,8 +892,8 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 .gallery-frame > .sphere-section .sphere-layout {grid-template-rows:var(--gallery-diameter);justify-items:center;}
 .gallery-frame .axis-stepper {position:relative;grid-template-columns:minmax(0,1fr);}
 /* Selection progress is anchored to the shared animal atlas, not the prose. */
-.gallery-frame > .axis-scroll-track {grid-area:axes;position:relative;justify-self:start;align-self:center;margin-inline-start:3px;height:clamp(120px,42svh,330px);z-index:1;}
-@media(max-width:720px){.gallery-frame > .axis-scroll-track {height:clamp(72px,14svh,112px);margin-inline-start:0;}}
+.gallery-frame > .axis-scroll-track {grid-area:axes;position:relative;justify-self:start;align-self:center;margin-inline-start:6px;height:clamp(120px,42svh,330px);z-index:1;}
+@media(max-width:720px){.gallery-frame > .axis-scroll-track {height:clamp(72px,14svh,112px);margin-inline-start:calc((100% - var(--mobile-moon-width,96%))/2 + 4px);}}
 .gallery-frame .axis-stepper-copy {padding-inline:10px;}
 .gallery-frame > .welcome-quote {padding-inline:22px;}
 @media(max-width:720px){
@@ -1089,4 +1090,16 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel.gallery-fr
 .gallery-copy-content[data-caption="true"][data-philosophical="true"] {
  grid-template-rows:minmax(0,1fr) auto minmax(0,1fr);
  height:calc(var(--gallery-copy-height) - 2 * var(--gallery-copy-pad-y));
+}
+
+
+/* The entire animal atlas is one quiet lunar-silver interaction surface.
+   Its matching selection indicator is deliberately distinct from browser chrome. */
+.gallery-frame > .reflection-axis-grid {
+ background:rgb(var(--gallery-lunar-neutral) / .065);
+ border-radius:12px;
+ padding-inline:12px 8px;
+}
+@media(max-width:720px){
+ .gallery-frame > .reflection-axis-grid {padding-inline:12px 6px;}
 }
