@@ -14,7 +14,7 @@
  .gallery-frame[data-intro="true"] > :is(.guide-intro-lead,.guide-detail) {
   max-width:100%;width:100%;justify-self:center;
  }
- .gallery-frame[data-intro="true"] > .guide-intro-lead {align-self:start;margin-block-start:var(--gallery-copy-top);}
+ .gallery-frame[data-intro="true"] > .guide-intro-lead {align-self:start;margin-block-start:var(--gallery-copy-top);height:var(--gallery-copy-visible-height);}
  .gallery-frame[data-intro="true"] > .guide-detail {
   height:auto;min-height:0;width:var(--gallery-diameter);padding:0;justify-content:flex-start;
  }

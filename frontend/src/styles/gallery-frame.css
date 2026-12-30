@@ -54,7 +54,8 @@
 @media(max-width:720px){
  .gallery-frame {
   --gallery-atlas-height:clamp(148px,18svh,166px);
-  --gallery-atlas-align:start;--gallery-copy-top:var(--axis-cue-gap);--gallery-atlas-top:var(--gallery-copy-top);
+  --gallery-atlas-align:start;--gallery-copy-top:var(--axis-cue-gap);--gallery-atlas-top:calc(var(--gallery-copy-top) - var(--axis-cue-gap)/2);
+  --gallery-copy-visible-height:calc(var(--gallery-copy-height) - var(--axis-cue-gap)/2);
   --gallery-copy-height:max(130px,calc(clamp(155px,22svh,220px) - 2 * max(0px,var(--gallery-top) - 30px)));
   --gallery-boundary-diameter:min(max(140px,calc(100svh - 186px)),433px);
   --gallery-top:var(--gallery-compact-top);
@@ -74,7 +75,7 @@
  }
  .gallery-frame:not([data-intro="true"]) > :is(.guide-detail,#axis-detail,.welcome-quote,.journey-guide),
  .gallery-frame[data-intro="true"] > .guide-intro-lead {
-  align-self:start;margin-block-start:var(--gallery-copy-top);
+  align-self:start;margin-block-start:var(--gallery-copy-top);height:var(--gallery-copy-visible-height);
  }
  /* Keep the shared primary action reachable even when the compact content
     needs vertical scrolling; the reserved grid row/padding clears the footer. */

@@ -12,7 +12,7 @@
 .gallery-copy-content {min-width:0;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:var(--gallery-copy-gap);}
 .gallery-copy-content[data-caption="true"] {
  display:grid;grid-template-rows:minmax(min-content,1fr) auto minmax(min-content,1fr);
- min-height:calc(var(--gallery-copy-height) - 2 * var(--gallery-copy-pad-y));
+ min-height:calc(var(--gallery-copy-visible-height,var(--gallery-copy-height)) - 2 * var(--gallery-copy-pad-y));
  gap:8px;
 }
 .gallery-copy-content[data-caption="true"] .gallery-copy-head {align-self:end;}
