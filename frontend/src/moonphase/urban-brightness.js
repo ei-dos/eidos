@@ -1,5 +1,5 @@
 // Presentation-only city light contrast. Actual evidence similarity and counts remain unchanged.
-export const URBAN_BRIGHTNESS_PROFILE="urban-density-v1";
+export const URBAN_BRIGHTNESS_PROFILE="urban-density-v2";
 const SIDE=48, LENGTH=SIDE**3;
 const gridCoordinate=x=>Math.max(0,Math.min(SIDE-1,(x+1)*(SIDE-1)/2));
 const index=(x,y,z)=>(z*SIDE+y)*SIDE+x;
@@ -28,8 +28,8 @@ export function cityLightBrightness(brightness,density){
  if(brightness<=0)return 0;
  const t=Math.max(0,Math.min(1,(density-.04)/.30));
  const s=t*t*(3-2*t);
- // Linear interpolation between rural .55B and urban .40B+60.
- return Math.max(1,Math.min(100,Math.round(.55*brightness+(60-.15*brightness)*s)));
+ // Interpolate rural 2B/3 and urban B+2(100-B)/5.
+ return Math.max(1,Math.min(100,Math.round((10*brightness+(600-brightness)*s)/15)));
 }
 export function urbanDisplayBrightness(state,values){
  // Density derives from actual positive evidence cells, not from arbitrary glow.

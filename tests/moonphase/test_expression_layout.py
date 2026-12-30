@@ -28,7 +28,7 @@ def test_frequency_and_similarity_are_separate():
 
 def test_activation_is_nested_and_ownership_preserved():
     layout=read_expression_layout()
-    assert layout.version == "expression-layout:v0.9:urban-v3"
+    assert layout.version == "expression-layout:v0.9:urban-v4"
     n=np.zeros(MEANING_COUNT,dtype=np.uint8); n[0]=expression_count(1)
     b=np.full(MEANING_COUNT,87,dtype=np.uint8)
     first=expression_attributes(layout,n,b)
