@@ -75,6 +75,10 @@ export default function AxisStepper({ ids, current, onSelect, children }) {
       node.removeEventListener("touchcancel", cancelTouch);
     };
   }, []);
+  useEffect(() => {
+    const panel = region.current?.closest(".guide-detail, .axis-detail");
+    if (panel) panel.scrollTop = 0;
+  }, [current]);
   const position = Math.max(0, ids.indexOf(current));
   const progress = ids.length > 1 ? position / (ids.length - 1) : 0;
   return <div className="axis-stepper" ref={region} role="region" tabIndex={0}

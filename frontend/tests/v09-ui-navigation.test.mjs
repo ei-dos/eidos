@@ -43,3 +43,11 @@ test("public and personal Reflection use one shared four-column animal atlas and
   assert.match(stepper,/now - lastWheelStep >= WHEEL_STEP_MS/);
   assert.doesNotMatch(stepper,/wheelLocked/);
 });
+
+test("Reflection observation and glyph sizes have stable responsive bounds",()=>{
+  assert.match(styles,/--reflection-copy-height:clamp\(220px,42svh,400px\)/);
+  assert.match(styles,/height:var\(--reflection-copy-height\)/);
+  assert.match(styles,/--reflection-copy-height:clamp\(185px,30svh,285px\)/);
+  assert.match(styles,/width:var\(--mobile-moon-width,96%\)/);
+  assert.match(stepper,/panel.scrollTop = 0/);
+});

@@ -1006,3 +1006,42 @@ html[data-auth="signed-in"][data-account-mode="registration"] #account-app {padd
  .reflection-axis-grid {width:100%;margin-top:8px;}
 }
 @media(prefers-reduced-motion:reduce){.reflection-axis-grid > button{transition:none;}}
+
+/* Stable responsive Reflection frame: text length must not move the moon or axis atlas. */
+.welcome-grid:not(.welcome-moonphase),
+html[data-auth="signed-in"][data-public-screen="moon"] .results-panel {
+ --reflection-copy-height:clamp(220px,42svh,400px);
+ --reflection-axis-glyph:clamp(30px,3vw,42px);
+ --reflection-axis-value-size:clamp(.78rem,1.1vw,.94rem);
+}
+.welcome-grid:not(.welcome-moonphase) > .guide-detail,
+html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail {
+ box-sizing:border-box;height:var(--reflection-copy-height);min-height:0;max-height:none;
+ align-self:center;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;overscroll-behavior:contain;
+}
+.welcome-grid:not(.welcome-moonphase) > .guide-detail::-webkit-scrollbar,
+html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail::-webkit-scrollbar {display:none;}
+.axis-stepper {min-height:100%;align-items:start;}
+.axis-scroll-track {height:clamp(46px,13svh,92px);}
+.reflection-axis-grid > button {grid-template-columns:var(--reflection-axis-glyph) minmax(0,1fr);min-height:max(44px,calc(var(--reflection-axis-glyph) + 8px));}
+.reflection-axis-grid > button .axis-glyph {width:var(--reflection-axis-glyph);height:calc(var(--reflection-axis-glyph)*.83);}
+.reflection-axis-value {font-size:var(--reflection-axis-value-size);}
+@media(max-width:940px){
+ .welcome-grid:not(.welcome-moonphase),
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel {
+  --reflection-axis-glyph:clamp(24px,4.4vw,34px);
+  --reflection-axis-value-size:clamp(.68rem,1.25vw,.86rem);
+ }
+ .reflection-axis-grid {width:min(100%,max(300px,var(--shared-moon-size,96vw)));}
+}
+@media(max-width:680px){
+ .welcome-grid:not(.welcome-moonphase),
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel {
+  --reflection-copy-height:clamp(185px,30svh,285px);
+  --reflection-axis-glyph:clamp(22px,6.3vw,32px);
+  --reflection-axis-value-size:clamp(.66rem,2.5vw,.82rem);
+ }
+ .welcome-grid:not(.welcome-moonphase) > .guide-detail,
+ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-detail {align-self:start;}
+ .reflection-axis-grid {width:var(--mobile-moon-width,96%);max-width:100%;}
+}
