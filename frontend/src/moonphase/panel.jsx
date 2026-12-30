@@ -20,6 +20,7 @@ import { JourneyGuide, JourneyControls } from "./journey-guide.jsx";
 import meaningLabels,{mapVersion as labelMapVersion} from "eidos:meaning-labels";
 import {representativeContexts,conciseObservationDetail} from "./representative-contexts.js";
 import {axisLitRatios,moonHaloIntensity} from "./animal-color.js";
+import {journeyZoomAllowed} from "./axis-wheel-gesture.js";
 
 function AxisDetail({ detail, profile, animalDetail, onRequest, onCollapse }) {
   const axis=axes.find(([id])=>id===detail.id);
@@ -120,6 +121,7 @@ export default function MoonphasePanel() {
   const [zoom, setZoom] = useState(1);
   const zoomPointers = useRef(new Map());
   const pinchDistance = useRef(0);
+  const resetJourneyZoom = () => {setZoom(1);zoomPointers.current.clear();pinchDistance.current=0;};
   const [recordState, setRecordState] = useState(null);
   const [importStatus, setImportStatus] = useState(null);
   useEffect(() => {
@@ -223,16 +225,18 @@ export default function MoonphasePanel() {
     const best=Object.entries(summary.counts).sort((a,b)=>b[1]-a[1])[0];
     if(best?.[1]>0)setFocusRequest({axisId:best[0]});
   });
+  const canUseJourneyZoom=journeyZoomAllowed({screen,signedIn,phase:journey.phase});
+  useEffect(()=>{resetJourneyZoom();},[screen,snapshot,signedIn,journey.phase]);
   const clampZoom = value => Math.max(1,Math.min(1.55,value));
-  const toggleJourneyZoom = () => setZoom(value => value > 1.01 ? 1 : 1.45);
+  const toggleJourneyZoom = () => {if(canUseJourneyZoom)setZoom(value => value > 1.01 ? 1 : 1.45);};
   const onJourneyWheel = event => {
-    if(screen!=="journey"||!signedIn)return;
+    if(!canUseJourneyZoom)return;
     if(event.cancelable)event.preventDefault();
     const delta=event.deltaY*(event.deltaMode===1?64:event.deltaMode===2?event.currentTarget.clientHeight:1);
     setZoom(value=>clampZoom(value*Math.exp(-delta*.0015)));
   };
   const onJourneyPointerDown = event => {
-    if(screen!=="journey"||!signedIn||event.pointerType!=="touch")return;
+    if(!canUseJourneyZoom||event.pointerType!=="touch")return;
     zoomPointers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
     if(zoomPointers.current.size===2){
       const [a,b]=[...zoomPointers.current.values()];
@@ -242,7 +246,7 @@ export default function MoonphasePanel() {
   };
   const onJourneyPointerMove = event => {
     const pointer=zoomPointers.current.get(event.pointerId);
-    if(screen!=="journey"||!signedIn||!pointer)return;
+    if(!canUseJourneyZoom||!pointer)return;
     zoomPointers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
     if(zoomPointers.current.size!==2)return;
     const [a,b]=[...zoomPointers.current.values()],distance=Math.hypot(a.x-b.x,a.y-b.y);
@@ -282,7 +286,7 @@ export default function MoonphasePanel() {
     {screen==="moonphase" && signedIn && (recordState==="loading"&&!snapshot || importStatus?.running) && <LoadingAtlas label={importStatus?.running ? importStatus.label : "월상을 불러오는 중…"} completed={importStatus?.running ? importStatus.completed : null} total={importStatus?.running ? importStatus.total : null}/>}
     {screen === "moon" && <AxisGrid id="axis-nav" ids={personalGalleryOrbit.ids} current={effectiveAxis} onSelect={exploreAxis} counts={profileCounts}/>}
     <section className="sphere-section" aria-labelledby="sphere-heading">
-      <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout" data-zoom-input={screen==="journey"?"true":undefined} onWheel={onJourneyWheel} onPointerDown={onJourneyPointerDown} onPointerMove={onJourneyPointerMove} onPointerUp={onJourneyPointerEnd} onPointerCancel={onJourneyPointerEnd}>
+      <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout" data-zoom-input={canUseJourneyZoom?"true":undefined} onWheel={onJourneyWheel} onPointerDown={onJourneyPointerDown} onPointerMove={onJourneyPointerMove} onPointerUp={onJourneyPointerEnd} onPointerCancel={onJourneyPointerEnd}>
         {signedIn && <PersonalMoonScene markers={markers} expressionGeometry={expressionGeometryState?.geometry || null} zoom={zoom} expressionCurrent={viewingCurrent} replaying={journey.phase==="playing"} selectionGeneration={snapshot?.selection_generation ?? null} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={screen==="moon"||screen==="journey"?focusRequest:null} onFrontAxis={screen==="moon"&&!selectedAxis?setAutoAxis:null} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"||screen==="journey"&&journey.phase!=="playing"} onReady={setGpuReady}/>}
         <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" style={{"--moon-camera-zoom":zoom}} viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>

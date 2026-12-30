@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { revealExploredAxis } from "../src/moonphase/view.js";
+import { journeyZoomAllowed } from "../src/moonphase/axis-wheel-gesture.js";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const controls = read("../src/moonphase/journey-guide.jsx");
@@ -36,4 +37,16 @@ test("axis preview keeps the approved compact 3x2 atlas and single-focus replace
   assert.match(axisStyles, /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(axisStyles, /grid-template-rows:repeat\(2,var\(--axis-cell\)\)/);
   assert.doesNotMatch(axisStyles, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+});
+
+test("Journey wheel and pinch wait for replay completion and reset on context changes", () => {
+  assert.equal(journeyZoomAllowed({screen:"journey",signedIn:true,phase:"done"}), true);
+  assert.equal(journeyZoomAllowed({screen:"journey",signedIn:true,phase:"playing"}), false);
+  assert.equal(journeyZoomAllowed({screen:"journey",signedIn:false,phase:"done"}), false);
+  assert.equal(journeyZoomAllowed({screen:"moon",signedIn:true,phase:"done"}), false);
+  assert.match(panel, /if\(!canUseJourneyZoom\)return/);
+  assert.match(panel, /if\(!canUseJourneyZoom\|\|event\.pointerType!=="touch"\)return/);
+  assert.match(panel, /\[screen,snapshot,signedIn,journey\.phase\]/);
+  assert.match(panel, /zoomPointers\.current\.clear\(\)/);
+  assert.match(panel, /pinchDistance\.current=0/);
 });
