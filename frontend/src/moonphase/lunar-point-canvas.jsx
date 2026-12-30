@@ -25,7 +25,9 @@ void main(){
  float sizeScale=on>0.5?u_active_scale:u_point_scale;
  float basePointSize=u_size*(on>0.5?(decor>0.5?2.0:8.0):0.9)/280.0;
  gl_PointSize=max(1.0,basePointSize*sizeScale);
- v_alpha=((on>0.5||decor>0.5)?a_brightness/100.0:0.03)*(decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
+ // Presentation gamma keeps a faint eligible light visible without changing
+ // its stored 0-99 brightness or its fixed screen position and size.
+ v_alpha=((on>0.5||decor>0.5)?sqrt(a_brightness/99.0):0.03)*(decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
  v_on=on;
  v_white=step(1.5,decor);
  v_radius_scale=sizeScale*basePointSize/gl_PointSize;
@@ -82,7 +84,7 @@ export default function LunarPointCanvas({rotation,zoom=1,active,points,anchors,
      densityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,count)));
      // Keep genuine lights legible when the approved map grows to 1.08M
      // positions; only their presentation size changes, never their values.
-     activeScale=Math.max(densityScale,0.3);
+     activeScale=Math.max(densityScale,0.6);
      gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.vertexAttribPointer(xyz,3,gl.FLOAT,false,12,0);
      gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);gl.vertexAttribPointer(brightness,1,gl.UNSIGNED_BYTE,false,2,0);gl.vertexAttribPointer(flags,1,gl.UNSIGNED_BYTE,false,2,1);
      if(directionalUploaded!==state){
