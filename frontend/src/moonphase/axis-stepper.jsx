@@ -4,6 +4,7 @@ import { adjacentAxis } from "./view.js";
 const WHEEL_THRESHOLD = 48;
 const SWIPE_THRESHOLD = 40;
 const WHEEL_IDLE_MS = 180;
+const WHEEL_STEP_MS = 220;
 
 export function useAxisStepper(region, { ids, current, onSelect }) {
   const latest = useRef({ ids, current, onSelect });
@@ -16,8 +17,8 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
   useEffect(() => {
     const node = region.current;
     if (!node) return;
-    let wheelTotal = 0, wheelLocked = false, wheelTimer, touch = null;
-    const resetWheel = () => { wheelTotal = 0; wheelLocked = false; };
+    let wheelTotal = 0, lastWheelStep = -Infinity, wheelTimer, touch = null;
+    const resetWheel = () => { wheelTotal = 0; lastWheelStep = -Infinity; };
     const wheel = event => {
       if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1);
@@ -25,13 +26,13 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
       if (event.cancelable) event.preventDefault();
       clearTimeout(wheelTimer);
       wheelTimer = setTimeout(resetWheel, WHEEL_IDLE_MS);
-      if (wheelLocked) return;
       if (wheelTotal && Math.sign(wheelTotal) !== Math.sign(delta)) wheelTotal = 0;
       wheelTotal += delta;
-      if (Math.abs(wheelTotal) >= WHEEL_THRESHOLD) {
+      const now=performance.now();
+      if (Math.abs(wheelTotal) >= WHEEL_THRESHOLD && now-lastWheelStep >= WHEEL_STEP_MS) {
         const direction = Math.sign(wheelTotal);
         wheelTotal = 0;
-        wheelLocked = true;
+        lastWheelStep = now;
         move(direction);
       }
     };

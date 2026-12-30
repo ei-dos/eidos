@@ -1,7 +1,10 @@
 /* Six-axis cyclic viewport, clear lunar background. Fractional edge cells
    imply the next/previous axis without a separate scrollbar. */
-.gallery-frame > .reflection-axis-grid.axis-carousel {
+.gallery-frame {
  --axis-cell:clamp(44px,6.3svh,58px);
+ --axis-rail-width:100%;
+}
+.gallery-frame > .reflection-axis-grid.axis-carousel {
  --axis-icon-height:calc(var(--gallery-axis-glyph)*.83);
  --axis-arrow-offset:max(0px,calc((var(--axis-cell) - var(--axis-icon-height))/2 - 8px));
  background:transparent;border:0;border-radius:0;
@@ -17,15 +20,18 @@
  min-height:0;height:var(--axis-cell);
  transform:translateY(-33.3333%);
 }
+.gallery-frame > .axis-carousel .axis-item-content {display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;min-width:0;}
 .gallery-frame > .axis-carousel .reflection-axis-value {
  flex:none;white-space:nowrap;word-break:keep-all;overflow-wrap:normal;
 }
 @media(min-width:721px) {
- /* Edge shapes may be cropped, but keep value text inside the visible band. */
- .gallery-frame > .axis-carousel > button:first-child .axis-glyph {transform:translateY(calc((var(--axis-icon-height) - var(--axis-cell))/6));}
- .gallery-frame > .axis-carousel > button:last-child .axis-glyph {transform:translateY(calc((var(--axis-cell) - var(--axis-icon-height))/6));}
- .gallery-frame > .axis-carousel > button:first-child .reflection-axis-value {transform:translateY(calc(var(--axis-cell)/6));}
- .gallery-frame > .axis-carousel > button:last-child .reflection-axis-value {transform:translateY(calc(var(--axis-cell)/-6));}
+ /* Move the entire icon/value pair, never their separate children. */
+ .gallery-frame > .axis-carousel > button:first-child .axis-item-content {
+  transform:translateY(calc(11px - var(--axis-cell)/6));
+ }
+ .gallery-frame > .axis-carousel > button:last-child .axis-item-content {
+  transform:translateY(calc(var(--axis-cell)/6 - 11px));
+ }
 }
 .gallery-frame > .axis-carousel > button[aria-pressed="true"] {
  color:var(--reflection-caption-ink);
@@ -40,11 +46,14 @@
 .gallery-frame > .axis-carousel > button[aria-pressed="true"]::before {border-bottom:7px solid currentColor;top:var(--axis-arrow-offset);}
 .gallery-frame > .axis-carousel > button[aria-pressed="true"]::after {border-top:7px solid currentColor;bottom:var(--axis-arrow-offset);}
 @media(max-width:720px) {
- .gallery-frame > .reflection-axis-grid.axis-carousel {
+ .gallery-frame {
   --axis-cell:clamp(48px,6.3svh,56px);
+  --axis-rail-width:min(var(--mobile-moon-width,96%),clamp(240px,80vw,350px));
+ }
+ .gallery-frame > .reflection-axis-grid.axis-carousel {
   --axis-icon-width:clamp(30px,8.8vw,46px);
   --axis-icon-height:calc(var(--axis-icon-width)*64/84);
-  width:min(var(--mobile-moon-width,96%),clamp(240px,80vw,350px));
+  width:var(--axis-rail-width);
   grid-template-columns:repeat(3,calc(100% * 3/7));
   grid-auto-rows:var(--axis-cell);
   height:calc(var(--axis-cell)*2);
@@ -54,18 +63,16 @@
  .gallery-frame > .axis-carousel > button {
   transform:translateX(-33.3333%);
  }
- /* Align each outer glyph to the real clip edge: exactly one third of
-    its artwork is outside the viewport. Keep the entire value word inside. */
+ /* The clipped viewport moves a single flex item. Value is always after
+    the icon; the rightmost item ends at the text boundary. */
  .gallery-frame > .axis-carousel > button .axis-glyph {
   width:var(--axis-icon-width);height:var(--axis-icon-height);flex:none;
  }
+ .gallery-frame > .axis-carousel .axis-item-content {gap:3px;}
  .gallery-frame > .axis-carousel .reflection-axis-value {font-size:clamp(.86rem,3.25vw,1rem);}
- .gallery-frame > .axis-carousel > button:is(:nth-child(3n+1),:nth-child(3n)) .axis-glyph,
- .gallery-frame > .axis-carousel > button:is(:nth-child(3n+1),:nth-child(3n)) .reflection-axis-value {
+ .gallery-frame > .axis-carousel > button:is(:nth-child(3n+1),:nth-child(3n)) .axis-item-content {
   position:absolute;top:50%;transform:translateY(-50%);
  }
- .gallery-frame > .axis-carousel > button:nth-child(3n+1) .axis-glyph {left:calc((100% - var(--axis-icon-width))/3);}
- .gallery-frame > .axis-carousel > button:nth-child(3n) .axis-glyph {right:calc((100% - var(--axis-icon-width))/3);}
- .gallery-frame > .axis-carousel > button:nth-child(3n+1) .reflection-axis-value {left:calc(100% / 3 + var(--axis-icon-width)*2/3 + 3px);}
- .gallery-frame > .axis-carousel > button:nth-child(3n) .reflection-axis-value {right:calc(100% / 3 + var(--axis-icon-width)*2/3 + 3px);}
+ .gallery-frame > .axis-carousel > button:nth-child(3n+1) .axis-item-content {left:calc((100% - var(--axis-icon-width))/3);}
+ .gallery-frame > .axis-carousel > button:nth-child(3n) .axis-item-content {right:calc(100%/3 + 2px);}
 }

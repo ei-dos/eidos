@@ -1,4 +1,5 @@
 import React, {useLayoutEffect,useRef} from "react";
+import {GALLERY_COMPACT_MAX,galleryLayoutFactors,balancedGalleryAction} from "./gallery-layout.js";
 
 // One layout contract for public/personal Moonphase and Reflection.
 // Renderers and evidence stay in their existing components.
@@ -14,9 +15,10 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
     const measure=()=>{
       scheduled=0;
       const width=window.innerWidth;
-      set("--gallery-compact-blend",String(Math.max(0,Math.min(1,(width-393)/(720-393)))));
-      set("--gallery-middle-blend",String(Math.max(0,Math.min(1,(width-721)/(840-721)))));
-      if(width<=720){
+      const factors=galleryLayoutFactors(width);
+      set("--gallery-compact-blend",String(factors.compact));
+      set("--gallery-middle-blend",String(factors.middle));
+      if(width<=GALLERY_COMPACT_MAX){
         frame.style.removeProperty("--gallery-measured-action-offset");
         return;
       }
@@ -30,9 +32,8 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
       // Balance the visible lunar edges, active nav underline and action text,
       // rather than the empty outer layout boxes. No per-page coordinates.
       const inset=parseFloat(getComputedStyle(action).insetBlockStart)||0;
-      const baseTop=a.top-inset, textInset=c&&c.height?c.top-a.top:a.height/2;
-      const desiredTop=m.top+m.bottom-n.bottom;
-      const offset=Math.max(0,Math.min(desiredTop-baseTop-textInset,window.innerHeight-baseTop-a.height-4));
+      const textInset=c&&c.height?c.top-a.top:a.height/2;
+      const offset=balancedGalleryAction({viewportHeight:window.innerHeight,navBottom:n.bottom,moonTop:m.top,moonBottom:m.bottom,actionTop:a.top,actionHeight:a.height,inset,textInset});
       set("--gallery-measured-action-offset",offset.toFixed(2)+"px");
     };
     const request=()=>{if(!scheduled)scheduled=requestAnimationFrame(measure);};
