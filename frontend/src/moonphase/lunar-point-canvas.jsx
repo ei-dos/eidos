@@ -51,10 +51,10 @@ function compile(gl,type,code){
  const shader=gl.createShader(type);gl.shaderSource(shader,code);gl.compileShader(shader);
  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){gl.deleteShader(shader);return null;}return shader;
 }
-export default function LunarPointCanvas({rotation,zoom=1,active,points,anchors,onReady,className}){
+export default function LunarPointCanvas({rotation,zoom=1,active,points,anchors,directionalState=null,directionalUpdate=null,onReady,className}){
  const [ready,setReady]=useState(false),[contextEpoch,setContextEpoch]=useState(0);
  const canvas=useRef(null),renderer=useRef(null),latest=useRef(rotation),latestZoom=useRef(zoom),data=useRef(null);
- const renderData=useMemo(()=>({points,anchors}),[points,anchors]);
+ const renderData=useMemo(()=>({points,anchors,directionalState,directionalUpdate}),[points,anchors,directionalState,directionalUpdate]);
  data.current=renderData;latest.current=rotation;latestZoom.current=zoom;
  useLayoutEffect(()=>{
   if(!active)return;
@@ -70,20 +70,39 @@ export default function LunarPointCanvas({rotation,zoom=1,active,points,anchors,
   const flags=gl.getAttribLocation(program,"a_flags");gl.enableVertexAttribArray(flags);
   const matrix=gl.getUniformLocation(program,"u_rotation"),size=gl.getUniformLocation(program,"u_size"),zoomLevel=gl.getUniformLocation(program,"u_zoom"),pointScale=gl.getUniformLocation(program,"u_point_scale"),activePointScale=gl.getUniformLocation(program,"u_active_scale");
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  let count=0,stored=null,densityScale=1,activeScale=1,lost=false;
+  let count=0,stored=null,directionalUploaded=null,densityScale=1,activeScale=1,lost=false;
   function draw(){
    if(lost||gl.isContextLost()||!node.clientWidth||!node.clientHeight)return;
    const dpr=Math.min(1.5,window.devicePixelRatio||1),w=Math.round(node.clientWidth*dpr),h=Math.round(node.clientHeight*dpr);
    if(node.width!==w||node.height!==h){node.width=w;node.height=h;}
    gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
    if(stored!==data.current){stored=data.current;
-    const {points,anchors}=stored;count=points.length+anchors.length;
-    const packed=packLunarPointBuffer(points,anchors);
-    densityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,points.length)));
-    const activeDensityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,packed.activeCount)));
-    activeScale=Math.sqrt(densityScale*activeDensityScale);
-    gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.vertexAttribPointer(xyz,3,gl.FLOAT,false,12,0);gl.bufferData(gl.ARRAY_BUFFER,packed.positions,gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);gl.vertexAttribPointer(brightness,1,gl.UNSIGNED_BYTE,false,2,0);gl.vertexAttribPointer(flags,1,gl.UNSIGNED_BYTE,false,2,1);gl.bufferData(gl.ARRAY_BUFFER,packed.attributes,gl.STATIC_DRAW);
+    if(stored.directionalState){
+     const state=stored.directionalState;count=state.positionCount;
+     densityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,count)));
+     activeScale=densityScale;
+     gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.vertexAttribPointer(xyz,3,gl.FLOAT,false,12,0);
+     gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);gl.vertexAttribPointer(brightness,1,gl.UNSIGNED_BYTE,false,2,0);gl.vertexAttribPointer(flags,1,gl.UNSIGNED_BYTE,false,2,1);
+     if(directionalUploaded!==state){
+      gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.bufferData(gl.ARRAY_BUFFER,state.positions,gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);gl.bufferData(gl.ARRAY_BUFFER,state.active,gl.DYNAMIC_DRAW);
+      directionalUploaded=state;
+     }else if(stored.directionalUpdate){
+      gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);
+      for(const range of stored.directionalUpdate.dirtyRanges){
+       gl.bufferSubData(gl.ARRAY_BUFFER,range.offset,state.active.subarray(range.offset,range.offset+range.length));
+      }
+     }
+    }else{
+     const {points,anchors}=stored;count=points.length+anchors.length;
+     const packed=packLunarPointBuffer(points,anchors);
+     densityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,points.length)));
+     const activeDensityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,packed.activeCount)));
+     activeScale=Math.sqrt(densityScale*activeDensityScale);
+     gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.vertexAttribPointer(xyz,3,gl.FLOAT,false,12,0);gl.bufferData(gl.ARRAY_BUFFER,packed.positions,gl.STATIC_DRAW);
+     gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);gl.vertexAttribPointer(brightness,1,gl.UNSIGNED_BYTE,false,2,0);gl.vertexAttribPointer(flags,1,gl.UNSIGNED_BYTE,false,2,1);gl.bufferData(gl.ARRAY_BUFFER,packed.attributes,gl.STATIC_DRAW);
+     directionalUploaded=null;
+    }
    }
    gl.uniformMatrix3fv(matrix,false,new Float32Array([[1,0,0],[0,1,0],[0,0,1]].flatMap(v=>rotate(latest.current,v))));
    gl.uniform1f(size,w);gl.uniform1f(zoomLevel,Math.max(0.5,Math.min(2,Number(latestZoom.current)||1)));gl.uniform1f(pointScale,densityScale);gl.uniform1f(activePointScale,activeScale);gl.drawArrays(gl.POINTS,0,count);

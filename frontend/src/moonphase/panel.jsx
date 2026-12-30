@@ -114,6 +114,8 @@ function AccountCoverage({snapshot,cells,selectedAxis,selectedAxes}) {
 export default function MoonphasePanel() {
   const [snapshot, setSnapshot] = useState(null);
   const [geometryState, setGeometryState] = useState(() => getApprovedMoonphaseGeometry());
+  const [directionalGeometryState, setDirectionalGeometryState] = useState(null);
+  const [directionalCurrent, setDirectionalCurrent] = useState(null);
   const [screen, setScreen] = useState(() => document.documentElement.dataset.publicScreen || "moonphase");
   const [accountOpen,setAccountOpen]=useState(()=>document.documentElement.dataset.screen==="account");
   const [signedIn, setSignedIn] = useState(() => document.documentElement.dataset.auth === "signed-in");
@@ -141,6 +143,8 @@ export default function MoonphasePanel() {
   const [animalDetail, setAnimalDetail] = useState(null);
   useEffect(() => {
     const geometry = (event) => setGeometryState(event.detail);
+    const directionalGeometry = (event) => setDirectionalGeometryState(event.detail);
+    const directional = (event) => setDirectionalCurrent(event.detail);
     const publish = (event) => {
       if (!event.detail || !Array.isArray(event.detail.cell_states)) return;
       setSnapshot(event.detail);
@@ -149,6 +153,7 @@ export default function MoonphasePanel() {
     };
     const clear = (event) => {
       setSnapshot(null);
+      setDirectionalCurrent({ status: "empty", selection_generation: null, lights: [] });
       setAnimalDetail(null);
       setMessage(event.detail?.message || "Choose a conversation and time to load the current Moonphase.");
     };
@@ -157,11 +162,15 @@ export default function MoonphasePanel() {
       else setAnimalDetail(event.detail);
     };
     document.addEventListener("eidos:approved-moonphase-geometry", geometry);
+    document.addEventListener("eidos:directional-moonphase-geometry", directionalGeometry);
+    document.addEventListener("eidos:directional-moonphase-current", directional);
     document.addEventListener("eidos:visible-moonphase", publish);
     document.addEventListener("eidos:clear-visible-moonphase", clear);
     document.addEventListener("eidos:animal-detail-result", detail);
     return () => {
       document.removeEventListener("eidos:approved-moonphase-geometry", geometry);
+      document.removeEventListener("eidos:directional-moonphase-geometry", directionalGeometry);
+      document.removeEventListener("eidos:directional-moonphase-current", directional);
       document.removeEventListener("eidos:visible-moonphase", publish);
       document.removeEventListener("eidos:clear-visible-moonphase", clear);
       document.removeEventListener("eidos:animal-detail-result", detail);
@@ -212,7 +221,7 @@ export default function MoonphasePanel() {
     <nav className="axis-nav" id="axis-nav" aria-label="열두 관점"><AxisNavigation selected={selectedAxes} focused={effectiveAxis} focusAxis={exploreAxis} toggleAxis={selectAxis} profiles={profiles} animalRatios={animalRatios}/></nav>
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout">
-        {signedIn && <PersonalMoonScene markers={markers} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
+        {signedIn && <PersonalMoonScene markers={markers} directionalGeometry={directionalGeometryState?.geometry || null} directionalCurrent={directionalCurrent} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={displayAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={focusRequest} onFrontAxis={selectedAxis ? null : setAutoAxis} active={screen === "moonphase" || screen === "moon"} interactive={screen === "moon"} onReady={setGpuReady}/>}
         <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>

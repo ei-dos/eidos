@@ -4,12 +4,21 @@ import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.jso
 import { identity, getGalleryRotation, setGalleryRotation, alignAxis, interpolate, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
 import { buildAnimalAnchorParticles } from "./animal-anchor-particles.js";
 import LunarPointCanvas from "./lunar-point-canvas.jsx";
+import { createDirectionalBufferState, decodeDirectionalPositions, updateDirectionalActiveBuffer } from "./lunar-point-buffer.js";
 
-export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null,activeAxes=null}){
+export default function PersonalMoonScene({markers,directionalGeometry=null,directionalCurrent=null,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null,activeAxes=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const latest=useRef(getGalleryRotation()),moving=useRef(false);
- const points=useMemo(()=>markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[markers]);
- const anchors=useMemo(()=>showAnimalAnchors?buildAnimalAnchorParticles(selectedAxis,false,animalRatios,activeAxes):[],[showAnimalAnchors,selectedAxis,animalRatios,activeAxes]);
+ const directionalState=useMemo(()=>{
+  if(!directionalGeometry)return null;
+  try{return createDirectionalBufferState(decodeDirectionalPositions(directionalGeometry),directionalGeometry.index_manifest);}
+  catch{return null;}
+ },[directionalGeometry]);
+ const points=useMemo(()=>directionalState?[]:markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[directionalState,markers]);
+ const anchors=useMemo(()=>!directionalState&&showAnimalAnchors?buildAnimalAnchorParticles(selectedAxis,false,animalRatios,activeAxes):[],[directionalState,showAnimalAnchors,selectedAxis,animalRatios,activeAxes]);
+ const directionalUpdate=useMemo(()=>directionalState
+  ? updateDirectionalActiveBuffer(directionalState,directionalCurrent?.lights || [])
+  : null,[directionalState,directionalCurrent]);
  latest.current=rotation;
  const readyChange=React.useCallback(value=>{setReady(value);onReady(value);},[onReady]);
  const lastFront=useRef(null);
@@ -50,6 +59,6 @@ export default function PersonalMoonScene({markers,focusRequest,onFrontAxis,acti
  },[active,ready]);
  return <>
   <GuideMoonSurface rotation={active&&ready?rotation:identity} active={active} className="moonphase-sphere personal-moon-surface"/>
-  <LunarPointCanvas rotation={rotation} active={active} points={points} anchors={anchors} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>
+  <LunarPointCanvas rotation={rotation} active={active} points={points} anchors={anchors} directionalState={directionalState} directionalUpdate={directionalUpdate} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>
  </>;
 }
