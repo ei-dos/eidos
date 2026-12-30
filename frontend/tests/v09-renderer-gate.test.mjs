@@ -37,9 +37,11 @@ test("zoom transforms the shared GPU view without changing point glow sizing or 
   assert.ok(fragment);
   assert.match(vertex, /uniform float u_zoom;/);
   assert.match(vertex, /p\.xy\*\(120\.0\/140\.0\)\*u_zoom/);
-  assert.match(vertex, /gl_PointSize=max\(1\.0,u_size\*/);
+  assert.match(vertex, /gl_PointSize=max\(0\.1,u_size\*\(on>0\.5\?/);
   assert.match(fragment, /0\.48\*exp\(-4\.2\*r\*r\)/);
   assert.doesNotMatch(fragment, /u_zoom/);
+  assert.match(canvasSource, /u_point_scale/);
+  assert.match(canvasSource, /Math\.sqrt\(10_800\/Math\.max\(10_800,points\.length\)\)/);
 });
 
 test("Chrome gate varies zoom during rotation and captures paired glow frames", () => {
@@ -48,4 +50,7 @@ test("Chrome gate varies zoom during rotation and captures paired glow frames", 
   assert.match(profileSource, /capture\("baseline",1,0\)/);
   assert.match(profileSource, /capture\("zoom-rotation",1\.25,1\.1\)/);
   assert.match(profileSource, /fragmentShaderSha256:glowShaderSha256/);
+  assert.match(profileSource, /centralSpacing/);
+  assert.match(profileSource, /ALIASED_POINT_SIZE_RANGE/);
+  assert.match(profileSource, /requestedDiameterOverSpacing/);
 });

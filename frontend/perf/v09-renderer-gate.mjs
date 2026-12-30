@@ -29,6 +29,30 @@ const sampleFrames = Number(query.get("frames") || 32);
 const anchors = [];
 const heap = () => performance.memory?.usedJSHeapSize ?? null;
 const heapBeforeData = heap();
+function measureCentralSpacing(points){
+  const region=12,cell=.5,bins=new Map(),local=[];
+  for(const point of points){
+    const [x,y,z]=point.camera;
+    const sx=x*120,sy=y*120;
+    if(z<=0||sx*sx+sy*sy>region*region)continue;
+    const bx=Math.floor(sx/cell),by=Math.floor(sy/cell),key=bx+","+by;
+    let bucket=bins.get(key);if(!bucket){bucket=[];bins.set(key,bucket);}
+    const sample=[sx,sy,bx,by];bucket.push(sample);local.push(sample);
+  }
+  const distances=[];
+  for(const [x,y,bx,by] of local){
+    let best=Infinity;
+    for(let dx=-12;dx<=12;dx++)for(let dy=-12;dy<=12;dy++){
+      for(const other of bins.get((bx+dx)+","+(by+dy))||[]){
+        const d=Math.hypot(x-other[0],y-other[1]);if(d>0&&d<best)best=d;
+      }
+    }
+    if(Number.isFinite(best))distances.push(best);
+  }
+  distances.sort((a,b)=>a-b);
+  const pct=p=>distances[Math.min(distances.length-1,Math.floor((distances.length-1)*p))]??null;
+  return {regionRadiusPx:region,samples:distances.length,medianNearestPx:pct(.5),p95NearestPx:pct(.95)};
+}
 const points = Array.from({length:count},(_,i)=>{
   if(i===0)return {camera:[0,0,1],brightness:67,emphasized:true,decor:0};
   const y = 1 - 2*(i+0.5)/count;
@@ -37,6 +61,8 @@ const points = Array.from({length:count},(_,i)=>{
   const on = i < activeCount;
   return {camera:[r*Math.cos(a),y,r*Math.sin(a)],brightness:on?67:0,emphasized:on,decor:0};
 });
+const centralSpacing = measureCentralSpacing(points);
+window.gc?.();
 const heapAfterData = heap();
 const drawSamples=[], frameIntervals=[], gpuSamples=[], gpuQueries=[], zoomSamples=[];
 let lastRaf=null, drawCount=0, bufferBytes=0, bufferMs=0, finishMs=0, gpuRenderer="unknown", timerAvailable=false, queryCount=0, ready=false;
@@ -90,7 +116,9 @@ function App(){
         const heapAfterGc=heap();
         const percentile=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[Math.min(s.length-1,Math.floor((s.length-1)*p))]:null;};
         const round=x=>x==null?null:+x.toFixed(4);
-        const result={scenario,count,activeCount,ready,gpuRenderer,timerAvailable,bufferBytes,bufferUploadMs:round(bufferMs),heapBeforeData,heapAfterData,heapAfterUpload,heapAfterGc,drawCalls:drawCount,drawSubmitMedianMs:round(percentile(drawSamples,.5)),drawSubmitP95Ms:round(percentile(drawSamples,.95)),rafMedianMs:round(percentile(frameIntervals.slice(2),.5)),rafP95Ms:round(percentile(frameIntervals,.95)),rafMaxMs:round(percentile(frameIntervals,1)),gpuMedianMs:round(percentile(gpuSamples,.5)),gpuP95Ms:round(percentile(gpuSamples,.95)),gpuSampleCount:gpuSamples.length,finishMs:round(finishMs),rotationSamples:n,zoomMin:round(Math.min(...zoomSamples)),zoomMax:round(Math.max(...zoomSamples)),glowShaderSha256};
+        const pointScale=Math.min(1,Math.sqrt(10800/Math.max(10800,count)));
+        const requestedActivePointDiameterPx=8*pointScale;
+        const result={scenario,count,activeCount,ready,gpuRenderer,timerAvailable,pointSizeRange:[...gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)],centralSpacing,pointScale,requestedActivePointDiameterPx,requestedDiameterOverSpacing:centralSpacing.medianNearestPx?round(requestedActivePointDiameterPx/centralSpacing.medianNearestPx):null,bufferBytes,bufferUploadMs:round(bufferMs),heapBeforeData,heapAfterData,heapAfterUpload,heapAfterGc,drawCalls:drawCount,drawSubmitMedianMs:round(percentile(drawSamples,.5)),drawSubmitP95Ms:round(percentile(drawSamples,.95)),rafMedianMs:round(percentile(frameIntervals.slice(2),.5)),rafP95Ms:round(percentile(frameIntervals,.95)),rafMaxMs:round(percentile(frameIntervals,1)),gpuMedianMs:round(percentile(gpuSamples,.5)),gpuP95Ms:round(percentile(gpuSamples,.95)),gpuSampleCount:gpuSamples.length,finishMs:round(finishMs),rotationSamples:n,zoomMin:round(Math.min(...zoomSamples)),zoomMax:round(Math.max(...zoomSamples)),glowShaderSha256};
         const out=document.getElementById("result");out.textContent=JSON.stringify(result);document.body.dataset.done="true";
       });
     };
