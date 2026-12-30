@@ -28,7 +28,7 @@ export default function PopupFrame({ open, title, size = "compact", variant = "d
       document.removeEventListener("keydown", keydown);
       background.forEach((node, index) => { node.inert = oldInert[index]; });
       if (previouslyFocused?.isConnected && previouslyFocused !== document.body) previouslyFocused.focus({preventScroll:true});
-      else document.querySelector(document.documentElement.dataset.auth === "signed-in" ? '.top-nav [data-screen-link="account"]' : '.welcome-signin')?.focus({preventScroll:true});
+      else document.querySelector('.top-nav [data-screen-link="account"]')?.focus({preventScroll:true});
     };
   }, [open, onClose]);
   useEffect(() => {

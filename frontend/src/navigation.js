@@ -16,10 +16,6 @@ export function installNavigation(doc = document, win = window) {
     doc.documentElement.dataset.screen = screen;
     doc.documentElement.dataset.accountMode = win.location.hash==="#record-registration" && doc.documentElement.dataset.auth==="signed-in" ? "registration" : "account";
     doc.dispatchEvent?.(new CustomEvent("eidos:screen-changed", { detail: { screen } }));
-    for (const link of doc.querySelectorAll("[data-screen-link]")) {
-      if (link.dataset.screenLink === screen) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
-    }
   };
   win.addEventListener("hashchange", apply);
   doc.addEventListener("eidos:open-current-cell", () => {

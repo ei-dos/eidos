@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, extname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const enabled = process.env.EIDOS_GALLERY_BROWSER_TEST === "1";
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, label) {
+  for (let i=0;i<80;i++) { const result=await fn().catch(()=>null); if(result)return result; await sleep(100); }
+  throw new Error("Timed out: " + label);
+}
+test("isolated four-state gallery uses identical header and stage geometry", {skip: !enabled}, async () => {
+  const dist=fileURLToPath(new URL("../dist",import.meta.url));
+  const profile=await mkdtemp(join(tmpdir(),"eidos-gallery-layout-"));
+  const browserPath=process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  const server=createServer(async(req,res)=>{
+    const path=new URL(req.url,"http://127.0.0.1").pathname;
+    // The fixture never contacts the real API/DB or reads any user records.
+    if(path.startsWith("/v1/")){
+      if(path==="/v1/session/login")return res.writeHead(204).end();
+      if(path==="/v1/session/logout")return res.writeHead(204).end();
+      const payload=path==="/v1/evidence/options"?{selection_generation:1,conversations:[]}:
+        path==="/v1/pilot/deletion/files"?{files:[]}:{};
+      return res.writeHead(path==="/v1/moonphase/geometry"?404:200,{"content-type":"application/json"}).end(JSON.stringify(payload));
+    }
+    if(!path.startsWith("/ui/"))return res.writeHead(404).end();
+    const relative=path.slice(4)||"index.html",file=resolve(dist,relative);
+    if(!file.startsWith(dist+"/"))return res.writeHead(403).end();
+    try{
+      const bytes=await readFile(file),type={".html":"text/html",".js":"text/javascript",".css":"text/css",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".json":"application/json"}[extname(file)]||"application/octet-stream";
+      res.writeHead(200,{"content-type":type}).end(bytes);
+    }catch{res.writeHead(404).end();}
+  });
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  const url="http://127.0.0.1:"+server.address().port+"/ui/";
+  const child=spawn(browserPath,["--headless","--disable-gpu","--disable-background-networking","--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],{stdio:"ignore"});
+  let ws;
+  try {
+    const port=await until(async()=>Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]),"CDP");
+    const target=await until(async()=> (await (await fetch("http://127.0.0.1:"+port+"/json/list")).json()).find(t=>t.type==="page"),"page");
+    ws=new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve,reject)=>{ws.addEventListener("open",resolve,{once:true});ws.addEventListener("error",reject,{once:true});});
+    let seq=0;const pending=new Map();
+    ws.addEventListener("message",e=>{const m=JSON.parse(e.data);const p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}});
+    const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
+    const evalJS=async expression=>{const r=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(r.exceptionDetails)throw new Error("Browser expression failed");return r.result.value;};
+    await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+    await send("Page.navigate",{url});
+    await until(()=>evalJS('!!document.querySelector(".gallery-nav-destinations")'),"nav mounted");
+    const go=async hash=>{await evalJS("location.hash="+JSON.stringify(hash));await sleep(150);};
+    const layout=async()=>evalJS(`(()=>{
+      const auth=document.documentElement.dataset.auth;
+      const root=auth==="signed-in"?document.querySelector("#main .gallery-frame"):document.querySelector("#welcome-screen .gallery-frame");
+      const box=e=>{if(!e)return null;const b=e.getBoundingClientRect();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*10)/10)};
+      const nav=document.querySelector(".top-nav");
+      return {auth,screen:document.documentElement.dataset.publicScreen,header:[...nav.querySelectorAll("h1,a")].map(box),nav:box(nav),stage:box(root),moon:box(root.querySelector(auth==="signed-in"?".personal-moon-surface":".guide-plane")),action:box(root.querySelector(".gallery-action")),copy:box(root.querySelector(auth==="signed-in"?"#axis-detail":".guide-detail")),atlas:box(root.querySelector(".reflection-axis-grid")),overflow:document.documentElement.scrollWidth>innerWidth};
+    })()`);
+    const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
+    const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
+    for(const [width,height] of [[1440,900],[960,800],[393,852]]){
+      await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+      await go("#moonphase");const publicMoon=await layout();
+      await go("#main");const publicReflection=await layout();
+      await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
+      await input("#e98-user-id","layout-fixture");await input("#e98-password","fixture-only");
+      await until(()=>evalJS('!document.querySelector(".e98-login button").disabled'),"login usable");
+      await evalJS('document.querySelector(".e98-login button").click()');
+      await until(()=>evalJS('document.documentElement.dataset.auth==="signed-in"'),"fixture logged in");
+      await go("#moonphase");const privateMoon=await layout();
+      await go("#main");const privateReflection=await layout();
+      for(const item of [publicMoon,publicReflection,privateMoon,privateReflection]){
+        compare(item.header,publicMoon.header,"header geometry at "+width);
+        compare(item.nav,publicMoon.nav,"nav geometry at "+width);
+        compare(item.stage,publicMoon.stage,"stage geometry at "+width);
+        compare(item.moon,publicMoon.moon,"moon geometry at "+width);
+        compare(item.action,publicMoon.action,"action slot geometry at "+width);
+        assert.equal(item.overflow,false,"horizontal overflow at "+width);
+      }
+      compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
+      compare(privateReflection.atlas,publicReflection.atlas,"Reflection atlas geometry at "+width);
+      console.log(JSON.stringify({width,header:publicMoon.header,moon:publicMoon.moon,action:publicMoon.action,copy:publicReflection.copy,atlas:publicReflection.atlas}));
+      await go("#account-app");
+      await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');
+      await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"'),"fixture logged out");
+    }
+  } finally {
+    ws?.close();
+    if(child.exitCode===null && child.signalCode===null){
+      const closed=new Promise(r=>child.once("close",r));child.kill();await closed;
+    }
+    await new Promise(r=>server.close(r));
+    await rm(profile,{recursive:true,force:true,maxRetries:6,retryDelay:150});
+  }
+});

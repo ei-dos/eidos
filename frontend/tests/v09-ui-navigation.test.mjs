@@ -69,7 +69,7 @@ test("all four gallery destinations reuse one frame and common moon anchor",()=>
   assert.match(guide,/<GalleryFrame mode="reflection"/);
   assert.match(panel,/<GalleryFrame as="section" mode=/);
   assert.match(styles,/grid-template-rows:var\(--gallery-diameter\) var\(--gallery-action-height\)/);
-  assert.match(styles,/grid-template-areas:"moon" "copy" "action" "axes"/);
+  assert.match(styles,/grid-template-areas:"moon" "copy" "axes" "action"/);
 });
 
 test("narrow galleries reserve the same action slot below the animal atlas",()=>{
@@ -101,4 +101,11 @@ test("reveal uses the left atlas rail for introduction, with no internal scroll 
   assert.doesNotMatch(guide,/guide-pilot-note/);
   assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-intro-lead \{\s*grid-area:axes/);
   assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-detail \{\s*height:auto;max-height:none;overflow:visible/);
+});
+
+test("public and personal galleries share the action slot and button component",()=>{
+  assert.match(guide,/<GalleryAction><GalleryActionControl/);
+  assert.match(panel,/<GalleryAction>/);
+  assert.match(panel,/<GalleryActionControl/);
+  assert.match(styles,/\.gallery-action-control \{margin:0;padding:0;/);
 });

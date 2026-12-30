@@ -3,7 +3,7 @@ import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.jso
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import AxisStepper from "../moonphase/axis-stepper.jsx";
 import AxisGrid from "../moonphase/axis-grid.jsx";
-import GalleryFrame from "../moonphase/gallery-frame.jsx";
+import GalleryFrame, { GalleryAction, GalleryActionControl } from "../moonphase/gallery-frame.jsx";
 import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
 import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
 import { axisClearance } from "eidos:guide-cells";
@@ -77,22 +77,26 @@ export default function WelcomeGuide(){
     stopSpin();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
     face(id,650,()=>{if(motionAllowed)setSelected(null);setPlaying(true);});
   }
-  function returnToAll(){stopSpin();cancel();setSelected(null);setPreview(null);setPlaying(true);}
+  function returnToAll(){cancel();setSelected(null);setPreview(null);setPlaying(true);}
+  useEffect(()=>{
+    const onNavigate=event=>{
+      setIntro(false);
+      if(event.detail?.id==="moon")returnToAll();
+    };
+    document.addEventListener("eidos:gallery-navigate",onNavigate);
+    return()=>document.removeEventListener("eidos:gallery-navigate",onNavigate);
+  },[]);
   const displayed=selected||preview;
   const [animalGpuReady,setAnimalGpuReady]=useState(false);
   const animalAnchors=useMemo(()=>screen==="moon"?buildAnimalAnchorParticles(displayed,true):[],[screen,displayed]);
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
-    <header className="welcome-top"><h1 id="welcome-heading">EIDOS</h1>
-      <nav className="welcome-navigation" aria-label="로그인 전 탐색"><a href="#moonphase" aria-current={screen==="moonphase"?"page":undefined} onClick={()=>setIntro(false)}>Moonphase</a><a href="#main" aria-current={screen==="moon"?"page":undefined} onClick={()=>{setIntro(false);if(screen==="moon")returnToAll();}}>Reflection</a></nav>
-      <a className="welcome-signin" href="#account-app">로그인</a>
-    </header>
     {screen==="moonphase"?<GalleryFrame mode="moonphase" className="welcome-grid welcome-moonphase">
       <div className="welcome-axis-spacer" aria-hidden="true"/>
       <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
         <GuideMoonSurface rotation={rotation} active={visible}/>
-      </div><div className="guide-hint"><a className="welcome-entry-link" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></div></div>
+      </div></div><GalleryAction><GalleryActionControl href="#main" onClick={()=>setIntro(false)}>들여다보기</GalleryActionControl></GalleryAction>
       <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>
     </GalleryFrame>:<GalleryFrame mode="reflection" className="welcome-grid" data-intro={intro}>
       <div className="welcome-orbit">
@@ -102,8 +106,8 @@ export default function WelcomeGuide(){
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" data-gpu-anchor={animalGpuReady} tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={axisName(id)} style={{left:x+"%",top:y+"%",width:(axisClearance[id]?.artworkPercent||8.3)+"%",padding:0,zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             {!animalGpuReady&&<AxisGlyph id={id} shape={shape}/>}
           </button>)}
-        </div><div className="guide-hint"><button type="button" className="welcome-entry-link" aria-expanded={intro} onClick={()=>setIntro(v=>!v)}>{intro?"감추기":"드러내기"}</button></div>
-      </div>
+        </div></div>
+      <GalleryAction><GalleryActionControl aria-expanded={intro} onClick={()=>setIntro(v=>!v)}>{intro?"감추기":"드러내기"}</GalleryActionControl></GalleryAction>
       <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
         {intro ? <WelcomeDescription/> : <AxisStepper ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}>
           <h2 className="guide-question-heading">{axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>

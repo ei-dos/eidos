@@ -9,7 +9,7 @@ import { axisName } from "./guide-values.js";
 import PersonalMoonScene from "./personal-moon-scene.jsx";
 import AxisStepper from "./axis-stepper.jsx";
 import AxisGrid from "./axis-grid.jsx";
-import GalleryFrame from "./gallery-frame.jsx";
+import GalleryFrame, { GalleryAction, GalleryActionControl } from "./gallery-frame.jsx";
 import meaningLabels,{mapVersion as labelMapVersion} from "eidos:meaning-labels";
 import {representativeContexts,conciseObservationDetail} from "./representative-contexts.js";
 import {axisLitRatios,moonHaloIntensity} from "./animal-color.js";
@@ -238,11 +238,11 @@ export default function MoonphasePanel() {
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? geometryState?.error ? messageKo(geometryState.error) : (geometryMatches ? "10,800개 좌표를 불러왔습니다. 기간을 선택하여 월상을 확인하세요." : "기간을 선택하세요.") : geometryState?.error ? messageKo(geometryState.error) : !geometryMatches ? "전체 좌표를 확인할 수 없어 서버가 반환한 점등 셀만 표시합니다." : `${cells.length}개 셀 관측`}</p>
       </div>
     </section>
-    <div className="gallery-action">
-        {screen === "moonphase" ? recordState==="empty"&&!snapshot ? <a className="moonphase-explore" href="#record-registration">기록 등록</a> : snapshot ? <a className="moonphase-explore" href="#main">들여다보기</a> : null : <button className="moonphase-hint moonphase-all-toggle" type="button" aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</button>}
+    <GalleryAction>
+        {screen === "moonphase" ? recordState==="empty"&&!snapshot ? <GalleryActionControl href="#record-registration">기록 등록</GalleryActionControl> : snapshot ? <GalleryActionControl href="#main">들여다보기</GalleryActionControl> : null : <GalleryActionControl aria-label={allLightsOn?"모든 월상 빛 감추기":"모든 월상 빛 드러내기"} aria-pressed={allLightsOn} onClick={selectAll}>{allLightsOn?"감추기":"드러내기"}</GalleryActionControl>}
         {screen==="moonphase"&&signedIn&&importStatus?.running&&<p className="moonphase-import-status" role="status">{importStatus.label}</p>}
         {screen==="moonphase"&&signedIn&&importStatus?.notice&&<p className="moonphase-import-status" role="status">{importStatus.notice} <button type="button" className="welcome-entry-link" onClick={()=>setImportStatus(current=>({...current,notice:null}))}>확인</button></p>}
-    </div>
+    </GalleryAction>
     {accountOpen && signedIn && snapshot && createPortal(<AccountCoverage snapshot={snapshot} cells={observedCells} selectedAxis={selectedAxis}/>, document.getElementById("account-coverage"))}
   </GalleryFrame>;
 }

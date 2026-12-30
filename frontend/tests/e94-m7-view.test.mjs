@@ -11,6 +11,7 @@ const panel = await readFile(new URL("../src/moonphase/panel.jsx", import.meta.u
 const explorer = await readFile(new URL("../src/components/evidence-explorer.jsx", import.meta.url), "utf8");
 const styles = await readFile(new URL("../src/styles.css", import.meta.url), "utf8");
 const index = await readFile(new URL("../src/index.html", import.meta.url), "utf8");
+const navigation = await readFile(new URL("../src/components/gallery-navigation.jsx", import.meta.url), "utf8");
 
 function approvedGeometry() {
   const slots = [];
@@ -125,8 +126,9 @@ test("E94 loads approved geometry and API profiles without activating inactive-s
 
 test("current mobile gallery uses only the top navigation, without stale bottom bar spacing", () => {
   assert.match(styles, /\.results-panel > \.sphere-section \.moonphase-sphere \{ width: min\(100%, 280px\); \}/);
-  assert.match(styles, /\.axis-button \{ min-height: 68px; \}/);
+  assert.match(styles, /\.reflection-axis-grid > button[^{]*\{[^}]*min-height:/);
   assert.doesNotMatch(index, /class="mobile-nav"/);
   assert.doesNotMatch(styles, /\.mobile-nav|calc\(110px \+ env\(safe-area-inset-bottom\)\)/);
-  assert.match(index, /data-screen-link="moonphase"[\s\S]*data-screen-link="moon"[\s\S]*data-screen-link="account"/);
+  assert.match(index, /id="navigation-root"/);
+  assert.match(navigation, /id: "moonphase"[\s\S]*id: "moon"[\s\S]*data-screen-link="account"/);
 });
