@@ -158,7 +158,7 @@ def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray, config: di
         return v/v.std()
 
     urban = sum(w*field(scale) for w,scale in zip(weights,scales) if w>0)
-    priority = urban + config["tie_rank_weight"]*(1-tie_rank.astype(float)/99)
+    priority = urban if config["tie_rank_weight"] == 0 else urban + config["tie_rank_weight"]*(1-tie_rank.astype(float)/99)
     order = np.lexsort((idx,-priority,meaning))
     if not np.all(meaning[order].reshape(-1,100) == np.arange(MEANING_COUNT)[:,None]):
         raise ValueError("urban meaning capacities differ")
