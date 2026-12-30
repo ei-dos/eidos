@@ -16,8 +16,7 @@ _ROOT = Path(__file__).resolve().parent
 POSITION_COUNT = 1_080_000
 MEANING_COUNT = 10_800
 CELLS_PER_MEANING = 100
-FREQUENCY_SATURATION = 2.1
-FREQUENCY_EXPONENT = 1.7
+FREQUENCY_REMAINING_FRACTION = .75
 
 @dataclass(frozen=True, slots=True)
 class ExpressionLayout:
@@ -49,10 +48,15 @@ def read_expression_layout() -> ExpressionLayout:
         raise ValueError("expression ranks are duplicated or missing")
     return ExpressionLayout(meta["version"],ids,meaning,rank,meta["point_sha256"],meta["mapping_sha256"])
 
-def expression_count(unique_evidence_count: int, *, saturation: float = FREQUENCY_SATURATION) -> int:
-    if type(unique_evidence_count) is not int or unique_evidence_count < 0 or isinstance(saturation,bool) or not math.isfinite(saturation) or saturation <= 0:
-        raise ValueError("frequency input must be nonnegative and saturation positive")
-    return round(100 * -math.expm1(-((unique_evidence_count / saturation) ** FREQUENCY_EXPONENT)))
+def expression_count(unique_evidence_count: int) -> int:
+    """Triangular saturation, fixed across all users and meanings."""
+    if type(unique_evidence_count) is not int or unique_evidence_count < 0:
+        raise ValueError("frequency input must be a nonnegative integer")
+    n = unique_evidence_count
+    # Rounded saturation is already 100 at six; avoid huge integer conversion.
+    if n >= 6:
+        return 100
+    return round(100 * (1 - FREQUENCY_REMAINING_FRACTION ** (n*(n+1)//2)))
 
 def mean_similarity_brightness(unique_evidence_similarities: dict[str, float]) -> int:
     """One entry per accepted evidence ID. Do not rescale per user."""

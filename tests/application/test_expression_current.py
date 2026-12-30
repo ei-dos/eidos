@@ -7,6 +7,7 @@ from eidos.application.expression_current import (
     build_expression_current,
     build_expression_journey,
 )
+from eidos.moonphase.expression_layout import expression_count
 
 
 MEANING = "pdm:v0.7-m4/preferences/r01/m001"
@@ -43,9 +44,13 @@ def test_current_deduplicates_evidence_ids_for_frequency_and_mean(snapshot):
     ))
 
     assert len(result.current) == 1
-    assert result.current[0].active_count == 60
+    assert result.current[0].active_count == 58
     assert result.current[0].brightness == 60
     assert result.current[0].evidence_count == 2
+
+
+def test_triangular_frequency_matches_approved_sequence():
+    assert [expression_count(n) for n in range(7)] == [0, 25, 58, 82, 94, 99, 100]
 
 
 def test_journey_incrementally_counts_distinct_ids_and_final_matches_current(snapshot):

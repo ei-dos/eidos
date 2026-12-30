@@ -168,9 +168,10 @@ def test_current_and_journey_use_distinct_evidence_ids_and_match_final_expressio
     current = client.get("/v1/moonphase/current?" + selector)
     assert current.status_code == 200, current.text
     current_expression = current.json()["expression"]
+    assert current_expression["layout_version"] == "expression-layout:v0.9:urban-v2"
     assert current_expression["current"] == [{
         "meaning_id": APPROVED_MEANING_ID,
-        "active_count": 60,
+        "active_count": 58,
         "brightness": 60,
         "evidence_count": 2,
     }]
@@ -178,6 +179,7 @@ def test_current_and_journey_use_distinct_evidence_ids_and_match_final_expressio
     journey = client.get("/v1/moonphase/journey?" + selector)
     assert journey.status_code == 200, journey.text
     replay_expression = journey.json()["expression"]
+    assert replay_expression["layout_version"] == current_expression["layout_version"]
     assert replay_expression["frames"][-1]["current"] == current_expression["current"]
     assert replay_expression["frames"][-1]["final"] is True
     assert not ({"request_id", "item_order", "import_id", "stored_snapshot_id",
@@ -221,7 +223,7 @@ def test_duplicate_evidence_ids_do_not_inflate_current_or_journey(expression_cli
     final_cells = journey.json()["expression"]["frames"][-1]["current"]
     assert current_cells == final_cells
     assert current_cells[0]["evidence_count"] == 2
-    assert current_cells[0]["active_count"] == 60
+    assert current_cells[0]["active_count"] == 58
     assert current_cells[0]["brightness"] == 60
 
 
