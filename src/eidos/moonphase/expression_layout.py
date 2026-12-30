@@ -16,7 +16,8 @@ _ROOT = Path(__file__).resolve().parent
 POSITION_COUNT = 1_080_000
 MEANING_COUNT = 10_800
 CELLS_PER_MEANING = 100
-INITIAL_FREQUENCY_SATURATION = 2.0
+FREQUENCY_SATURATION = 2.1
+FREQUENCY_EXPONENT = 1.7
 
 @dataclass(frozen=True, slots=True)
 class ExpressionLayout:
@@ -48,10 +49,10 @@ def read_expression_layout() -> ExpressionLayout:
         raise ValueError("expression ranks are duplicated or missing")
     return ExpressionLayout(meta["version"],ids,meaning,rank,meta["point_sha256"],meta["mapping_sha256"])
 
-def expression_count(unique_evidence_count: int, *, saturation: float = INITIAL_FREQUENCY_SATURATION) -> int:
+def expression_count(unique_evidence_count: int, *, saturation: float = FREQUENCY_SATURATION) -> int:
     if type(unique_evidence_count) is not int or unique_evidence_count < 0 or isinstance(saturation,bool) or not math.isfinite(saturation) or saturation <= 0:
         raise ValueError("frequency input must be nonnegative and saturation positive")
-    return round(100 * -math.expm1(-unique_evidence_count / saturation))
+    return round(100 * -math.expm1(-((unique_evidence_count / saturation) ** FREQUENCY_EXPONENT)))
 
 def mean_similarity_brightness(unique_evidence_similarities: dict[str, float]) -> int:
     """One entry per accepted evidence ID. Do not rescale per user."""
@@ -118,8 +119,48 @@ def _assign_progressive(points,seeds,capacity,tau,seed):
  assert np.all(counts==capacity) and np.all(label[locked]==nearest_axis[locked])
  return label.astype(np.uint8),moved,affinity
 
+def urban_activation_ranks(meaning: np.ndarray, tie_rank: np.ndarray) -> np.ndarray:
+    """Fixed multi-scale continuous suitability field; never uses personal data.
+
+    Reorder activation within a meaning only. Positions and semantic ownership
+    are untouched; each meaning has exactly one rank 0..99. The shared field
+    makes adjacent meanings grow into neighboring metropolitan areas.
+    """
+    n = POSITION_COUNT
+    if meaning.shape != (n,) or tie_rank.shape != (n,):
+        raise ValueError("invalid urban layout input")
+    idx = np.arange(n, dtype=np.float64)
+    z = 1 - 2 * (idx + .5) / n
+    r = np.sqrt(1 - z*z)
+    a = idx * np.pi * (3 - np.sqrt(5))
+    xyz = np.stack((r*np.cos(a), r*np.sin(a), z), axis=1)
+    rng = np.random.default_rng(20261231)
+
+    def field(scale):
+        q = (xyz + 1.05) / scale + 1
+        k = np.floor(q).astype(np.int32)
+        t = q - k
+        t = t*t*(3-2*t)
+        dim = int(np.max(k)) + 2
+        lattice = rng.standard_normal((dim,dim,dim))
+        v = np.zeros(n)
+        for dx in (0,1):
+            for dy in (0,1):
+                for dz in (0,1):
+                    v += lattice[k[:,0]+dx,k[:,1]+dy,k[:,2]+dz] * (t[:,0] if dx else 1-t[:,0]) * (t[:,1] if dy else 1-t[:,1]) * (t[:,2] if dz else 1-t[:,2])
+        return v/v.std()
+
+    urban = .70*field(.12) + .23*field(.041) + .07*field(.014)
+    priority = urban + .18*(1-tie_rank.astype(float)/99)
+    order = np.lexsort((idx,-priority,meaning))
+    if not np.all(meaning[order].reshape(-1,100) == np.arange(MEANING_COUNT)[:,None]):
+        raise ValueError("urban meaning capacities differ")
+    ranks = np.empty(n,dtype=np.uint8)
+    ranks[order] = np.tile(np.arange(100,dtype=np.uint8),MEANING_COUNT)
+    return ranks
+
 def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Reproduce the pinned 07 layout using public geometry and frozen region seeds."""
+    """Reproduce the pinned urban layout from public geometry and frozen seeds."""
     meta=json.loads((_ROOT/"expression-layout-draft.json").read_text())
     points=np.asarray(positions,dtype="<f4")
     if points.shape!=(POSITION_COUNT,3) or sha256(points.tobytes()).hexdigest()!=meta["point_sha256"]:
@@ -144,6 +185,7 @@ def regenerate_expression_mapping(positions: np.ndarray) -> tuple[np.ndarray, np
         shuffle=rng.permutation(ix)
         meaning[shuffle]=np.repeat(np.arange(r*100,(r+1)*100,dtype=np.uint16),100)
         rank[shuffle]=np.tile(np.arange(100,dtype=np.uint8),100)
+    rank=urban_activation_ranks(meaning,rank)
     blob=meaning.astype("<u2").tobytes()+rank.tobytes()
     if sha256(blob).hexdigest()!=meta["packed_sha256"]:raise ValueError("recreated layout differs from pinned draft")
     return meaning,rank

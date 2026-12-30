@@ -20,7 +20,19 @@ def test_exact_layout_capacity_and_independent_channels():
     assert np.all(expression_attributes(layout,counts,brightness)==100*np.array([1,.01]))
 
 def test_frequency_and_similarity_are_separate():
-    assert [expression_count(n) for n in (0,1,2,5,10,100)] == [0,39,63,92,99,100]
+    assert [expression_count(n) for n in (0,1,2,5,10,100)] == [0,25,60,99,100,100]
     assert mean_similarity_brightness({'a':.2,'b':.8})==50
     assert mean_similarity_brightness({})==0
     assert mean_similarity_brightness({'a':1.0})==100
+
+def test_activation_is_nested_and_ownership_preserved():
+    layout=read_expression_layout()
+    assert layout.version == "expression-layout:v0.9:urban-v1"
+    n=np.zeros(MEANING_COUNT,dtype=np.uint8); n[0]=expression_count(1)
+    b=np.full(MEANING_COUNT,87,dtype=np.uint8)
+    first=expression_attributes(layout,n,b)
+    n[0]=expression_count(2)
+    second=expression_attributes(layout,n,b)
+    assert first[:,1].sum()==25 and second[:,1].sum()==60
+    assert np.all(second[first[:,1]>0,0]==87)
+    assert np.all(layout.meaning_indices[second[:,1]>0]==0)
