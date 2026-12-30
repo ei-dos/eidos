@@ -86,7 +86,6 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 @media(min-width:721px) and (max-width:1079px){
  .gallery-frame {
   --gallery-side-width:clamp(120px,14.5vw,152px);
-  --gallery-axis-glyph:clamp(32px,4.2vw,44px);
   --gallery-diameter:min(max(140px,calc(100svh - 186px)),max(140px,calc(100vw - var(--gallery-shell-gutter) - 2 * var(--gallery-column-gap) - 2 * var(--gallery-side-width))));
   --gallery-middle-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-action-height))/2));
   --gallery-top:calc(var(--gallery-compact-top) + (var(--gallery-middle-top) - var(--gallery-compact-top)) * var(--gallery-middle-blend,1));
@@ -104,7 +103,6 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 @media(min-width:1080px){
  .gallery-frame {
   --gallery-side-width:clamp(155px,15vw,210px);
-  --gallery-axis-glyph:clamp(38px,3.4vw,48px);
   --gallery-diameter:min(max(140px,calc(100svh - 186px)),max(140px,calc(min(var(--gallery-shell-max),100vw - var(--gallery-shell-gutter)) - 2 * var(--gallery-column-gap) - 2 * var(--gallery-side-width))));
  }
 

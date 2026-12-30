@@ -5,8 +5,7 @@
  --axis-rail-width:100%;
 }
 .gallery-frame > .reflection-axis-grid.axis-carousel {
- --axis-icon-width:var(--gallery-axis-glyph);
- --axis-icon-height:calc(var(--axis-icon-width)*.83);
+ --axis-glyph-to-label:3.1;
  --axis-value-size:clamp(.84rem,1.05vw,.98rem);
  position:relative;display:block;
  background:transparent;border:0;border-radius:0;
@@ -23,6 +22,9 @@
  gap:0;text-align:center;width:100%;min-width:0;min-height:0;height:var(--axis-cell);
  padding:0;border:0;background:transparent;color:var(--eidos-white);
  cursor:pointer;transition:color .2s ease;
+ /* Both rail layouts derive the icon dimensions from one label size. */
+ --axis-icon-width:calc(var(--axis-value-size)*var(--axis-glyph-to-label));
+ --axis-icon-height:calc(var(--axis-icon-width)*.83);
 }
 .axis-item-content {
  position:relative;display:inline-flex;align-items:center;justify-content:center;
@@ -66,9 +68,7 @@
  }
  .gallery-frame > .reflection-axis-grid.axis-carousel {
   container-type:inline-size;
-  --axis-icon-width:1.75rem;
-  --axis-icon-height:calc(var(--axis-icon-width)*64/84);
-  --axis-value-size:.84rem;
+  --axis-value-size:.8rem;
   height:calc(var(--axis-cell)*2);
  }
  .axis-carousel-viewport {
@@ -84,9 +84,7 @@
  @media(max-width:720px) {
   /* One size formula uses the actual rail, not screen-specific adjustments. */
   .axis-carousel .axis-item {
-   --axis-icon-width:clamp(1.55rem,11cqi,1.85rem);
-   --axis-icon-height:calc(var(--axis-icon-width)*64/84);
-   --axis-value-size:clamp(.8rem,5.25cqi,.94rem);
+   --axis-value-size:clamp(.8rem,5.1cqi,.94rem);
   }
  }
 }

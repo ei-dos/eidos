@@ -90,7 +90,8 @@ test("middle gallery keeps compact one-column axis list, only narrow uses three 
   assert.match(styles,/--gallery-side-width:clamp\(120px,14.5vw,152px\)/);
   assert.match(styles,/--gallery-grid-columns:var\(--gallery-side-width, minmax\(180px,238px\)\) minmax\(0,1fr\) var\(--gallery-side-width, minmax\(180px,238px\)\)/);
   assert.match(styles,/\.gallery-frame > \.reflection-axis-grid \{\s*grid-template-columns:minmax\(0,1fr\)/);
-  assert.match(styles,/--gallery-axis-glyph:clamp\(32px,4.2vw,44px\)/);
+  assert.match(styles,/--axis-glyph-to-label:3\.1;/);
+  assert.match(styles,/--axis-icon-width:calc\(var\(--axis-value-size\)\*var\(--axis-glyph-to-label\)\)/);
 });
 
 test("one wide, middle and narrow/mobile breakpoint contract",()=>{

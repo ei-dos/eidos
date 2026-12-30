@@ -85,6 +85,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         assert.ok(parseFloat(rail.hintTop)>=1&&parseFloat(rail.hintBottom)>=1);assert.equal(rail.hintColor,"rgb(242, 245, 255)");assert.equal(rail.hintGap,"-16px");assert.equal(rail.lowerGap,"-16px");assert.equal(rail.selectedFrame,"1");assert.ok(rail.neutralFrames);
         assert.ok(rail.aligned,"icon and value must share one center and order "+width+" "+JSON.stringify(rail));
         assert.ok(Math.abs(rail.glyphFirst-1)<.05&&Math.abs(rail.glyphLast-1)<.05,"both edge animals fully visible");
+        const proportions=await evalJS('(()=>[...document.querySelectorAll(document.documentElement.dataset.auth==="signed-in"?"#axis-nav .axis-item":"#welcome-screen .axis-item")].map(b=>{const g=b.querySelector(".axis-glyph").getBoundingClientRect(),v=b.querySelector(".reflection-axis-value"),r=b.getBoundingClientRect(),c=b.querySelector(".axis-item-content").getBoundingClientRect();return {ratio:g.width/parseFloat(getComputedStyle(v).fontSize),aspect:g.height/g.width,fits:c.left>=r.left-.5&&c.right<=r.right+.5}}))()');
+        assert.equal(proportions.length,6);
+        for(const p of proportions){assert.ok(Math.abs(p.ratio-3.1)<.02&&Math.abs(p.aspect-.83)<.02&&p.fits,"shared glyph-to-label ratio and fit at "+width+" "+JSON.stringify(p));}
       };
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid > .guide-detail")).scrollbarWidth'),"none");
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
