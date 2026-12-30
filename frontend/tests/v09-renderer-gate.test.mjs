@@ -19,6 +19,7 @@ test("shared GPU packing separates static XYZ from compact brightness and flags"
   assert.equal(packed.attributes.byteLength, 3 * 2 * Uint8Array.BYTES_PER_ELEMENT);
   assert.deepEqual([...packed.positions], [0, 0, 1, 1, 0, 0, 0, 1, 0]);
   assert.deepEqual([...packed.attributes], [80, 5, 99, 1, 37, 0]);
+  assert.equal(packed.activeCount, 2);
 });
 
 test("inactive evidence stays zero-brightness and anchors preserve compact flags", () => {
@@ -28,6 +29,7 @@ test("inactive evidence stays zero-brightness and anchors preserve compact flags
     { camera: [0, -1, 0], light: 0, on: 0, decor: 1 },
   ]);
   assert.deepEqual([...packed.attributes], [0, 2, 0, 0]);
+  assert.equal(packed.activeCount, 0);
 });
 
 test("zoom transforms the shared GPU view without changing point glow sizing or shader", () => {
@@ -38,10 +40,14 @@ test("zoom transforms the shared GPU view without changing point glow sizing or 
   assert.match(vertex, /uniform float u_zoom;/);
   assert.match(vertex, /p\.xy\*\(120\.0\/140\.0\)\*u_zoom/);
   assert.match(vertex, /gl_PointSize=max\(0\.1,u_size\*\(on>0\.5\?/);
+  assert.match(vertex, /a_brightness\/100\.0:0\.57\*u_point_scale\*u_point_scale/);
   assert.match(fragment, /0\.48\*exp\(-4\.2\*r\*r\)/);
   assert.doesNotMatch(fragment, /u_zoom/);
   assert.match(canvasSource, /u_point_scale/);
+  assert.match(canvasSource, /u_active_scale/);
   assert.match(canvasSource, /Math\.sqrt\(10_800\/Math\.max\(10_800,points\.length\)\)/);
+  assert.match(canvasSource, /packed\.activeCount/);
+  assert.match(canvasSource, /activeScale=Math\.sqrt\(densityScale\*activeDensityScale\)/);
 });
 
 test("Chrome gate varies zoom during rotation and captures paired glow frames", () => {
@@ -51,6 +57,18 @@ test("Chrome gate varies zoom during rotation and captures paired glow frames", 
   assert.match(profileSource, /capture\("zoom-rotation",1\.25,1\.1\)/);
   assert.match(profileSource, /fragmentShaderSha256:glowShaderSha256/);
   assert.match(profileSource, /centralSpacing/);
+  assert.match(profileSource, /activeSpacing/);
+  assert.match(profileSource, /activeScale=Math\.sqrt\(pointScale\*activeDensityScale\)/);
   assert.match(profileSource, /ALIASED_POINT_SIZE_RANGE/);
   assert.match(profileSource, /requestedDiameterOverSpacing/);
+  assert.match(profileSource, /Math\.floor\(i\s*\*\s*activeCount\s*\/\s*count\)\s*>\s*Math\.floor\(\(i-1\)\s*\*\s*activeCount\s*\/\s*count\)/);
+});
+
+test("sparse stress addresses are selected deterministically across the sphere", () => {
+  const select = (count, activeCount) => Array.from({ length: count }, (_, i) => i)
+    .filter(i => activeCount > 0 && (i === 0 || Math.floor(i * activeCount / count) > Math.floor((i - 1) * activeCount / count)));
+  const selected = select(1_000, 10);
+  assert.deepEqual(selected, [0, 100, 200, 300, 400, 500, 600, 700, 800, 900]);
+  assert.equal(select(1_000, 1_000).length, 1_000);
+  assert.equal(select(1_000, 0).length, 0);
 });

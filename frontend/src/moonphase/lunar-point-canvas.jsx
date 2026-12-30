@@ -11,6 +11,7 @@ uniform mat3 u_rotation;
 uniform float u_size;
 uniform float u_zoom;
 uniform float u_point_scale;
+uniform float u_active_scale;
 varying float v_alpha;
 varying float v_on;
 varying float v_white;
@@ -20,8 +21,9 @@ void main(){
  float on=mod(a_flags,2.0);
  float decor=floor(a_flags/2.0);
  // Decorative animal grains preview the finer 1.08M density without changing real cells.
- gl_PointSize=max(0.1,u_size*(on>0.5?(decor>0.5?2.0:8.0):0.9)*u_point_scale/280.0);
- v_alpha=((on>0.5||decor>0.5)?a_brightness/100.0:0.57)*(decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
+ gl_PointSize=max(0.1,u_size*(on>0.5?(decor>0.5?2.0:8.0)*u_active_scale:0.9*u_point_scale)/280.0);
+ // Stored brightness is unchanged; dense unlit guide opacity falls with screen coverage.
+ v_alpha=((on>0.5||decor>0.5)?a_brightness/100.0:0.57*u_point_scale*u_point_scale)*(decor>0.5?clamp(p.z*3.0,0.0,1.0):1.0);
  v_on=on;
  v_white=step(1.5,decor);
 }
@@ -62,9 +64,9 @@ export default function LunarPointCanvas({rotation,zoom=1,active,points,anchors,
   const xyz=gl.getAttribLocation(program,"a_xyz");gl.enableVertexAttribArray(xyz);
   const brightness=gl.getAttribLocation(program,"a_brightness");gl.enableVertexAttribArray(brightness);
   const flags=gl.getAttribLocation(program,"a_flags");gl.enableVertexAttribArray(flags);
-  const matrix=gl.getUniformLocation(program,"u_rotation"),size=gl.getUniformLocation(program,"u_size"),zoomLevel=gl.getUniformLocation(program,"u_zoom"),pointScale=gl.getUniformLocation(program,"u_point_scale");
+  const matrix=gl.getUniformLocation(program,"u_rotation"),size=gl.getUniformLocation(program,"u_size"),zoomLevel=gl.getUniformLocation(program,"u_zoom"),pointScale=gl.getUniformLocation(program,"u_point_scale"),activePointScale=gl.getUniformLocation(program,"u_active_scale");
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  let count=0,stored=null,densityScale=1,lost=false;
+  let count=0,stored=null,densityScale=1,activeScale=1,lost=false;
   function draw(){
    if(lost||gl.isContextLost()||!node.clientWidth||!node.clientHeight)return;
    const dpr=Math.min(1.5,window.devicePixelRatio||1),w=Math.round(node.clientWidth*dpr),h=Math.round(node.clientHeight*dpr);
@@ -72,13 +74,15 @@ export default function LunarPointCanvas({rotation,zoom=1,active,points,anchors,
    gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
    if(stored!==data.current){stored=data.current;
     const {points,anchors}=stored;count=points.length+anchors.length;
-    densityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,points.length)));
     const packed=packLunarPointBuffer(points,anchors);
+    densityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,points.length)));
+    const activeDensityScale=Math.min(1,Math.sqrt(10_800/Math.max(10_800,packed.activeCount)));
+    activeScale=Math.sqrt(densityScale*activeDensityScale);
     gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);gl.vertexAttribPointer(xyz,3,gl.FLOAT,false,12,0);gl.bufferData(gl.ARRAY_BUFFER,packed.positions,gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER,attributeBuffer);gl.vertexAttribPointer(brightness,1,gl.UNSIGNED_BYTE,false,2,0);gl.vertexAttribPointer(flags,1,gl.UNSIGNED_BYTE,false,2,1);gl.bufferData(gl.ARRAY_BUFFER,packed.attributes,gl.STATIC_DRAW);
    }
    gl.uniformMatrix3fv(matrix,false,new Float32Array([[1,0,0],[0,1,0],[0,0,1]].flatMap(v=>rotate(latest.current,v))));
-   gl.uniform1f(size,w);gl.uniform1f(zoomLevel,Math.max(0.5,Math.min(2,Number(latestZoom.current)||1)));gl.uniform1f(pointScale,densityScale);gl.drawArrays(gl.POINTS,0,count);
+   gl.uniform1f(size,w);gl.uniform1f(zoomLevel,Math.max(0.5,Math.min(2,Number(latestZoom.current)||1)));gl.uniform1f(pointScale,densityScale);gl.uniform1f(activePointScale,activeScale);gl.drawArrays(gl.POINTS,0,count);
   }
   renderer.current=draw;const observer=new ResizeObserver(draw);observer.observe(node);
   const detach=bindWebGLContext(node,()=>{lost=true;renderer.current=null;setReady(false);onReady?.(false);},()=>setContextEpoch(value=>value+1));

@@ -29,9 +29,10 @@ const sampleFrames = Number(query.get("frames") || 32);
 const anchors = [];
 const heap = () => performance.memory?.usedJSHeapSize ?? null;
 const heapBeforeData = heap();
-function measureCentralSpacing(points){
+function measureCentralSpacing(points, include=()=>true){
   const region=12,cell=.5,bins=new Map(),local=[];
   for(const point of points){
+    if(!include(point))continue;
     const [x,y,z]=point.camera;
     const sx=x*120,sy=y*120;
     if(z<=0||sx*sx+sy*sy>region*region)continue;
@@ -58,10 +59,11 @@ const points = Array.from({length:count},(_,i)=>{
   const y = 1 - 2*(i+0.5)/count;
   const r = Math.sqrt(Math.max(0,1-y*y));
   const a = i * 2.399963229728653;
-  const on = i < activeCount;
+  const on = activeCount > 0 && (i === 0 || Math.floor(i*activeCount/count) > Math.floor((i-1)*activeCount/count));
   return {camera:[r*Math.cos(a),y,r*Math.sin(a)],brightness:on?67:0,emphasized:on,decor:0};
 });
 const centralSpacing = measureCentralSpacing(points);
+const activeSpacing = measureCentralSpacing(points, point => point.emphasized && point.brightness > 0);
 window.gc?.();
 const heapAfterData = heap();
 const drawSamples=[], frameIntervals=[], gpuSamples=[], gpuQueries=[], zoomSamples=[];
@@ -117,8 +119,10 @@ function App(){
         const percentile=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[Math.min(s.length-1,Math.floor((s.length-1)*p))]:null;};
         const round=x=>x==null?null:+x.toFixed(4);
         const pointScale=Math.min(1,Math.sqrt(10800/Math.max(10800,count)));
-        const requestedActivePointDiameterPx=8*pointScale;
-        const result={scenario,count,activeCount,ready,gpuRenderer,timerAvailable,pointSizeRange:[...gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)],centralSpacing,pointScale,requestedActivePointDiameterPx,requestedDiameterOverSpacing:centralSpacing.medianNearestPx?round(requestedActivePointDiameterPx/centralSpacing.medianNearestPx):null,bufferBytes,bufferUploadMs:round(bufferMs),heapBeforeData,heapAfterData,heapAfterUpload,heapAfterGc,drawCalls:drawCount,drawSubmitMedianMs:round(percentile(drawSamples,.5)),drawSubmitP95Ms:round(percentile(drawSamples,.95)),rafMedianMs:round(percentile(frameIntervals.slice(2),.5)),rafP95Ms:round(percentile(frameIntervals,.95)),rafMaxMs:round(percentile(frameIntervals,1)),gpuMedianMs:round(percentile(gpuSamples,.5)),gpuP95Ms:round(percentile(gpuSamples,.95)),gpuSampleCount:gpuSamples.length,finishMs:round(finishMs),rotationSamples:n,zoomMin:round(Math.min(...zoomSamples)),zoomMax:round(Math.max(...zoomSamples)),glowShaderSha256};
+        const activeDensityScale=Math.min(1,Math.sqrt(10800/Math.max(10800,activeCount)));
+        const activeScale=Math.sqrt(pointScale*activeDensityScale);
+        const requestedActivePointDiameterPx=8*activeScale;
+        const result={scenario,count,activeCount,ready,gpuRenderer,timerAvailable,pointSizeRange:[...gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)],centralSpacing,activeSpacing,pointScale,activeScale,unlitOpacityScale:pointScale*pointScale,requestedActivePointDiameterPx,requestedDiameterOverSpacing:activeSpacing.medianNearestPx?round(requestedActivePointDiameterPx/activeSpacing.medianNearestPx):null,bufferBytes,bufferUploadMs:round(bufferMs),heapBeforeData,heapAfterData,heapAfterUpload,heapAfterGc,drawCalls:drawCount,drawSubmitMedianMs:round(percentile(drawSamples,.5)),drawSubmitP95Ms:round(percentile(drawSamples,.95)),rafMedianMs:round(percentile(frameIntervals.slice(2),.5)),rafP95Ms:round(percentile(frameIntervals,.95)),rafMaxMs:round(percentile(frameIntervals,1)),gpuMedianMs:round(percentile(gpuSamples,.5)),gpuP95Ms:round(percentile(gpuSamples,.95)),gpuSampleCount:gpuSamples.length,finishMs:round(finishMs),rotationSamples:n,zoomMin:round(Math.min(...zoomSamples)),zoomMax:round(Math.max(...zoomSamples)),glowShaderSha256};
         const out=document.getElementById("result");out.textContent=JSON.stringify(result);document.body.dataset.done="true";
       });
     };
