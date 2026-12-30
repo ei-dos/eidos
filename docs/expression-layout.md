@@ -12,3 +12,15 @@ This is the sole current visual-design reference. The legacy 1-center + 99 direc
 - Public fixed geometry and mapping are byte-pinned by expression-layout-draft.json and .bin. JS formula and Python loader define one canonical address order. Static artifact contains no personal data.
 - Journey replay must compute counts and similarity only from evidence available by each frame; final frame must be exactly identical to the current expression state for the same rights-fenced snapshot. Preserve role gating, deletion, local-only privacy, existing UI decisions, and user-facing performance. No M4 completion claim on aesthetic preview alone.
 - Owner approved this visual design, not final product release. The approved localhost urban preview is 8790; older trials are not reference implementations.
+
+
+## Mathematical rationale and invariants
+
+- Sphere: with N=1,080,000, zᵢ=1−2(i+1/2)/N and θᵢ=iπ(3−√5). Then pᵢ=(√(1−zᵢ²)cosθᵢ, √(1−zᵢ²)sinθᵢ,zᵢ). Equal-area latitude and golden-angle azimuth avoid a latitude/longitude grid.
+- Boundary mixing: t=clamp((θ−r_core)/(r_boundary−r_core),0,1). Noise amplitude is τt³, so the protected center is fixed and transitions grow progressively. Exact quota constraints, not noise, establish each axis/region capacity.
+- Urban field: U=(33F₀+10F₁+7F₂)/50, where each F is a zero-mean/unit-variance continuous field (spatial scales .14,.041,.014). The weights sum to one; all meanings share U and take the top C ranked locations within their assigned 100 cells. This ratio is the owner-selected visual calibration, not a proven universal optimum. The fixed field and deterministic tie break preserve address stability. No extra random rank term.
+- Frequency: Tₙ=n(n+1)/2; C=round(100(1−(3/4)^Tₙ)). Growth is monotonic and capped; the rank prefix preserves existing lit cells.
+- Evidence intensity: B=round(100Σsᵢ/n), distinct accepted evidence only. Zero evidence implies zero.
+- Local density: d=smoothed positive active count / smoothed eligible point count; cubic smoothstep s=3t²−2t, t=clamp((d−.04)/.30,0,1).
+- Display intensity: L=round((10B+(600−B)s)/15), clipped 1–100 for positive B; zero remains zero. This derives directly from interpolation of 2B/3 (rural) and B+2(100−B)/5 (urban). It preserves the raw B, exact logical counts, and no fake lights.
+- Final public shape and count are testable; artistic optimality is not asserted. A future quantitative calibration should compare candidate parameters on multiple datasets with coherent-cluster size, isolated-light ratio, spatial coverage and perceived contrast; do not change fixed approved parameters without owner-directed revision.
