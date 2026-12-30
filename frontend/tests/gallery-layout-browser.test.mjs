@@ -152,13 +152,13 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);
       const publicJourney=await layout();compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
       if(width<=720){
-        const metrics=await evalJS('(()=>{const stack=document.querySelector(".gallery-rail-stack"),intro=stack.querySelector(".guide-intro-lead").getBoundingClientRect(),list=stack.querySelector(".guide-onboarding-steps").getBoundingClientRect(),first=stack.querySelector("li strong").getBoundingClientRect();return {introBottom:intro.bottom,listTop:list.top,firstTop:first.top,gap:parseFloat(getComputedStyle(stack).gap)}})()');
-        assert.ok(metrics.listTop-metrics.introBottom>=0&&Math.abs(metrics.listTop-metrics.introBottom-metrics.gap)<1&&Math.abs(metrics.firstTop-metrics.listTop)<1,"onboarding follows natural-height intro with shared gap "+JSON.stringify({width,metrics}));
-        assert.ok(metrics.listTop<publicReflection.atlas[1],"no reserved whitespace before onboarding "+JSON.stringify({metrics,animalTop:publicReflection.atlas[1]}));
+        const metrics=await evalJS('(()=>{const aside=document.querySelector(".gallery-frame[data-intro=true] > .guide-detail"),list=aside.querySelector(".guide-onboarding-steps"),first=list.querySelector("li strong");return {asideTop:aside.getBoundingClientRect().top,listTop:list.getBoundingClientRect().top,firstTop:first.getBoundingClientRect().top,padding:getComputedStyle(aside).paddingTop,margin:getComputedStyle(list).marginTop}})()');
+        assert.ok(Math.abs(metrics.asideTop-publicReflection.atlas[1])<1&&Math.abs(metrics.listTop-publicReflection.atlas[1])<1&&Math.abs(metrics.firstTop-publicReflection.atlas[1])<1,"signup first text starts at exact shared animal rail anchor "+JSON.stringify({width,metrics,animalTop:publicReflection.atlas[1]}));
+        assert.equal(metrics.padding,"0px");assert.equal(metrics.margin,"0px");
       }
       assert.equal(await evalJS('document.querySelector(".welcome-grid .gallery-action-control").textContent'),"회원가입");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-intro-lead")).gridArea'),"copy");
-      assert.equal(await evalJS('getComputedStyle(document.querySelector(".gallery-rail-stack > .guide-detail")).gridArea'),"axes");
+      assert.equal(await evalJS('getComputedStyle(document.querySelector(".gallery-frame[data-intro=true] > .guide-detail")).gridArea'),"axes");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-onboarding-steps")).textAlign'),"left");
       assert.equal(await evalJS('document.querySelector(".guide-intro-lead .gallery-copy-headline").textContent'),"당신의 모습을 마주할 준비가 되었나요?");
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
@@ -218,7 +218,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.ok(Math.abs(privateAtlasCenter.surface-privateAtlasCenter.group)<1,"personal atlas is centered independently of indicator");
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
       compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
-      if(width>720)compare(publicJourney.copy,publicReflection.copy,"Journey copy geometry at "+width);
+      compare(publicJourney.copy,publicReflection.copy,"Journey copy geometry at "+width);
       compare(privateJourney.copy,publicReflection.copy,"personal Journey copy geometry at "+width);
       compare(privateReflection.atlas,publicReflection.atlas,"Reflection atlas geometry at "+width);
       const loader=loadingAtlas.atlas;
