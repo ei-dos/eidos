@@ -31,6 +31,15 @@ export function toggleAllAxes(selected) {
   return allAxisIds().every(id => selected.includes(id)) ? [] : allAxisIds();
 }
 
+// Full moon remains fully lit. Concealed/solo mode reveals only the explicitly
+// explored axis; no observation, brightness value, or stored record is changed.
+export function revealExploredAxis(selected, axisId) {
+  const ids = allAxisIds();
+  if (!ids.includes(axisId) || ids.every(id => selected.includes(id))) return selected;
+  return selected.length === 1 && selected[0] === axisId ? selected : [axisId];
+}
+
+
 export function isSlotOnAxis(slotId, selectedAxis) {
   if (Array.isArray(selectedAxis)) return selectedAxis.includes(axisIdForSlot(slotId));
   return !selectedAxis || axisIdForSlot(slotId) === selectedAxis;

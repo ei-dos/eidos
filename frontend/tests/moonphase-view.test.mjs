@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { emptySlotPath, allAxisIds, adjacentAxis, toggleAllAxes, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
+import { emptySlotPath, allAxisIds, adjacentAxis, toggleAllAxes, revealExploredAxis, axisIdForSlot, isSlotOnAxis, buildMoonphaseMarkers, updateKnownSlotCoordinates } from "../src/moonphase/view.js";
 import { readApiJson, readEvidenceJson, scopeParams } from "../src/api/client.js";
 
 test("approved and predecessor slot IDs use the same axis selection", () => {
@@ -40,7 +40,7 @@ test("shared API decoder preserves HTTP status and bounded selection params", as
     "conversation_choice=1&selection_generation=2&start_utc=A&end_utc=B");
 });
 
-test("whole-moon off/on preserves original brightness and coordinates; navigation never edits light state", () => {
+test("whole-moon off/on preserves original brightness and coordinates", () => {
   const a="pdm:v0.7-m4/preferences/r01/m001", b="pdm:v0.7-m4/goals_aspirations/r01/m001", c="pdm:v0.7-m4/core_values/r01/m001";
   const known=new Map([[a,[0,0,1]],[b,[1,0,0]],[c,[0,1,0]]]);
   const cells=[{slot_id:a,display_brightness:99},{slot_id:b,display_brightness:50},{slot_id:c,display_brightness:20}];
@@ -77,4 +77,22 @@ test("partial selection keeps only other evidence-backed lights as dormant dots"
   const markers=buildMoonphaseMarkers(known,[{slot_id:a,display_brightness:50},{slot_id:b,display_brightness:40}],["preferences"]).markers;
   assert.equal(emptySlotPath(markers),emptySlotPath([markers[1]]));
   assert.equal(emptySlotPath([markers[0],markers[2]]),"");
+});
+
+test("concealed moon reveals exactly the explored axis; full moon remains fully lit", () => {
+  const full = allAxisIds();
+  const off = toggleAllAxes(full);
+  const first = revealExploredAxis(off, "preferences");
+  assert.deepEqual(first, ["preferences"]);
+  const second = revealExploredAxis(first, "goals_aspirations");
+  assert.deepEqual(second, ["goals_aspirations"]);
+  assert.equal(revealExploredAxis(full, "preferences"), full);
+  assert.equal(revealExploredAxis(second, "invalid"), second);
+  assert.deepEqual(toggleAllAxes(second), full);
+  const a="pdm:v0.7-m4/preferences/r01/m001", b="pdm:v0.7-m4/goals_aspirations/r01/m001";
+  const known=new Map([[a,[0,0,1]],[b,[1,0,0]]]);
+  const cells=[{slot_id:a,display_brightness:50},{slot_id:b,display_brightness:40}];
+  const markers=buildMoonphaseMarkers(known,cells,second).markers;
+  assert.deepEqual(markers.map(m=>m.emphasized),[false,true]);
+  assert.deepEqual(markers.map(m=>m.brightness),[50,40]);
 });

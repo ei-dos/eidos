@@ -2,7 +2,7 @@ import { statusKo, messageKo, slotLabelKo } from "../ui-ko.js";
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
-import { allAxisIds, toggleAllAxes, emptySlotPath, buildMoonphaseMarkers, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
+import { allAxisIds, toggleAllAxes, revealExploredAxis, emptySlotPath, buildMoonphaseMarkers, isSlotOnAxis, orderedProfileAxisIds, partitionMoonphaseMarkers, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 import { axes } from "./animal-glyph.jsx";
 import { axisName } from "./guide-values.js";
@@ -200,7 +200,7 @@ export default function MoonphasePanel() {
     setAnimalDetail(null);
     document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail"));
   };
-  const exploreAxis = (axisId) => { focusAxis(axisId); setFocusRequest({axisId}); };
+  const exploreAxis = (axisId) => { focusAxis(axisId); setFocusRequest({axisId}); setSelectedAxes(current => revealExploredAxis(current,axisId)); };
   const selectAll = () => setSelectedAxes(current => toggleAllAxes(current));
   const allLightsOn=allAxisIds().every(id=>selectedAxes.includes(id));
   const collapseAnimalDetail = () => { setAnimalDetail(null); document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail")); };

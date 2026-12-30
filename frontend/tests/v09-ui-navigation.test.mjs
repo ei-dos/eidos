@@ -7,6 +7,7 @@ test("public and personal views share gesture-based axis navigation with no inde
   assert.match(guide,/<AxisStepper ids=\{axes\.map/);
   assert.doesNotMatch(panel,/axis-light-toggle|toggleAxisSelection|data-axis-toggle/);
   assert.match(panel,/onClick=\{selectAll\}/);
+  assert.match(panel,/setSelectedAxes\(current => revealExploredAxis\(current,axisId\)\)/);
   assert.match(styles,/\.axis-stepper \{display:grid;/);
   assert.match(stepper,/addEventListener\("wheel", wheel/);
   assert.match(stepper,/addEventListener\("touchmove", moveTouch/);
