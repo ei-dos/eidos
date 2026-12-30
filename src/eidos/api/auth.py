@@ -110,6 +110,7 @@ def current_principal(
                     request.url.path in {
                         "/v1/evidence/options",
                         "/v1/moonphase/current",
+                        "/v1/moonphase/journey",
                         "/v1/moonphase/geometry",
                         "/v1/moonphase/directional-geometry",
                         "/v1/moonphase/current/directional",
@@ -140,6 +141,7 @@ def current_principal(
                             "/v1/evidence/options",
                             "/v1/evidence/music-preference",
                             "/v1/moonphase/current",
+                            "/v1/moonphase/journey",
                             "/v1/moonphase/geometry",
                             "/v1/moonphase/directional-geometry",
                             "/v1/moonphase/current/directional",
