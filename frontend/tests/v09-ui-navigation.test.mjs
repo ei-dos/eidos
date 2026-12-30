@@ -93,3 +93,11 @@ test("narrow animal atlas centers every glyph and value within its four-column g
   assert.match(styles,/\.reflection-axis-grid \{width:var\(--mobile-moon-width,96%\);max-width:100%;justify-self:center;/);
   assert.match(styles,/\.reflection-axis-grid > button \{grid-template-columns:var\(--reflection-axis-glyph\) minmax\(0,max-content\);justify-content:center;text-align:center;/);
 });
+
+test("reveal uses the left atlas rail for introduction, with no internal scroll or pilot note",()=>{
+  assert.match(guide,/data-intro=\{intro\}/);
+  assert.match(guide,/intro \? <p className="guide-intro-lead guide-perspective-copy"/);
+  assert.doesNotMatch(guide,/guide-pilot-note/);
+  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-intro-lead \{\s*grid-area:axes/);
+  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-detail \{\s*height:auto;max-height:none;overflow:visible/);
+});

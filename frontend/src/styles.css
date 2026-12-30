@@ -766,7 +766,6 @@ html[data-auth="signed-out"][data-screen="account"] #account-app .e98-login inpu
 .guide-onboarding-steps li::before{content:counter(guide-step,decimal-leading-zero);position:absolute;left:0;top:1px;color:#c0ad87;font-size:.66rem;font-variant-numeric:tabular-nums;}
 .guide-onboarding-steps strong{font:500 .83rem/1.4 var(--font-ui);color:#e8dec8;}
 .guide-onboarding-steps span{font:400 .76rem/1.6 var(--font-ui);color:#aeb6c4;word-break:keep-all;overflow-wrap:break-word;}
-.guide-pilot-note{color:#8f99a8;font-size:.7rem;line-height:1.5;margin:16px 0 12px;}
 
 /* The onboarding disclosure keeps the moon geometry but hides the animal index. */
 .guide-axis-nav[data-concealed="true"]{visibility:hidden;pointer-events:none;}
@@ -1176,4 +1175,27 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
  .gallery-frame > .reflection-axis-grid > button {grid-template-columns:var(--gallery-axis-glyph) minmax(0,max-content);justify-content:center;min-height:max(44px,calc(var(--gallery-axis-glyph)*.83 + 6px));gap:6px;padding:2px 3px;}
  .gallery-frame > .reflection-axis-grid > button .axis-glyph {width:var(--gallery-axis-glyph);height:calc(var(--gallery-axis-glyph)*.83);}
  .gallery-frame > .reflection-axis-grid .reflection-axis-value {font-size:clamp(.84rem,1.05vw,.98rem);}
+}
+
+/* The reveal state uses the empty atlas rail for the introduction and natural
+   document flow for its short onboarding steps, not the axis scroll region. */
+.gallery-frame[data-intro="true"] > .guide-intro-lead {
+ grid-area:axes;align-self:center;justify-self:center;width:100%;min-width:0;
+ margin:0;padding:0 8px;text-align:left;
+}
+.gallery-frame[data-intro="true"] > .guide-detail {
+ height:auto;max-height:none;overflow:visible;overscroll-behavior:auto;
+ align-self:center;padding:0 8px;text-align:left;
+}
+.gallery-frame[data-intro="true"] .guide-onboarding-steps {margin:0 0 12px;gap:10px;}
+@media(max-width:720px) {
+ .gallery-frame.welcome-grid[data-intro="true"] {
+  grid-template-areas:"moon" "axes" "copy" "action";
+  grid-template-rows:var(--gallery-diameter) auto auto var(--gallery-action-height);
+  row-gap:10px;
+ }
+ .gallery-frame[data-intro="true"] > :is(.guide-intro-lead,.guide-detail) {
+  max-width:min(100%,340px);width:100%;justify-self:center;padding:0 6px;
+ }
+ .gallery-frame[data-intro="true"] .guide-onboarding-steps {gap:6px;}
 }

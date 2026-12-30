@@ -15,13 +15,11 @@ const emptyEvidencePoints=[];
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
 function WelcomeDescription(){
-  return <><p className="guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p>
-    <ol className="guide-onboarding-steps">
+  return <><ol className="guide-onboarding-steps">
       <li><strong>회원가입</strong><span>계정을 만들고 로그인합니다.</span></li>
       <li><strong>대화 기록 준비</strong><span>AI 서비스에서 대화 기록을 내보냅니다.</span></li>
       <li><strong>나의 흔적 확인</strong><span>분석 결과와 그 변화를 볼 수 있습니다.</span></li>
     </ol>
-    <p className="guide-pilot-note">현재 파일럿은 발급받은 계정으로 로그인하며, 운영자를 통해 파일을 등록합니다.</p>
     <a className="guide-cta" href="#account-signup">회원가입</a>
   </>;
 }
@@ -96,7 +94,7 @@ export default function WelcomeGuide(){
         <GuideMoonSurface rotation={rotation} active={visible}/>
       </div><div className="guide-hint"><a className="welcome-entry-link" href="#main" onClick={()=>setIntro(false)}>들여다보기</a></div></div>
       <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>
-    </GalleryFrame>:<GalleryFrame mode="reflection" className="welcome-grid">
+    </GalleryFrame>:<GalleryFrame mode="reflection" className="welcome-grid" data-intro={intro}>
       <div className="welcome-orbit">
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
           <GuideMoonSurface rotation={rotation} active={visible}/>
@@ -113,7 +111,7 @@ export default function WelcomeGuide(){
           <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
         </AxisStepper>}
       </aside>
-      {!intro && <AxisGrid ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}/>}
+      {intro ? <p className="guide-intro-lead guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p> : <AxisGrid ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}/>}
     </GalleryFrame>}
   </div>;
 }
