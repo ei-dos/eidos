@@ -77,9 +77,11 @@ test("narrow galleries reserve the same action slot below the animal atlas",()=>
   assert.match(styles,/--gallery-atlas-height:clamp\(148px,18svh,166px\)/);
 });
 
-test("intermediate gallery reserves atlas and action before calculating lunar size",()=>{
-  assert.match(styles,/var\(--gallery-stage-height\) - var\(--gallery-atlas-height\) - var\(--gallery-action-height\)/);
-  assert.match(styles,/var\(--gallery-stage-height\) - var\(--gallery-diameter\) - var\(--gallery-atlas-height\) - var\(--gallery-action-height\)/);
+test("middle gallery keeps compact one-column axis list, only narrow uses four columns",()=>{
+  assert.match(styles,/--gallery-mid-side:clamp\(125px,17.5vw,180px\)/);
+  assert.match(styles,/grid-template-columns:var\(--gallery-mid-side\) minmax\(0,1fr\) var\(--gallery-mid-side\)/);
+  assert.match(styles,/\.gallery-frame > \.reflection-axis-grid \{\s*grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(styles,/grid-template-columns:25px minmax\(0,1fr\);min-height:32px/);
 });
 
 test("one wide, middle and narrow/mobile breakpoint contract",()=>{
