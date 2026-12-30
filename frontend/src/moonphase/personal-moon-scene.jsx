@@ -4,9 +4,9 @@ import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.jso
 import { identity, getGalleryRotation, setGalleryRotation, alignAxis, interpolate, axisRotation, quatMultiply, publicSpinAxis, cameraVector, rotate } from "./guide-geometry.js";
 import { buildAnimalAnchorParticles } from "./animal-anchor-particles.js";
 import LunarPointCanvas from "./lunar-point-canvas.jsx";
-import { createDirectionalBufferState, decodeDirectionalPositions, hasUsableDirectionalResult, updateDirectionalActiveBuffer } from "./lunar-point-buffer.js";
+import { createDirectionalBufferState, decodeDirectionalPositions, hasUsableDirectionalResult, mergeSnapshotCellsIntoDirectionalLights, updateDirectionalActiveBuffer } from "./lunar-point-buffer.js";
 
-export default function PersonalMoonScene({markers,directionalGeometry=null,directionalCurrent=null,selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null,activeAxes=null}){
+export default function PersonalMoonScene({markers,directionalGeometry=null,directionalCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null,activeAxes=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const latest=useRef(getGalleryRotation()),moving=useRef(false);
  const directionalState=useMemo(()=>{
@@ -17,9 +17,12 @@ export default function PersonalMoonScene({markers,directionalGeometry=null,dire
  const directionalReady=hasUsableDirectionalResult(directionalState,directionalCurrent,selectionGeneration);
  const points=useMemo(()=>directionalReady?[]:markers.filter(p=>Number.isInteger(p.brightness)&&p.brightness>0).map(p=>({...p,camera:cameraVector(p.coordinates)})),[directionalReady,markers]);
  const anchors=useMemo(()=>!directionalReady&&showAnimalAnchors?buildAnimalAnchorParticles(selectedAxis,false,animalRatios,activeAxes):[],[directionalReady,showAnimalAnchors,selectedAxis,animalRatios,activeAxes]);
+ const directionalLights=useMemo(()=>directionalReady
+  ? mergeSnapshotCellsIntoDirectionalLights(directionalState,directionalCurrent?.lights || [],snapshotCells)
+  : [],[directionalReady,directionalState,directionalCurrent,snapshotCells]);
  const directionalUpdate=useMemo(()=>directionalReady
-  ? updateDirectionalActiveBuffer(directionalState,directionalCurrent?.lights || [])
-  : null,[directionalReady,directionalState,directionalCurrent]);
+  ? updateDirectionalActiveBuffer(directionalState,directionalLights)
+  : null,[directionalReady,directionalState,directionalLights]);
  latest.current=rotation;
  const readyChange=React.useCallback(value=>{setReady(value);onReady(value);},[onReady]);
  const lastFront=useRef(null);

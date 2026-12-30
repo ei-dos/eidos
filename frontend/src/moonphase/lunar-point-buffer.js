@@ -121,6 +121,21 @@ export function hasUsableDirectionalResult(state, current, expectedGeneration) {
     && Array.isArray(current.lights));
 }
 
+export function mergeSnapshotCellsIntoDirectionalLights(state, lights = [], snapshotCells = []) {
+  if (!state || !Array.isArray(lights) || !Array.isArray(snapshotCells)) return [];
+  const merged = [...lights];
+  for (const cell of snapshotCells) {
+    if (typeof cell?.slot_id !== "string" || !state.meanings.has(cell.slot_id)
+        || !Number.isInteger(cell.observation_count) || cell.observation_count < 1
+        || !Number.isInteger(cell.display_brightness) || cell.display_brightness < 1 || cell.display_brightness > 99) continue;
+    merged.push({
+      address_id: `${state.addressVersion}|${cell.slot_id}|center`,
+      display_brightness: cell.display_brightness,
+    });
+  }
+  return merged;
+}
+
 export function decodeDirectionalPositions(response) {
   if (response?.status !== "approved" || response.coordinate_format !== "interleaved-f32le-xyz"
       || !Number.isInteger(response.position_count) || response.position_count < 1

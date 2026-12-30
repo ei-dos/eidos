@@ -51,19 +51,30 @@ test("the WebGL renderer initializes geometry once and subupdates only active at
 
 test("unavailable directional data keeps snapshot lights, ready data uses sparse buffers, and clear removes them", () => {
   assert.equal(typeof bufferModule.hasUsableDirectionalResult, "function");
+  assert.equal(typeof bufferModule.mergeSnapshotCellsIntoDirectionalLights, "function");
   const positions = new Float32Array([0, 0, 1, 1, 0, 0, 0, 1, 0]);
   const state = bufferModule.createDirectionalBufferState(positions, indexManifest);
   const expectedGeneration = 8;
-  const marker = { brightness: 67, coordinates: [0, 0, 1] };
+  const snapshotCells = [{ slot_id: "meaning-1", observation_count: 1, display_brightness: 67 }];
 
   assert.equal(bufferModule.hasUsableDirectionalResult(state, { status: "unavailable", selection_generation: 8, lights: [] }, expectedGeneration), false);
-  assert.equal(bufferModule.hasUsableDirectionalResult(state, { status: "ready", selection_generation: 8, lights: [{ address_id: `${indexManifest.address_version}|meaning-1|center`, display_brightness: 67 }] }, expectedGeneration), true);
+  const ready = { status: "ready", selection_generation: 8, lights: [{ address_id: `${indexManifest.address_version}|meaning-1|preferences:d2`, display_brightness: 42 }] };
+  assert.equal(bufferModule.hasUsableDirectionalResult(state, ready, expectedGeneration), true);
   assert.equal(bufferModule.hasUsableDirectionalResult(state, { status: "empty", selection_generation: 8, lights: [] }, expectedGeneration), true);
+  assert.equal(bufferModule.hasUsableDirectionalResult(state, { status: "empty", selection_generation: null, lights: [] }, null), false);
   assert.equal(bufferModule.hasUsableDirectionalResult(state, { status: "ready", selection_generation: 7, lights: [] }, expectedGeneration), false);
+  const combined = bufferModule.mergeSnapshotCellsIntoDirectionalLights(state, ready.lights, snapshotCells);
+  assert.deepEqual(combined, [
+    { address_id: `${indexManifest.address_version}|meaning-1|preferences:d2`, display_brightness: 42 },
+    { address_id: `${indexManifest.address_version}|meaning-1|center`, display_brightness: 67 },
+  ]);
   assert.match(sceneSource, /directionalReady\?\[\]:markers\.filter/);
-  assert.equal(bufferModule.updateDirectionalActiveBuffer(state, [
-    { address_id: `${indexManifest.address_version}|meaning-1|center`, display_brightness: marker.brightness },
-  ]).activeCount, 1);
+  assert.match(sceneSource, /mergeSnapshotCellsIntoDirectionalLights\(directionalState,directionalCurrent\?\.lights \|\| \[\],snapshotCells\)/);
+  assert.equal(bufferModule.updateDirectionalActiveBuffer(state, combined).activeCount, 2);
+  assert.deepEqual([...state.active], [67, 1, 0, 0, 42, 1]);
+  const emptyCombined = bufferModule.mergeSnapshotCellsIntoDirectionalLights(state, [], snapshotCells);
+  assert.equal(bufferModule.updateDirectionalActiveBuffer(state, emptyCombined).activeCount, 1);
+  assert.deepEqual([...state.active], [67, 1, 0, 0, 0, 0]);
   assert.equal(bufferModule.updateDirectionalActiveBuffer(state, []).activeCount, 0);
   assert.deepEqual([...state.active], [0, 0, 0, 0, 0, 0]);
 });
