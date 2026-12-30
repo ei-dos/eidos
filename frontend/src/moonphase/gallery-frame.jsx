@@ -19,7 +19,7 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
       set("--gallery-compact-blend",String(factors.compact));
       set("--gallery-middle-blend",String(factors.middle));
       if(width<=GALLERY_COMPACT_MAX){
-        frame.style.removeProperty("--gallery-measured-action-offset");
+        frame.style.removeProperty("--gallery-action-fixed-top");
         return;
       }
       const nav=document.querySelector(".gallery-nav-destinations [aria-current=page]")||document.querySelector(".gallery-nav-destinations");
@@ -31,10 +31,10 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
       const c=control?.getBoundingClientRect();
       // Balance the visible lunar edges, active nav underline and action text,
       // rather than the empty outer layout boxes. No per-page coordinates.
-      const inset=parseFloat(getComputedStyle(action).insetBlockStart)||0;
       const textInset=c&&c.height?c.top-a.top:a.height/2;
-      const offset=balancedGalleryAction({viewportHeight:window.innerHeight,navBottom:n.bottom,moonTop:m.top,moonBottom:m.bottom,actionTop:a.top,actionHeight:a.height,inset,textInset});
-      set("--gallery-measured-action-offset",offset.toFixed(2)+"px");
+      const moonBottom=m.bottom+window.scrollY;
+      const offset=balancedGalleryAction({viewportHeight:window.innerHeight,navBottom:n.bottom,moonTop:m.top+window.scrollY,moonBottom,actionTop:moonBottom,actionHeight:a.height,inset:0,textInset});
+      set("--gallery-action-fixed-top",(moonBottom+offset).toFixed(2)+"px");
     };
     const request=()=>{if(!scheduled)scheduled=requestAnimationFrame(measure);};
     const observer=new ResizeObserver(request);

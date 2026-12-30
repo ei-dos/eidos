@@ -11,6 +11,7 @@ html {scroll-padding-top:calc(var(--gallery-header-height) + 6px);}
 .top-nav {
  display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;
  gap:clamp(16px,2vw,28px);width:var(--gallery-shell-width);height:var(--gallery-header-height);
+ position:fixed;inset-block-start:0;left:50%;transform:translateX(-50%);z-index:10;
  margin:0 auto;padding:0 12px;background:var(--eidos-space);color:var(--eidos-ivory);
 }
 .top-nav .brand {margin:0;font:400 1.65rem var(--font-ui);letter-spacing:.24em;white-space:nowrap;justify-self:start;}
@@ -34,3 +35,10 @@ html[data-auth="signed-out"] #main.layout {display:none;}
  .top-nav .gallery-nav-account {width:clamp(47px,15vw,60px);padding:6px 4px;font-size:clamp(.65rem,2.8vw,.76rem);}
 }
 
+
+/* One passive-view treatment for both fixed bars, with reserved stage space. */
+:root {--gallery-chrome-fade:.6s;}
+:is(.top-nav,.gallery-action) {opacity:1;transition:opacity var(--gallery-chrome-fade) ease;}
+html[data-gallery-chrome="hidden"] :is(.top-nav,.gallery-action) {opacity:0;pointer-events:none;}
+html[data-gallery-chrome="hidden"] :is(.top-nav,.gallery-action) * {pointer-events:none;}
+@media(prefers-reduced-motion:reduce){:is(.top-nav,.gallery-action){transition:none;}}
