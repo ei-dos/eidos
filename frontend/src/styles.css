@@ -855,7 +855,7 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel > #axis-de
  --gallery-stage-height:max(220px,calc(100svh - 82px));
  --gallery-diameter:min(var(--shared-moon-size,96vw),max(140px,calc(100svh - 186px)),max(140px,calc(min(1540px,100vw - 24px) - 512px)));
  --gallery-action-height:44px;
- --gallery-action-offset:clamp(12px,2svh,18px);
+ --gallery-action-offset:clamp(24px,4.4svh,38px);
  --gallery-copy-height:clamp(220px,42svh,400px);
  --gallery-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-action-height))/2));
 }
@@ -897,7 +897,7 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   --gallery-copy-height:clamp(155px,22svh,220px);
   --gallery-diameter:min(calc((100vw - 28px)*.96),max(140px,calc(100svh - 218px)),max(140px,calc(100svh - 96px - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
   --gallery-top:20px;
-  --gallery-action-offset:clamp(8px,1.4svh,12px);
+  --gallery-action-offset:clamp(14px,2.5svh,24px);
  }
  .gallery-frame.welcome-grid,
  html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="moonphase"],[data-public-screen="journey"]) .results-panel.gallery-frame {
@@ -1047,7 +1047,7 @@ html[data-auth="signed-out"] #main.layout {display:none;}
 
 
 /* One editorial block, caption baseline, and typography across the gallery. */
-.gallery-frame {--gallery-copy-pad-y:16px;--gallery-copy-pad-x:22px;}
+.gallery-frame {--gallery-copy-pad-y:16px;--gallery-copy-pad-x:22px;--gallery-caption-offset:clamp(8px,1.5svh,14px);}
 .gallery-frame > .welcome-quote,
 .gallery-frame.welcome-grid:not(.welcome-moonphase) > .guide-detail,
 html[data-auth="signed-in"][data-public-screen="moon"] .results-panel.gallery-frame > #axis-detail {
@@ -1062,6 +1062,7 @@ html[data-auth="signed-in"][data-public-screen="moon"] .results-panel.gallery-fr
 }
 .gallery-copy-content[data-caption="true"] .gallery-copy-head {align-self:end;}
 .gallery-copy-content[data-caption="true"] .gallery-copy-body {align-self:start;}
+.gallery-copy-content[data-caption="true"] :is(.gallery-copy-caption,.gallery-copy-body) {position:relative;inset-block-start:var(--gallery-caption-offset);}
 .gallery-copy-content .gallery-copy-headline {font:400 var(--reflection-question-size)/1.65 var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0;word-break:keep-all;overflow-wrap:break-word;}
 .gallery-copy-content[data-philosophical="true"] .gallery-copy-headline {font-style:italic;font-family:var(--font-philosophy);font-synthesis:style;}
 .gallery-copy-content .gallery-copy-caption {font:500 var(--reflection-caption-size)/1.55 var(--font-ui);letter-spacing:.015em;color:var(--reflection-caption-ink);margin:0;text-align:center;}
