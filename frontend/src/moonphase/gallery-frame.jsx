@@ -15,6 +15,7 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
       scheduled=0;
       const width=window.innerWidth;
       set("--gallery-compact-blend",String(Math.max(0,Math.min(1,(width-393)/(720-393)))));
+      set("--gallery-middle-blend",String(Math.max(0,Math.min(1,(width-721)/(840-721)))));
       if(width<=720){
         frame.style.removeProperty("--gallery-measured-action-offset");
         return;

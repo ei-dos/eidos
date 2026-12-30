@@ -162,6 +162,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     const smallCompact=await layout();
     assert.ok(midCompact.moon[2]>=smallCompact.moon[2] && midCompact.moon[2]>=afterBoundary.moon[2]*.8 && midCompact.moon[2]<=afterBoundary.moon[2]+1,"intermediate compact moon stays substantial "+JSON.stringify({mid:midCompact.moon,small:smallCompact.moon}));
     console.log("Compact moon diameter",JSON.stringify({boundary:afterBoundary.moon[2],mid:midCompact.moon[2],small:smallCompact.moon[2]}));
+    assert.ok(Math.abs(afterBoundary.moon[1]-midCompact.moon[1])<1 && Math.abs(midCompact.moon[1]-smallCompact.moon[1])<1,"same top spacing throughout compact sizes");
+    console.log("Compact moon top",JSON.stringify({boundary:afterBoundary.moon[1],mid:midCompact.moon[1],small:smallCompact.moon[1]}));
     await send("Emulation.setDeviceMetricsOverride",{width:320,height:720,deviceScaleFactor:1,mobile:false});await sleep(150);
     const tiny=await layout();
     for(let i=1;i<tiny.header.length;i++)assert.ok(tiny.header[i][0]>=tiny.header[i-1][0]+tiny.header[i-1][2],"320px nav does not overlap");

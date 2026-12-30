@@ -900,8 +900,7 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   --gallery-copy-height:max(130px,calc(clamp(155px,22svh,220px) - 2 * max(0px,var(--gallery-top) - 30px)));
   --gallery-compact-top:clamp(40px,5svh,48px);
   --gallery-boundary-diameter:min(max(140px,calc(100svh - 186px)),433px);
-  --gallery-boundary-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-boundary-diameter) - var(--gallery-action-height))/2));
-  --gallery-top:calc(var(--gallery-compact-top) + (var(--gallery-boundary-top) - var(--gallery-compact-top)) * var(--gallery-compact-blend,0));
+  --gallery-top:var(--gallery-compact-top);
   --gallery-phone-copy-height:max(130px,calc(clamp(155px,22svh,220px) - 2 * max(0px,var(--gallery-compact-top) - 30px)));
   --gallery-phone-diameter:min(calc((393px - 28px)*.96),max(140px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-compact-top) - var(--gallery-phone-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
   --gallery-interpolated-diameter:calc(var(--gallery-phone-diameter) + (var(--gallery-boundary-diameter) - var(--gallery-phone-diameter)) * var(--gallery-compact-blend,0));
@@ -929,7 +928,9 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
   --gallery-side-width:clamp(120px,14.5vw,152px);
   --gallery-axis-glyph:clamp(32px,4.2vw,44px);
   --gallery-diameter:min(max(140px,calc(100svh - 186px)),max(140px,calc(100vw - 48px - 2 * var(--gallery-side-width))));
-  --gallery-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-action-height))/2));
+  --gallery-compact-top:clamp(40px,5svh,48px);
+  --gallery-middle-top:max(0px,calc((var(--gallery-stage-height) - var(--gallery-diameter) - var(--gallery-action-height))/2));
+  --gallery-top:calc(var(--gallery-compact-top) + (var(--gallery-middle-top) - var(--gallery-compact-top)) * var(--gallery-middle-blend,1));
   --gallery-copy-height:min(clamp(160px,42svh,400px),var(--gallery-diameter));
  }
  .gallery-frame.welcome-grid,
