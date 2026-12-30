@@ -96,8 +96,8 @@ test("narrow animal atlas centers every glyph and value within its four-column g
 });
 
 test("reveal uses the left atlas rail for introduction, with no internal scroll or pilot note",()=>{
-  assert.match(guide,/data-intro=\{intro\}/);
-  assert.match(guide,/intro \? <p className="guide-intro-lead guide-perspective-copy"/);
+  assert.match(guide,/data-intro=\{screen==="journey"\}/);
+  assert.match(guide,/screen==="journey" \? <p className="guide-intro-lead guide-perspective-copy"/);
   assert.doesNotMatch(guide,/guide-pilot-note/);
   assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-intro-lead \{\s*grid-area:axes/);
   assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-detail \{\s*height:auto;max-height:none;overflow:visible/);
@@ -105,6 +105,7 @@ test("reveal uses the left atlas rail for introduction, with no internal scroll 
 
 test("public and personal galleries share the action slot and button component",()=>{
   assert.match(guide,/<GalleryAction>/);
+  assert.match(guide,/<GalleryActionControl href="#journey">드러내기/);
   assert.match(panel,/<GalleryAction>/);
   assert.match(panel,/<GalleryActionControl/);
   assert.match(styles,/\.gallery-action-control \{min-width:76px;margin:0;padding:0;/);

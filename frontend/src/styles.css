@@ -540,7 +540,7 @@ html[data-auth="signed-out"]:not([data-screen="account"]) #welcome-screen {
 .guide-perspective-copy{font:400 .83rem/1.7 var(--font-ui);color:#aeb7c4;margin:0 0 20px;word-break:keep-all;overflow-wrap:break-word;}
 
 /* Only the public welcome Moonphase retains full decorative brightness. */
-html[data-auth="signed-out"][data-public-screen="moon"] .guide-moon-surface,
+html[data-auth="signed-out"]:is([data-public-screen="moon"],[data-public-screen="journey"]) .guide-moon-surface,
 html[data-auth="signed-out"][data-screen="account"][data-public-screen="moon"] .guide-moon-surface{opacity:.3;}
 /* The same LROC texture sits behind the fixed, interactive evidence layer. */
 html[data-auth="signed-in"] .sphere-layout > .personal-moon-surface,

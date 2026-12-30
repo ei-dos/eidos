@@ -2,8 +2,8 @@ import React, { useEffect, useState } from "react";
 
 const destinations = [
   { id: "moonphase", href: "#moonphase", label: "Moonphase" },
-  { id: "journey", href: "#journey", label: "Journey" },
   { id: "moon", href: "#main", label: "Reflection" },
+  { id: "journey", href: "#journey", label: "Journey" },
 ];
 function readNavigation() {
   const root = document.documentElement.dataset;

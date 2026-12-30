@@ -13,5 +13,5 @@ export function JourneyControls({ signedIn }) {
   return signedIn ? <div className="journey-controls">
     <GalleryActionControl disabled title="시연 기능 준비 중">시연</GalleryActionControl>
     <GalleryActionControl disabled title="확대 기능 준비 중">가까이 보기</GalleryActionControl>
-  </div> : <GalleryActionControl href="#account-app">로그인</GalleryActionControl>;
+  </div> : <GalleryActionControl href="#account-signup">회원가입</GalleryActionControl>;
 }

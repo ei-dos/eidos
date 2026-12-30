@@ -4,7 +4,7 @@ import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import AxisStepper from "../moonphase/axis-stepper.jsx";
 import AxisGrid from "../moonphase/axis-grid.jsx";
 import GalleryFrame, { GalleryAction, GalleryActionControl } from "../moonphase/gallery-frame.jsx";
-import { JourneyGuide, JourneyControls } from "../moonphase/journey-guide.jsx";
+import { JourneyControls } from "../moonphase/journey-guide.jsx";
 import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
 import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
 import { axisClearance } from "eidos:guide-cells";
@@ -21,11 +21,10 @@ function WelcomeDescription(){
       <li><strong>대화 기록 준비</strong><span>AI 서비스에서 대화 기록을 내보냅니다.</span></li>
       <li><strong>나의 흔적 확인</strong><span>분석 결과와 그 변화를 볼 수 있습니다.</span></li>
     </ol>
-    <a className="guide-cta" href="#account-signup">회원가입</a>
   </>;
 }
 export default function WelcomeGuide(){
-  const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(getGalleryRotation),[intro,setIntro]=useState(false);
+  const [selected,setSelected]=useState(null),[rotation,setRotation]=useState(getGalleryRotation);
   const [screen,setScreen]=useState(()=>document.documentElement.dataset.publicScreen||"moonphase");
   const [playing,setPlaying]=useState(true),[preview,setPreview]=useState(null);
   const [visible,setVisible]=useState(false),[motionAllowed,setMotionAllowed]=useState(()=>!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -50,7 +49,7 @@ export default function WelcomeGuide(){
     return()=>{observer.disconnect();document.removeEventListener("visibilitychange",refresh);media.removeEventListener("change",motion);stopSpin();cancel();};
   },[]);
   useEffect(()=>{
-    if(screen!=="moon"){setSelected(null);setPlaying(true);setIntro(false);}
+    if(screen!=="moon"){setSelected(null);setPlaying(true);}
   },[screen]);
   useEffect(()=>{
     if(!visible||!motionAllowed||!playing)return;
@@ -74,14 +73,14 @@ export default function WelcomeGuide(){
     return stopSpin;
   },[visible,motionAllowed,playing]);
   function choose(id){
-    if(selected===id){returnToAll();setIntro(false);return;}
-    stopSpin();setPlaying(false);setPreview(id);setSelected(id);setIntro(false);
+    if(selected===id){returnToAll();return;}
+    stopSpin();setPlaying(false);setPreview(id);setSelected(id);
     face(id,650,()=>{if(motionAllowed)setSelected(null);setPlaying(true);});
   }
   function returnToAll(){cancel();setSelected(null);setPreview(null);setPlaying(true);}
   useEffect(()=>{
     const onNavigate=event=>{
-      setIntro(false);
+
       if(event.detail?.id==="moon")returnToAll();
     };
     document.addEventListener("eidos:gallery-navigate",onNavigate);
@@ -93,13 +92,13 @@ export default function WelcomeGuide(){
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   return <div className="welcome-guide" lang="ko">
-    {screen!=="moon"?<GalleryFrame mode={screen} className="welcome-grid welcome-moonphase">
-      <div className="welcome-axis-spacer" aria-hidden="true"/>
+    {screen!=="moon"?<GalleryFrame mode={screen} className="welcome-grid welcome-moonphase" data-intro={screen==="journey"}>
+      {screen==="journey" ? <p className="guide-intro-lead guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p> : <div className="welcome-axis-spacer" aria-hidden="true"/>}
       <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
         <GuideMoonSurface rotation={rotation} active={visible}/>
-      </div></div><GalleryAction>{screen==="journey" ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main" onClick={()=>setIntro(false)}>들여다보기</GalleryActionControl>}</GalleryAction>
-      {screen==="journey" ? <JourneyGuide signedIn={false}/> : <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>}
-    </GalleryFrame>:<GalleryFrame mode="reflection" className="welcome-grid" data-intro={intro}>
+      </div></div><GalleryAction>{screen==="journey" ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들여다보기</GalleryActionControl>}</GalleryAction>
+      {screen==="journey" ? <aside className="guide-detail"><WelcomeDescription/></aside> : <blockquote className="welcome-quote"><p className="welcome-tagline">“언어는 존재의 집이다”</p><cite>마르틴 하이데거</cite></blockquote>}
+    </GalleryFrame>:<GalleryFrame mode="reflection" className="welcome-grid">
       <div className="welcome-orbit">
         <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
           <GuideMoonSurface rotation={rotation} active={visible}/>
@@ -108,15 +107,15 @@ export default function WelcomeGuide(){
             {!animalGpuReady&&<AxisGlyph id={id} shape={shape}/>}
           </button>)}
         </div></div>
-      <GalleryAction><GalleryActionControl aria-expanded={intro} onClick={()=>setIntro(v=>!v)}>{intro?"감추기":"드러내기"}</GalleryActionControl></GalleryAction>
-      <aside className="guide-detail" aria-live={selected||intro?"polite":"off"}>
-        {intro ? <WelcomeDescription/> : <AxisStepper ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}>
+      <GalleryAction><GalleryActionControl href="#journey">드러내기</GalleryActionControl></GalleryAction>
+      <aside className="guide-detail" aria-live={selected?"polite":"off"}>
+        {<AxisStepper ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}>
           <h2 className="guide-question-heading">{axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}</h2>
           <p className="guide-perspective-name">{axis?axisName(displayed):""}</p>
           <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
         </AxisStepper>}
       </aside>
-      {intro ? <p className="guide-intro-lead guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p> : <AxisGrid ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}/>}
+      {<AxisGrid ids={axes.map(([id])=>id)} current={displayed} onSelect={choose}/>}
     </GalleryFrame>}
   </div>;
 }
