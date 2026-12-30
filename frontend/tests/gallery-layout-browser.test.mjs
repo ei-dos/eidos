@@ -60,15 +60,18 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const root=auth==="signed-in"?document.querySelector("#main .gallery-frame"):document.querySelector("#welcome-screen .gallery-frame");
       const box=e=>{if(!e)return null;const b=e.getBoundingClientRect();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*10)/10)};
       const nav=document.querySelector(".top-nav");
-      return {auth,screen:document.documentElement.dataset.publicScreen,header:[...nav.querySelectorAll("h1,a")].map(box),nav:box(nav),navLink:box(nav.querySelector(".gallery-nav-destinations [aria-current=page]")),control:box(root.querySelector(".gallery-action-control,.gallery-loading")),stage:box(root),moon:box(root.querySelector(auth==="signed-in"?".personal-moon-surface":".guide-plane")),action:box(root.querySelector(".gallery-action")),copy:box(root.querySelector(document.documentElement.dataset.publicScreen==="journey" ? auth==="signed-in"?".journey-guide":".guide-intro-lead" : auth==="signed-in"?"#axis-detail":document.documentElement.dataset.publicScreen==="moonphase"?".welcome-quote":".guide-detail")),atlas:box(root.querySelector(".reflection-axis-grid")),overflow:document.documentElement.scrollWidth>innerWidth};
+      return {auth,screen:document.documentElement.dataset.publicScreen,header:[...nav.querySelectorAll(".brand,.gallery-nav-destinations a,.gallery-nav-account")].map(box),nav:box(nav),navLink:box(nav.querySelector(".gallery-nav-destinations [aria-current=page]")),control:box(root.querySelector(".gallery-action-control,.gallery-loading")),stage:box(root),moon:box(root.querySelector(auth==="signed-in"?".personal-moon-surface":".guide-plane")),action:box(root.querySelector(".gallery-action")),copy:box(root.querySelector(document.documentElement.dataset.publicScreen==="journey" ? auth==="signed-in"?".journey-guide":".guide-intro-lead" : auth==="signed-in"?"#axis-detail":document.documentElement.dataset.publicScreen==="moonphase"?".welcome-quote":".guide-detail")),atlas:box(root.querySelector(".reflection-axis-grid")),overflow:document.documentElement.scrollWidth>innerWidth};
     })()`);
     const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
     for(const [width,height] of [[1440,900],[960,800],[960,1100],[393,852]]){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();
+      assert.equal(await evalJS('getComputedStyle(document.querySelector(".brand-link")).color'),await evalJS('getComputedStyle(document.querySelector(".welcome-quote .gallery-copy-headline")).color'));
       const moonCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
       await go("#main");const publicReflection=await layout();
+      await evalJS('document.querySelector(".brand-link").click()');
+      await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"public brand returns to Moonphase");await go("#main");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".reflection-axis-grid")).scrollbarWidth'),"none");
       const railStyle=await evalJS('(()=>{const n=document.querySelector(".reflection-axis-grid"),t=document.querySelector(".axis-scroll-track");return {background:getComputedStyle(n).backgroundColor,radius:getComputedStyle(n).borderRadius,track:getComputedStyle(t).backgroundColor,thumb:getComputedStyle(t.firstElementChild).backgroundColor,thumbHeight:t.firstElementChild.getBoundingClientRect().height,thumbWidth:t.firstElementChild.getBoundingClientRect().width}})()');
       assert.match(railStyle.background,/204, 208, 215/);
@@ -130,6 +133,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await go("#moonphase");const privateMoon=await layout();
       await go("#main");const privateReflection=await layout();
       await go("#journey");const privateJourney=await layout();
+      await evalJS('document.querySelector(".brand-link").click()');
+      await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"personal brand returns to Moonphase");
       for(const item of [publicMoon,publicReflection,publicJourney,privateMoon,privateReflection,privateJourney]){
         compare(item.header,publicMoon.header,"header geometry at "+width);
         for(let i=1;i<item.header.length;i++)assert.ok(item.header[i][0]>=item.header[i-1][0]+item.header[i-1][2],"nav controls do not overlap at "+width);
