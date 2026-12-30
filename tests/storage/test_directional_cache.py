@@ -19,6 +19,7 @@ from eidos.moonphase.directional import ADDRESS_VERSION, FORMULA_VERSION, LAYOUT
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, EXPECTED_AXES
 from eidos.hlm.embedding import EMBEDDING_VERSION, MODEL_REVISION
 from eidos.storage.directional_cache import (
+    DirectionalCacheConflict,
     DirectionalCacheKey,
     DirectionalSparseCache,
     StaleDirectionalCacheWrite,
@@ -369,6 +370,77 @@ def test_same_key_concurrent_writes_reuse_identical_persisted_payload(
 
     assert results == [expected, expected]
     assert cache.read(tenant_id, request_id, 0, key) == expected
+
+
+def test_same_key_concurrent_different_outputs_raise_conflict(
+    engine, tmp_path, monkeypatch,
+) -> None:
+    tenant_id = f"e106-directional-conflict-race-{uuid4()}"
+    request_id = f"e106-directional-conflict-race-request-{uuid4()}"
+    _TENANTS.add(tenant_id)
+    ledger_path = tmp_path / "deletion-ledger.json"
+    monkeypatch.setenv("EIDOS_DELETION_LEDGER_PATH", str(ledger_path))
+    ExternalDeletionLedger(ledger_path).initialize()
+    repository = PostgresRepository(engine)
+    _source_path, source_bytes, batch, selection = _selected_synthetic_import(
+        repository, tenant_id, request_id,
+    )
+    key = DirectionalCacheKey(
+        selection_generation=selection.generation,
+        source_sha256=hashlib.sha256(source_bytes).hexdigest(),
+        evidence_ids=tuple(sorted({
+            span.evidence_id for span in batch.conversations[0].evidence_spans
+        })),
+        map_version=APPROVED_MAP_VERSION,
+        model_revision=MODEL_REVISION,
+        embedding_version=EMBEDDING_VERSION,
+        address_version=ADDRESS_VERSION,
+        layout_version=LAYOUT_VERSION,
+        formula_version=FORMULA_VERSION,
+        period_start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        period_end_utc=datetime(2027, 1, 1, tzinfo=timezone.utc),
+    )
+    first_value = {
+        "core_statistics": [_core_row(batch, [0.25] * 12)],
+        "sparse_lights": [{
+            "address_id": _address_id(_CENTER_ID, EXPECTED_AXES[1], 3),
+            "display_brightness": 25,
+        }],
+    }
+    second_value = {
+        "core_statistics": [_core_row(batch, [0.75] * 12)],
+        "sparse_lights": [{
+            "address_id": _address_id(_CENTER_ID, EXPECTED_AXES[1], 7),
+            "display_brightness": 75,
+        }],
+    }
+    both_computations_started = Barrier(2)
+    allow_second_compute_to_finish = Event()
+
+    def compute_first_value():
+        both_computations_started.wait(timeout=10)
+        return first_value
+
+    def compute_different_second_value():
+        both_computations_started.wait(timeout=10)
+        assert allow_second_compute_to_finish.wait(timeout=10), "second computation release timed out"
+        return second_value
+
+    cache = DirectionalSparseCache(engine)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(
+            cache.get_or_compute, tenant_id, request_id, 0, key, compute_first_value,
+        )
+        second = executor.submit(
+            cache.get_or_compute, tenant_id, request_id, 0, key, compute_different_second_value,
+        )
+        persisted = first.result(timeout=15)
+        allow_second_compute_to_finish.set()
+        with pytest.raises(DirectionalCacheConflict, match="same directional key"):
+            second.result(timeout=15)
+
+    assert persisted == first_value
+    assert cache.read(tenant_id, request_id, 0, key) == first_value
 
 
 def test_selection_generation_change_blocks_existing_directional_cache(
