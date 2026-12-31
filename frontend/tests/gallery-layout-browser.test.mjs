@@ -24,7 +24,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
   const geometryFixture=approvedCatalog?{status:"approved",geometry_version:approvedCatalog.geometry_version,map_version:approvedCatalog.source_map_version,slots:approvedCatalog.rows.map(row=>({slot_id:row.production_id,axis_id:row.axis_id,coordinates:row.coordinates}))}:null;
   const replaySnapshot={status:"ready",crosswalk_version:"pdm-crosswalk:approved-catalog-semantic:v2",selection_generation:42,journey_choice:"fixture-choice",start_utc:replayStart,end_utc:replayEnd,cell_states:[],profiles:[],expression:{layout_version:manifest.version,current:[final]}};
   if(geometryFixture){replaySnapshot.geometry_version=geometryFixture.geometry_version;replaySnapshot.map_version=geometryFixture.map_version;const slot=geometryFixture.slots.find(s=>s.slot_id===first.meaning_id)||geometryFixture.slots[0];replaySnapshot.cell_states=[{slot_id:slot.slot_id,coordinates:slot.coordinates,observation_count:1,frequency:1}];}
-  let replayRequests=0;let fixtureMode="error";
+  let replayRequests=0;let currentRequests=0;let searchRequest=null;let deletionConfirmRequests=0;let fixtureSession=false;let fixtureLogoutFails=false;let fixtureMode="error";
   const replayResponse={selection_generation:42,start_utc:replayStart,end_utc:replayEnd,expression:{layout_version:manifest.version,frames:[{source_time_utc:"2026-01-04T00:00:00Z",current:[first],final:false},{source_time_utc:null,current:[final],final:true}]}};
   const profile=await mkdtemp(join(tmpdir(),"eidos-gallery-layout-"));
   const browserPath=process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -32,16 +32,20 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     const path=new URL(req.url,"http://127.0.0.1").pathname;
     // The fixture never contacts the real API/DB or reads any user records.
     if(path.startsWith("/v1/")){
-      if(path==="/v1/session/login")return res.writeHead(204).end();
+      if(path==="/v1/session/login"){fixtureSession=true;return res.writeHead(204).end();}
+      if(path==="/v1/session/me")return res.writeHead(fixtureSession?200:401,{"content-type":"application/json"}).end(JSON.stringify(fixtureSession?{role:"user",user_id:"layout-fixture",profile_id:"fixture"}:{detail:"unauthorized"}));
       if(path==="/v1/moonphase/journey"){replayRequests++;return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(replayResponse));}
-      if(path==="/v1/session/logout")return res.writeHead(204).end();
+      if(path==="/v1/session/logout"){if(fixtureLogoutFails)return res.writeHead(503).end();fixtureSession=false;return res.writeHead(204).end();}
       if(path==="/v1/evidence/options"){
         await sleep(600);
         if(fixtureMode==="error")return res.writeHead(503,{"content-type":"application/json"}).end(JSON.stringify({detail:"fixture unavailable"}));
-        return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({selection_generation:42,conversations:fixtureMode==="empty"?[]:[{choice:1,label:"Conversation 1",time_options:[{label:"Any time",start_utc:null,end_utc:null}]}]}));
+        return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({selection_generation:42,conversations:fixtureMode==="empty"?[]:[{choice:1,label:"Conversation 1",time_options:[{label:"Any time",start_utc:null,end_utc:null},{label:"2026-01-01",start_utc:"2026-01-01T00:00:00Z",end_utc:"2026-01-02T00:00:00Z"}]}]}));
       }
       if(path==="/v1/moonphase/geometry"&&geometryFixture)return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(geometryFixture));
-      if(path==="/v1/moonphase/current")return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(replaySnapshot));
+      if(path==="/v1/moonphase/current"){currentRequests++;return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(replaySnapshot));}
+      if(path==="/v1/pilot/deletion/all-data/preview")return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({file_count:2,import_count:1,confirmation_generation:7}));
+      if(path==="/v1/pilot/deletion/all-data/confirm"){deletionConfirmRequests++;return res.writeHead(204).end();}
+      if(path==="/v1/evidence/search"){let body="";for await(const chunk of req)body+=chunk;searchRequest=JSON.parse(body);return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({decision:"abstain",matches:[]}));}
       const payload=path==="/v1/pilot/deletion/files"?{files:[]}:{};
       return res.writeHead(path==="/v1/moonphase/geometry"?404:200,{"content-type":"application/json"}).end(JSON.stringify(payload));
     }
@@ -125,6 +129,42 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="기록 등록"'),"only confirmed empty allows registration");
     fixtureMode="ready";await evalJS('document.dispatchEvent(new CustomEvent("eidos:retry-moonphase"));true');
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="들어가기"'),"actual current readback ready");
+    if(process.env.EIDOS_PLATFORM_FLOW_ONLY==="1"){
+      await send("Page.reload",{ignoreCache:true});
+      await until(()=>evalJS('document.documentElement.dataset.auth==="signed-in"'),"server-validated session restored after refresh");
+      await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="들어가기"'),"restored actual current");
+      await go("#account-app");
+      await until(()=>evalJS('!!document.querySelector("#e83-query")'),"search primary visible");
+      assert.equal(await evalJS('document.querySelector("#e83-query").getClientRects().length>0'),true);
+      assert.equal(await evalJS('document.querySelector(".product-information summary").textContent'),"EIDOS 안내 및 출처");
+      const before=currentRequests;
+      await evalJS('(()=>{document.querySelector(".records-query-details").open=true;const select=document.querySelector("#e83-conversation");select.value="1";select.dispatchEvent(new Event("change",{bubbles:true}));})()');
+      await evalJS('(()=>{const t=document.querySelector("#e83-time");t.value="1";t.dispatchEvent(new Event("change",{bubbles:true}));})()');
+      await input("#e83-query","fixture query");
+      await evalJS('document.querySelector(".e102-pilot-search button").click()');
+      await until(async()=>searchRequest?.conversation_choice===1&&searchRequest?.start_utc==="2026-01-01T00:00:00Z","search scope applied");
+      await until(()=>evalJS('document.querySelector(".e83-result h3")?.textContent==="일치 결과 없음"'),"search result shown");
+      assert.equal(currentRequests,before,"search scope never reloads or clears current lunar snapshot");
+      await until(()=>evalJS('[...document.querySelectorAll(".e103-deletion-actions button")].some(b=>b.textContent==="전체 기록 삭제 검토"&&!b.disabled)'),"safe delete review available");
+      await evalJS('[...document.querySelectorAll(".e103-deletion-actions button")].find(b=>b.textContent==="전체 기록 삭제 검토").click()');
+      await until(()=>evalJS('!!document.querySelector(".e103-confirm-choice input")'),"delete impact displayed");
+      await evalJS('document.querySelector(".e103-confirm-choice input").click()');
+      assert.equal(await evalJS('document.querySelector(".e103-confirm-button").disabled'),false);
+      await evalJS('[...document.querySelectorAll(".e103-impact button")].find(b=>b.textContent==="취소").click()');
+      await until(()=>evalJS('!document.querySelector(".e103-impact")'),"cancel clears impact and confirmation");
+      assert.equal(deletionConfirmRequests,0,"cancel never sends a delete confirmation");
+      await go("#moonphase");await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="들어가기"'),"unchanged whole moon on return");
+      await go("#account-app");fixtureLogoutFails=true;
+      await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');
+      await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"&&!!document.querySelector(".e98-login button[disabled]")'),"failed signout revokes UI and blocks login");
+      assert.equal(fixtureSession,true,"server still has session after failed logout");
+      fixtureLogoutFails=false;
+      await send("Page.reload",{ignoreCache:true});
+      await go("#account-app");
+      await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"&&!!document.querySelector("#e98-user-id")'),"logout remains signed out after refresh");
+      assert.equal(fixtureSession,false,"reload retries interrupted logout instead of restoring session");
+      console.log("Session restore, search and lunar separation, logout and deletion cancel verified");return;
+    }
     await go("#main");
     await until(()=>evalJS('!!document.querySelector("#main .journey-controls button:not([disabled])")'),"Journey button enabled for authorized expression");
     if(process.env.EIDOS_GALLERY_GPU_TEST==="1"){

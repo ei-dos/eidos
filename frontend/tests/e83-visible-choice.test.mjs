@@ -18,13 +18,13 @@ test("E83 exposes visible evidence choices without developer identifiers", () =>
   assert.match(app, /selection_generation/);
   assert.match(app, /start_utc/);
   assert.match(app, /대화 기록을 불러오는 중/);
-  assert.match(app, /열람 가능한 대화 기록 항목이 없습니다/);
+  assert.match(app, /아직 살펴볼 수 있는 대화 기록이 없습니다/);
   assert.match(app, /일치 결과 없음/);
   assert.match(app, /판별 사유와 원문 보기/);
   assert.doesNotMatch(app, /의미 검색 · 지원 예정/);
   assert.match(app, /\/v1\/moonphase\/current\?/);
   assert.match(app, /\/v1\/moonphase\/current\/cells/);
-  assert.match(app, /index === "" \? null : timeOptions\[Number\(index\)\]/);
+  assert.match(app, /timeIndex===""\?null:timeOptions\[Number\(timeIndex\)\]/);
   assert.match(app, /requestGeneration\.current\s*(?:\+\+|\+=\s*1)/);
   assert.match(app, /(?:controller|controllerRef\.current)\??\.abort\(\)/);
   assert.match(shared, /openCurrentCellEvidence\(slotId\)/);

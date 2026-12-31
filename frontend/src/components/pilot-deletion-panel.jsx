@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { messageKo } from "../ui-ko.js";
 import { readApiJson } from "../api/client.js";
 
 const IMPACT_FIELDS = [
@@ -25,24 +26,26 @@ async function requestJson(path, { method = "GET", body, signal } = {}) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   return readApiJson(response, (status) => status === 409
-    ? "The deletion impact changed. Review the impact again before confirming."
+    ? "삭제 범위가 변경되었습니다. 다시 확인해 주세요."
     : status === 403
-      ? "Deletion access is no longer available."
+      ? "삭제 권한을 확인할 수 없습니다."
       : status === 404
-        ? "The selected file is no longer available. Refresh the file list."
-        : "The deletion service is unavailable.");
+        ? "선택한 파일을 확인할 수 없습니다. 목록을 갱신해 주세요."
+        : "삭제 서비스를 확인할 수 없습니다.");
 }
 
-export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost }) {
+export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost, active = true }) {
   const [files, setFiles] = useState([]);
   const [fileState,setFileState]=useState("loading");
   const [preview, setPreview] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState("");
-  const [message, setMessage] = useState("삭제할 파일 또는 전체 기록을 선택하세요.");
+  const [message, setMessage] = useState("등록된 파일을 확인하거나 삭제할 수 있습니다.");
   const [error, setError] = useState("");
   const controllerRef = useRef(null);
   const generationRef = useRef(0);
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   function beginRequest(kind) {
     controllerRef.current?.abort();
@@ -66,7 +69,7 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
       if (generation !== generationRef.current) return;
       if(!Array.isArray(result.files))throw new Error("파일 목록 응답을 확인할 수 없습니다.");
       setFiles(result.files);setFileState(result.files.length?"ready":"empty");
-      if (!quiet) setMessage(result.files.length ? "파일을 선택하여 삭제 범위를 확인하세요." : "표시할 파일 항목이 없습니다. 대화 기록은 별도로 조회됩니다.");
+      if (!quiet) setMessage(result.files.length ? "필요할 때 파일의 삭제 범위를 먼저 확인할 수 있습니다." : "표시할 파일 항목이 없습니다. 대화 기록은 별도로 조회됩니다.");
     } catch (requestError) {
       if (requestError.name === "AbortError" || generation !== generationRef.current) return;
       setFileState("error");
@@ -83,7 +86,10 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
   }
 
   useEffect(() => {
-    void loadFiles();
+    if(active && busy!=="confirm") void loadFiles();
+    else if(!active) clearPreview();
+  }, [active]);
+  useEffect(() => {
     return () => {
       generationRef.current += 1;
       controllerRef.current?.abort();
@@ -100,22 +106,22 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
     setError("");
     try {
       const result = await requestJson(path, { method: "POST", signal: controller.signal });
-      if (generation !== generationRef.current) return;
+      if (generation !== generationRef.current || !activeRef.current) return;
       setPreview({ scope, file, impact: result });
-      setMessage("Review every impact count, then confirm explicitly if you still want to continue.");
+      setMessage("삭제되는 기록의 범위를 확인해 주세요. 동의하기 전에는 삭제되지 않습니다.");
     } catch (previewError) {
       if (previewError.name === "AbortError" || generation !== generationRef.current) return;
       clearPreview();
       if (previewError.status === 404 && scope === "file") {
-        setError("That file is no longer available. The file list has been refreshed.");
+        setError("해당 파일을 확인할 수 없어 목록을 갱신했습니다.");
         await loadFiles({ quiet: true });
         return;
       }
       if (previewError.status === 409) {
-        setError("The deletion impact changed. Review the impact again before confirming.");
+        setError("삭제 범위가 변경되었습니다. 다시 확인해 주세요.");
         void loadFiles({ quiet: true });
       } else {
-        setError(previewError.message || "The deletion impact could not be checked.");
+        setError(previewError.message || "삭제 범위를 확인할 수 없습니다.");
       }
       if ([401, 403].includes(previewError.status)) {
         setFiles([]);
@@ -143,17 +149,17 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
         body: JSON.stringify({ confirmation_generation: impact.confirmation_generation }),
       });
       if (response.status === 409) {
-        const staleError = Object.assign(new Error("The deletion impact changed. Review the impact again before confirming."), { status: 409 });
+        const staleError = Object.assign(new Error("삭제 범위가 변경되었습니다. 다시 확인해 주세요."), { status: 409 });
         throw staleError;
       }
       if (!response.ok) await readApiJson(response, (status) => status === 403
-        ? "Deletion access is no longer available."
+        ? "삭제 권한을 확인할 수 없습니다."
         : status === 404
-          ? "The selected file is no longer available."
-          : "The deletion request could not be confirmed.");
+          ? "선택한 파일을 확인할 수 없습니다."
+          : "삭제 요청을 확인할 수 없습니다.");
       if (generation !== generationRef.current) return;
       clearPreview();
-      setMessage(scope === "all_data" ? "All-data deletion was accepted. Current views are being refreshed." : "File deletion was accepted. Current views are being refreshed.");
+      setMessage(scope === "all_data" ? "전체 기록 삭제 요청이 처리되었습니다. 월상을 갱신합니다." : "파일 삭제 요청이 처리되었습니다. 월상을 갱신합니다.");
       setFiles((current) => scope === "all_data" ? [] : current.filter((item) => item.file_id !== file.file_id));
       await onDeletionComplete();
       await loadFiles();
@@ -161,15 +167,15 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
       if (confirmError.name === "AbortError" || generation !== generationRef.current) return;
       clearPreview();
       if (confirmError.status === 404 && scope === "file") {
-        setError("That file is no longer available. The file list has been refreshed.");
+        setError("해당 파일을 확인할 수 없어 목록을 갱신했습니다.");
         await loadFiles({ quiet: true });
         return;
       }
       if (confirmError.status === 409) {
-        setError("The deletion impact changed. Review the impact again before confirming.");
+        setError("삭제 범위가 변경되었습니다. 다시 확인해 주세요.");
         void loadFiles({ quiet: true });
       } else {
-        setError(confirmError.message || "The deletion request could not be confirmed.");
+        setError(confirmError.message || "삭제 요청을 확인할 수 없습니다.");
       }
       if ([401, 403].includes(confirmError.status)) {
         setFiles([]);
@@ -188,7 +194,7 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
       <button className="button button-secondary" type="button" onClick={() => void loadFiles()} disabled={busy !== ""}>새로고침</button>
     </div>
     <p className="e103-deletion-message" role="status">{fileState==="loading"?"등록 파일을 확인하는 중…":fileState==="error"?"파일 목록 조회 실패":message}</p>
-    {error && <p className="e103-deletion-error" role="alert">{error}</p>}
+    {error && <p className="e103-deletion-error" role="alert">{messageKo(error)}</p>}
     <div className="e103-deletion-actions">
       {files.map((file) => <div className="e103-file-row" key={file.file_id}>
         <span>{file.display_name || "등록 파일"}</span>
@@ -208,6 +214,7 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
       <label className="e103-confirm-choice"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={busy !== ""} />
         <span>위 삭제 범위를 확인했으며 삭제에 동의합니다.</span>
       </label>
+      <button className="button button-secondary" type="button" disabled={busy!==""} onClick={()=>{clearPreview();setMessage("삭제 검토를 취소했습니다.");}}>취소</button>
       <button className="button e103-confirm-button" type="button" onClick={() => void confirmDeletion()} disabled={!confirmed || busy !== ""}>
         {busy === "confirm" ? "처리 중…" : "삭제 확정"}
       </button>

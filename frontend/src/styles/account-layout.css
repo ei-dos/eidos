@@ -2,3 +2,22 @@
 .popup-frame[data-size="wide"] .e83-heading .eyebrow {display:none;}
 .popup-frame :is(.records-files,.settings-row) {border-color:var(--popup-line);}
 .popup-frame .settings-danger .button {color:var(--eidos-error);}
+
+/* Records lead with exploration; management is intentionally secondary. */
+.popup-frame .e83-query-form.e102-pilot-search {margin:12px 0;gap:9px;}
+.popup-frame .records-query-details {margin:10px 0 18px;padding:12px;}
+.popup-frame .records-query-details > summary {font-size:.78rem;color:var(--popup-muted);overflow-wrap:anywhere;}
+.popup-frame .e83-result {margin:14px 0 18px;}
+.popup-frame .e83-result h3:focus {outline:none;}
+.popup-frame .records-files-header h3 {margin:0 0 4px;font-weight:500;}
+.popup-frame .records-files-header p {margin:0;}
+.popup-frame .e103-impact > .button {margin:8px 6px 0 0;}
+.popup-frame .e103-confirm-button {color:var(--eidos-error);}
+
+.popup-frame .product-information {margin-top:16px;border-top:1px solid var(--popup-line);padding-top:12px;font-size:.76rem;color:var(--popup-muted);}
+.popup-frame .product-information summary {cursor:pointer;color:var(--popup-muted);}
+.popup-frame .product-information p {margin:10px 0;line-height:1.6;overflow-wrap:anywhere;}
+.popup-frame .product-credit {font-size:.7rem;}
+.popup-frame .product-credit a {color:inherit;text-underline-offset:3px;}
+.popup-frame .product-information .button {width:100%;margin:8px 0;}
+.popup-frame .product-information textarea {width:100%;resize:vertical;background:transparent;color:var(--popup-ink);border:1px solid var(--popup-line);padding:8px;box-sizing:border-box;}

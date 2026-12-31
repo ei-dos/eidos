@@ -12,7 +12,7 @@ export default function PopupFrame({ open, title, size = "compact", variant = "d
       .map(selector => document.querySelector(selector)).filter(Boolean);
     const oldInert = background.map(node => node.inert);
     background.forEach(node => { node.inert = true; });
-    const focusable = () => [...panel.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),summary,[tabindex="0"]')]
+    const focusable = () => [...panel.querySelectorAll('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex="0"]')]
       .filter(node => node.getClientRects().length > 0);
     function keydown(event) {
       if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
