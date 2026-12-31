@@ -7,7 +7,7 @@
 @keyframes loading-moon-pulse {0%,100%{opacity:.15;box-shadow:none;}12%,52%{opacity:.94;box-shadow:0 0 8px color-mix(in srgb,var(--eidos-gold) 32.55%,transparent);}72%{opacity:.15;box-shadow:none;}}
 @media(prefers-reduced-motion:reduce){.gallery-loading-atlas[data-determinate="false"] .loading-moon-orb {animation:none;opacity:.5;}}
 @media(max-width:720px){.gallery-loading-atlas {--loading-orb-size:clamp(13px,calc(var(--axis-rail-width)/12),22px);}}
-.journey-controls {display:flex;gap:18px;align-items:center;justify-content:center;}
+.journey-controls {display:flex;gap:clamp(12px,2.2vw,22px);align-items:center;justify-content:center;}
 .journey-controls button:disabled {opacity:.45;cursor:default;}
 
 

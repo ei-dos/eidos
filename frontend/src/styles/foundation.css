@@ -75,9 +75,7 @@ input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid 
 .moonphase-sphere { display: block; width: min(100%, 280px); height: auto; margin-inline: auto; overflow: visible; }
 .sphere-body { fill: var(--surface); stroke: none; }
 
-.sphere-slot { fill: var(--accent); stroke: var(--surface); stroke-width: 2.5; }
 
-.sphere-slot-inactive { fill: var(--muted); stroke: var(--surface); stroke-dasharray: 2 2; }
 .sphere-status { max-width: 34ch; margin: 0; color: var(--muted); font-size: .85rem; }
 .cells { display: grid; gap: 12px; }
 .cell-card { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }

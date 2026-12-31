@@ -6,10 +6,6 @@
 .moonphase-sphere { filter: none; }
 .sphere-body { fill: var(--eidos-surface); stroke: none; }
 
-.sphere-slot { fill: var(--eidos-gold); stroke: var(--eidos-ivory); stroke-width: 1.2; filter: none; }
-.sphere-slot-inactive { fill: var(--eidos-white-glow); stroke: var(--eidos-line); }
-.sphere-slot-axis-focused { stroke: var(--eidos-ivory); }
-.sphere-slot-axis-muted > .sphere-slot { filter: none; stroke: var(--eidos-line); }
 
 .sphere-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -75,8 +71,6 @@
 .e101-import-progress { min-width: 0; margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .e101-import-progress h3 { margin: 0 0 8px; }
 .e101-import-progress p { margin: 6px 0; overflow-wrap: anywhere; }
-.e101-partial-preview { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-soft); }
-.e101-partial-preview svg { display: block; width: min(100%, 280px); height: auto; margin: 8px auto 0; color: var(--accent); }
 .e103-deletion-panel { min-width: 0; margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
 .e103-deletion-heading { display: flex; min-width: 0; justify-content: space-between; align-items: start; gap: 12px; }
 .e103-deletion-heading h3 { margin: 0 0 5px; }
@@ -117,11 +111,7 @@
 .axis-detail h3 { font-size:clamp(1.3rem,2vw,1.6rem); line-height:1.25; }
 
 .sphere-body { fill:var(--eidos-surface); stroke:none; }
-.sphere-slot { fill:var(--eidos-gold); stroke:none; filter:none; pointer-events:all; }
-.sphere-halo-layer, .sphere-slot-halo, .sphere-halo { pointer-events:none; }
-.sphere-slot-axis-focused { stroke:none; }
-.sphere-slot-axis-muted > .sphere-slot { stroke:none; filter:none; }
-.sphere-slot-target:hover .sphere-slot, .sphere-slot-target:focus-visible .sphere-slot { fill:var(--eidos-warm-white); filter:none; }
+.sphere-halo { pointer-events:none; }
 .snapshot-provenance { background:transparent; border-color:color-mix(in srgb,var(--eidos-white) 5.49%,transparent); }
 .snapshot-provenance-fields { grid-template-columns:1fr; gap:4px; }
 .snapshot-provenance .metric { margin:0; padding:5px 8px; border:0; background:transparent; }
@@ -149,7 +139,6 @@ html[data-screen="account"] #account-app { display:block; }
 
 /* v0.8 previews the final three destinations with a still current moon.
    The v0.9 temporal replay is intentionally not implemented here. */
-html:is([data-public-screen="moonphase"],[data-public-screen="journey"]) .sphere-slot-target { pointer-events:none; }
 .account-profile { padding:14px 0 8px; border-bottom:1px solid color-mix(in srgb,var(--eidos-white) 7.059%,transparent); }
 #account-auth-slot { margin-top:12px; }
 #account-auth-slot:empty { display:none; }

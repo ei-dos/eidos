@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { installGalleryChrome } from "../moonphase/gallery-chrome.js";
 
+const home={id:"moonphase",href:"#moonphase",label:"EIDOS"};
 const destinations = [
-  { id: "moonphase", href: "#moonphase", label: "Moonphase" },
-  { id: "moon", href: "#main", label: "Reflection" },
-  { id: "journey", href: "#journey", label: "Journey" },
+  home,
+  { id: "moon", href: "#main", label: "Lumen" },
+  { id: "journey", href: "#journey", label: "Moonphase" },
 ];
 function readNavigation() {
   const root = document.documentElement.dataset;
@@ -23,7 +24,7 @@ export default function GalleryNavigation() {
   }, []);
   const select = id => document.dispatchEvent(new CustomEvent("eidos:gallery-navigate", { detail: { id } }));
   return <nav className="top-nav" aria-label="상단 메뉴">
-    <h1 id="welcome-heading" className="brand"><a className="brand-link" href={destinations[0].href} onClick={()=>select(destinations[0].id)} aria-label="EIDOS · Moonphase">EIDOS</a></h1>
+    <h1 id="welcome-heading" className="brand"><a className="brand-link" href={home.href} onClick={()=>select(home.id)} aria-label="EIDOS · 첫 화면">EIDOS</a></h1>
     <div className="gallery-nav-destinations">
       {destinations.map(({id, href, label}) => <a key={id} href={href} data-screen-link={id}
         aria-current={navigation.gallery === id ? "page" : undefined} onClick={() => select(id)}>{label}</a>)}

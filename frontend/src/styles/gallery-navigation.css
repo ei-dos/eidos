@@ -42,3 +42,8 @@ html[data-auth="signed-out"] #main.layout {display:none;}
 html[data-gallery-chrome="hidden"] :is(.top-nav,.gallery-action) {opacity:0;pointer-events:none;}
 html[data-gallery-chrome="hidden"] :is(.top-nav,.gallery-action) * {pointer-events:none;}
 @media(prefers-reduced-motion:reduce){:is(.top-nav,.gallery-action){transition:none;}}
+
+/* The brand links home; three destinations share the central nav. */
+.top-nav .brand-link[aria-current="page"] {color:var(--eidos-ivory);border:0;}
+.top-nav :is(.gallery-nav-destinations a,.gallery-nav-account) {position:relative;}
+.top-nav :is(.gallery-nav-destinations a,.gallery-nav-account)::after {content:"";position:absolute;inset:-7px 0;}

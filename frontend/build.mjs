@@ -66,4 +66,7 @@ await build({
   target: ["es2022"],
   jsx: "automatic",
 });
+const assetVersion=createHash("sha256").update(await readFile(resolve(output,"app.js"))).update(await readFile(resolve(output,"styles.css"))).digest("hex").slice(0,16);
+const index=await readFile(resolve(output,"index.html"),"utf8");
+await writeFile(resolve(output,"index.html"),index.replace(/(\/ui\/(?:styles\.css|app\.js))(?:\?v=[^"']*)?/g,`$1?v=${assetVersion}`));
 console.log("Built static UI assets into ignored frontend/dist.");

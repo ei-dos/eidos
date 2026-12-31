@@ -9,7 +9,7 @@ test("public and personal views share gesture-based axis navigation with no inde
   assert.match(stepper,/useAxisStepper\(region,\{ids,current,onSelect\}\)/);
   assert.doesNotMatch(grid,/useAxisStepper/);
   assert.doesNotMatch(panel,/axis-light-toggle|toggleAxisSelection|data-axis-toggle/);
-  assert.match(panel,/onClick=\{selectAll\}/);
+  assert.match(panel,/onToggleLights=\{selectAll\}/);
   assert.match(panel,/setSelectedAxes\(current => revealExploredAxis\(current,axisId\)\)/);
   assert.match(styles,/\.axis-stepper \{display:grid;/);
   assert.match(stepper,/addEventListener\("wheel", wheel/);
@@ -24,12 +24,13 @@ test("public and personal views share gesture-based axis navigation with no inde
 test("public moon no longer renders decorative catalog boundaries, preserving animal GPU anchor and real evidence",()=>{
   assert.doesNotMatch(guide,/GuideDots/);
   assert.match(guide,/LunarPointCanvas/);
-  assert.match(panel,/PersonalMoonScene markers=\{markers\} expressionGeometry=/);
+  assert.match(panel,/PersonalMoonScene expressionGeometry=/);
+  assert.doesNotMatch(panel,/MoonParticles|sphere-slots|개 중심 셀 관측/);
   assert.match(panel,/expressionCurrent=\{viewingCurrent\}/);
   assert.doesNotMatch(panel,/emptySlotPath\(markers\)|empty-slot-grid/);
 });
 test("record guide does not accept or send unsupported participant data",()=>{
-  assert.match(panel,/recordState==="empty"&&!snapshot/);
+  assert.match(panel,/displayRecordState==="empty"/);
   assert.match(account,/RecordRegistrationGuide/);
   assert.match(registration,/파일을 선택하거나 전송하지 않습니다/);
   assert.doesNotMatch(registration,/type="file"|fetch\(|localStorage|FormData/);
@@ -143,7 +144,7 @@ test("all interface colors derive from the shared lunar palette",()=>{
 test("Reflection navigation never replays an explicit axis rotation",async()=>{
   const scene=await readFile(new URL("../src/moonphase/personal-moon-scene.jsx",import.meta.url),"utf8");
   assert.match(panel,/if\(next!=="moon"\)\{setFocusRequest\(null\);setSelectedAxis\(null\);setAutoAxis\(null\);/);
-  assert.match(panel,/focusRequest=\{screen==="moon"\|\|screen==="journey"\?focusRequest:null\}/);
+  assert.match(panel,/focusRequest=\{screen==="moon"&&!playingJourney\?focusRequest:null\}/);
   assert.match(scene,/consumedFocus\.current===focusRequest/);
   assert.match(scene,/consumedFocus\.current=focusRequest/);
   assert.match(scene,/<GuideMoonSurface rotation=\{rotation\}/);

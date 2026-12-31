@@ -20,3 +20,10 @@ html[data-auth="signed-out"] #account-app[data-auth-mode="signup"] #account-auth
 .guide-onboarding-steps span{font:400 var(--gallery-copy-size)/1.7 var(--font-ui);color:var(--gallery-copy-ink);word-break:keep-all;overflow-wrap:break-word;}
 
 /* The onboarding disclosure keeps the moon geometry but hides the animal index. */
+
+.registration-step{font-size:.72rem;letter-spacing:.08em;color:var(--eidos-caption);}
+.registration-providers .button{display:flex;justify-content:space-between;gap:8px;align-items:center;}
+.registration-provider-note{font-size:.72rem;color:var(--eidos-dim);font-weight:400;}
+.gallery-frame .evidence-direct-link{margin-inline-start:12px;}
+.gallery-record-status .gallery-copy-headline{font-size:clamp(.89rem,1.3vw,1.12rem);}
+@media(max-width:720px){.gallery-record-status .gallery-copy-headline{font-size:.91rem;}}

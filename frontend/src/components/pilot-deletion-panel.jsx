@@ -35,6 +35,7 @@ async function requestJson(path, { method = "GET", body, signal } = {}) {
 
 export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost }) {
   const [files, setFiles] = useState([]);
+  const [fileState,setFileState]=useState("loading");
   const [preview, setPreview] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState("");
@@ -58,15 +59,18 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
   async function loadFiles({ quiet = false } = {}) {
     const { controller, generation } = beginRequest("files");
     setBusy("files");
+    setFileState("loading");
     if (!quiet) setError("");
     try {
       const result = await requestJson("/v1/pilot/deletion/files", { signal: controller.signal });
       if (generation !== generationRef.current) return;
-      setFiles(Array.isArray(result.files) ? result.files : []);
-      if (!quiet) setMessage(result.files?.length ? "파일을 선택하여 삭제 범위를 확인하세요." : "등록된 파일이 없습니다.");
+      if(!Array.isArray(result.files))throw new Error("파일 목록 응답을 확인할 수 없습니다.");
+      setFiles(result.files);setFileState(result.files.length?"ready":"empty");
+      if (!quiet) setMessage(result.files.length ? "파일을 선택하여 삭제 범위를 확인하세요." : "표시할 파일 항목이 없습니다. 대화 기록은 별도로 조회됩니다.");
     } catch (requestError) {
       if (requestError.name === "AbortError" || generation !== generationRef.current) return;
-      setError(requestError.message || "The file list could not be loaded.");
+      setFileState("error");
+      setError("파일 목록을 확인할 수 없습니다. 기록이 삭제되었다는 뜻은 아닙니다. 새로고침해 주세요.");
       if ([401, 403].includes(requestError.status)) {
         setFiles([]);
         clearPreview();
@@ -183,16 +187,16 @@ export default function PilotDeletionPanel({ onDeletionComplete, onAccessLost })
         <p>삭제 전 영향 범위를 확인할 수 있습니다.</p></div>
       <button className="button button-secondary" type="button" onClick={() => void loadFiles()} disabled={busy !== ""}>새로고침</button>
     </div>
-    <p className="e103-deletion-message" role="status">{message}</p>
+    <p className="e103-deletion-message" role="status">{fileState==="loading"?"등록 파일을 확인하는 중…":fileState==="error"?"파일 목록 조회 실패":message}</p>
     {error && <p className="e103-deletion-error" role="alert">{error}</p>}
     <div className="e103-deletion-actions">
       {files.map((file) => <div className="e103-file-row" key={file.file_id}>
         <span>{file.display_name || "등록 파일"}</span>
-        <button className="button button-secondary" type="button" onClick={() => void previewDeletion("file", file)} disabled={busy !== ""}>
+        <button className="button button-secondary" type="button" onClick={() => void previewDeletion("file", file)} disabled={busy !== "" || fileState!=="ready"}>
           {busy === "preview" && preview?.file?.file_id === file.file_id ? "확인 중…" : "삭제 검토"}
         </button>
       </div>)}
-      <button className="button button-secondary" type="button" onClick={() => void previewDeletion("all_data")} disabled={busy !== ""}>
+      <button className="button button-secondary" type="button" onClick={() => void previewDeletion("all_data")} disabled={busy !== "" || fileState==="loading" || fileState==="error"}>
         {busy === "preview" && preview?.scope === "all_data" ? "확인 중…" : "전체 기록 삭제 검토"}
       </button>
     </div>

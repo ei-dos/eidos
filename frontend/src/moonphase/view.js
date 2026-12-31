@@ -1,5 +1,4 @@
-// Renderer-independent view state for the existing 2D Moonphase.
-// Do not derive values from geometry or introduce a 3D implementation here.
+// Shared axis navigation and approved semantic coordinates; no visual fallback.
 export const axes = [
   ["interest_topics", "Interest topics"], ["inquiry_depth", "Inquiry depth"],
   ["preferences", "Preferences"], ["aesthetics_expression", "Aesthetics & expression"],
@@ -64,20 +63,6 @@ export function isSlotOnAxis(slotId, selectedAxis) {
   return !selectedAxis || axisIdForSlot(slotId) === selectedAxis;
 }
 
-export function displaySlotLabel(slotId) {
-  const axis = axes.find(([id]) => id === axisIdForSlot(slotId));
-  return axis ? `${axis[1]} cell` : "Moonphase cell";
-}
-
-export function spherePosition(coordinates) {
-  const [x, y, z] = coordinates;
-  // A fixed orthographic view along the cube diagonal uses every API axis.
-  const horizontal = (x - y) / Math.SQRT2;
-  const vertical = (x + y - 2 * z) / Math.sqrt(6);
-  return { cx: 140 + horizontal * 120, cy: 140 - vertical * 120 };
-}
-
-
 export function updateKnownSlotCoordinates(knownSlots, previousGeometryVersion, snapshot) {
   if (previousGeometryVersion && previousGeometryVersion !== snapshot.geometry_version) knownSlots.clear();
   for (const cell of snapshot.cell_states || []) {
@@ -122,38 +107,4 @@ export function orderedProfileAxisIds(profiles) {
   if (!Array.isArray(profiles) || profiles.length !== fallback.length) return fallback;
   const ids = profiles.map((profile) => profile?.axis_id);
   return ids.every((id) => fallback.includes(id)) && new Set(ids).size === fallback.length ? ids : fallback;
-}
-
-export function partitionMoonphaseMarkers(markers) {
-  const inactiveCanvasPoints = [];
-  const activeSvgTargets = [];
-  for (const marker of Array.isArray(markers) ? markers : []) {
-    (marker.brightness == null ? inactiveCanvasPoints : activeSvgTargets).push(marker);
-  }
-  return { inactiveCanvasPoints, activeSvgTargets };
-}
-
-// Display only evidence-backed, potentially luminous cells when all axes
-// are switched off; never draw unobserved candidate addresses.
-export function emptySlotPath(markers) {
-  return markers.filter(marker => !marker.emphasized && Number.isInteger(marker.brightness) && marker.brightness > 0).map(({cx, cy}) => `M${(cx-.36).toFixed(2)} ${cy.toFixed(2)}a.36 .36 0 1 0 .72 0a.36 .36 0 1 0 -.72 0Z`).join(" ");
-}
-
-export function buildMoonphaseMarkers(knownSlots, activeCells, selectedAxis) {
-  const activeById = new Map((Array.isArray(activeCells) ? activeCells : []).map((cell) => [cell.slot_id, cell]));
-  const entries = [...knownSlots.entries()];
-  // 2D axis selection changes emphasis, never the sphere transform.
-  const markers = [];
-  for (const [slotId, coordinates] of entries) {
-    const active = activeById.get(slotId);
-    const emphasized = isSlotOnAxis(slotId, selectedAxis);
-    const { cx, cy } = spherePosition(coordinates);
-    const value = active?.display_brightness;
-    const brightness = Number.isInteger(value) && value >= 0 && value <= 99 ? value : null;
-    const baseOpacity = brightness == null ? 0.18 : brightness / 100;
-    const opacity = emphasized ? baseOpacity : Array.isArray(selectedAxis) ? 0 : brightness == null ? 0.05 : baseOpacity * 0.2;
-    markers.push({ slotId, label: displaySlotLabel(slotId), cx, cy,
-      radius: 2.5, brightness, coordinates, emphasized, opacity });
-  }
-  return { markers, activeCount: activeById.size };
 }

@@ -21,10 +21,8 @@ html[data-auth="signed-out"] :is(#main,#eidos-app) {display:none!important;}
 .sphere-layout > #moonphase-sphere {z-index:1;}
 .sphere-layout > .personal-moon-points {z-index:2;pointer-events:none;height:auto;align-self:center;}
 .personal-moon-points[data-ready="false"] {visibility:hidden;}
-#moonphase-sphere[data-gpu-ready="true"] #sphere-slots {display:none;}
 .moonphase-sphere .sphere-body {fill:none;}
 .gallery-frame:not([data-gallery-mode="reflection"]) > #axis-detail {display:none;}
-.gallery-frame:not([data-gallery-mode="reflection"]) .sphere-slot-target {pointer-events:none;}
 .welcome-axis-spacer {grid-area:axes;visibility:hidden;pointer-events:none;}
 @media(max-width:1079px){.welcome-axis-spacer {display:none;}}
 .welcome-quote {overflow-wrap:anywhere;word-break:keep-all;}

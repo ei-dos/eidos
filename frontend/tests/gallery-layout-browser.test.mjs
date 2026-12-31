@@ -19,8 +19,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
   const replayStart="2026-01-01T00:00:00Z",replayEnd="2026-01-16T00:00:00Z";
   const first={meaning_id:manifest.meaning_ids[0],active_count:25,brightness:50,evidence_count:1};
   const final={...first,active_count:58,evidence_count:2};
-  const replaySnapshot={status:"ready",selection_generation:42,journey_choice:"fixture-choice",start_utc:replayStart,end_utc:replayEnd,cell_states:[],profiles:[],expression:{layout_version:manifest.version,current:[final]}};
-  let replayRequests=0;
+  const replaySnapshot={status:"ready",crosswalk_version:"pdm-crosswalk:approved-catalog-semantic:v2",selection_generation:42,journey_choice:"fixture-choice",start_utc:replayStart,end_utc:replayEnd,cell_states:[],profiles:[],expression:{layout_version:manifest.version,current:[final]}};
+  let replayRequests=0;let fixtureMode="error";
   const replayResponse={selection_generation:42,start_utc:replayStart,end_utc:replayEnd,expression:{layout_version:manifest.version,frames:[{source_time_utc:"2026-01-04T00:00:00Z",current:[first],final:false},{source_time_utc:null,current:[final],final:true}]}};
   const profile=await mkdtemp(join(tmpdir(),"eidos-gallery-layout-"));
   const browserPath=process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -31,9 +31,13 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       if(path==="/v1/session/login")return res.writeHead(204).end();
       if(path==="/v1/moonphase/journey"){replayRequests++;return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(replayResponse));}
       if(path==="/v1/session/logout")return res.writeHead(204).end();
-      if(path==="/v1/evidence/options") await sleep(600);
-      const payload=path==="/v1/evidence/options"?{selection_generation:1,conversations:[]}:
-        path==="/v1/pilot/deletion/files"?{files:[]}:{};
+      if(path==="/v1/evidence/options"){
+        await sleep(600);
+        if(fixtureMode==="error")return res.writeHead(503,{"content-type":"application/json"}).end(JSON.stringify({detail:"fixture unavailable"}));
+        return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({selection_generation:42,conversations:fixtureMode==="empty"?[]:[{choice:1,label:"Conversation 1",time_options:[{label:"Any time",start_utc:null,end_utc:null}]}]}));
+      }
+      if(path==="/v1/moonphase/current")return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(replaySnapshot));
+      const payload=path==="/v1/pilot/deletion/files"?{files:[]}:{};
       return res.writeHead(path==="/v1/moonphase/geometry"?404:200,{"content-type":"application/json"}).end(JSON.stringify(payload));
     }
     if(!path.startsWith("/ui/"))return res.writeHead(404).end();
@@ -61,6 +65,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     await send("Page.navigate",{url});
     await until(()=>evalJS('!!document.querySelector(".gallery-nav-destinations")'),"nav mounted");
     assert.equal(await evalJS('getComputedStyle(document.documentElement).scrollbarWidth'),"none");
+    assert.deepEqual(await evalJS('[...document.querySelectorAll(".gallery-nav-destinations a")].map(a=>[a.textContent,a.getAttribute("href")])'),[["EIDOS","#moonphase"],["Lumen","#main"],["Moonphase","#journey"]]);
     assert.equal(await evalJS('getComputedStyle(document.body).scrollbarWidth'),"none");
     const go=async hash=>{await evalJS("location.hash="+JSON.stringify(hash));await sleep(150);};
     const layout=async()=>evalJS(`(()=>{
@@ -68,7 +73,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const root=auth==="signed-in"?document.querySelector("#main .gallery-frame"):document.querySelector("#welcome-screen .gallery-frame");
       const box=e=>{if(!e)return null;const b=e.getBoundingClientRect();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*10)/10)};
       const nav=document.querySelector(".top-nav");
-      return {auth,screen:document.documentElement.dataset.publicScreen,header:[...nav.querySelectorAll(".brand,.gallery-nav-destinations a,.gallery-nav-account")].map(box),nav:box(nav),navLink:box(nav.querySelector(".gallery-nav-destinations [aria-current=page]")),control:box(root.querySelector(".gallery-action-control,.gallery-loading")),stage:box(root),moon:box(root.querySelector(auth==="signed-in"?".personal-moon-surface":".guide-plane")),action:box(root.querySelector(".gallery-action")),copy:box(root.querySelector(document.documentElement.dataset.publicScreen==="journey" ? auth==="signed-in"?".journey-guide":".guide-intro-lead" : auth==="signed-in"?"#axis-detail":document.documentElement.dataset.publicScreen==="moonphase"?".welcome-quote":".guide-detail")),atlas:box(root.querySelector(".reflection-axis-grid")),overflow:document.documentElement.scrollWidth>innerWidth};
+      return {auth,screen:document.documentElement.dataset.publicScreen,header:[...nav.querySelectorAll(".brand,.gallery-nav-destinations a,.gallery-nav-account")].map(box),nav:box(nav),navLink:box(nav.querySelector(".gallery-nav-destinations [aria-current=page]")||nav.querySelector(".gallery-nav-destinations")),control:box(root.querySelector(".gallery-action-control,.gallery-loading")),stage:box(root),moon:box(root.querySelector(auth==="signed-in"?".personal-moon-surface":".guide-plane")),action:box(root.querySelector(".gallery-action")),copy:box(root.querySelector(document.documentElement.dataset.publicScreen==="journey" ? auth==="signed-in"?".journey-guide":".guide-intro-lead" : auth==="signed-in"?"#axis-detail":document.documentElement.dataset.publicScreen==="moonphase"?".welcome-quote":".guide-detail")),atlas:box(root.querySelector(".reflection-axis-grid")),overflow:document.documentElement.scrollWidth>innerWidth};
     })()`);
     const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
@@ -80,22 +85,27 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     await until(()=>evalJS('!document.querySelector(".e98-login button").disabled'),"fixture login enabled");
     await evalJS('document.querySelector(".e98-login button").click()');
     await until(()=>evalJS('document.documentElement.dataset.auth==="signed-in"'),"fixture logged in");
-    await until(()=>evalJS('!document.querySelector(".gallery-loading")'),"fixture loading finished");
-    await go("#journey");
-    await evalJS(`document.dispatchEvent(new CustomEvent("eidos:visible-moonphase",{detail:${JSON.stringify(replaySnapshot)}}));true`);
+    await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="다시 불러오기"'),"failed record read shows retry, not registration");
+    assert.equal(await evalJS('document.querySelector("#main .gallery-action-control")?.getAttribute("href")'),null);
+    fixtureMode="empty";await evalJS('document.querySelector("#main .gallery-action-control").click()');
+    await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="기록 등록"'),"only confirmed empty allows registration");
+    fixtureMode="ready";await evalJS('document.dispatchEvent(new CustomEvent("eidos:retry-moonphase"));true');
+    await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="감상하기"'),"actual current readback ready");
+    await go("#main");
     await until(()=>evalJS('!!document.querySelector("#main .journey-controls button:not([disabled])")'),"Journey button enabled for authorized expression");
     await evalJS('document.querySelector("#main .journey-controls button").click()');
     await until(()=>evalJS('document.querySelector("#main .gallery-frame").dataset.journeyPlaying==="true"'),"replay actually playing");
-    assert.equal(replayRequests,1);assert.equal(await evalJS('document.querySelector("#main .journey-controls button").textContent'),"건너뛰기");
-    assert.equal(await evalJS('document.querySelector("#main .journey-controls button:nth-child(2)").disabled'),true);
-    await evalJS('document.querySelector("#main .journey-controls button").click()');
+    assert.equal(replayRequests,1);assert.equal(await evalJS('document.querySelector("#main .gallery-action-control").textContent'),"건너뛰기");
+    assert.equal(await evalJS('document.querySelectorAll("#main .gallery-action-control").length'),1);
+    await evalJS('document.querySelector("#main .gallery-action-control").click()');
     await until(()=>evalJS('document.querySelector("#main .sphere-layout").dataset.zoomInput==="true"'),"zoom enabled after skip");
     await evalJS('document.querySelector("#main .journey-controls button:nth-child(2)").click()');
     assert.equal(await evalJS('document.querySelector("#main .journey-controls button:nth-child(2)").textContent'),"전체 보기");
     assert.equal(await evalJS('document.querySelector("#moonphase-sphere").style.getPropertyValue("--moon-camera-zoom")'),"1.45");
     await evalJS('document.querySelector("#main .journey-controls button:nth-child(2)").click()');
     assert.equal(await evalJS('document.querySelector("#moonphase-sphere").style.getPropertyValue("--moon-camera-zoom")'),"1");
-    console.log("Journey start, real fetch, skip, near and full camera verified");
+    await go("#journey");assert.equal(await evalJS('document.querySelectorAll("#main .gallery-action-control,#main #axis-nav").length'),0,"signed-in Moonphase is pure viewing");
+    console.log("Journey start, real fetch, skip, near/far, pure Moonphase verified");
     await go("#account-app");await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');
     await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"'),"fixture logged out after Journey");
     if(process.env.EIDOS_JOURNEY_ONLY==="1")return;
@@ -111,7 +121,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       if(width===1440)assert.equal(await evalJS('document.querySelector("#welcome-screen .axis-carousel button[aria-pressed=true]")?.ariaLabel'),"여우 · 탐구","fresh gallery starts at fox");
 
       await evalJS('document.querySelector(".brand-link").click()');
-      await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"public brand returns to Moonphase");await go("#main");
+      await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"public brand returns to EIDOS");await go("#main");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".reflection-axis-grid")).scrollbarWidth'),"none");
       const verifyCarousel=async()=> {
         const rail=await evalJS('(()=>{const n=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#axis-nav":"#welcome-screen .axis-carousel"),r=n.getBoundingClientRect(),b=[...n.querySelectorAll("button")],q=b.map(e=>e.getBoundingClientRect()),selected=b.findIndex(e=>e.ariaPressed==="true"),horizontal=innerWidth<=720;const visible=t=>horizontal?(Math.min(t.right,r.right)-Math.max(t.left,r.left))/t.width:(Math.min(t.bottom,r.bottom)-Math.max(t.top,r.top))/t.height;const labels=b.map(e=>e.querySelector(".reflection-axis-value").getBoundingClientRect());const aligned=b.every(e=>{const i=e.querySelector(".axis-glyph").getBoundingClientRect(),t=e.querySelector(".reflection-axis-value").getBoundingClientRect();return Math.abs((i.top+i.bottom-t.top-t.bottom)/2)<1.5&&i.right<=t.left+.5});return {aligned,labels:labels.every(t=>t.left>=r.left-.5&&t.right<=r.right+.5&&t.top>=r.top-.5&&t.bottom<=r.bottom+.5),count:b.length,selected,first:visible(q[0]),last:visible(q.at(-1)),background:getComputedStyle(n).backgroundColor,overflow:getComputedStyle(n.querySelector(".axis-carousel-viewport")).overflow,track:!!document.querySelector(".axis-scroll-track"),glyphFirst:visible(b[0].querySelector(".axis-glyph").getBoundingClientRect()),glyphLast:visible(b.at(-1).querySelector(".axis-glyph").getBoundingClientRect()),hintTop:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").borderTopWidth,hintBottom:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::after").borderTopWidth,hintColor:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").borderTopColor,hintGap:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").top,lowerGap:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::after").bottom,selectedFrame:getComputedStyle(n.querySelector(".axis-selection-frame")).opacity,neutralFrames:n.querySelectorAll(".axis-selection-frame").length===1}})()');
@@ -258,7 +268,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('window.__sameMoonSurface===document.querySelector(".personal-moon-surface")'),true,"signed-in gallery keeps its rendered moon on route changes");
       await go("#journey");const privateJourney=await layout();
       await evalJS('document.querySelector(".brand-link").click()');
-      await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"personal brand returns to Moonphase");
+      await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"personal brand returns to EIDOS");
       for(const item of [publicMoon,publicReflection,publicJourney,privateMoon,privateReflection,privateJourney]){
         compare(item.header,publicMoon.header,"header geometry at "+width);
         for(let i=1;i<item.header.length;i++)assert.ok(item.header[i][0]>=item.header[i-1][0]+item.header[i-1][2],"nav controls do not overlap at "+width);
@@ -266,9 +276,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         compare(item.nav,publicMoon.nav,"nav geometry at "+width);
         compare(item.stage,publicMoon.stage,"stage geometry at "+width);
         compare(item.moon,publicMoon.moon,"moon geometry at "+width);
-        compare(item.action,publicMoon.action,"action slot geometry at "+width);
+        if(item.control)compare(item.action,publicMoon.action,"action slot geometry at "+width);
         const topGap=item.moon[1]-(width>720?item.navLink[1]+item.navLink[3]:item.nav[1]+item.nav[3]);
-        const bottomGap=width>720?item.control[1]-(item.moon[1]+item.moon[3]):height-(item.action[1]+item.action[3]);
+        const bottomGap=width>720?item.control?item.control[1]-(item.moon[1]+item.moon[3]):topGap:height-(item.action[1]+item.action[3]);
         assert.ok(topGap>=24 && (width>720?Math.abs(topGap-bottomGap)<2:Math.abs(topGap-bottomGap-Math.min(12,Math.max(8,height*.014)))<2),"visible or compact outer breathing room at "+width+" "+JSON.stringify({topGap,bottomGap}));
         assert.ok(item.action[1]+item.action[3]<=height,"action remains visible at "+width);
         assert.equal(item.overflow,false,"horizontal overflow at "+width);
@@ -282,8 +292,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.ok(Math.abs(privateAtlasCenter.surface-privateAtlasCenter.group)<1,"personal atlas is centered independently of indicator");
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
       compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
-      compare(publicJourney.copy,publicReflection.copy,"Journey copy geometry at "+width);
-      compare(privateJourney.copy,publicReflection.copy,"personal Journey copy geometry at "+width);
+      compare(publicJourney.copy,publicReflection.copy,"public Moonphase copy geometry at "+width);
+      assert.equal(privateJourney.copy,null,"signed-in Moonphase has no editorial rail");
       compare(privateReflection.atlas,publicReflection.atlas,"Reflection atlas geometry at "+width);
       const loader=loadingAtlas.atlas;
       assert.ok(loader && Math.abs(loader[0]-privateReflection.atlas[0])<1 && Math.abs(loader[1]-privateReflection.atlas[1])<2 && Math.abs(loader[2]-privateReflection.atlas[2])<1 && Math.abs(loader[3]-privateReflection.atlas[3])<2,"loading atlas uses identical frame at "+width+" "+JSON.stringify({loader,reflection:privateReflection.atlas}));

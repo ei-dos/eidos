@@ -62,8 +62,13 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
     const cancelTouch = () => { touch = null; };
     const keydown=event=>{
       if(!active()||!event.target?.closest?.(".axis-carousel,.axis-stepper")||event.target?.matches?.("input,select,textarea,[contenteditable=true]"))return;
-      if(!["ArrowUp","ArrowDown"].includes(event.key))return;
-      event.preventDefault();move(event.key==="ArrowUp"?-1:1);
+      if(!["ArrowUp","ArrowDown","Home","End"].includes(event.key))return;
+      event.preventDefault();
+      const focusItem=Boolean(event.target?.closest(".axis-item"));
+      if(event.key==="Home"||event.key==="End"){
+        const {ids,onSelect}=latest.current;onSelect(event.key==="Home"?ids[0]:ids.at(-1));
+      }else move(event.key==="ArrowUp"?-1:1);
+      if(focusItem)requestAnimationFrame(()=>node.querySelector(".axis-item[aria-pressed=true]")?.focus({preventScroll:true}));
     };
     node.addEventListener("keydown",keydown);
     node.addEventListener("wheel", wheel, { passive: false });

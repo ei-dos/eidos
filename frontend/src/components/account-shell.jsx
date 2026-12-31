@@ -42,11 +42,9 @@ export default function AccountShell({ identity, pending = false, onSignOut, ope
           <button type="button" aria-pressed={mode==="signup"} disabled={pending} onClick={()=>setMode("signup")}>회원가입</button>
         </div>
         {mode==="login" ? null : <div className="auth-signup-preview">
-          <p className="account-intro">정식 공개 버전에서 회원가입을 지원합니다.</p>
-          <label htmlFor="preview-email">이메일</label><input id="preview-email" type="email" disabled placeholder="이메일"/>
-          <label htmlFor="preview-password">비밀번호</label><input id="preview-password" type="password" disabled placeholder="비밀번호"/>
-          <label htmlFor="preview-confirm">비밀번호 확인</label><input id="preview-confirm" type="password" disabled placeholder="비밀번호 확인"/>
-          <button type="button" className="button button-primary" disabled>회원가입</button>
+          <p className="account-intro">현재 EIDOS는 초대된 계정으로 이용하는 파일럿입니다. 공개 회원가입은 준비 중입니다.</p>
+          <p className="account-intro">이미 초대 계정이 있다면 로그인하여 나의 여정을 시작하세요.</p>
+          <button type="button" className="button button-primary" disabled={pending} onClick={()=>setMode("login")}>초대 계정으로 로그인</button>
         </div>}
       </>}
 

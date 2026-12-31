@@ -1,3 +1,4 @@
+import {recordViewState} from "./record-view-state.js";
 import expressionManifest from "../../../src/eidos/moonphase/expression-layout-draft.json";
 import {verifyExpressionMap} from "../moonphase/expression-contract.js";
 import { statusKo, messageKo, optionKo } from "../ui-ko.js";
@@ -119,11 +120,15 @@ export default function EvidenceExplorer() {
     document.addEventListener("eidos:screen-changed",listener);
     return()=>document.removeEventListener("eidos:screen-changed",listener);
   }, []);
-  useEffect(() => {
-    document.dispatchEvent(new CustomEvent("eidos:record-state", {detail: !identity ? null : sessionTransition || phase==="loading" ? "loading" : phase==="empty" ? "empty" : phase==="error" ? "error" : null}));
-  }, [identity,phase,sessionTransition]);
+
   const [error, setError] = useState("");
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
+  const [snapshotError,setSnapshotError]=useState(false);
+  const [slow,setSlow]=useState(false);
+  const busyRecord=Boolean(identity&&(sessionTransition||phase==="loading"||loadingSnapshot));
+  useEffect(()=>{setSlow(false);if(!busyRecord)return;const timer=setTimeout(()=>setSlow(true),15000);return()=>clearTimeout(timer);},[busyRecord]);
+  useEffect(()=>{document.dispatchEvent(new CustomEvent("eidos:record-state",{detail:recordViewState({identity,phase,sessionTransition,loadingSnapshot,snapshotError,currentSnapshot,slow})}));},[identity,phase,sessionTransition,loadingSnapshot,snapshotError,currentSnapshot,slow]);
+  useEffect(()=>{const retry=()=>{if(identity&&!busyRecord){setSnapshotError(false);setPhase("loading");void loadIdentityOptions(identityGeneration.current);}};document.addEventListener("eidos:retry-moonphase",retry);return()=>document.removeEventListener("eidos:retry-moonphase",retry);},[identity,busyRecord]);
   const [searching, setSearching] = useState(false);
   const requestGeneration = useRef(0);
   const identityGeneration = useRef(0);
@@ -173,6 +178,7 @@ export default function EvidenceExplorer() {
     setError("");
     setSearching(false);
     setLoadingSnapshot(false);
+    setSnapshotError(false);
     setMoonphaseState(message);
     clearVisibleMoonphase(message, false);
   }
@@ -209,6 +215,7 @@ export default function EvidenceExplorer() {
         credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
       }));
       if (generation !== identityGeneration.current) return;
+      if(!Array.isArray(options?.conversations)||!Number.isInteger(options?.selection_generation)||options.selection_generation<0)throw new Error("등록 기록 목록을 확인할 수 없습니다. 다시 불러와 주세요.");
       setSelectionGeneration(options.selection_generation);
       setConversations(options.conversations || []);
       setConversationChoice("");
@@ -361,6 +368,7 @@ export default function EvidenceExplorer() {
     setResult(null);
     setError("");
     setLoadingSnapshot(true);
+    setSnapshotError(false);
     setSearching(false);
     setMoonphaseState("현재 월상을 불러오는 중…");
     clearVisibleMoonphase("현재 월상을 불러오는 중…", true);
@@ -379,6 +387,7 @@ export default function EvidenceExplorer() {
       publishVisibleMoonphase({...snapshot,journey_choice:scope.choice});
     } catch (loadError) {
       if (loadError.name === "AbortError" || localGeneration !== requestGeneration.current) return;
+      setSnapshotError(true);
       setCurrentScope(null);
       if (whole) { setConversationChoice(""); setTimeIndex(""); }
       setMoonphaseState(loadError.message || "The current Moonphase is unavailable.");
@@ -575,7 +584,7 @@ export default function EvidenceExplorer() {
     <p className="e83-help">월상을 이루는 대화 기록을 찾아볼 수 있습니다.</p>
     {!identity && <p className="e83-state"><a href="#account-app">로그인</a>하여 기록을 확인하세요.</p>}
     {phase === "loading" && <p className="e83-state" role="status">대화 기록을 불러오는 중…</p>}
-    {identity && phase === "empty" && <p className="e83-state" role="status">열람 가능한 대화 기록이 없습니다.</p>}
+    {identity && phase === "empty" && <p className="e83-state" role="status">현재 열람 가능한 대화 기록 항목이 없습니다. 파일 목록과 별도로 확인됩니다.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{messageKo(error)}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>다시 불러오기</button></div>}
     {identity?.kind === "pilot" && <RecordFilesPanel onUpload={()=>{window.location.hash="#record-registration";}}>
       <PilotImportProgress key={pilotDataGeneration} />

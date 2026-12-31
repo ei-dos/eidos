@@ -19,9 +19,9 @@ const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
 function WelcomeDescription(){
   return <><ol className="guide-onboarding-steps">
-      <li><strong>회원가입</strong><span>계정을 만들고 로그인합니다.</span></li>
-      <li><strong>대화 기록 준비</strong><span>AI 서비스에서 대화 기록을 내보냅니다.</span></li>
-      <li><strong>나의 여정 확인</strong><span>분석 결과와 그 변화를 볼 수 있습니다.</span></li>
+      <li><strong>계정 시작</strong><span>초대 계정으로 로그인합니다.</span></li>
+      <li><strong>대화 기록 준비</strong><span>사용하는 AI 서비스에서 기록을 내보냅니다.</span></li>
+      <li><strong>나의 여정 확인</strong><span>시간에 따라 형성된 나만의 달을 만납니다.</span></li>
     </ol>
   </>;
 }
@@ -90,7 +90,7 @@ export default function WelcomeGuide(){
   const reflection=screen==="moon",journey=screen==="journey";
   return <div className="welcome-guide" lang="ko">
     <GalleryFrame mode={reflection?"reflection":screen} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"}>
-      {screen==="journey" ? <GalleryRail className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p></GalleryCopy></GalleryRail> : !reflection && <div className="welcome-axis-spacer" aria-hidden="true"/>}
+      {screen==="journey" ? <GalleryRail className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">대화 속 관심과 가치를 발견하고, 나만의 달로 만나보세요.</p></GalleryCopy></GalleryRail> : !reflection && <div className="welcome-axis-spacer" aria-hidden="true"/>}
       <div key="moon" className="welcome-orbit"><div className="guide-plane" role={reflection?"group":"img"} aria-label={reflection?"열두 동물의 관점 자동 탐색":"아직 밝혀지지 않은 공개 달"}>
         <GuideMoonSurface rotation={rotation} active={visible}/>
         {reflection && <>
@@ -100,7 +100,7 @@ export default function WelcomeGuide(){
           </button>)}
         </>}
       </div></div>
-      <GalleryAction>{reflection ? <GalleryActionControl href="#journey">드러내기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들여다보기</GalleryActionControl>}</GalleryAction>
+      <GalleryAction>{reflection ? <GalleryActionControl href="#journey">드러내기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">여정 시작</GalleryActionControl>}</GalleryAction>
       {reflection ? <GalleryRail variant="reflection" className="guide-detail" aria-live={selected?"polite":"off"}>
         {<AxisObservation current={displayed} ids={orbit.ids} onSelect={choose}>
           <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} caption={axis?axisName(displayed):""}>
