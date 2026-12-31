@@ -12,12 +12,13 @@ from eidos.application.owner_local_rights import (
     owner_local_grant_provider as _owner_local_grant_provider,
 )
 from eidos.api.auth import (
+    PILOT_SESSION_COOKIE,
     Principal,
     current_pilot_principal,
     current_principal,
     is_same_origin_loopback_request,
 )
-from eidos.api.dependencies import _repository
+from eidos.api.dependencies import _repository, selected_request_item
 from eidos.api.schemas import (
     EvidenceOptionsResponse,
     EvidenceSearchResponse,
@@ -45,7 +46,7 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str, *, enable_
         request: Request,
         principal: Principal = Depends(current_principal),
     ) -> Principal | PilotPrincipal:
-        if request.cookies.get("eidos_pilot_session") and not request.headers.get("authorization"):
+        if request.cookies.get(PILOT_SESSION_COOKIE) and not request.headers.get("authorization"):
             return current_pilot_principal(request)
         return principal
 
@@ -85,11 +86,10 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str, *, enable_
         owner_provider = current_owner_local_provider()
         rights_bytes = getattr(app.state, "synthetic_rights_manifest", None)
         for choice, (request_id, item_order, selected_import_id) in enumerate(selection.aliases, start=1):
-            request_meta = repository.get_request(principal.tenant_id, request_id)
-            item = next((row for row in request_meta["items"] if row["item_order"] == item_order), None) \
-                if request_meta is not None else None
-            if (request_meta is None or item is None
-                    or str(item.get("import_id")) != str(selected_import_id)):
+            item = selected_request_item(
+                repository, principal.tenant_id, request_id, item_order, selected_import_id,
+            )
+            if item is None:
                 continue
             source_id, source_revision = item.get("source_id"), item.get("source_revision")
             source_sha256, source_locator = item.get("source_sha256"), item.get("source_locator")
@@ -201,11 +201,10 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str, *, enable_
                 if conversation_choice > len(selection.aliases):
                     raise HTTPException(404, "visible conversation is unavailable")
                 request_id, item_order, selected_import_id = selection.aliases[conversation_choice - 1]
-                request_meta = repository.get_request(principal.tenant_id, request_id)
-                item = next((row for row in request_meta["items"] if row["item_order"] == item_order), None) \
-                    if request_meta is not None else None
-                if (request_meta is None or item is None
-                        or str(item.get("import_id")) != str(selected_import_id)):
+                item = selected_request_item(
+                    repository, principal.tenant_id, request_id, item_order, selected_import_id,
+                )
+                if item is None:
                     raise HTTPException(404, "visible conversation is unavailable")
                 source_id, source_revision = item.get("source_id"), item.get("source_revision")
                 source_sha256, source_locator = item.get("source_sha256"), item.get("source_locator")
@@ -356,13 +355,10 @@ def register_search_routes(app: FastAPI, demo_embedding_version: str, *, enable_
             selected_aliases = ((choice, selection.aliases[choice - 1]),)
         authorized_items = []
         for _choice, (request_id, item_order, selected_import_id) in selected_aliases:
-            request_meta = repository.get_request(tenant_id, request_id)
-            request_items = request_meta.get("items") if isinstance(request_meta, dict) else None
-            item = next((row for row in request_items
-                         if isinstance(row, dict) and row.get("item_order") == item_order), None) \
-                if isinstance(request_items, list) else None
-            if (item is None or item.get("item_status") != "accepted"
-                    or str(item.get("import_id")) != str(selected_import_id)):
+            item = selected_request_item(
+                repository, tenant_id, request_id, item_order, selected_import_id,
+            )
+            if item is None or item.get("item_status") != "accepted":
                 if request_body.conversation_choice is not None:
                     raise HTTPException(404, "visible conversation is unavailable")
                 continue

@@ -40,6 +40,8 @@ class _Connection:
             return _Result([self.snapshot])
         if "WITH targets AS (SELECT * FROM unnest(" in sql:
             params = params or {}
+            self.lineage_sql = sql
+            self.lineage_params = params
             rows = []
             # Model the current bulk SQL's parallel arrays, including the alias
             # identity, instead of the removed per-index target placeholders.
@@ -59,17 +61,6 @@ class _Connection:
                         and (observation is None or row["observation_id"] == observation)
                     ):
                         rows.append({"target_index": index, **row})
-            return _Result(rows)
-        if "FROM eidos_pdm_import_observation_refs selected_alias" in sql:
-            self.lineage_sql = sql
-            self.lineage_params = params
-            evidence_id = (params or {}).get("evidence_id")
-            observation_id = (params or {}).get("observation_id")
-            rows = [
-                row for row in self.rows
-                if (evidence_id is None or row["evidence_id"] == evidence_id)
-                and (observation_id is None or row["observation_id"] == observation_id)
-            ]
             return _Result(rows)
         return _Result()
 
@@ -162,8 +153,12 @@ def test_snapshot_lineage_can_select_one_observation_when_evidence_id_is_duplica
 
     assert result is not None
     assert result["pdm"]["observation_id"] == "observation-two"
-    assert connection.lineage_params["observation_id"] == "observation-two"
-    assert "selected_alias.observation_id=:observation_id" in connection.lineage_sql
+    assert connection.lineage_params["observations"] == ["observation-two"]
+    assert "targets.observation_id=selected_alias.observation_id" in connection.lineage_sql
+    # Without an explicit observation ID the same evidence is ambiguous.
+    assert repository.get_snapshot_cell_lineage(
+        tenant_id, "stored-snapshot", request_id, 0, slot_id, "duplicate-evidence",
+    ) is None
 
 
 def test_bulk_snapshot_lineage_matches_scalar_reads_with_bounded_sql_for_12_vs_120(monkeypatch):

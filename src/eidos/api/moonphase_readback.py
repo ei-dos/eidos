@@ -7,12 +7,15 @@ identities are never returned to callers merely because a stored ID exists.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Callable
 
 from fastapi import FastAPI, HTTPException
 
 from eidos import application
 from eidos.api.auth import Principal
+from eidos.api.dependencies import selected_request_item
 from eidos.application.owner_local_rights import (
+    OwnerLocalGrant,
     current_owner_local_operation_allowed,
     owner_local_grant_provider,
 )
@@ -29,7 +32,7 @@ from eidos.pdm.catalog_matching import (
 )
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION
 from eidos.storage import PostgresRepository
-from eidos.storage.repositories.common import native_span_source_allowed
+from eidos.storage.repositories.common import ActiveImportSelection, native_span_source_allowed
 from eidos.storage.repositories.snapshot_lineage import SnapshotLineageTarget
 
 
@@ -122,23 +125,10 @@ class MoonphaseReadback:
         item_order: int,
         expected_import_id: str | None = None,
     ) -> dict:
-        request_meta = repository.get_request(principal.tenant_id, request_id)
-        item = (
-            next(
-                (
-                    row
-                    for row in request_meta["items"]
-                    if row["item_order"] == item_order
-                ),
-                None,
-            )
-            if request_meta is not None
-            else None
+        item = selected_request_item(
+            repository, principal.tenant_id, request_id, item_order, expected_import_id,
         )
-        if item is None or (
-            expected_import_id is not None
-            and str(item.get("import_id")) != str(expected_import_id)
-        ):
+        if item is None:
             raise HTTPException(404, "current visible evidence is unavailable")
         source_id, source_revision = item.get("source_id"), item.get("source_revision")
         if not isinstance(source_id, str) or not source_id.startswith(
@@ -268,7 +258,6 @@ class MoonphaseReadback:
         ) or native_span_source_allowed(
             rights_bytes, "query", source_sha256, source_locator=source_locator
         )
-        source_revision = stored["import"].get("source_revision")
         stored_snapshot_id = repository.find_current_moonphase_snapshot_id(
             principal.tenant_id,
             request_id,
@@ -315,74 +304,9 @@ class MoonphaseReadback:
             ):
                 raise HTTPException(404, "current visible evidence is unavailable")
             if snapshot.crosswalk_version in SEMANTIC_AGGREGATE_CROSSWALK_VERSIONS:
-                # The aggregated result covers all selected aliases, not just the
-                # selected conversation. Recheck each current grant using metadata
-                # before summary release; exact source slices are checked on drill-down.
-                if principal.pilot_user_session and not synthetic_allowed:
-                    current = repository.read_owner_selection_metadata(
-                        principal.tenant_id,
-                        owner_local_rights_provider=owner_provider,
-                    )
-                    if (
-                        current.generation != selection.generation
-                        or current.selected_count != len(selection.aliases)
-                        or tuple(
-                            (alias.request_id, alias.item_order, alias.import_id)
-                            for alias in current.aliases
-                        )
-                        != selection.aliases
-                    ):
-                        raise HTTPException(
-                            404, "current visible evidence is unavailable"
-                        )
-                    return stored_snapshot_id, request_id, item_order, snapshot
-                for alias_request, alias_order, alias_import in selection.aliases:
-                    alias_meta = repository.get_request(
-                        principal.tenant_id, alias_request
-                    )
-                    alias_item = (
-                        next(
-                            (
-                                r
-                                for r in alias_meta["items"]
-                                if r["item_order"] == alias_order
-                            ),
-                            None,
-                        )
-                        if alias_meta
-                        else None
-                    )
-                    if (
-                        alias_item is None
-                        or str(alias_item.get("import_id")) != str(alias_import)
-                        or alias_item.get("item_status") != "accepted"
-                    ):
-                        raise HTTPException(
-                            404, "current visible evidence is unavailable"
-                        )
-                    alias_synthetic = application.is_authorized_native_source(
-                        rights_bytes, alias_item
-                    ) or native_span_source_allowed(
-                        rights_bytes,
-                        "query",
-                        alias_item.get("source_sha256"),
-                        source_locator=alias_item.get("source_locator"),
-                    )
-                    if (
-                        not alias_synthetic
-                        and not current_owner_local_operation_allowed(
-                            owner_provider,
-                            tenant_id=principal.tenant_id,
-                            source_id=alias_item.get("source_id"),
-                            source_sha256=alias_item.get("source_sha256"),
-                            operation="read",
-                            request_id=alias_request,
-                            source_locator=alias_item.get("source_locator"),
-                        )
-                    ):
-                        raise HTTPException(
-                            404, "current visible evidence is unavailable"
-                        )
+                self._verify_aggregate_alias_rights(
+                    principal, repository, selection, synthetic_allowed, rights_bytes, owner_provider,
+                )
                 return stored_snapshot_id, request_id, item_order, snapshot
             if not synthetic_allowed and not current_owner_local_operation_allowed(
                 owner_provider,
@@ -420,29 +344,86 @@ class MoonphaseReadback:
             == application.E92_SOURCE_SHA256
         ):
             raise HTTPException(404, "current approved projection is unavailable")
+        self._verify_compatibility_snapshot(
+            principal, repository, selection, stored_snapshot_id, snapshot,
+            rights_bytes, owner_provider,
+        )
+        return stored_snapshot_id, request_id, item_order, snapshot
+
+    def _verify_aggregate_alias_rights(
+        self, principal: Principal, repository: PostgresRepository,
+        selection: ActiveImportSelection, synthetic_allowed: bool, rights_bytes: bytes | None,
+        owner_provider: Callable[[], OwnerLocalGrant | None] | None,
+    ) -> None:
+        """Verify the complete selection before any aggregate state is exposed."""
+        # The aggregated result covers all selected aliases, not just the
+        # selected conversation. Recheck each current grant using metadata
+        # before summary release; exact source slices are checked on drill-down.
+        if principal.pilot_user_session and not synthetic_allowed:
+            current = repository.read_owner_selection_metadata(
+                principal.tenant_id,
+                owner_local_rights_provider=owner_provider,
+            )
+            if (
+                current.generation != selection.generation
+                or current.selected_count != len(selection.aliases)
+                or tuple(
+                    (alias.request_id, alias.item_order, alias.import_id)
+                    for alias in current.aliases
+                )
+                != selection.aliases
+            ):
+                raise HTTPException(
+                    404, "current visible evidence is unavailable"
+                )
+            return
+        for alias_request, alias_order, alias_import in selection.aliases:
+            alias_item = selected_request_item(
+                repository, principal.tenant_id, alias_request, alias_order, alias_import,
+            )
+            if alias_item is None or alias_item.get("item_status") != "accepted":
+                raise HTTPException(
+                    404, "current visible evidence is unavailable"
+                )
+            alias_synthetic = application.is_authorized_native_source(
+                rights_bytes, alias_item
+            ) or native_span_source_allowed(
+                rights_bytes,
+                "query",
+                alias_item.get("source_sha256"),
+                source_locator=alias_item.get("source_locator"),
+            )
+            if (
+                not alias_synthetic
+                and not current_owner_local_operation_allowed(
+                    owner_provider,
+                    tenant_id=principal.tenant_id,
+                    source_id=alias_item.get("source_id"),
+                    source_sha256=alias_item.get("source_sha256"),
+                    operation="read",
+                    request_id=alias_request,
+                    source_locator=alias_item.get("source_locator"),
+                )
+            ):
+                raise HTTPException(
+                    404, "current visible evidence is unavailable"
+                )
+
+    def _verify_compatibility_snapshot(
+        self, principal: Principal, repository: PostgresRepository,
+        selection: ActiveImportSelection, stored_snapshot_id: str, snapshot: Snapshot,
+        rights_bytes: bytes | None, owner_provider: Callable[[], OwnerLocalGrant | None] | None,
+    ) -> None:
+        """Historical fixture path: keep rights, index and exact evidence fences."""
         # A snapshot may cover every alias in the active selection, not only
         # the visible conversation. Recheck each native alias and every cell's
         # included spans against the current rights-bound index before exposing
         # any aggregate state.
         for alias_request_id, alias_item_order, alias_import_id in selection.aliases:
-            alias_meta = repository.get_request(principal.tenant_id, alias_request_id)
-            alias_item = (
-                next(
-                    (
-                        row
-                        for row in alias_meta["items"]
-                        if row["item_order"] == alias_item_order
-                    ),
-                    None,
-                )
-                if alias_meta is not None
-                else None
+            alias_item = selected_request_item(
+                repository, principal.tenant_id, alias_request_id, alias_item_order, alias_import_id,
             )
-            if (
-                alias_meta is None
-                or alias_item is None
-                or str(alias_item.get("import_id")) != str(alias_import_id)
-            ):
+            if alias_item is None:
                 raise HTTPException(404, "current visible selection is unavailable")
             alias_source_id = alias_item.get("source_id")
             if not isinstance(alias_source_id, str) or not alias_source_id.startswith(
@@ -549,7 +530,6 @@ class MoonphaseReadback:
                 cell_ids = {span["evidence_id"] for span in cell_evidence}
                 if indexed_ids != cell_ids:
                     raise HTTPException(404, "current visible evidence is unavailable")
-        return stored_snapshot_id, request_id, item_order, snapshot
 
     def verified_snapshot_events(
         self,

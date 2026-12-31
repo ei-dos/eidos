@@ -66,6 +66,46 @@ def load_principals(raw: str | None) -> dict[str, Principal]:
 _bearer = HTTPBearer(auto_error=False)
 
 
+PILOT_SESSION_COOKIE = "eidos_pilot_session"
+DEMO_SESSION_COOKIE = "eidos_demo_session"
+
+# The authenticated gallery and search are common to both browser identities.
+# Fixture-only storage endpoints must never become available to pilot users
+# just because a new shared route is added.
+_BROWSER_GET_PATHS = frozenset({
+    "/v1/evidence/options",
+    "/v1/moonphase/current",
+    "/v1/moonphase/journey",
+    "/v1/moonphase/geometry",
+    "/v1/moonphase/directional-geometry",
+    "/v1/moonphase/current/directional",
+})
+_BROWSER_GET_PATTERNS = (
+    re.compile(r"/v1/moonphase/current/animals/[a-z0-9_]+/detail"),
+    re.compile(r"/v1/moonphase/current/cells/.+"),
+)
+_DEMO_GET_PATHS = frozenset({"/v1/evidence/music-preference"})
+_DEMO_GET_PATTERNS = (
+    re.compile(r"/v1/requests/[^/]+/items/\d+"),
+    re.compile(r"/v1/snapshots/[^/]+"),
+    re.compile(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)"),
+)
+
+
+def browser_read_allowed(method: str, path: str, *, demo_session: bool = False) -> bool:
+    """Exact browser read contract; projection remains a separate mutation gate."""
+    if method == "POST":
+        return path == "/v1/evidence/search"
+    if method != "GET":
+        return False
+    if path in _BROWSER_GET_PATHS or any(pattern.fullmatch(path) for pattern in _BROWSER_GET_PATTERNS):
+        return True
+    return demo_session and (
+        path in _DEMO_GET_PATHS
+        or any(pattern.fullmatch(path) for pattern in _DEMO_GET_PATTERNS)
+    )
+
+
 def is_same_origin_loopback_request(request: Request) -> bool:
     host = request.url.hostname or ""
     peer = request.client.host if request.client is not None else ""
@@ -79,7 +119,7 @@ def is_same_origin_loopback_request(request: Request) -> bool:
 
 
 def current_pilot_principal(request: Request) -> PilotPrincipal:
-    token = request.cookies.get("eidos_pilot_session")
+    token = request.cookies.get(PILOT_SESSION_COOKIE)
     store = getattr(request.app.state, "pilot_identity_store", None)
     if not token or store is None:
         raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
@@ -100,30 +140,15 @@ def current_principal(
         # a previously issued synthetic session from a different tenant.
         if "authorization" in request.headers:
             raise HTTPException(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
-        pilot_token = request.cookies.get("eidos_pilot_session")
+        pilot_token = request.cookies.get(PILOT_SESSION_COOKIE)
         if pilot_token is not None:
             pilot = current_pilot_principal(request)
             if pilot.role != "user":
                 raise HTTPException(403, "pilot user session required")
-            pilot_safe_reads = (
-                (request.method == "GET" and (
-                    request.url.path in {
-                        "/v1/evidence/options",
-                        "/v1/moonphase/current",
-                        "/v1/moonphase/journey",
-                        "/v1/moonphase/geometry",
-                        "/v1/moonphase/directional-geometry",
-                        "/v1/moonphase/current/directional",
-                    }
-                    or re.fullmatch(r"/v1/moonphase/current/animals/[a-z0-9_]+/detail", request.url.path)
-                    or re.fullmatch(r"/v1/moonphase/current/cells/.+", request.url.path)
-                ))
-                or (request.method == "POST" and request.url.path == "/v1/evidence/search")
-            )
-            if not pilot_safe_reads:
+            if not browser_read_allowed(request.method, request.url.path):
                 raise HTTPException(403, "pilot session cannot access this operation")
             return Principal(tenant_id=pilot.tenant_id, pilot_user_session=True)
-        session_id = request.cookies.get("eidos_demo_session")
+        session_id = request.cookies.get(DEMO_SESSION_COOKIE)
         sessions = getattr(request.app.state, "demo_sessions", {})
         session = sessions.get(session_id) if session_id else None
         if session is not None:
@@ -135,27 +160,9 @@ def current_principal(
                     and principal.synthetic_demo
                     and is_same_origin_loopback_request(request)
                 )
-                safe_reads = (
-                    (request.method == "GET" and (
-                        request.url.path in {
-                            "/v1/evidence/options",
-                            "/v1/evidence/music-preference",
-                            "/v1/moonphase/current",
-                            "/v1/moonphase/journey",
-                            "/v1/moonphase/geometry",
-                            "/v1/moonphase/directional-geometry",
-                            "/v1/moonphase/current/directional",
-                        }
-                        or re.fullmatch(r"/v1/requests/[^/]+/items/\d+", request.url.path)
-                        or re.fullmatch(r"/v1/moonphase/current/animals/[a-z0-9_]+/detail", request.url.path)
-                        or re.fullmatch(r"/v1/moonphase/current/cells/.+", request.url.path)
-                        or re.fullmatch(r"/v1/snapshots/[^/]+", request.url.path)
-                        or re.fullmatch(r"/v1/snapshots/[^/]+/cells/[^/]+/(evidence|lineage)", request.url.path)
-                    ))
-                    or (request.method == "POST" and request.url.path == "/v1/evidence/search")
-                    or same_origin_projection
-                )
-                if not safe_reads:
+                if not (same_origin_projection or browser_read_allowed(
+                    request.method, request.url.path, demo_session=True,
+                )):
                     raise HTTPException(403, "demo session cannot access this operation")
                 return principal
             sessions.pop(session_id, None)

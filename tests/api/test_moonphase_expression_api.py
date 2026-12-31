@@ -241,7 +241,7 @@ def test_current_and_journey_dispatch_evidence_and_lineage_through_bulk_reads(ex
 
 def test_duplicate_evidence_ids_do_not_inflate_current_or_journey(expression_client, monkeypatch):
     client, repository = expression_client
-    monkeypatch.setattr("eidos.api.routes.moonphase.ordered_profiles", lambda _snapshot: ())
+    monkeypatch.setattr("eidos.api.moonphase_presenter.ordered_profiles", lambda _snapshot: ())
     original = repository.snapshot
     cell = original.cell_states[0]
     repository.snapshot = SimpleNamespace(**{
