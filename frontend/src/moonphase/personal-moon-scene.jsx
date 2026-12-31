@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from "react";
 import GuideMoonSurface from "./guide-moon-surface.jsx";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import { getGalleryRotation, cameraVector } from "./guide-geometry.js";
-import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus} from "./gallery-orbit.js";
+import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus,createGalleryFrameClock} from "./gallery-orbit.js";
 import { buildAnimalAnchorParticles } from "./animal-anchor-particles.js";
 import LunarPointCanvas from "./lunar-point-canvas.jsx";
 import {createExpressionBuffer,updateExpressionBuffer} from "./expression-buffer.js";
@@ -47,13 +47,13 @@ export default function PersonalMoonScene({replaying=false,markers,zoom=1,expres
  useEffect(()=>{
   if(!active||!ready)return;
   const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
-  let frame=0,previous=null,advance=null;
+  let frame=0;
+  const clock=createGalleryFrameClock(),advance=createGalleryOrbitStepper();
   const tick=now=>{
-   if(document.hidden||reduced.matches||moving.current||zoom>1.01){previous=null;advance=null;}
-   else if(previous===null){previous=now;advance=createGalleryOrbitStepper();}
-   else if(now-previous>=1000/30){
-    const step=Math.min(100,now-previous)*(replaying?4:1);previous=now;
-    const next=advance(step);latest.current=next;setRotation(next);
+   if(document.hidden||reduced.matches||moving.current||zoom>1.01){clock.reset();}
+   else {
+    const elapsed=clock.sample(now);
+    if(elapsed!==null){const next=advance(elapsed*(replaying?4:1));latest.current=next;setRotation(next);}
    }
    frame=requestAnimationFrame(tick);
   };

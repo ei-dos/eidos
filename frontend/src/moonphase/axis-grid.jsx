@@ -5,6 +5,7 @@ import { axisWindow, pairedAxisWindow } from "./view.js";
 import {axisMotionPlan,AXIS_MOTION_MS,AXIS_MOTION_EASING} from "./axis-motion.js";
 
 const byId = new Map(axes.map(axis => [axis[0], axis]));
+import { GalleryRail } from "./gallery-frame.jsx";
 import { GALLERY_COMPACT_MEDIA } from "./gallery-layout.js";
 
 function AxisItemContent({axisId}) {
@@ -76,7 +77,7 @@ export default function AxisGrid({ ids, current, onSelect, counts, id }) {
   },[]);
   useEffect(()=>()=>{for(const animation of animations.current)animation.cancel();if(exitTimer.current!==null)clearTimeout(exitTimer.current);},[]);
 
-  return <nav id={id} className="reflection-axis-grid axis-carousel" tabIndex={0}
+  return <GalleryRail as="nav" slot="axes" variant="atlas" id={id} className="reflection-axis-grid axis-carousel" tabIndex={0}
     aria-label="열두 동물 관점: 선택 또는 방향키">
     <div className="axis-carousel-viewport" ref={viewport} style={{"--axis-motion-duration":AXIS_MOTION_MS+"ms","--axis-motion-easing":AXIS_MOTION_EASING}}>
       {visible.map((axisId,index) => axisId==null ? <span key={"empty-"+index} aria-hidden="true"/> : <AxisItem key={axisId} axisId={axisId} selected={current===axisId}
@@ -86,5 +87,5 @@ export default function AxisGrid({ ids, current, onSelect, counts, id }) {
         <AxisItemContent axisId={axisId}/></span>)}
       <span className="axis-selection-frame" ref={selectionFrame} aria-hidden="true"/>
     </div>
-  </nav>;
+  </GalleryRail>;
 }

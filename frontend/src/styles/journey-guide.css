@@ -1,24 +1,13 @@
-/* The invitation and onboarding occupy the same copy and atlas slots
-   as the other gallery destinations. The compact list has no inner offset. */
-.gallery-frame[data-intro="true"] > .guide-intro-lead {
- grid-area:copy;align-self:center;justify-self:center;width:100%;min-width:0;
- margin:0;padding:0 var(--gallery-copy-pad-x);text-align:center;height:var(--gallery-copy-height);
- display:flex;flex-direction:column;justify-content:center;
+/* Onboarding occupies the shared axes rail; only its text treatment differs. */
+.gallery-frame > [data-gallery-rail="onboarding"] {
+ height:var(--gallery-copy-height);max-height:none;overflow:visible;overscroll-behavior:auto;
+ padding:0 var(--gallery-copy-pad-x);text-align:left;display:flex;flex-direction:column;justify-content:center;
 }
-.gallery-frame[data-intro="true"] > .guide-detail {
- grid-area:axes;height:var(--gallery-copy-height);max-height:none;overflow:visible;overscroll-behavior:auto;
- align-self:var(--gallery-atlas-align,center);margin:var(--gallery-atlas-top,0px) 0 0;width:100%;padding:0 var(--gallery-copy-pad-x);text-align:left;display:flex;flex-direction:column;justify-content:center;
-}
-.gallery-frame[data-intro="true"] .guide-onboarding-steps {margin:0;padding:0;gap:10px;}
+.gallery-frame [data-gallery-rail="onboarding"] .guide-onboarding-steps {margin:0;padding:0;gap:14px;}
 @media(max-width:720px) {
- .gallery-frame[data-intro="true"] > :is(.guide-intro-lead,.guide-detail) {
-  max-width:100%;width:100%;justify-self:center;
- }
- .gallery-frame[data-intro="true"] > .guide-intro-lead {align-self:start;margin-block-start:var(--gallery-copy-top);height:var(--gallery-copy-visible-height);}
- .gallery-frame[data-intro="true"] > .guide-detail {
-  height:auto;min-height:0;width:var(--gallery-diameter);padding:0;justify-content:flex-start;
- }
- .gallery-frame[data-intro="true"] .guide-onboarding-steps {gap:6px;text-align:left;width:fit-content;max-width:100%;align-self:center;}
+ .gallery-frame > [data-gallery-rail="onboarding"] {height:auto;min-height:0;padding:0;justify-content:flex-start;}
+ .gallery-frame [data-gallery-rail="onboarding"] .guide-onboarding-steps {gap:8px;text-align:left;width:fit-content;max-width:100%;align-self:center;}
 }
 
 .gallery-frame[data-journey-playing="true"] .sphere-layout {filter:brightness(var(--journey-light,1));transition:filter 1s ease;}
+@media(prefers-reduced-motion:reduce){.gallery-frame[data-journey-playing="true"] .sphere-layout{transition:none;}}

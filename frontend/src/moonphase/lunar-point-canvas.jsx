@@ -1,4 +1,4 @@
-import {LUNAR_GOLD_GLSL} from "./lunar-light-palette.js";
+import {LUNAR_GOLD_GLSL,LUNAR_WHITE_GLSL,LUNAR_DIM_GLSL} from "./lunar-light-palette.js";
 import React,{useLayoutEffect,useMemo,useRef,useState} from "react";
 import {MOON_RADIUS_SCALE,MOON_GRAIN_DIAMETER} from "./projection-style.js";
 import {createExpressionQuadRenderer} from "./expression-quad-renderer.js";
@@ -42,7 +42,11 @@ void main(){
 }
 `;
 const fragment=`
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 varying float v_alpha;
 varying float v_on;
 varying float v_white;
@@ -54,7 +58,7 @@ void main(){
    float edge=1.0-smoothstep(.48,1.0,r0);
    float core=1.0-smoothstep(.23,.34,r0);
    if(edge<=0.0||v_alpha<=0.0)discard;
-   vec3 white=mix(vec3(0.73,0.77,0.83),vec3(0.95,0.96,1.0),core);
+   vec3 white=${LUNAR_WHITE_GLSL};
    gl_FragColor=vec4(mix(${LUNAR_GOLD_GLSL},white,v_white),edge*v_alpha);
    return;
  }
@@ -63,10 +67,10 @@ void main(){
  float core=1.0-smoothstep(0.23,0.34,r);
  float glow=0.48*exp(-4.2*r*r)*(1.0-smoothstep(0.68,1.0,r));
  vec3 gold=${LUNAR_GOLD_GLSL};
- vec3 white=mix(vec3(0.73,0.77,0.83),vec3(0.95,0.96,1.0),core);
+ vec3 white=${LUNAR_WHITE_GLSL};
  // WebGL rasterizes at least one pixel. Preserve area for subpixel grains.
  float coverage=min(1.0,v_radius_scale*v_radius_scale);
- gl_FragColor=vec4(v_on>0.5?mix(gold,white,v_white):vec3(0.64,0.69,0.76),coverage*v_alpha*(v_on>0.5?max(core,glow):1.0-smoothstep(0.5,1.0,r)));
+ gl_FragColor=vec4(v_on>0.5?mix(gold,white,v_white):${LUNAR_DIM_GLSL},coverage*v_alpha*(v_on>0.5?max(core,glow):1.0-smoothstep(0.5,1.0,r)));
 }
 `;
 function compile(gl,type,code){

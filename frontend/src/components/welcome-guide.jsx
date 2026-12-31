@@ -3,7 +3,7 @@ import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.jso
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import { AxisObservation } from "../moonphase/axis-stepper.jsx";
 import AxisGrid from "../moonphase/axis-grid.jsx";
-import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryCopy } from "../moonphase/gallery-frame.jsx";
+import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryCopy, GalleryRail } from "../moonphase/gallery-frame.jsx";
 import { JourneyControls } from "../moonphase/journey-guide.jsx";
 import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
 import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
@@ -12,7 +12,7 @@ import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
 import { values, axisName } from "../moonphase/guide-values.js";
 import { getGalleryRotation, projectAxis } from "../moonphase/guide-geometry.js";
 
-import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus} from "../moonphase/gallery-orbit.js";
+import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus,createGalleryFrameClock} from "../moonphase/gallery-orbit.js";
 const orbit=sharedGalleryOrbit(axis_centers);
 const emptyEvidencePoints=[];
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
@@ -56,14 +56,11 @@ export default function WelcomeGuide(){
   useEffect(()=>{
     if(!visible||!motionAllowed||!playing)return;
     // Constant-speed spin around one tilted axis.
-    let previous=null;
-    const advance=createGalleryOrbitStepper(),frameInterval=1000/30;
+    const clock=createGalleryFrameClock(),advance=createGalleryOrbitStepper();
     function tick(now){
-      if(previous===null)previous=now;
-      const delta=now-previous;
-      if(delta>=frameInterval){
-        previous=now;
-        const q=advance(Math.min(delta,100));
+      const delta=clock.sample(now);
+      if(delta!==null){
+        const q=advance(delta);
         setView(q);setPreview(orbit.frontAt(q));
       }
       spin.current=requestAnimationFrame(tick);
@@ -90,31 +87,28 @@ export default function WelcomeGuide(){
   const animalAnchors=useMemo(()=>screen==="moon"?buildAnimalAnchorParticles(displayed,true):[],[screen,displayed]);
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
+  const reflection=screen==="moon",journey=screen==="journey";
   return <div className="welcome-guide" lang="ko">
-    {screen!=="moon"?<GalleryFrame mode={screen} className="welcome-grid welcome-moonphase" data-intro={screen==="journey"}>
-      {screen==="journey" ? <aside className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p></GalleryCopy></aside> : <div className="welcome-axis-spacer" aria-hidden="true"/>}
-      <div className="welcome-orbit"><div className="guide-plane" role="img" aria-label="아직 밝혀지지 않은 공개 달">
+    <GalleryFrame mode={reflection?"reflection":screen} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"}>
+      {screen==="journey" ? <GalleryRail className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">AI와 나눈 대화에서 관심과 가치를 발견하고, 그 결과를 시각화합니다.</p></GalleryCopy></GalleryRail> : !reflection && <div className="welcome-axis-spacer" aria-hidden="true"/>}
+      <div key="moon" className="welcome-orbit"><div className="guide-plane" role={reflection?"group":"img"} aria-label={reflection?"열두 동물의 관점 자동 탐색":"아직 밝혀지지 않은 공개 달"}>
         <GuideMoonSurface rotation={rotation} active={visible}/>
-      </div></div><GalleryAction>{screen==="journey" ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들여다보기</GalleryActionControl>}</GalleryAction>
-      {screen==="journey" ? <aside className="guide-detail"><WelcomeDescription/></aside> : <blockquote className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="마르틴 하이데거"/></blockquote>}
-    </GalleryFrame>:<GalleryFrame mode="reflection" className="welcome-grid">
-      <div className="welcome-orbit">
-        <div className="guide-plane" role="group" aria-label="열두 동물의 관점 자동 탐색">
-          <GuideMoonSurface rotation={rotation} active={visible}/>
+        {reflection && <>
           <LunarPointCanvas rotation={rotation} active={visible} points={emptyEvidencePoints} anchors={animalAnchors} onReady={setAnimalGpuReady} className="guide-animal-points"/>
           {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" data-gpu-anchor={animalGpuReady} tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={axisName(id)} style={{left:x+"%",top:y+"%",width:(axisClearance[id]?.artworkPercent||8.3)+"%",padding:0,zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
             {!animalGpuReady&&<AxisGlyph id={id} shape={shape}/>}
           </button>)}
-        </div></div>
-      <GalleryAction><GalleryActionControl href="#journey">드러내기</GalleryActionControl></GalleryAction>
-      <aside className="guide-detail" aria-live={selected?"polite":"off"}>
+        </>}
+      </div></div>
+      <GalleryAction>{reflection ? <GalleryActionControl href="#journey">드러내기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들여다보기</GalleryActionControl>}</GalleryAction>
+      {reflection ? <GalleryRail variant="reflection" className="guide-detail" aria-live={selected?"polite":"off"}>
         {<AxisObservation current={displayed} ids={orbit.ids} onSelect={choose}>
           <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} caption={axis?axisName(displayed):""}>
             <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 동물은 그 모습을 비추는 서로 다른 거울입니다."}</p>
           </GalleryCopy>
         </AxisObservation>}
-      </aside>
-      {<AxisGrid ids={orbit.ids} current={displayed} onSelect={choose}/>}
-    </GalleryFrame>}
+      </GalleryRail> : journey ? <GalleryRail slot="axes" variant="onboarding" className="guide-detail"><WelcomeDescription/></GalleryRail> : <GalleryRail as="blockquote" variant="quote" className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="마르틴 하이데거"/></GalleryRail>}
+      {reflection && <AxisGrid ids={orbit.ids} current={displayed} onSelect={choose}/>}
+    </GalleryFrame>
   </div>;
 }

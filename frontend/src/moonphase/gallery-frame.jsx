@@ -19,7 +19,7 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
       set("--gallery-compact-blend",String(factors.compact));
       set("--gallery-middle-blend",String(factors.middle));
       if(width<=GALLERY_COMPACT_MAX){
-        if(mode==="reflection"){
+        if(frame.querySelector(".axis-gesture-cues")){
           const cue=frame.querySelector(".axis-gesture-cues"),headline=frame.querySelector(".gallery-copy-headline");
           const animals=[...frame.querySelectorAll(".axis-carousel-viewport .axis-item-content")];
           if(cue&&headline&&animals.length){
@@ -65,13 +65,18 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
     const action=frame.querySelector(".gallery-action");
     if(action)observer.observe(action);
     const changes=new MutationObserver(request);
-    if(mode==="reflection")changes.observe(frame,{childList:true,subtree:true,characterData:true});
+    if(frame.querySelector(".axis-gesture-cues"))changes.observe(frame,{childList:true,subtree:true,characterData:true});
     else if(action)changes.observe(action,{childList:true,subtree:true});
     window.addEventListener("resize",request);
     measure();
     return()=>{cancelAnimationFrame(scheduled);observer.disconnect();changes.disconnect();window.removeEventListener("resize",request);};
   },[mode]);
   return <Element {...props} ref={ref} className={`gallery-frame ${className}`} data-gallery-mode={mode}>{children}{mode==="reflection"&&<div className="axis-gesture-cues" aria-hidden="true"/>}</Element>;
+}
+
+// Explicit semantic slots: content, not route names, determines placement.
+export function GalleryRail({as: Element = "aside", slot = "copy", variant = "editorial", className = "", children, ...props}) {
+  return <Element {...props} className={className} data-gallery-slot={slot} data-gallery-rail={variant}>{children}</Element>;
 }
 
 // One action slot and typography contract for all gallery states.

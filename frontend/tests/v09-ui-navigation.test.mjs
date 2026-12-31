@@ -58,7 +58,7 @@ test("Reflection observation and glyph sizes have stable responsive bounds",()=>
   assert.match(styles,/--gallery-copy-height:clamp\(220px,42svh,400px\)/);
   assert.match(styles,/height:var\(--gallery-copy-height\)/);
   assert.doesNotMatch(styles,/--reflection-copy-height|--reflection-height|--shared-moon-size|--mobile-moon-width/);
-  assert.match(styles,/--axis-rail-width:min\(var\(--gallery-diameter\),var\(--axis-compact-max\)\)/);
+  assert.match(styles,/--axis-rail-width:min\(var\(--gallery-shell-width\),var\(--axis-compact-max\)\)/);
   assert.match(stepper,/panel.scrollTop = 0/);
 });
 
@@ -75,8 +75,9 @@ test("Reflection description remains centered in the stable observation frame",(
 });
 
 test("all four gallery destinations reuse one frame and common moon anchor",()=>{
-  assert.match(guide,/<GalleryFrame mode=\{screen\}/);
-  assert.match(guide,/<GalleryFrame mode="reflection"/);
+  assert.equal([...guide.matchAll(/<GalleryFrame /g)].length,1);
+  assert.match(guide,/<GalleryFrame mode=\{reflection\?"reflection":screen\}/);
+  assert.equal([...guide.matchAll(/<GuideMoonSurface /g)].length,1);
   assert.match(panel,/<GalleryFrame as="section" mode=/);
   assert.match(styles,/--gallery-grid-rows:var\(--gallery-diameter\) var\(--gallery-action-height\)/);
   assert.match(styles,/--gallery-grid-areas:"moon" "copy" "axes" "action"/);
@@ -91,7 +92,7 @@ test("narrow galleries reserve the same action slot below the animal atlas",()=>
 test("middle gallery keeps compact one-column axis list, only narrow uses three columns",()=>{
   assert.match(styles,/--gallery-side-width:clamp\(120px,14.5vw,152px\)/);
   assert.match(styles,/--gallery-grid-columns:var\(--gallery-side-width, minmax\(180px,238px\)\) minmax\(0,1fr\) var\(--gallery-side-width, minmax\(180px,238px\)\)/);
-  assert.match(styles,/\.reflection-axis-grid \{grid-area:axes;display:grid;/);
+  assert.match(styles,/\[data-gallery-slot="axes"\] \{\s*grid-area:axes;/);
   assert.match(styles,/--axis-glyph-to-label:3\.1;/);
   assert.match(styles,/--axis-icon-width:calc\(var\(--axis-value-size\)\*var\(--axis-glyph-to-label\)\)/);
 });
@@ -102,16 +103,17 @@ test("one wide, middle and narrow/mobile breakpoint contract",()=>{
 });
 
 test("narrow animal atlas centers every glyph and value within its three-column grid",()=>{
-  assert.match(styles,/--axis-rail-width:min\(var\(--gallery-diameter\),var\(--axis-compact-max\)\)/);
+  assert.match(styles,/--axis-rail-width:min\(var\(--gallery-shell-width\),var\(--axis-compact-max\)\)/);
   assert.match(styles,/\.axis-item \{\s*position:relative;display:flex;align-items:center;justify-content:center;[^}]+text-align:center;/);
 });
 
 test("reveal uses the left atlas rail for introduction, with no internal scroll or pilot note",()=>{
   assert.match(guide,/data-intro=\{screen==="journey"\}/);
-  assert.match(guide,/screen==="journey" \? <aside className="guide-intro-lead"/);
+  assert.match(guide,/screen==="journey" \? <GalleryRail className="guide-intro-lead"/);
   assert.doesNotMatch(guide,/guide-pilot-note/);
-  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-intro-lead \{\s*grid-area:copy/);
-  assert.match(styles,/\.gallery-frame\[data-intro="true"\] > \.guide-detail \{\s*grid-area:axes;height:var\(--gallery-copy-height\);max-height:none;overflow:visible/);
+  assert.match(styles,/\[data-gallery-slot="copy"\] \{\s*grid-area:copy/);
+  assert.match(guide,/<GalleryRail slot="axes" variant="onboarding"/);
+  assert.match(styles,/\[data-gallery-rail="onboarding"\] \{\s*height:var\(--gallery-copy-height\);max-height:none;overflow:visible/);
 });
 
 test("public and personal galleries share the action slot and button component",()=>{
@@ -131,7 +133,7 @@ test("Journey uses the common gallery typography and user-facing introduction",(
 
 test("all interface colors derive from the shared lunar palette",()=>{
   const declarations=[...styles.matchAll(/(?:[;{]\s*)(?:--[\w-]+|[\w-]+)\s*:\s*([^;{}]+)/g)].map(m=>m[1]);
-  assert.equal([...styles.matchAll(/--eidos-[\w-]+-rgb:\d+ \d+ \d+;/g)].length,14);
+  assert.equal([...styles.matchAll(/--eidos-[\w-]+-rgb:\d+ \d+ \d+;/g)].length,8);
   assert.doesNotMatch(declarations.join(" "),/#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\da-f])/i);
   assert.match(styles,/--moon-particle-gold:var\(--eidos-gold\)/);
   assert.match(styles,/--reflection-question-ink:var\(--eidos-ivory\)/);

@@ -1,6 +1,6 @@
 /* Shared gallery presentation. Geometry belongs exclusively to GalleryFrame. */
 html {background:var(--eidos-space);min-height:100%;}
-body {min-height:100vh;min-height:100svh;background:var(--eidos-space);isolation:isolate;}
+body {min-height:100vh;min-height:100svh;background:radial-gradient(ellipse at 50% 46%,var(--eidos-atmosphere),var(--eidos-space) 74%);background-attachment:fixed;isolation:isolate;}
 #welcome-screen {display:none;}
 html[data-auth="signed-out"] #welcome-screen {display:block;position:relative;isolation:isolate;z-index:0;}
 html[data-auth="signed-out"] :is(#main,#eidos-app) {display:none!important;}
@@ -14,13 +14,12 @@ html[data-auth="signed-out"] :is(#main,#eidos-app) {display:none!important;}
 /* The welcome Moonphase alone retains full decorative lunar brightness. */
 .gallery-frame {--gallery-lunar-opacity:.3;}
 #welcome-screen .gallery-frame[data-gallery-mode="moonphase"] {--gallery-lunar-opacity:1;}
-.guide-moon-surface,.personal-moon-surface {opacity:var(--gallery-lunar-opacity);}
+.guide-moon-surface,.personal-moon-surface {opacity:var(--gallery-lunar-opacity);transition:opacity .6s ease;}
+@media(prefers-reduced-motion:reduce){.guide-moon-surface,.personal-moon-surface {transition:none;}}
 .sphere-layout > :is(.personal-moon-surface,.personal-moon-points,#moonphase-sphere) {grid-area:1/1;position:relative;inset:auto;aspect-ratio:1;}
 .sphere-layout > .personal-moon-surface {z-index:0;pointer-events:none;height:auto;align-self:center;}
 .sphere-layout > #moonphase-sphere {z-index:1;}
-.sphere-layout > #moonphase-sphere {transform:scale(var(--moon-camera-zoom,1));transform-origin:center;}
 .sphere-layout > .personal-moon-points {z-index:2;pointer-events:none;height:auto;align-self:center;}
-.sphere-layout[data-zoom-input="true"] {touch-action:none;}
 .personal-moon-points[data-ready="false"] {visibility:hidden;}
 #moonphase-sphere[data-gpu-ready="true"] #sphere-slots {display:none;}
 .moonphase-sphere .sphere-body {fill:none;}
@@ -33,3 +32,6 @@ html[data-auth="signed-out"] :is(#main,#eidos-app) {display:none!important;}
 .welcome-entry-link:hover,.welcome-entry-link:focus-visible {color:var(--eidos-ivory);text-decoration-color:currentColor;}
 .welcome-entry-link::after {content:"";position:absolute;inset:-10px -12px;}
 .guide-perspective-copy {font:400 var(--gallery-copy-size)/var(--gallery-body-line,1.7) var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 20px;word-break:keep-all;overflow-wrap:break-word;}
+
+.sphere-layout > #moonphase-sphere {transform:scale(var(--moon-camera-zoom,1));transform-origin:center;}
+.sphere-layout[data-zoom-input="true"] {touch-action:none;}

@@ -34,10 +34,10 @@ test("inactive evidence stays zero-brightness and anchors preserve compact flags
 
 test("subpixel renderer uses common fixed diameter and continuous radial coverage",()=>{
  const quad=readFileSync(new URL("../src/moonphase/expression-quad-renderer.js",import.meta.url),"utf8");
- assert.match(quad,/uniform float u_diameter/);
+ assert.match(quad,/uniform mediump float u_diameter/);
  assert.match(quad,/p\.xy\*u_radius\*u_zoom/);
- assert.match(quad,/a_corner\*u_diameter\/u_viewport/);
- assert.match(quad,/smoothstep\(\.48,1\.0,radius\)/);
+ assert.match(quad,/a_corner\*\(u_diameter\+1\.0\)\/u_viewport/);
+ assert.match(quad,/smoothstep\(\.48,1\.0,r\)/);
  assert.match(quad,/drawArraysInstancedANGLE/);
  assert.match(quad,/anchorCount\)\{/);
  assert.match(canvasSource,/quads\.draw/);

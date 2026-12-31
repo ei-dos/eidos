@@ -44,9 +44,9 @@
  position:absolute;pointer-events:none;z-index:1;
  left:calc(var(--selection-left,0px) - 7px);top:calc(var(--selection-top,0px) - 4px);
  width:calc(var(--selection-width,0px) + 14px);height:calc(var(--selection-height,0px) + 8px);
- border:1px solid color-mix(in srgb,var(--reflection-caption-ink) 24%,transparent);
- background:color-mix(in srgb,var(--eidos-caption) 4%,transparent);
- border-radius:9px;opacity:0;
+ border:1px solid color-mix(in srgb,var(--reflection-caption-ink) 26%,transparent);
+ background:color-mix(in srgb,var(--eidos-gold) 5%,transparent);
+ border-radius:12px;opacity:0;
  transition:left var(--axis-motion-duration) var(--axis-motion-easing),top var(--axis-motion-duration) var(--axis-motion-easing),width var(--axis-motion-duration) var(--axis-motion-easing),height var(--axis-motion-duration) var(--axis-motion-easing);
 }
 .axis-selection-frame[data-ready="true"] {opacity:1;}
@@ -74,7 +74,7 @@
      phone; only an actually smaller container can shrink it. */
   --axis-compact-max:15.75rem;
   --axis-cell:3rem;
-  --axis-rail-width:min(var(--gallery-diameter),var(--axis-compact-max));
+  --axis-rail-width:min(var(--gallery-shell-width),var(--axis-compact-max));
  }
  .gallery-frame > .reflection-axis-grid.axis-carousel {
   container-type:inline-size;

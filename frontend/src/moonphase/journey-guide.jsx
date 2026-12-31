@@ -1,14 +1,14 @@
 import React from "react";
-import { GalleryActionControl, GalleryCopy } from "./gallery-frame.jsx";
+import { GalleryActionControl, GalleryCopy, GalleryRail } from "./gallery-frame.jsx";
 
 // The Journey owns one shared Near/Full camera across the moon surface and points.
 export function JourneyGuide({ signedIn,journey }) {
-  return <aside className="guide-detail journey-guide">
+  return <GalleryRail className="guide-detail journey-guide">
     <GalleryCopy headline="시간에 따른 변화">
     <p className="guide-perspective-copy">{signedIn ? "기록이 쌓이며 달이 형성되는 과정과 표면을 살펴봅니다." : "기록을 등록하면 나의 달이 형성되는 과정을 볼 수 있습니다."}</p>
     {journey?.phase==="error"&&<p role="alert" className="reflection-status">{journey.message}</p>}
     </GalleryCopy>
-  </aside>;
+  </GalleryRail>;
 }
 export function JourneyControls({ signedIn,journey,available,zoom=1,onToggleZoom }) {
   const explorationReady=journey?.phase==="done";

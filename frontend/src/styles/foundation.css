@@ -3,13 +3,12 @@
   color-scheme: dark;
   --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-philosophy: "AppleMyungjo", "Noto Serif KR", "Batang", Georgia, serif;
-  --reflection-question-size:clamp(1.12rem,1.65vw,1.45rem);
+  --reflection-question-size:clamp(1.15rem,1.75vw,1.55rem);
   --reflection-question-ink:var(--eidos-ivory);
   --reflection-caption-size:.76rem;
   --reflection-caption-ink:var(--eidos-caption);
-  --gallery-copy-size:clamp(.76rem,1.05vw,.86rem);
+  --gallery-copy-size:clamp(.78rem,1.04vw,.91rem);
   --gallery-copy-ink:var(--eidos-white-glow);
-  --gallery-lunar-neutral:var(--eidos-silver-rgb);
   font-family: var(--font-ui);
   color: var(--eidos-ivory);
   background: var(--eidos-space);
