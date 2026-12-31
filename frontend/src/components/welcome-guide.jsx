@@ -18,8 +18,8 @@ const orbit=sharedGalleryOrbit(axis_centers);
 
 function WelcomeDescription(){
   return <><ol className="guide-onboarding-steps">
-      <li><strong>계정 시작</strong><span>초대 계정으로 로그인합니다.</span></li>
-      <li><strong>대화 기록 준비</strong><span>사용하는 AI 서비스에서 기록을 내보냅니다.</span></li>
+      <li><strong>계정 시작</strong><span>현재는 초대 계정만 이용할 수 있습니다.</span></li>
+      <li><strong>대화 기록 준비</strong><span>대화 기록을 내보내고 등록 안내를 확인합니다.</span></li>
       <li><strong>나의 여정 확인</strong><span>시간에 따라 형성된 나만의 달을 만납니다.</span></li>
     </ol>
   </>;
@@ -107,7 +107,7 @@ export default function WelcomeGuide(){
             <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 별자리는 그 모습을 비추는 서로 다른 관점입니다."}</p>
           </GalleryCopy>
         </AxisObservation>}
-      </GalleryRail> : journey ? <GalleryRail slot="axes" variant="onboarding" className="guide-detail"><WelcomeDescription/></GalleryRail> : <GalleryRail as="blockquote" variant="quote" className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="Martin Heidegger"><p className="guide-perspective-copy">당신의 기록이 하나의 달이 됩니다.</p></GalleryCopy></GalleryRail>}
+      </GalleryRail> : journey ? <GalleryRail slot="axes" variant="onboarding" className="guide-detail"><WelcomeDescription/></GalleryRail> : <GalleryRail as="blockquote" variant="quote" className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="Martin Heidegger"><p className="guide-perspective-copy">당신의 대화가 하나의 달이 됩니다.</p></GalleryCopy></GalleryRail>}
       {reflection && <AxisGrid ids={orbit.ids} current={displayed} onSelect={choose}/>}
     </GalleryFrame>
   </div>;

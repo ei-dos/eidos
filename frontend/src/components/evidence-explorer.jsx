@@ -607,6 +607,9 @@ export default function EvidenceExplorer() {
     setTimeIndex(index);
   };
 
+  const searchScopeLabel = currentConversation ? optionKo(currentConversation.label) : "전체 기록";
+  const selectedSearchTime = timeIndex === "" ? null : timeOptions[Number(timeIndex)];
+  const searchTimeLabel = selectedSearchTime?.start_utc && selectedSearchTime?.end_utc ? optionKo(selectedSearchTime.label) : "전체 기간";
   const cellResult = result?.kind === "cell" ? result.evidence : null;
   const searchResult = result?.kind === "search" ? result.search : null;
 
@@ -638,7 +641,7 @@ export default function EvidenceExplorer() {
         <p className="e102-search-help">필요하면 아래에서 검색 범위를 좁힐 수 있습니다. 직접 일치와 의미상 유사한 결과를 함께 표시합니다.</p>
         <button className="button button-primary" type="submit" disabled={searching || selectionGeneration == null || !query.trim()}>{searching ? "검색 중…" : "내 기록 검색"}</button>
       </form>}
-    <details className="records-query-details"><summary>검색 범위 · 전체 기록 또는 기간 선택</summary><div className="e83-form">
+    <details className="records-query-details"><summary>검색 범위 <span className="search-scope-value">{searchScopeLabel} · {searchTimeLabel}</span></summary><div className="e83-form">
       <div className="e83-field"><label htmlFor="e83-conversation">대화</label><select id="e83-conversation" value={conversationChoice} onChange={(event) => onChoiceChange(event.target.value)}>
         <option value="">대화 선택</option>
         {identity.kind === "pilot" && wholeAnchor && <option value="all">전체 대화 · 현재 월상</option>}
@@ -658,7 +661,7 @@ export default function EvidenceExplorer() {
       <h3 ref={resultHeading} tabIndex={-1}>{result.kind === "message" ? "대화 선택 필요" : cellResult ? cellResult.status === "observed" ? "셀의 직접 근거" : "선택 기간에 관측 없음" : searchResult?.decision === "direct" ? "직접 일치 근거" : searchResult?.decision === "candidate" ? "의미상 유사한 결과" : searchResult?.decision === "abstain" ? "일치 결과 없음" : "직접 근거 결과"}</h3>
       {result.kind === "message" && <p>{messageKo(result.text)}</p>}
       {cellResult?.status === "unobserved" && <p>선택 기간에는 해당 셀의 직접 근거가 없습니다.</p>}
-      {searchResult?.decision === "abstain" && <p>직접 일치하거나 유사한 기록이 없습니다.</p>}
+      {searchResult?.decision === "abstain" && <><p>직접 일치하거나 유사한 기록이 없습니다. 다른 표현으로 검색하거나 범위를 넓혀 보세요.</p>{currentConversation&&<button className="button button-secondary" type="button" onClick={()=>onChoiceChange("all")}>전체 기록으로 범위 변경</button>}</>}
       {searchResult && searchResult.matches.length > 0 && <>
         <SearchMatches matches={searchResult.matches} onOpenCell={openCell} scopeReady={Boolean(currentScope&&currentSnapshot)} />
         <p className="e84-no-mutation">검색 결과는 월상의 점등이나 분석 결과를 변경하지 않습니다.</p>

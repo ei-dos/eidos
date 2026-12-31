@@ -10,8 +10,8 @@ export default function RecordRegistrationGuide() {
   const [provider,setProvider]=useState(null);
   return <section className="registration-guide" aria-labelledby="account-dialog-title">
     {!provider ? <>
-      <p className="registration-step">01 / 02 · 서비스 선택</p><p>기록을 준비할 서비스를 선택하세요. 이 단계에서는 파일이 전송되지 않습니다.</p>
-      <div className="registration-providers">{providers.map(item=><button className="button button-secondary" type="button" key={item.name} onClick={()=>setProvider(item)}>{item.name}<span className="registration-provider-note">{item.available?"준비 안내":"지원 준비 중"}</span></button>)}</div>
+      <p className="registration-step">01 / 02 · 서비스 선택</p><p>현재는 직접 파일 등록을 지원하지 않습니다. 먼저 이용 중인 서비스의 기록 준비 방법을 확인하세요.</p>
+      <div className="registration-providers">{providers.map(item=><button className="button button-secondary" type="button" key={item.name} onClick={()=>setProvider(item)}>{item.name}<span className="registration-provider-note">{item.available?"준비 방법":"지원 준비 중"}</span></button>)}</div>
     </> : <>
       <p className="registration-step">02 / 02 · 기록 준비</p><h3>{provider.name}</h3><p>{provider.instructions}</p>
       <a className="welcome-entry-link" href={provider.url} target="_blank" rel="noreferrer">공식 내보내기 안내</a>
