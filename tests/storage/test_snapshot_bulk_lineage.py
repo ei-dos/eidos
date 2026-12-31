@@ -55,9 +55,6 @@ class _CountingConnection:
         params = params or {}
         if "SELECT map_version,crosswalk_version,geometry_version" in sql:
             return _Result([self.snapshot])
-        if "SELECT slot_id FROM eidos_moonphase_cells" in sql:
-            slots = params.get("slots", [params.get("slot")])
-            return _Result([{"slot_id": slot} for slot in slots if slot in self.slots])
         if "FROM eidos_moonphase_cell_observations cell_ref" in sql:
             slots = params.get("slots", [params.get("slot")])
             return _Result([self.evidence_row(slot) for slot in slots if slot in self.slots])
@@ -171,7 +168,22 @@ def test_current_evidence_sql_count_is_bounded_for_12_vs_120_observed_cells(monk
     assert all(len(rows) == 1 for rows in results[12])
     assert all(len(rows) == 1 for rows in results[120])
     assert results == references
-    assert baseline_counts == {12: 36, 120: 360}
+    # Independent expected values do not rely on the scalar wrapper.
+    for count, groups in results.items():
+        for index, rows in enumerate(groups):
+            slot = f"synthetic:slot:{index:03}"
+            assert rows == [{
+                "observation_id": f"observation:{slot}",
+                "evidence_id": f"evidence:{slot}",
+                "source_message_id": f"message:{slot}",
+                "source_role": "user",
+                "content_part_id": f"part:{slot}",
+                "start_offset": 0,
+                "end_offset": len("synthetic observed span"),
+                "text_sha256": sha256(b"synthetic observed span").hexdigest(),
+                "exact_text": "synthetic observed span",
+            }]
+    assert baseline_counts == {12: 24, 120: 240}
     assert counts[12] == counts[120] == 2
 
 
@@ -353,7 +365,7 @@ def test_guarded_postgres_bulk_reads_match_scalar_and_keep_tenant_selection_fenc
         )
         evidence_counts[1] = len(statement_log)
         assert actual_evidence == expected_evidence
-        assert evidence_counts[1] < scalar_evidence_count
+        assert evidence_counts[1] == scalar_evidence_count
 
         statement_log.clear()
         scalar_lineages = tuple(

@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict
 from starlette.responses import Response
 
 from eidos.api.auth import (
+    DEMO_SESSION_COOKIE,
+    PILOT_SESSION_COOKIE,
     Principal,
     current_pilot_principal,
     is_same_origin_loopback_request,
@@ -24,7 +26,6 @@ from eidos.storage.pilot_identity import (
     PilotPrincipal,
 )
 
-_PILOT_SESSION_COOKIE = "eidos_pilot_session"
 _PILOT_SESSION_LIFETIME_SECONDS = 3600
 
 
@@ -52,7 +53,7 @@ def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> N
             app.state.demo_sessions[session_id] = (demo_principal, now + 3600)
             response = Response(status_code=204)
             response.set_cookie(
-                "eidos_demo_session", session_id, max_age=3600, path="/v1",
+                DEMO_SESSION_COOKIE, session_id, max_age=3600, path="/v1",
                 httponly=True, secure=request.url.scheme == "https", samesite="strict",
             )
             return response
@@ -75,7 +76,7 @@ def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> N
             raise HTTPException(401, "invalid pilot credentials")
         response = Response(status_code=204)
         response.set_cookie(
-            _PILOT_SESSION_COOKIE,
+            PILOT_SESSION_COOKIE,
             token,
             max_age=_PILOT_SESSION_LIFETIME_SECONDS,
             path="/v1",
@@ -99,7 +100,7 @@ def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> N
     def logout_pilot_user(request: Request) -> Response:
         if not is_same_origin_loopback_request(request):
             raise HTTPException(403, "same-origin local session required")
-        token = request.cookies.get(_PILOT_SESSION_COOKIE)
+        token = request.cookies.get(PILOT_SESSION_COOKIE)
         principal: PilotPrincipal = current_pilot_principal(request)
         store = app.state.pilot_identity_store
         if not token or not store.revoke_session(
@@ -108,7 +109,7 @@ def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> N
             raise HTTPException(401, "unauthorized")
         response = Response(status_code=204)
         response.delete_cookie(
-            _PILOT_SESSION_COOKIE, path="/v1", httponly=True,
+            PILOT_SESSION_COOKIE, path="/v1", httponly=True,
             secure=request.url.scheme == "https", samesite="strict",
         )
         return response
@@ -129,7 +130,7 @@ def register_session_routes(app: FastAPI, demo_principal: Principal | None) -> N
                 or principal.tenant_id != PILOT_ADMIN_TENANT_ID
                 or principal.profile_id != APPROVED_PILOT_PROFILE_ID):
             raise HTTPException(403, "developer Admin permission required")
-        token = request.cookies.get(_PILOT_SESSION_COOKIE)
+        token = request.cookies.get(PILOT_SESSION_COOKIE)
         if not token:
             raise HTTPException(401, "unauthorized")
         target_tenant_id = f"eidos-v08-user-{uuid4().hex}"

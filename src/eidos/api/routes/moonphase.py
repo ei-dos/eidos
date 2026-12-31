@@ -18,20 +18,17 @@ from eidos.application.animal_observation_detail import (
 )
 from eidos.application.owner_local_rights import owner_local_grant_provider
 from eidos.api.auth import Principal, current_pilot_principal, current_principal
-from eidos.api.dependencies import _cell_summary, _repository, _snapshot_summary
+from eidos.api.dependencies import _repository, _snapshot_summary
 from eidos.api.models import SnapshotProjectRequest, SnapshotProjectResponse
 from eidos.api.moonphase_readback import MoonphaseReadback
+from eidos.api.moonphase_presenter import (
+    expression_current_response, journey_response, supports_approved_geometry,
+    supports_expression, visible_current_response,
+)
 from eidos.api.schemas import (
     CellEvidenceResponse,
-    ExpressionCellResponse,
-    ExpressionCurrentResponse,
-    ExpressionJourneyFrameResponse,
-    ExpressionJourneyResponse,
-    JourneyCellValue,
-    JourneyFrameResponse,
     MoonphaseJourneyResponse,
     VisibleExpressionCurrentResponse,
-    CellSummary,
     CurrentDirectionalLightResponse,
     CurrentDirectionalSparseResponse,
     AnimalDetailClaim,
@@ -44,7 +41,6 @@ from eidos.api.schemas import (
     EvidenceSpanResponse,
     SnapshotCellLineageResponse,
     SnapshotSummary,
-    VisibleEgoProfile,
     VisibleMoonphaseCellEvidenceResponse,
     VisibleMoonphaseEvidenceSpan,
     VisibleMoonphaseGeometryResponse,
@@ -53,7 +49,6 @@ from eidos.api.schemas import (
 from eidos.application.directional_runtime import read_current_directional_sparse
 from eidos.application.journey_timeline import build_journey_timeline
 from eidos.application.expression_current import (
-    ExpressionCell,
     build_expression_current,
     build_expression_journey,
 )
@@ -65,22 +60,12 @@ from eidos.moonphase.directional import pack_approved_directions
 from eidos.moonphase.profiles import EGO_PROFILES, ordered_profiles
 from eidos.paths import ONTOLOGY_CATALOG_ROOT
 from eidos.pdm.catalog_matching import (
-    MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
     SEMANTIC_AGGREGATE_CROSSWALK_VERSIONS,
 )
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
 from eidos.storage.directional_cache import DirectionalCacheConflict, DirectionalSparseCache
-
-
-def _expression_cells(cells: tuple[ExpressionCell, ...]) -> tuple[ExpressionCellResponse, ...]:
-    return tuple(ExpressionCellResponse(
-        meaning_id=cell.meaning_id,
-        active_count=cell.active_count,
-        brightness=cell.brightness,
-        evidence_count=cell.evidence_count,
-    ) for cell in cells)
 
 
 def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_version: str) -> None:
@@ -161,9 +146,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             principal, repository, conversation_choice, selection_generation, start_utc, end_utc,
         )
         expression = None
-        if (snapshot.map_version == APPROVED_MAP_VERSION
-                and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION
-                and snapshot.crosswalk_version == MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION):
+        if supports_expression(snapshot):
             events = readback.verified_snapshot_events(
                 principal, repository, stored_snapshot_id, request_id, item_order,
                 snapshot, selection_generation,
@@ -172,53 +155,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 result = build_expression_current(snapshot, events)
             except (TypeError, ValueError):
                 raise HTTPException(404, "current expression is unavailable") from None
-            expression = ExpressionCurrentResponse(
-                layout_version=result.layout_version,
-                current=_expression_cells(result.current),
-                unknown_time_evidence_count=result.unknown_time_evidence_count,
-            )
-        profile_states = (
-            ordered_profiles(snapshot)
-            if (snapshot.map_version == APPROVED_MAP_VERSION
-                and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION)
-            else ()
-        )
-        cells = tuple(_cell_summary(cell) for cell in snapshot.cell_states)
-        cells_by_axis: dict[str, list[CellSummary]] = {}
-        if profile_states:
-            for cell in cells:
-                cells_by_axis.setdefault(cell.slot_id.split("/")[1], []).append(cell)
-        return VisibleExpressionCurrentResponse(
-            selection_generation=selection_generation,
-            status=snapshot.status,
-            selection_version=snapshot.selection_version,
-            map_version=snapshot.map_version,
-            crosswalk_version=snapshot.crosswalk_version,
-            formula_version=snapshot.formula_version,
-            geometry_version=snapshot.geometry_version,
-            observation_rule_versions=snapshot.observation_rule_versions,
-            start_utc=snapshot.start_utc,
-            end_utc=snapshot.end_utc,
-            timezone_name=snapshot.timezone_name,
-            active_cell_count=snapshot.active_cell_count,
-            unknown_time_observation_count=snapshot.unknown_time_observation_count,
-            unassigned_count=len(snapshot.unassigned),
-            cell_states=cells,
-            profiles=tuple(VisibleEgoProfile(
-                axis_id=state.profile.axis_id,
-                name=state.profile.name,
-                animal=state.profile.animal,
-                perspective=state.profile.perspective,
-                tone=state.profile.tone,
-                expansion_topic=state.profile.expansion_topic,
-                active=state.active,
-                status="observed" if state.active else "unobserved",
-                active_cell_count=state.active_cell_count,
-                observation_count=state.observation_count,
-                cell_states=tuple(cells_by_axis.get(state.profile.axis_id, ())),
-            ) for state in profile_states),
-            expression=expression,
-        )
+            expression = expression_current_response(result)
+        return visible_current_response(snapshot, selection_generation, expression)
 
     @app.get("/v1/moonphase/journey", response_model=MoonphaseJourneyResponse)
     def read_visible_moonphase_journey(
@@ -238,38 +176,12 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             timeline = build_journey_timeline(snapshot, observed)
             expression_result = (
                 build_expression_journey(snapshot, observed)
-                if (snapshot.map_version == APPROVED_MAP_VERSION
-                    and snapshot.geometry_version == APPROVED_GEOMETRY_VERSION
-                    and snapshot.crosswalk_version == MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION)
+                if supports_expression(snapshot)
                 else None
             )
         except (TypeError, ValueError):
             raise HTTPException(404, "current Moonphase journey is unavailable") from None
-        has_frames = bool(timeline.frames)
-        return MoonphaseJourneyResponse(
-            status="ready" if has_frames else "no_data",
-            selection_generation=selection_generation,
-            start_utc=snapshot.start_utc,
-            end_utc=snapshot.end_utc,
-            unknown_time_observation_count=max(
-                snapshot.unknown_time_observation_count, timeline.unknown_time_count,
-            ),
-            frames=tuple(JourneyFrameResponse(
-                source_time_utc=frame.source_time_utc,
-                active_cell_count=frame.active_cell_count,
-                cells=tuple(JourneyCellValue(slot_id=slot_id, brightness=brightness)
-                            for slot_id, brightness in frame.cell_values),
-            ) for frame in timeline.frames),
-            expression=(ExpressionJourneyResponse(
-                layout_version=expression_result.layout_version,
-                frames=tuple(ExpressionJourneyFrameResponse(
-                    source_time_utc=frame.source_time_utc,
-                    current=_expression_cells(frame.current),
-                    final=frame.final,
-                ) for frame in expression_result.frames),
-                unknown_time_evidence_count=expression_result.unknown_time_evidence_count,
-            ) if expression_result is not None else None),
-        )
+        return journey_response(snapshot, selection_generation, timeline, expression_result)
 
     @app.get(
         "/v1/moonphase/current/directional",
@@ -371,8 +283,7 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             if error.status_code in {401, 403, 404}:
                 detail_service.invalidate_tenant(principal.tenant_id)
             raise
-        if (snapshot.map_version != APPROVED_MAP_VERSION
-                or snapshot.geometry_version != APPROVED_GEOMETRY_VERSION):
+        if not supports_approved_geometry(snapshot):
             raise HTTPException(404, "current animal detail is unavailable")
         profile = next((item for item in ordered_profiles(snapshot)
                         if item.profile.axis_id == axis_id), None)
