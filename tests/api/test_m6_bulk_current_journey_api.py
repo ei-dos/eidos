@@ -214,7 +214,9 @@ def test_guarded_current_and_journey_match_at_12_and_120_cells(monkeypatch):
             assert current_body["active_cell_count"] == len(snapshot.cell_states) == cell_count
             counts[cell_count] = (current_count, journey_count)
 
-        assert counts == {12: (120, 575), 120: (120, 575)}
+        # Whole-snapshot Journey shares one authorization/lineage batch across
+        # all 12 aliases. The prior 575-query budget repeated that preflight.
+        assert counts == {12: (120, 190), 120: (120, 190)}
 
         # Deleting one selected native alias invalidates this snapshot for both
         # API views; the rows above remain synthetic and are not returned again.
