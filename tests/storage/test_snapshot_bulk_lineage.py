@@ -400,3 +400,43 @@ def test_guarded_postgres_bulk_reads_match_scalar_and_keep_tenant_selection_fenc
     assert repository.get_snapshot_cell_lineages(
         tenant, refreshed.stored_snapshot_id, request_id, 0, targets,
     ) == (None,)
+
+
+def test_whole_lineage_read_shares_one_preflight_across_aliases(monkeypatch):
+    ids = [uuid4() for _ in range(120)]
+    slot = "synthetic:slot"
+    refs = [{"request_id": f"request-{i}", "item_order": 0, "import_id": key}
+            for i, key in enumerate(ids)]
+    preflight_calls = []
+    geometry_calls = []
+    class Connection:
+        def execute(self, statement, params=None):
+            sql = str(statement)
+            if "SELECT stored_snapshot_id,content_snapshot_id" in sql:
+                return _Result([{"active_selection_generation": 1, "map_version": APPROVED_MAP_VERSION,
+                                 "crosswalk_version": BRIDGE_CROSSWALK_VERSION}])
+            assert "FROM targets JOIN" in sql
+            assert params["imports"] == ids[:len(params["indices"])]
+            return _Result([{"target_index": i, "import_id": imp}
+                            for i, imp in zip(params["indices"], params["imports"])])
+    def preflight(*args):
+        preflight_calls.append(args[-2:])
+        return refs, ids[0]
+    def geometry(_snapshot):
+        geometry_calls.append(True)
+        return {slot: (0.0, 0.0, 0.0)}
+    monkeypatch.setattr(snapshot_lineage, "_set_tenant", lambda *_args: None)
+    monkeypatch.setattr(snapshot_lineage, "_lock_snapshot_request_aliases", preflight)
+    monkeypatch.setattr(snapshot_lineage, "_snapshot_selection_is_current", lambda *_args: True)
+    monkeypatch.setattr(snapshot_lineage, "_snapshot_native_rights_are_current", lambda *_args: True)
+    monkeypatch.setattr(snapshot_lineage, "_snapshot_slots", geometry)
+    monkeypatch.setattr(snapshot_lineage, "_snapshot_lineage_result", lambda row, _snapshot, _refs, selected, _slot:
+                        {"import": selected} if row["import_id"] == selected else None)
+    repository = snapshot_lineage.SnapshotLineageRepository()
+    repository._engine = _Engine(Connection())
+    for count in (12, 120):
+        target = snapshot_lineage.SnapshotLineageTarget(slot, "evidence", "observation")
+        batch = tuple((f"request-{i}", 0, target) for i in range(count))
+        assert repository.get_snapshot_cell_lineages_for_aliases("tenant", "snapshot", batch) == tuple(
+            {"import": key} for key in ids[:count])
+    assert len(preflight_calls) == len(geometry_calls) == 2

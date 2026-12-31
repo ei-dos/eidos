@@ -347,12 +347,7 @@ class SnapshotLineageRepository:
         item_order: int,
         targets: Sequence[SnapshotLineageTarget],
     ) -> tuple[dict[str, Any] | None, ...]:
-        """Read many cell/evidence lineages with one shared preflight and one joined read.
-
-        The request item identity, selection, rights, and snapshot locks are
-        acquired once without changing target order. Unavailable or ambiguous
-        rows return None.
-        """
+        """Read lineages within one request/item through the shared snapshot read."""
         tenant_id = _required_tenant(tenant_id)
         if not isinstance(stored_snapshot_id, str) or not stored_snapshot_id:
             raise ValueError("stored_snapshot_id must be a non-empty string")
@@ -365,16 +360,39 @@ class SnapshotLineageRepository:
             raise ValueError("targets must be a sequence of SnapshotLineageTarget values")
         if not targets:
             return ()
+        return self.get_snapshot_cell_lineages_for_aliases(
+            tenant_id, stored_snapshot_id, tuple((request_id, item_order, target) for target in targets),
+        )
+
+    def get_snapshot_cell_lineages_for_aliases(
+        self,
+        tenant_id: str,
+        stored_snapshot_id: str,
+        targets: Sequence[tuple[str, int, SnapshotLineageTarget]],
+    ) -> tuple[dict[str, Any] | None, ...]:
+        """Read a whole snapshot's lineages with one transaction and authorization fence."""
+        tenant_id = _required_tenant(tenant_id)
+        if not isinstance(stored_snapshot_id, str) or not stored_snapshot_id:
+            raise ValueError("stored_snapshot_id must be a non-empty string")
+        if not isinstance(targets, Sequence) or isinstance(targets, (str, bytes)):
+            raise ValueError("targets must be a sequence")
+        for request, order, target in targets:
+            _required_request_id(request)
+            if isinstance(order, bool) or not isinstance(order, int) or order < 0 or not isinstance(target, SnapshotLineageTarget):
+                raise ValueError("invalid alias lineage target")
+        if not targets:
+            return ()
         results: list[dict[str, Any] | None] = [None] * len(targets)
 
         with self._engine.begin() as connection:
             _set_tenant(connection, tenant_id)
             preflight = _lock_snapshot_request_aliases(
-                connection, tenant_id, stored_snapshot_id, request_id, item_order
+                connection, tenant_id, stored_snapshot_id, targets[0][0], targets[0][1]
             )
             if preflight is None:
                 return tuple(results)
-            refs, selected_import_id = preflight
+            refs, _ = preflight
+            imports_by_alias = {(ref["request_id"], ref["item_order"]): ref["import_id"] for ref in refs}
             snapshot = connection.execute(text(
                 "SELECT stored_snapshot_id,content_snapshot_id,active_selection_generation,"
                 "selection_version,observation_rule_versions,map_version,crosswalk_version,"
@@ -392,8 +410,8 @@ class SnapshotLineageRepository:
             if geometry_slots is None:
                 return tuple(results)
             valid_targets = [
-                (index, target) for index, target in enumerate(targets)
-                if isinstance(target.slot_id, str) and target.slot_id in geometry_slots
+                (index, request, order, target) for index, (request, order, target) in enumerate(targets)
+                if (request, order) in imports_by_alias and isinstance(target.slot_id, str) and target.slot_id in geometry_slots
                 and isinstance(target.evidence_id, str) and target.evidence_id.strip()
                 and (target.observation_id is None or (
                     isinstance(target.observation_id, str) and target.observation_id.strip()
@@ -402,31 +420,26 @@ class SnapshotLineageRepository:
             if not valid_targets:
                 return tuple(results)
 
-            values_sql = []
             params: dict[str, Any] = {
                 "tenant": tenant_id,
-                "request": request_id,
-                "item_order": item_order,
                 "snapshot_id": stored_snapshot_id,
-                "selected_import": selected_import_id,
                 "active_import_ids": [row["import_id"] for row in refs],
                 "map_version": snapshot["map_version"],
                 "crosswalk_version": snapshot["crosswalk_version"],
+                "indices": [index for index, _, _, _ in valid_targets],
+                "requests": [request for _, request, _, _ in valid_targets],
+                "orders": [order for _, _, order, _ in valid_targets],
+                "imports": [imports_by_alias[request, order] for _, request, order, _ in valid_targets],
+                "slots": [target.slot_id for _, _, _, target in valid_targets],
+                "evidence": [target.evidence_id for _, _, _, target in valid_targets],
+                "observations": [target.observation_id for _, _, _, target in valid_targets],
             }
-            for index, target in valid_targets:
-                values_sql.append(
-                    f"(:target_index_{index},:target_slot_{index},:target_evidence_{index},"
-                    f"CAST(:target_observation_{index} AS text))"
-                )
-                params[f"target_index_{index}"] = index
-                params[f"target_slot_{index}"] = target.slot_id
-                params[f"target_evidence_{index}"] = target.evidence_id
-                params[f"target_observation_{index}"] = target.observation_id
-
             rows = connection.execute(text(
-                "WITH targets(target_index,slot_id,evidence_id,observation_id) AS (VALUES "
-                + ",".join(values_sql)
-                + ") SELECT targets.target_index,req.request_id,req.status AS request_status,"
+                "WITH targets AS (SELECT * FROM unnest("
+                "CAST(:indices AS integer[]),CAST(:requests AS text[]),CAST(:orders AS integer[]),"
+                "CAST(:imports AS uuid[]),CAST(:slots AS text[]),CAST(:evidence AS text[]),"
+                "CAST(:observations AS text[])) AS t(target_index,request_id,item_order,import_id,slot_id,evidence_id,observation_id))"
+                " SELECT targets.target_index,req.request_id,req.status AS request_status,"
                 "item.item_order,item.import_id AS item_import_id,item.import_intent AS item_intent,"
                 "item.source_id AS item_source_id,item.source_revision AS item_source_revision,"
                 "item.source_sha256 AS item_source_sha256,item.identity_sha256 AS item_identity_sha256,"
@@ -457,7 +470,7 @@ class SnapshotLineageRepository:
                 "snapshot.map_version AS snapshot_map_version,"
                 "snapshot.crosswalk_version AS snapshot_crosswalk_version,snapshot.formula_version,snapshot.geometry_version "
                 "FROM targets JOIN eidos_pdm_import_observation_refs selected_alias "
-                "ON selected_alias.tenant_id=:tenant AND selected_alias.import_id=:selected_import "
+                "ON selected_alias.tenant_id=:tenant AND selected_alias.import_id=targets.import_id "
                 "AND selected_alias.evidence_id=targets.evidence_id "
                 "AND (targets.observation_id IS NULL OR targets.observation_id=selected_alias.observation_id) "
                 "JOIN eidos_pdm_observations o ON o.tenant_id=selected_alias.tenant_id "
@@ -474,7 +487,7 @@ class SnapshotLineageRepository:
                 "AND part.source_message_id=e.source_message_id AND part.content_part_id=e.content_part_id "
                 "JOIN eidos_imports i ON i.tenant_id=selected_alias.tenant_id AND i.import_id=selected_alias.import_id "
                 "JOIN eidos_import_request_items item ON item.tenant_id=selected_alias.tenant_id "
-                "AND item.request_id=:request AND item.item_order=:item_order "
+                "AND item.request_id=targets.request_id AND item.item_order=targets.item_order "
                 "AND item.import_id=selected_alias.import_id "
                 "JOIN eidos_import_requests req ON req.tenant_id=item.tenant_id AND req.request_id=item.request_id "
                 "JOIN eidos_moonphase_snapshots snapshot ON snapshot.tenant_id=selected_alias.tenant_id "
@@ -496,11 +509,11 @@ class SnapshotLineageRepository:
             grouped: dict[int, list[Any]] = {}
             for row in rows:
                 grouped.setdefault(row["target_index"], []).append(row)
-            for index, target in valid_targets:
+            for index, request, order, target in valid_targets:
                 target_rows = grouped.get(index, [])
                 if len(target_rows) == 1:
                     results[index] = _snapshot_lineage_result(
-                        target_rows[0], snapshot, refs, selected_import_id, target.slot_id,
+                        target_rows[0], snapshot, refs, imports_by_alias[request, order], target.slot_id,
                     )
             return tuple(results)
 

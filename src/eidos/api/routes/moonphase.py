@@ -515,17 +515,32 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                     cell.slot_id, item["evidence_id"], item.get("observation_id"),
                 ), cell, item))
         checked_lineages: list[tuple[object, dict[str, object], dict[str, object] | None]] = []
-        for (alias_request_id, alias_item_order), entries in targets_by_alias.items():
-            lineages = snapshot_cell_lineages(
-                repository, principal.tenant_id, stored_snapshot_id, alias_request_id, alias_item_order,
-                tuple(target for target, _, _ in entries),
-            )
-            if len(lineages) != len(entries):
+        if whole_snapshot and targets_by_alias:
+            # A whole snapshot must share one selection/rights fence, rather than
+            # relocking every selected source for each individual alias.
+            batch = [(request, order, target, cell, item)
+                     for (request, order), entries in targets_by_alias.items()
+                     for target, cell, item in entries]
+            read_all = getattr(repository, "get_snapshot_cell_lineages_for_aliases", None)
+            if not callable(read_all):
                 raise HTTPException(404, "current Moonphase lineage is unavailable")
-            checked_lineages.extend(
-                (cell, item, lineage)
-                for (_, cell, item), lineage in zip(entries, lineages)
-            )
+            lineages = read_all(principal.tenant_id, stored_snapshot_id,
+                                tuple((request, order, target) for request, order, target, _, _ in batch))
+            if len(lineages) != len(batch):
+                raise HTTPException(404, "current Moonphase lineage is unavailable")
+            checked_lineages.extend((cell, item, lineage) for (_, _, _, cell, item), lineage in zip(batch, lineages))
+        else:
+            for (alias_request_id, alias_item_order), entries in targets_by_alias.items():
+                lineages = snapshot_cell_lineages(
+                    repository, principal.tenant_id, stored_snapshot_id, alias_request_id, alias_item_order,
+                    tuple(target for target, _, _ in entries),
+                )
+                if len(lineages) != len(entries):
+                    raise HTTPException(404, "current Moonphase lineage is unavailable")
+                checked_lineages.extend(
+                    (cell, item, lineage)
+                    for (_, cell, item), lineage in zip(entries, lineages)
+                )
         for cell, item, lineage in checked_lineages:
             if not isinstance(lineage, dict):
                 raise HTTPException(404, "current Moonphase lineage is unavailable")

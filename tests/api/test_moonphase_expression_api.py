@@ -159,6 +159,14 @@ class ExpressionRepository:
             ) for target in targets
         )
 
+    def get_snapshot_cell_lineages_for_aliases(self, tenant_id, stored_id, targets):
+        return tuple(
+            self.get_snapshot_cell_lineage(
+                tenant_id, stored_id, request_id, item_order, target.slot_id,
+                target.evidence_id, observation_id=target.observation_id,
+            ) for request_id, item_order, target in targets
+        )
+
 
 @pytest.fixture
 def expression_client(monkeypatch):
@@ -209,18 +217,18 @@ def test_current_and_journey_dispatch_evidence_and_lineage_through_bulk_reads(ex
     evidence_batches = []
     lineage_batches = []
     bulk_evidence = repository.get_snapshot_cells_evidence
-    bulk_lineages = repository.get_snapshot_cell_lineages
+    bulk_lineages = repository.get_snapshot_cell_lineages_for_aliases
 
     def count_evidence(*args, **kwargs):
         evidence_batches.append(len(args[4]))
         return bulk_evidence(*args, **kwargs)
 
     def count_lineages(*args, **kwargs):
-        lineage_batches.append(len(args[4]))
+        lineage_batches.append(len(args[2]))
         return bulk_lineages(*args, **kwargs)
 
     repository.get_snapshot_cells_evidence = count_evidence
-    repository.get_snapshot_cell_lineages = count_lineages
+    repository.get_snapshot_cell_lineages_for_aliases = count_lineages
     selector = "conversation_choice=1&selection_generation=7"
     current = client.get("/v1/moonphase/current?" + selector)
     journey = client.get("/v1/moonphase/journey?" + selector)
@@ -302,3 +310,16 @@ def test_current_and_journey_fail_closed_when_lineage_is_tampered(expression_cli
         denied = client.get(path + selector)
         assert denied.status_code == 404
         assert denied.headers["cache-control"] == "no-store"
+
+
+def test_whole_expression_fails_closed_when_cross_alias_bulk_read_is_unavailable(expression_client):
+    client, repository = expression_client
+    repository.get_snapshot_cell_lineages_for_aliases = None
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("whole snapshot must not fall back to per-alias reads")
+    repository.get_snapshot_cell_lineages = forbidden
+    query = "?conversation_choice=1&selection_generation=7"
+    for route in ("/v1/moonphase/current", "/v1/moonphase/journey"):
+        response = client.get(route+query)
+        assert response.status_code == 404
+        assert response.headers["cache-control"] == "no-store"
