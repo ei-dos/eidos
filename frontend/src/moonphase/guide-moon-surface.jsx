@@ -4,6 +4,7 @@ import {bindWebGLContext} from "./webgl-context.js";
 import moonMap from "../assets/lroc_color_2k.jpg";
 import {MOON_RADIUS_SCALE} from "./projection-style.js";
 import {cameraVector,rotate} from "./guide-geometry.js";
+import {resolveRenderDpr} from "./display-quality.js";
 
 // Orthographic, texture-mapped 3D sphere. The NASA/LROC albedo map is a
 // decorative shared lunar backdrop; no user content or evidence values.
@@ -46,10 +47,10 @@ function shader(gl,type,source){
  const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);
  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){gl.deleteShader(s);return null;}return s;
 }
-export default function GuideMoonSurface({rotation,active,radius=MOON_RADIUS_SCALE,zoom=1,className=""}){
- const canvas=useRef(null),latest=useRef(rotation),latestZoom=useRef(zoom),draw=useRef(null);
+export default function GuideMoonSurface({rotation,active,radius=MOON_RADIUS_SCALE,zoom=1,quality="auto",className=""}){
+ const canvas=useRef(null),latest=useRef(rotation),latestZoom=useRef(zoom),latestQuality=useRef(quality),draw=useRef(null);
  const [contextEpoch,setContextEpoch]=useState(0);
- latest.current=rotation;latestZoom.current=zoom;
+ latest.current=rotation;latestZoom.current=zoom;latestQuality.current=quality;
  useLayoutEffect(()=>{
   if(!active||!canvas.current)return;
   const node=canvas.current,gl=node.getContext("webgl",{alpha:true,premultipliedAlpha:false,antialias:false});
@@ -70,8 +71,12 @@ export default function GuideMoonSurface({rotation,active,radius=MOON_RADIUS_SCA
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   function render(){
    if(!alive||lost||gl.isContextLost()||!loaded||!node.clientWidth||!node.clientHeight)return;
-   const dpr=Math.min(1.5,window.devicePixelRatio||1),w=Math.round(node.clientWidth*dpr),h=Math.round(node.clientHeight*dpr);
+   const limits=gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+   const profile=resolveRenderDpr({quality:latestQuality.current,nativeDpr:window.devicePixelRatio||1,
+    width:node.clientWidth,height:node.clientHeight,maxViewportWidth:limits?.[0],maxViewportHeight:limits?.[1]});
+   const dpr=profile.dpr,w=Math.round(node.clientWidth*dpr),h=Math.round(node.clientHeight*dpr);
    if(node.width!==w||node.height!==h){node.width=w;node.height=h;}
+   node.dataset.renderQuality=profile.quality;node.dataset.renderDpr=dpr.toFixed(2);
    gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
    gl.uniform1f(zoomUniform,Math.max(1,Math.min(2,latestZoom.current||1)));
    [[1,0,0],[0,1,0],[0,0,1]].forEach((v,i)=>gl.uniform3fv(uniforms[i],rotate(latest.current,cameraVector(v))));
@@ -96,6 +101,6 @@ export default function GuideMoonSurface({rotation,active,radius=MOON_RADIUS_SCA
   return()=>{alive=false;observer.disconnect();detach();image.onload=null;draw.current=null;
    if(!lost){gl.deleteTexture(texture);gl.deleteBuffer(buffer);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);}};
  },[active,radius,contextEpoch]);
- useLayoutEffect(()=>{draw.current?.();},[rotation,active,zoom]);
+ useLayoutEffect(()=>{draw.current?.();},[rotation,active,zoom,quality]);
  return <canvas ref={canvas} width={280} height={280} className={`guide-moon-surface ${className}`} aria-hidden="true" />;
 }

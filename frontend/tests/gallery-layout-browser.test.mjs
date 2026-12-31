@@ -87,6 +87,10 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     assert.equal(await evalJS('getComputedStyle(document.querySelector("#welcome-screen .gallery-copy-caption")).fontStyle'),"italic");
     await go("#moonphase");
     const indicator=await evalJS('(()=>{const a=document.querySelector(".gallery-nav-destinations [aria-current=page]").getBoundingClientRect(),b=document.querySelector(".gallery-nav-indicator").getBoundingClientRect();return Math.abs(a.x-b.x)<1&&Math.abs(a.width-b.width)<1})()');assert.equal(indicator,true,"shared moving underline aligns with current destination");
+    if(process.env.EIDOS_QUALITY_MODE_TEST==="1"){
+      await send("Emulation.setDeviceMetricsOverride",{width:960,height:800,deviceScaleFactor:1.5,mobile:false});
+      assert.equal(await evalJS('!!document.querySelector("#e110-display-quality")'),false,"quality choice is hidden while signed out");
+    }
     if(process.env.EIDOS_UX_FLOW_ONLY==="1"){
       await send("Emulation.setDeviceMetricsOverride",{width:960,height:800,deviceScaleFactor:1,mobile:false});
       await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
@@ -141,6 +145,40 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="기록 등록"'),"only confirmed empty allows registration");
     fixtureMode="ready";await evalJS('document.dispatchEvent(new CustomEvent("eidos:retry-moonphase"));true');
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="들어가기"'),"actual current readback ready");
+    if(process.env.EIDOS_QUALITY_MODE_TEST==="1"){
+      await go("#account-app");
+      await until(()=>evalJS('!!document.querySelector("#e110-display-quality")'),"account quality choice available after sign in");
+      assert.equal(await evalJS('document.querySelector("#e110-display-quality").value'),"auto","Auto is the account default");
+      assert.equal(await evalJS('document.documentElement.dataset.displayQuality'),"auto");
+      await go("#main");
+      await until(()=>evalJS('document.querySelector(".personal-moon-points")?.dataset.expressionRenderer==="subpixel-quads"&&Number(document.querySelector(".personal-moon-points").dataset.expressionInstances)>0'),"synthetic account expression reaches actual Chrome WebGL instancing");
+      const auto=await evalJS('(()=>{const d=document.querySelector(".personal-moon-points").dataset;return {quality:d.renderQuality,dpr:Number(d.renderDpr),drawCalls:Number(d.renderDrawCalls),active:Number(d.expressionInstances),lit:Number(d.litCount),budgetLimited:d.renderBudgetLimited}})()');
+      assert.equal(auto.quality,"auto");assert.ok(auto.drawCalls>0&&auto.active>0,"synthetic active cells were submitted to the real Chrome renderer");
+      const readsBefore=currentRequests;
+      await go("#account-app");
+      await evalJS('(()=>{const s=document.querySelector("#e110-display-quality");s.value="high";s.dispatchEvent(new Event("change",{bubbles:true}));})()');
+      await until(()=>evalJS('document.documentElement.dataset.displayQuality==="high"&&document.querySelector(".personal-moon-points")?.dataset.renderQuality==="high"'),"High mode reaches account renderer");
+      const high=await evalJS('(()=>{const d=document.querySelector(".personal-moon-points").dataset;return {quality:d.renderQuality,dpr:Number(d.renderDpr),drawCalls:Number(d.renderDrawCalls),active:Number(d.expressionInstances),lit:Number(d.litCount),budgetLimited:d.renderBudgetLimited}})()');
+      assert.ok(high.dpr>auto.dpr,"High requests higher supported render resolution");
+      assert.equal(high.active,auto.active,"quality change retains active cell count");assert.equal(high.lit,auto.lit,"quality change retains observed light count");
+      assert.equal(currentRequests,readsBefore,"quality change does not reload or mutate Moonphase evidence");assert.equal(searchRequest,null,"quality change does not request source evidence");
+      await send("Page.reload",{ignoreCache:true});
+      await until(()=>evalJS('document.documentElement.dataset.auth==="signed-in"&&document.querySelector("#e110-display-quality")?.value==="high"'),"High persists for this account");
+      await until(()=>evalJS('document.querySelector(".personal-moon-points")?.dataset.renderQuality==="high"&&Number(document.querySelector(".personal-moon-points").dataset.renderDrawCalls)>0'),"persisted High redraws synthetic cells");
+      await send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:2,mobile:true});
+      await go("#account-app");
+      const mobile=await evalJS('(()=>{const s=document.querySelector("#e110-display-quality"),r=s.getBoundingClientRect();return {overflow:document.documentElement.scrollWidth>innerWidth,visible:r.width>0&&r.left>=0&&r.right<=innerWidth,selected:s.value}})()');
+      assert.equal(mobile.overflow,false,"quality setting adds no horizontal mobile overflow");assert.equal(mobile.visible,true,"quality setting remains visible at 390px");assert.equal(mobile.selected,"high");
+      await evalJS('document.querySelector("#e110-display-quality").focus()');
+      await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab"});await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab"});
+      await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",modifiers:8});await send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",modifiers:8});
+      assert.equal(await evalJS('document.activeElement.id'),"e110-display-quality","quality selector remains reachable with keyboard focus");
+      assert.equal(await evalJS('document.activeElement.matches(":focus-visible")'),true,"keyboard focus indicator is visible");
+      console.log("Account-only quality verified in real synthetic Chrome",{auto,high});
+      await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');
+      await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"&&document.documentElement.dataset.displayQuality==="auto"'),"logout returns the renderer to Auto");
+      return;
+    }
     if(process.env.EIDOS_UX_FLOW_ONLY==="1"){
       await go("#main");
       await until(()=>evalJS('!!document.querySelector("#main .journey-controls button:not([disabled])")'),"signed-in controls ready");

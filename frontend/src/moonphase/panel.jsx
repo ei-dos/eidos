@@ -1,6 +1,7 @@
 import GalleryRecordStatus,{retryMoonphase} from "./gallery-record-status.jsx";
 import {isRecordLoading} from "../components/record-view-state.js";
 import {useAxisReadingPause} from "./use-axis-reading-pause.js";
+import {DISPLAY_QUALITY_AUTO,DISPLAY_QUALITY_EVENT,normalizeDisplayQuality} from "./display-quality.js";
 import {useExpressionJourney} from "./use-expression-journey.js";
 import manifest from "../../../src/eidos/moonphase/expression-layout-draft.json";
 import {decodeExpressionValues} from "./expression-contract.js";
@@ -100,6 +101,7 @@ export default function MoonphasePanel() {
   const [screen, setScreen] = useState(() => document.documentElement.dataset.publicScreen || "moonphase");
   const [accountOpen,setAccountOpen]=useState(()=>document.documentElement.dataset.screen==="account");
   const [signedIn, setSignedIn] = useState(() => document.documentElement.dataset.auth === "signed-in");
+  const [displayQuality,setDisplayQuality] = useState(() => normalizeDisplayQuality(document.documentElement.dataset.displayQuality));
   const [gpuReady, setGpuReady] = useState(null);
   const [zoom, setZoom] = useState(1);
   const zoomPointers = useRef(new Map());
@@ -119,12 +121,18 @@ export default function MoonphasePanel() {
   }, []);
   useEffect(() => {
     const root = document.documentElement;
-    const sync = () => { const on=root.dataset.auth === "signed-in"; setSignedIn(on); if(!on){setSelectedAxis(null);setAutoAxis(null);setFocusRequest(null);setSelectedAxes(allAxisIds);setRecordState(null);setImportStatus(null);} };
+    const sync = () => { const on=root.dataset.auth === "signed-in"; setSignedIn(on); setDisplayQuality(on?normalizeDisplayQuality(root.dataset.displayQuality):DISPLAY_QUALITY_AUTO); if(!on){setSelectedAxis(null);setAutoAxis(null);setFocusRequest(null);setSelectedAxes(allAxisIds);setRecordState(null);setImportStatus(null);} };
     const observer = new MutationObserver(sync);
     observer.observe(root, { attributes:true, attributeFilter:["data-auth"] });
     sync();
     return () => observer.disconnect();
   }, []);
+  useEffect(()=>{
+    const onQuality=event=>setDisplayQuality(document.documentElement.dataset.auth==="signed-in"
+      ? normalizeDisplayQuality(event.detail?.quality) : DISPLAY_QUALITY_AUTO);
+    document.addEventListener(DISPLAY_QUALITY_EVENT,onQuality);
+    return()=>document.removeEventListener(DISPLAY_QUALITY_EVENT,onQuality);
+  },[]);
   useEffect(() => {
     const listener = event => {
       const next=event.detail?.screen || "moonphase";
@@ -278,7 +286,7 @@ export default function MoonphasePanel() {
     {screen === "moon" && !displayRecordState && !replayBusy && <AxisGrid id="axis-nav" ids={personalGalleryOrbit.ids} current={effectiveAxis} onSelect={exploreAxis} counts={profileCounts}/>}
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout gallery-lunar-host" data-zoom-input={canUseJourneyZoom?"true":undefined} onWheel={onJourneyWheel} onPointerDown={onJourneyPointerDown} onPointerMove={onJourneyPointerMove} onPointerUp={onJourneyPointerEnd} onPointerCancel={onJourneyPointerEnd}>
-        {signedIn && <PersonalMoonScene expressionGeometry={expressionGeometryState?.geometry || null} zoom={zoom} expressionCurrent={viewingCurrent} replaying={journey.phase==="playing"} reading={Boolean(selectedAxis)&&screen==="moon"&&!replayBusy} selectionGeneration={snapshot?.selection_generation ?? null} showConstellationAnchors={screen==="moon"&&!replayBusy} constellationRatios={constellationRatios} activeAxes={viewingAxes} selectedAxis={screen==="moon"?effectiveAxis:null} focusRequest={screen==="moon"&&!replayBusy?focusRequest:null} onFrontAxis={screen==="moon"&&!replayBusy&&!selectedAxis?setAutoAxis:null} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"&&!replayBusy&&!displayRecordState} onSelectAxis={exploreAxis} onReady={setGpuReady}/>}
+        {signedIn && <PersonalMoonScene expressionGeometry={expressionGeometryState?.geometry || null} quality={displayQuality} zoom={zoom} expressionCurrent={viewingCurrent} replaying={journey.phase==="playing"} reading={Boolean(selectedAxis)&&screen==="moon"&&!replayBusy} selectionGeneration={snapshot?.selection_generation ?? null} showConstellationAnchors={screen==="moon"&&!replayBusy} constellationRatios={constellationRatios} activeAxes={viewingAxes} selectedAxis={screen==="moon"?effectiveAxis:null} focusRequest={screen==="moon"&&!replayBusy?focusRequest:null} onFrontAxis={screen==="moon"&&!replayBusy&&!selectedAxis?setAutoAxis:null} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"&&!replayBusy&&!displayRecordState} onSelectAxis={exploreAxis} onReady={setGpuReady}/>}
         <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" style={{"--moon-camera-zoom":zoom}} viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>

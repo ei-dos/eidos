@@ -10,7 +10,7 @@ import {createExpressionBuffer,updateExpressionBuffer} from "./expression-buffer
 
 export const personalGalleryOrbit=sharedGalleryOrbit(axis_centers);
 
-export default function PersonalMoonScene({replaying=false,reading=false,zoom=1,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onSelectAxis,onReady,showConstellationAnchors=false,selectedAxis=null,constellationRatios=null,activeAxes=null}){
+export default function PersonalMoonScene({replaying=false,reading=false,quality="auto",zoom=1,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onSelectAxis,onReady,showConstellationAnchors=false,selectedAxis=null,constellationRatios=null,activeAxes=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const latest=useRef(getGalleryRotation()),moving=useRef(false);
  const consumedFocus=useRef(null);
@@ -60,8 +60,8 @@ export default function PersonalMoonScene({replaying=false,reading=false,zoom=1,
   frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
  },[active,ready,replaying,reading,zoom]);
  return <>
-  <GuideMoonSurface rotation={rotation} zoom={zoom} active={active} className="moonphase-sphere personal-moon-surface"/>
-  <LunarPointCanvas rotation={rotation} zoom={zoom} active={active} anchors={anchors} expressionState={expressionReady?expressionState:null} expressionUpdate={expressionUpdate} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>
+  <GuideMoonSurface rotation={rotation} zoom={zoom} quality={quality} active={active} className="moonphase-sphere personal-moon-surface"/>
+  <LunarPointCanvas rotation={rotation} zoom={zoom} quality={quality} active={active} anchors={anchors} expressionState={expressionReady?expressionState:null} expressionUpdate={expressionUpdate} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>
   {interactive&&ready&&onSelectAxis&&<ConstellationTargets rotation={rotation} selected={selectedAxis} onSelect={onSelectAxis} zoom={zoom}/>}
  </>;
 }
