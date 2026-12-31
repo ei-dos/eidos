@@ -3,7 +3,7 @@ import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.jso
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
 import { AxisObservation } from "../moonphase/axis-stepper.jsx";
 import AxisGrid from "../moonphase/axis-grid.jsx";
-import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryCopy, GalleryRail } from "../moonphase/gallery-frame.jsx";
+import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryLunarAction, GalleryCopy, GalleryRail } from "../moonphase/gallery-frame.jsx";
 import { JourneyControls } from "../moonphase/journey-guide.jsx";
 import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
 import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
@@ -100,8 +100,9 @@ export default function WelcomeGuide(){
             {!animalGpuReady&&<AxisGlyph id={id} shape={shape}/>}
           </button>)}
         </>}
+        {reflection&&<GalleryLunarAction aria-pressed={animalsMuted} onClick={()=>setAnimalsMuted(current=>!current)}>{animalsMuted?"드러내기":"감추기"}</GalleryLunarAction>}
       </div></div>
-      <GalleryAction secondaryAction={reflection?{label:animalsMuted?"드러내기":"감추기",pressed:animalsMuted,onClick:()=>setAnimalsMuted(current=>!current)}:null}>{reflection ? <GalleryActionControl href="#journey">월상 만들기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들어가기</GalleryActionControl>}</GalleryAction>
+      <GalleryAction>{reflection ? <GalleryActionControl href="#journey">나의 월상</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들어가기</GalleryActionControl>}</GalleryAction>
       {reflection ? <GalleryRail variant="reflection" className="guide-detail" aria-live={selected?"polite":"off"}>
         {<AxisObservation current={displayed} ids={orbit.ids} onSelect={choose}>
           <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} caption={axis?axisName(displayed):""}>

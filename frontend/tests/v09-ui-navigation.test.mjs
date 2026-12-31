@@ -119,8 +119,8 @@ test("reveal uses the left atlas rail for introduction, with no internal scroll 
 
 test("public and personal galleries share the action slot and button component",()=>{
   assert.match(guide,/<GalleryAction(?:>| secondaryAction=)/);
-  assert.match(guide,/<GalleryActionControl href="#journey">월상 만들기/);
-  assert.match(guide,/<GalleryAction secondaryAction=\{reflection\?/);
+  assert.match(guide,/<GalleryActionControl href="#journey">나의 월상/);
+  assert.match(guide,/<GalleryLunarAction aria-pressed=\{animalsMuted\}/);
   assert.match(panel,/<GalleryAction>/);
   assert.match(panel,/<GalleryActionControl/);
   assert.match(styles,/\.gallery-action-control \{min-width:76px;margin:0;padding:0;/);
