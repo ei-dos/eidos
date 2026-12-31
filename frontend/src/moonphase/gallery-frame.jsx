@@ -48,7 +48,7 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
       const action=frame.querySelector(".gallery-action");
       if(!nav||!moon||!action||!moon.getBoundingClientRect().width)return;
       const n=nav.getBoundingClientRect(),m=moon.getBoundingClientRect(),a=action.getBoundingClientRect();
-      const control=action.querySelector(".gallery-action-control,.gallery-loading");
+      const control=action.querySelector(".gallery-action-control:not(.gallery-action-return),.gallery-loading");
       const c=control?.getBoundingClientRect();
       // Balance the visible lunar edges, active nav underline and action text,
       // rather than the empty outer layout boxes. No per-page coordinates.
@@ -80,8 +80,8 @@ export function GalleryRail({as: Element = "aside", slot = "copy", variant = "ed
 }
 
 // One action slot and typography contract for all gallery states.
-export function GalleryAction({ children }) {
-  return <div className="gallery-action">{children}</div>;
+export function GalleryAction({ children, secondaryAction }) {
+  return <div className="gallery-action">{secondaryAction&&<GalleryActionControl className="gallery-action-return" onClick={secondaryAction.onClick} aria-pressed={secondaryAction.pressed}>{secondaryAction.label}</GalleryActionControl>}{children}</div>;
 }
 export function GalleryActionControl({ href, children, className="", ...props }) {
   const common = { ...props, className: `gallery-action-control ${className}` };

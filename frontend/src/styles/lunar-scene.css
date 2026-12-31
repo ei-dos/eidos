@@ -28,3 +28,7 @@
 
  .gallery-copy-content .representative-context-title{font:400 var(--reflection-question-size)/var(--gallery-headline-line,1.65) var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
  .gallery-copy-content .representative-context-title + .reflection-perspective{font:400 var(--gallery-copy-size)/var(--gallery-body-line,1.7) var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 18px;}
+
+/* A concealed public animal uses the same unlit trace palette as personal animals. */
+[data-animals-muted="true"] .guide-animal .axis-glyph {color:var(--moon-particle-dim);filter:none;opacity:.35;}
+[data-animals-muted="true"] .guide-animal .axis-particle-highlight {stroke:var(--moon-particle-dim);}

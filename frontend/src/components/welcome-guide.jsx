@@ -84,12 +84,13 @@ export default function WelcomeGuide(){
   },[]);
   const displayed=selected||preview;
   const [animalGpuReady,setAnimalGpuReady]=useState(false);
-  const animalAnchors=useMemo(()=>screen==="moon"?buildAnimalAnchorParticles(displayed,true):[],[screen,displayed]);
+  const [animalsMuted,setAnimalsMuted]=useState(false);
+  const animalAnchors=useMemo(()=>screen==="moon"?buildAnimalAnchorParticles(displayed,true,null,animalsMuted?[]:null):[],[screen,displayed,animalsMuted]);
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   const reflection=screen==="moon",journey=screen==="journey";
   return <div className="welcome-guide" lang="ko">
-    <GalleryFrame mode={reflection?"reflection":screen} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"}>
+    <GalleryFrame mode={reflection?"reflection":screen} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"} data-animals-muted={reflection&&animalsMuted}>
       {screen==="journey" ? <GalleryRail className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">대화 속 관심과 가치를 발견하고, 나만의 달로 만나보세요.</p></GalleryCopy></GalleryRail> : !reflection && <div className="welcome-axis-spacer" aria-hidden="true"/>}
       <div key="moon" className="welcome-orbit"><div className="guide-plane" role={reflection?"group":"img"} aria-label={reflection?"열두 동물의 관점 자동 탐색":"아직 밝혀지지 않은 공개 달"}>
         <GuideMoonSurface rotation={rotation} active={visible}/>
@@ -100,7 +101,7 @@ export default function WelcomeGuide(){
           </button>)}
         </>}
       </div></div>
-      <GalleryAction>{reflection ? <GalleryActionControl href="#journey">드러내기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들어가기</GalleryActionControl>}</GalleryAction>
+      <GalleryAction secondaryAction={reflection?{label:animalsMuted?"드러내기":"감추기",pressed:animalsMuted,onClick:()=>setAnimalsMuted(current=>!current)}:null}>{reflection ? <GalleryActionControl href="#journey">월상 만들기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들어가기</GalleryActionControl>}</GalleryAction>
       {reflection ? <GalleryRail variant="reflection" className="guide-detail" aria-live={selected?"polite":"off"}>
         {<AxisObservation current={displayed} ids={orbit.ids} onSelect={choose}>
           <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} caption={axis?axisName(displayed):""}>

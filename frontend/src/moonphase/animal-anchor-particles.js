@@ -9,7 +9,7 @@ export function buildAnimalAnchorParticles(selectedAxis=null,highlightOnly=false
   if(!center||!clearance)return [];
   const particles=animalAnchorPoints(center.coordinates,clearance.angularRadius,animalParticleSamples(id,shape),2);
   const intensity=ratios?animalLightIntensity(ratios[id]??0):null;
-  const muted=ratios&&animalAxisMuted(activeAxes,id);
-  return particles.map(p=>({...p,light:muted ? mutedAnimalIntensity(ratios[id]??0) : intensity===null?Math.min(.84,p.light+(selectedAxis===id ? .12 : 0)):p.light*intensity,on:muted?0:1,decor:highlightOnly&&selectedAxis!==id?2:1}));
+  const muted=animalAxisMuted(activeAxes,id);
+  return particles.map(p=>({...p,light:muted ? mutedAnimalIntensity(ratios?ratios[id]??0:1) : intensity===null?Math.min(.84,p.light+(selectedAxis===id ? .12 : 0)):p.light*intensity,on:muted?0:1,decor:!muted&&highlightOnly&&selectedAxis!==id?2:1}));
  });
 }
