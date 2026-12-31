@@ -3,11 +3,7 @@
 
 
 /* One editorial block, caption baseline, and typography across the gallery. */
-.gallery-frame {--gallery-copy-gap:10px;--gallery-copy-pad-y:16px;--gallery-copy-pad-x:22px;--gallery-caption-offset:clamp(8px,1.5svh,14px);--gallery-headline-line:1.65;--gallery-body-line:1.7;}
-.gallery-frame > .welcome-quote,
-.gallery-frame[data-gallery-mode="reflection"] > :is(.guide-detail,#axis-detail) {
- padding:var(--gallery-copy-pad-y) var(--gallery-copy-pad-x);
-}
+.gallery-frame {--gallery-copy-gap:10px;--gallery-copy-pad-y:16px;--gallery-copy-pad-x:18px;--gallery-caption-offset:clamp(8px,1.5svh,14px);--gallery-headline-line:1.55;--gallery-body-line:1.72;}
 .gallery-frame .axis-stepper-copy {padding-inline:0;}
 .gallery-copy-content {min-width:0;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:var(--gallery-copy-gap);}
 .gallery-copy-content[data-caption="true"] {
@@ -21,7 +17,7 @@
 .gallery-copy-content .gallery-copy-headline {font:400 var(--reflection-question-size)/var(--gallery-headline-line) var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0;word-break:keep-all;overflow-wrap:break-word;}
 .gallery-copy-content[data-philosophical="true"] .gallery-copy-headline {font-style:italic;font-family:var(--font-philosophy);font-synthesis:style;}
 .gallery-copy-content .gallery-copy-caption {font:500 var(--reflection-caption-size)/1.55 var(--font-ui);letter-spacing:.015em;color:var(--reflection-caption-ink);margin:0;text-align:center;}
-.gallery-copy-content cite.gallery-copy-caption {font-style:italic;font-family:var(--font-philosophy);font-synthesis:style;}
+.gallery-copy-content cite.gallery-copy-caption,.gallery-copy-content[data-caption-italic="true"] .gallery-copy-caption {font-style:italic;font-family:var(--font-philosophy);font-synthesis:style;}
 .gallery-copy-content .gallery-copy-body > p {margin:0;}
 .gallery-copy-content .personal-reflection-copy > :last-child {margin-bottom:0;}
 .gallery-copy-content .gallery-copy-body:empty {min-height:0;}

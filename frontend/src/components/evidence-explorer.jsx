@@ -1,3 +1,4 @@
+import {recordViewState} from "./record-view-state.js";
 import expressionManifest from "../../../src/eidos/moonphase/expression-layout-draft.json";
 import {verifyExpressionMap} from "../moonphase/expression-contract.js";
 import { statusKo, messageKo, optionKo } from "../ui-ko.js";
@@ -11,6 +12,11 @@ import { readApiJson, readEvidenceJson as readJson, scopeParams, wholeMoonphaseA
 import PilotImportProgress from "./pilot-import-progress.jsx";
 import PilotDeletionPanel from "./pilot-deletion-panel.jsx";
 
+// A non-identifying tab-local marker preserves an interrupted sign-out intent.
+const LOGOUT_PENDING_KEY="eidos-logout-pending";
+function pendingLogout(){try{return sessionStorage.getItem(LOGOUT_PENDING_KEY)==="1";}catch{return false;}}
+function savePendingLogout(pending){try{if(pending)sessionStorage.setItem(LOGOUT_PENDING_KEY,"1");else sessionStorage.removeItem(LOGOUT_PENDING_KEY);}catch{/* storage unavailable: server auth is still authoritative */}}
+
 function EvidenceSpans({ spans }) {
   if (!spans?.length) return <p>열람할 수 있는 원문이 없습니다.</p>;
   return <div className="e83-source-list">{spans.map((span, index) => <article className="e83-source-item" key={`${span.start_offset}-${span.end_offset}-${index}`}>
@@ -21,15 +27,15 @@ function EvidenceSpans({ spans }) {
   </article>)}</div>;
 }
 
-function SearchMatches({ matches, onOpenCell }) {
+function SearchMatches({ matches, onOpenCell, scopeReady }) {
   return <div className="e84-matches">{matches.map((match, index) => {
     const presentation = presentFusionMatch(match);
     return <article className="e84-match" key={`${match.match_number || index}`}>
       <h4>{match.direct_match === true ? "직접 일치" : "유사 후보"}</h4>
-      <p>{match.slot_id == null ? "연결된 월상 셀 없음" : "연결된 월상 셀"}</p>
+      <p>{match.slot_id == null ? "연결된 월상 셀 없음" : slotLabelKo(match.slot_id)}</p>
       <p>{presentation.brightness == null ? "미점등 · 유사도 미확인" : presentation.brightness === 0 ? "미점등" : `검색 밝기 ${presentation.brightness} / 99`}</p>
-      {match.slot_id != null && <button className="button button-secondary" type="button" onClick={() => onOpenCell(match.slot_id)}>
-        해당 월상 셀 보기
+      {match.slot_id != null && scopeReady && <button className="button button-secondary" type="button" onClick={() => onOpenCell(match.slot_id)}>
+        해당 셀 근거 보기
       </button>}
     </article>;
   })}</div>;
@@ -98,7 +104,7 @@ function CurrentEvidenceDisclosure({ result, scope, onAccessLost }) {
 
 export default function EvidenceExplorer() {
   const [phase, setPhase] = useState("signed-out");
-  const [sessionTransition, setSessionTransition] = useState(false);
+  const [sessionTransition, setSessionTransition] = useState(true);
   const [identity, setIdentity] = useState(null);
   const [logoutUnconfirmed, setLogoutUnconfirmed] = useState(false);
   const [userId, setUserId] = useState("");
@@ -119,19 +125,26 @@ export default function EvidenceExplorer() {
     document.addEventListener("eidos:screen-changed",listener);
     return()=>document.removeEventListener("eidos:screen-changed",listener);
   }, []);
-  useEffect(() => {
-    document.dispatchEvent(new CustomEvent("eidos:record-state", {detail: !identity ? null : sessionTransition || phase==="loading" ? "loading" : phase==="empty" ? "empty" : phase==="error" ? "error" : null}));
-  }, [identity,phase,sessionTransition]);
+
   const [error, setError] = useState("");
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
+  const [snapshotError,setSnapshotError]=useState(false);
+  const [slow,setSlow]=useState(false);
+  const busyRecord=Boolean(identity&&(sessionTransition||phase==="loading"||loadingSnapshot));
+  useEffect(()=>{setSlow(false);if(!busyRecord)return;const timer=setTimeout(()=>setSlow(true),15000);return()=>clearTimeout(timer);},[busyRecord]);
+  useEffect(()=>{document.dispatchEvent(new CustomEvent("eidos:record-state",{detail:recordViewState({identity,phase,sessionTransition,loadingSnapshot,snapshotError,currentSnapshot,slow})}));},[identity,phase,sessionTransition,loadingSnapshot,snapshotError,currentSnapshot,slow]);
+  useEffect(()=>{const retry=()=>{if(identity&&!busyRecord){setSnapshotError(false);setPhase("loading");void loadIdentityOptions(identityGeneration.current);}};document.addEventListener("eidos:retry-moonphase",retry);return()=>document.removeEventListener("eidos:retry-moonphase",retry);},[identity,busyRecord]);
   const [searching, setSearching] = useState(false);
   const requestGeneration = useRef(0);
+  const snapshotGeneration = useRef(0);
   const identityGeneration = useRef(0);
   const optionsController = useRef(null);
   const snapshotController = useRef(null);
   const evidenceController = useRef(null);
   const animalDetailController = useRef(null);
   const animalDetailGeneration = useRef(0);
+  const resultHeading = useRef(null);
+  useEffect(()=>{if(screen==="account"&&result){resultHeading.current?.focus({preventScroll:true});resultHeading.current?.scrollIntoView({block:"nearest",behavior:"auto"});}},[screen,result]);
   const currentConversation = useMemo(() => conversations.find((item) => String(item.choice) === conversationChoice), [conversations, conversationChoice]);
   const wholeAnchor = useMemo(() => wholeMoonphaseAnchor({ selection_generation: selectionGeneration, conversations }), [selectionGeneration, conversations]);
   const timeOptions = conversationChoice === "all" && wholeAnchor ? [wholeAnchor.time] : currentConversation?.time_options || [];
@@ -154,6 +167,7 @@ export default function EvidenceExplorer() {
     setSessionTransition(false);
     identityGeneration.current += 1;
     requestGeneration.current += 1;
+    snapshotGeneration.current += 1;
     optionsController.current?.abort();
     snapshotController.current?.abort();
     evidenceController.current?.abort();
@@ -162,6 +176,7 @@ export default function EvidenceExplorer() {
     snapshotController.current = null;
     evidenceController.current = null;
     setIdentity(null);
+    setPassword("");
     setConversations([]);
     setSelectionGeneration(null);
     setConversationChoice("");
@@ -173,6 +188,7 @@ export default function EvidenceExplorer() {
     setError("");
     setSearching(false);
     setLoadingSnapshot(false);
+    setSnapshotError(false);
     setMoonphaseState(message);
     clearVisibleMoonphase(message, false);
   }
@@ -209,6 +225,7 @@ export default function EvidenceExplorer() {
         credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
       }));
       if (generation !== identityGeneration.current) return;
+      if(!Array.isArray(options?.conversations)||!Number.isInteger(options?.selection_generation)||options.selection_generation<0)throw new Error("등록 기록 목록을 확인할 수 없습니다. 다시 불러와 주세요.");
       setSelectionGeneration(options.selection_generation);
       setConversations(options.conversations || []);
       setConversationChoice("");
@@ -234,6 +251,39 @@ export default function EvidenceExplorer() {
       if (optionsController.current === controller) optionsController.current = null;
     }
   }
+
+  // Restore only a server-validated, existing pilot session. No credential or
+  // identity is saved in browser storage, and no demo/session creation occurs.
+  useEffect(() => {
+    const controller = new AbortController();
+    const generation = ++identityGeneration.current;
+    optionsController.current = controller;
+    async function restore() {
+      try {
+        if(pendingLogout()){
+          setLogoutUnconfirmed(true);
+          const logout=await fetch("/v1/session/logout",{method:"POST",credentials:"same-origin",cache:"no-store",signal:controller.signal});
+          if(!logout.ok&&logout.status!==401){setError("Server sign-out remains unconfirmed. Try again before another user signs in.");return;}
+          savePendingLogout(false);setLogoutUnconfirmed(false);return;
+        }
+        const response = await fetch("/v1/session/me", {credentials:"same-origin",cache:"no-store",signal:controller.signal});
+        if (!response.ok) return;
+        const account = await response.json();
+        if (generation !== identityGeneration.current || controller.signal.aborted ||
+            account?.role !== "user" || typeof account.user_id !== "string" || !account.user_id.trim()) return;
+        setIdentity({kind:"pilot",userId:account.user_id});
+        setPhase("loading");
+        await loadIdentityOptions(generation);
+      } catch (error) {
+        if(error.name!=="AbortError" && generation===identityGeneration.current){setPhase("signed-out");if(pendingLogout())setError("Server sign-out remains unconfirmed. Try again before another user signs in.");}
+      } finally {
+        if(generation===identityGeneration.current) setSessionTransition(false);
+        if(optionsController.current===controller)optionsController.current=null;
+      }
+    }
+    void restore();
+    return ()=>{controller.abort();};
+  }, []);
 
   async function beginSession(credentials) {
     if (logoutUnconfirmed || sessionTransition) return;
@@ -281,11 +331,13 @@ export default function EvidenceExplorer() {
     setPhase(wasPilot ? "loading" : "signed-out");
     if (!wasPilot) { window.location.hash = "#moonphase"; return; }
     setLogoutUnconfirmed(true);
+    savePendingLogout(true);
     try {
       const response = await fetch("/v1/session/logout", {
         method: "POST", credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store",
       });
-      if (!response.ok) throw new Error("logout not confirmed");
+      if (!response.ok && response.status!==401) throw new Error("logout not confirmed");
+      savePendingLogout(false);
       setLogoutUnconfirmed(false);
       window.location.hash = "#moonphase";
     } catch {
@@ -299,7 +351,8 @@ export default function EvidenceExplorer() {
       const response = await fetch("/v1/session/logout", {
         method: "POST", credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store",
       });
-      if (!response.ok) throw new Error("logout not confirmed");
+      if (!response.ok && response.status!==401) throw new Error("logout not confirmed");
+      savePendingLogout(false);
       setLogoutUnconfirmed(false);
       setError("");
     } catch {
@@ -320,6 +373,7 @@ export default function EvidenceExplorer() {
 
   function clearSelection(message, notify = true) {
     requestGeneration.current += 1;
+    snapshotGeneration.current += 1;
     snapshotController.current?.abort();
     evidenceController.current?.abort();
     clearAnimalDetail();
@@ -346,7 +400,7 @@ export default function EvidenceExplorer() {
   async function loadCurrentSnapshot(choice, time, requestedGeneration = selectionGeneration, whole = false) {
     if (requestedGeneration == null) return;
     requestGeneration.current += 1;
-    const localGeneration = requestGeneration.current;
+    const localGeneration = ++snapshotGeneration.current;
     snapshotController.current?.abort();
     evidenceController.current?.abort();
     clearAnimalDetail();
@@ -361,6 +415,7 @@ export default function EvidenceExplorer() {
     setResult(null);
     setError("");
     setLoadingSnapshot(true);
+    setSnapshotError(false);
     setSearching(false);
     setMoonphaseState("현재 월상을 불러오는 중…");
     clearVisibleMoonphase("현재 월상을 불러오는 중…", true);
@@ -368,7 +423,7 @@ export default function EvidenceExplorer() {
       const snapshot = await readJson(await fetch(`/v1/moonphase/current?${scopeParams(scope)}`, {
         credentials: "same-origin", headers: { Accept: "application/json" }, cache: "no-store", signal: controller.signal,
       }));
-      if (localGeneration !== requestGeneration.current) return;
+      if (localGeneration !== snapshotGeneration.current) return;
       if (whole && !isWholeMoonphase(snapshot, requestedGeneration)) {
         throw new Error("An all-conversation Moonphase is not available yet. Choose a conversation and time.");
       }
@@ -378,14 +433,15 @@ export default function EvidenceExplorer() {
         : `Current Moonphase loaded · ${snapshot.active_cell_count} active cells.`);
       publishVisibleMoonphase({...snapshot,journey_choice:scope.choice});
     } catch (loadError) {
-      if (loadError.name === "AbortError" || localGeneration !== requestGeneration.current) return;
+      if (loadError.name === "AbortError" || localGeneration !== snapshotGeneration.current) return;
+      setSnapshotError(true);
       setCurrentScope(null);
       if (whole) { setConversationChoice(""); setTimeIndex(""); }
       setMoonphaseState(loadError.message || "The current Moonphase is unavailable.");
       setError(loadError.message || "The current Moonphase is unavailable.");
       clearVisibleMoonphase();
     } finally {
-      if (localGeneration === requestGeneration.current) {
+      if (localGeneration === snapshotGeneration.current) {
         setLoadingSnapshot(false);
         if (snapshotController.current === controller) snapshotController.current = null;
       }
@@ -462,9 +518,10 @@ export default function EvidenceExplorer() {
     setResult(null);
     const body = { selection_generation: selectionGeneration, query_text: query.trim() };
     if (currentConversation && conversationChoice !== "all") body.conversation_choice = currentConversation.choice;
-    if (currentScope?.startUtc && currentScope?.endUtc) {
-      body.start_utc = currentScope.startUtc;
-      body.end_utc = currentScope.endUtc;
+    const selectedTime=timeIndex===""?null:timeOptions[Number(timeIndex)];
+    if (selectedTime?.start_utc && selectedTime?.end_utc) {
+      body.start_utc = selectedTime.start_utc;
+      body.end_utc = selectedTime.end_utc;
     }
     try {
       const search = await readJson(await fetch("/v1/evidence/search", {
@@ -536,21 +593,18 @@ export default function EvidenceExplorer() {
     };
   }, [currentScope, currentSnapshot]);
 
+  // Search filters are not a second lunar projection. The current Moonphase
+  // remains the authorized whole-record snapshot while a search narrows results.
   const onChoiceChange = (choice) => {
-    clearSelection("Choose a time to load the current Moonphase.");
+    clearEvidence();
     setConversationChoice(choice);
-    setTimeIndex("");
-    if (choice === "all" && wholeAnchor) {
-      setTimeIndex("0");
-      void loadCurrentSnapshot(wholeAnchor.choice, wholeAnchor.time, wholeAnchor.selectionGeneration, true);
-    }
+    const options=conversations.find(item=>String(item.choice)===choice)?.time_options||[];
+    const allTime=options.findIndex(option=>option.start_utc==null&&option.end_utc==null);
+    setTimeIndex(choice==="all"&&wholeAnchor?"0":allTime>=0?String(allTime):"");
   };
   const onTimeChange = (index) => {
-    const time = index === "" ? null : timeOptions[Number(index)];
+    clearEvidence();
     setTimeIndex(index);
-    if (time && conversationChoice === "all" && wholeAnchor) void loadCurrentSnapshot(wholeAnchor.choice, time, wholeAnchor.selectionGeneration, true);
-    else if (time && currentConversation) void loadCurrentSnapshot(currentConversation.choice, time);
-    else clearSelection("Choose a conversation and time to load the current Moonphase.");
   };
 
   const cellResult = result?.kind === "cell" ? result.evidence : null;
@@ -572,19 +626,19 @@ export default function EvidenceExplorer() {
       {identity ? <div className="e98-session"><span className="pill pill-muted">로그인됨</span>
         </div> : <span className="pill pill-muted">파일럿 이용</span>}
     </div>
-    <p className="e83-help">월상을 이루는 대화 기록을 찾아볼 수 있습니다.</p>
+    <p className="e83-help">나의 달을 이루는 기록을 찾아보고, 근거를 확인할 수 있습니다.</p>
     {!identity && <p className="e83-state"><a href="#account-app">로그인</a>하여 기록을 확인하세요.</p>}
     {phase === "loading" && <p className="e83-state" role="status">대화 기록을 불러오는 중…</p>}
-    {identity && phase === "empty" && <p className="e83-state" role="status">열람 가능한 대화 기록이 없습니다.</p>}
+    {identity && phase === "empty" && <p className="e83-state" role="status">아직 살펴볼 수 있는 대화 기록이 없습니다. 아래에서 등록 방법을 확인하세요.</p>}
     {identity && phase === "error" && <div className="e83-error-wrap"><p className="e83-state e83-error" role="alert">{messageKo(error)}</p><button className="button button-secondary" type="button" onClick={() => void loadIdentityOptions(identityGeneration.current)}>다시 불러오기</button></div>}
-    {identity?.kind === "pilot" && <RecordFilesPanel onUpload={()=>{window.location.hash="#record-registration";}}>
-      <PilotImportProgress key={pilotDataGeneration} />
-      <PilotDeletionPanel
-        onDeletionComplete={refreshAfterDeletion}
-        onAccessLost={(accessError) => clearIdentityState(accessError.message || "Pilot access is no longer available.")}
-      />
-    </RecordFilesPanel>}
-    {identity && phase === "ready" && <details className="records-query-details"><summary>기록 검색</summary><div className="e83-form">
+    {identity && phase === "ready" && <>
+      {identity.kind === "pilot" && <form className="e83-query-form e102-pilot-search" onSubmit={submit}>
+        <label htmlFor="e83-query">내 기록 검색</label>
+        <input id="e83-query" value={query} onChange={(event) => { clearEvidence(); setQuery(event.target.value); }} maxLength={512} autoComplete="off" placeholder="찾아보고 싶은 주제를 입력하세요" />
+        <p className="e102-search-help">필요하면 아래에서 검색 범위를 좁힐 수 있습니다. 직접 일치와 의미상 유사한 결과를 함께 표시합니다.</p>
+        <button className="button button-primary" type="submit" disabled={searching || selectionGeneration == null || !query.trim()}>{searching ? "검색 중…" : "내 기록 검색"}</button>
+      </form>}
+    <details className="records-query-details"><summary>검색 범위 · 전체 기록 또는 기간 선택</summary><div className="e83-form">
       <div className="e83-field"><label htmlFor="e83-conversation">대화</label><select id="e83-conversation" value={conversationChoice} onChange={(event) => onChoiceChange(event.target.value)}>
         <option value="">대화 선택</option>
         {identity.kind === "pilot" && wholeAnchor && <option value="all">전체 대화 · 현재 월상</option>}
@@ -594,29 +648,31 @@ export default function EvidenceExplorer() {
         <option value="">기간 선택</option>
         {timeOptions.map((item, index) => <option key={`${item.label}-${index}`} value={index}>{optionKo(item.label)}</option>)}
       </select></div>
-      <p className="e98-readonly-note">저장된 월상을 살펴보세요. 빛을 선택하면 근거를 확인할 수 있습니다.</p>
+      <p className="e98-readonly-note">저장된 월상을 살펴보세요. 검색 범위를 바꿔도 달의 형상은 유지됩니다.</p>
       <p className={`e83-moonphase-state${error ? " e83-error" : ""}`} role={error ? "alert" : "status"}>{loadingSnapshot ? "현재 월상을 불러오는 중…" : messageKo(error || moonphaseState)}</p>
-      {identity.kind === "pilot" && <form className="e83-query-form e102-pilot-search" onSubmit={submit}>
-        <label htmlFor="e83-query">내 기록 검색</label>
-        <input id="e83-query" value={query} onChange={(event) => { clearEvidence(); setQuery(event.target.value); }} maxLength={512} autoComplete="off" />
-        <p className="e102-search-help">전체 기록을 검색하거나 대화와 기간을 선택해 범위를 좁힐 수 있습니다. 직접 일치와 의미상 유사한 결과를 함께 표시합니다.</p>
-        <button className="button button-primary" type="submit" disabled={searching || selectionGeneration == null || !query.trim()}>{searching ? "검색 중…" : "내 기록 검색"}</button>
-      </form>}
-    </div></details>}
+      {wholeAnchor&&conversationChoice!=="all"&&<button className="button button-secondary" type="button" onClick={()=>onChoiceChange("all")}>전체 기록 검색으로 돌아가기</button>}
+    </div></details></>}
     {searching && <p className="e83-state" role="status">열람 가능한 근거를 확인하는 중…</p>}
     {error && phase === "ready" && <p className="e83-state e83-error" role="alert">{messageKo(error)}</p>}
     {result && <section className="e83-result" aria-live="polite">
-      <h3>{result.kind === "message" ? "대화 선택 필요" : cellResult ? cellResult.status === "observed" ? "셀의 직접 근거" : "선택 기간에 관측 없음" : searchResult?.decision === "direct" ? "직접 일치 근거" : searchResult?.decision === "candidate" ? "의미상 유사한 결과" : searchResult?.decision === "abstain" ? "일치 결과 없음" : "직접 근거 결과"}</h3>
+      <h3 ref={resultHeading} tabIndex={-1}>{result.kind === "message" ? "대화 선택 필요" : cellResult ? cellResult.status === "observed" ? "셀의 직접 근거" : "선택 기간에 관측 없음" : searchResult?.decision === "direct" ? "직접 일치 근거" : searchResult?.decision === "candidate" ? "의미상 유사한 결과" : searchResult?.decision === "abstain" ? "일치 결과 없음" : "직접 근거 결과"}</h3>
       {result.kind === "message" && <p>{messageKo(result.text)}</p>}
       {cellResult?.status === "unobserved" && <p>선택 기간에는 해당 셀의 직접 근거가 없습니다.</p>}
       {searchResult?.decision === "abstain" && <p>직접 일치하거나 유사한 기록이 없습니다.</p>}
       {searchResult && searchResult.matches.length > 0 && <>
-        <SearchMatches matches={searchResult.matches} onOpenCell={openCell} />
+        <SearchMatches matches={searchResult.matches} onOpenCell={openCell} scopeReady={Boolean(currentScope&&currentSnapshot)} />
         <p className="e84-no-mutation">검색 결과는 월상의 점등이나 분석 결과를 변경하지 않습니다.</p>
       </>}
       {(cellResult || searchResult) && <CurrentEvidenceDisclosure key={requestGeneration.current} result={result} scope={currentScope}
         onAccessLost={(accessError) => clearSelection(accessError.message)} />}
     </section>}
+    {identity?.kind === "pilot" && <RecordFilesPanel recordCount={conversations.length} onUpload={()=>{window.location.hash="#record-registration";}}>
+      <PilotImportProgress key={pilotDataGeneration} />
+      <PilotDeletionPanel active={screen==="account"}
+        onDeletionComplete={refreshAfterDeletion}
+        onAccessLost={(accessError) => clearIdentityState(accessError.message || "Pilot access is no longer available.")}
+      />
+    </RecordFilesPanel>}
   </section>;
   return <AccountShell identity={identity} pending={sessionTransition} onSignOut={signOut} open={screen === "account"} loginForm={loginForm} records={sessionTransition ? null : records} />;
 }

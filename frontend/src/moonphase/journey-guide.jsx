@@ -1,22 +1,16 @@
 import React from "react";
-import { GalleryActionControl, GalleryCopy } from "./gallery-frame.jsx";
+import { GalleryActionControl } from "./gallery-frame.jsx";
 
-// The Journey owns one shared Near/Full camera across the moon surface and points.
-export function JourneyGuide({ signedIn,journey }) {
-  return <aside className="guide-detail journey-guide">
-    <GalleryCopy headline="시간에 따른 변화">
-    <p className="guide-perspective-copy">{signedIn ? "기록이 쌓이며 달이 형성되는 과정과 표면을 살펴봅니다." : "기록을 등록하면 나의 달이 형성되는 과정을 볼 수 있습니다."}</p>
-    {journey?.phase==="error"&&<p role="alert" className="reflection-status">{journey.message}</p>}
-    </GalleryCopy>
-  </aside>;
-}
-export function JourneyControls({ signedIn,journey,available,zoom=1,onToggleZoom }) {
-  const explorationReady=journey?.phase==="done";
-  return signedIn ? <div className="journey-controls">
-    {journey?.phase==="playing"||journey?.phase==="loading"?<GalleryActionControl onClick={journey.skip}>건너뛰기</GalleryActionControl>:<GalleryActionControl onClick={journey?.start} disabled={!available}>시연</GalleryActionControl>}
-    <GalleryActionControl onClick={onToggleZoom} disabled={!available||!explorationReady}
-      aria-pressed={zoom>1} aria-label={zoom>1?"전체 보기":"가까이 보기"}>
-      {zoom>1?"전체 보기":"가까이 보기"}
-    </GalleryActionControl>
-  </div> : <GalleryActionControl href="#account-signup">회원가입</GalleryActionControl>;
+export function JourneyControls({signedIn,journey,available,zoom=1,onToggleZoom}) {
+  if(!signedIn)return <GalleryActionControl href="#account-signup">회원가입</GalleryActionControl>;
+  if(journey?.phase==="playing"||journey?.phase==="loading")return <>
+    <GalleryActionControl onClick={journey.skip}>건너뛰기</GalleryActionControl>
+    {journey.phase==="loading"&&<p className="journey-action-note" role="status">시간의 기록을 불러오는 중…</p>}
+  </>;
+  return <div className="journey-controls">
+    <GalleryActionControl onClick={journey?.start} disabled={!available}>시연</GalleryActionControl>
+    <GalleryActionControl href="#journey">마주하기</GalleryActionControl>
+    <GalleryActionControl onClick={onToggleZoom} disabled={!available} aria-pressed={zoom>1} aria-label={zoom>1?"전체 보기":"가까이 보기"}>{zoom>1?"전체 보기":"가까이 보기"}</GalleryActionControl>
+    {journey?.phase==="error"&&<p className="journey-action-note" role="alert" data-gallery-keep-visible="true">시연을 불러오지 못했습니다. 다시 시도해 주세요.</p>}
+  </div>;
 }

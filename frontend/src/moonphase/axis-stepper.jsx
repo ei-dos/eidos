@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { adjacentAxis } from "./view.js";
 import { createAxisWheelGesture } from "./axis-wheel-gesture.js";
 import { AXIS_MOTION_MS, AXIS_MOTION_EASING } from "./axis-motion.js";
-import { GALLERY_COMPACT_MEDIA } from "./gallery-layout.js";
 
 const SWIPE_THRESHOLD = 55;
 
@@ -18,13 +17,12 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
     const observation = region.current;
     const node = observation?.closest(".gallery-frame");
     if (!node) return;
-    const media = window.matchMedia(GALLERY_COMPACT_MEDIA);
     const active = () => node.dataset.galleryMode === "reflection";
     const targetArea = target => {
       if(!active()||!target?.closest)return null;
       const panel=target.closest(".guide-detail,.axis-detail");
       if(panel&&panel.contains(observation))return panel;
-      return media.matches ? target.closest(".axis-carousel") : null;
+      return target.closest(".axis-carousel");
     };
     const canRead = (area,delta) => area.matches(".guide-detail,.axis-detail") &&
       area.scrollHeight>area.clientHeight+1 && (delta>0?area.scrollTop+area.clientHeight<area.scrollHeight-1:area.scrollTop>1);
@@ -61,9 +59,14 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
     };
     const cancelTouch = () => { touch = null; };
     const keydown=event=>{
-      if(!active()||!event.target?.closest?.(".axis-carousel,.axis-stepper")||event.target?.matches?.("input,select,textarea,[contenteditable=true]"))return;
-      if(!["ArrowUp","ArrowDown"].includes(event.key))return;
-      event.preventDefault();move(event.key==="ArrowUp"?-1:1);
+      if(!active()||!event.target?.closest?.(".axis-carousel,.axis-stepper,.axis-cue-button")||event.target?.matches?.("input,select,textarea,[contenteditable=true]"))return;
+      if(!["ArrowUp","ArrowDown","Home","End"].includes(event.key))return;
+      event.preventDefault();
+      const focusItem=Boolean(event.target?.closest(".axis-item"));
+      if(event.key==="Home"||event.key==="End"){
+        const {ids,onSelect}=latest.current;onSelect(event.key==="Home"?ids[0]:ids.at(-1));
+      }else move(event.key==="ArrowUp"?-1:1);
+      if(focusItem)requestAnimationFrame(()=>node.querySelector(".axis-item[aria-pressed=true]")?.focus({preventScroll:true}));
     };
     node.addEventListener("keydown",keydown);
     node.addEventListener("wheel", wheel, { passive: false });
@@ -82,7 +85,7 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
   }, []);
 }
 
-// The observation owns a single frame-wide gesture controller; the compact
+// The observation owns a single frame-wide gesture controller; the shared
 // carousel is an additional input surface, not a separate gesture state.
 export function AxisObservation({current,ids,onSelect,children}){
   const region=useRef(null),last=useRef(current);
@@ -100,5 +103,5 @@ export function AxisObservation({current,ids,onSelect,children}){
     const motion=copy.animate([{transform:`translateY(${direction*gap}px)`,opacity:.65},{transform:"translateY(0)",opacity:1}],{duration:AXIS_MOTION_MS,easing:AXIS_MOTION_EASING});
     return()=>motion.cancel();
   },[current]);
-  return <div className="axis-stepper" ref={region} tabIndex={0} aria-label="동물 설명: 위아래 스크롤 또는 방향키"><div className="axis-stepper-copy">{children}</div></div>;
+  return <div className="axis-stepper" ref={region} tabIndex={0} aria-label="별자리 설명: 위아래 스크롤 또는 방향키"><div className="axis-stepper-copy">{children}</div></div>;
 }

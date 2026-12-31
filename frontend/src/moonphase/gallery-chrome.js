@@ -13,7 +13,7 @@ export function createGalleryChromeIdle({schedule, cancel, held, setVisible, idl
     dispose(){clear();},
   };
 }
-const CHROME=".top-nav,.gallery-action";
+const CHROME=".top-nav,.gallery-action,.gallery-lunar-action";
 const PROTECTED=".gallery-loading,.moonphase-import-status,#live-status[data-kind=error],[data-gallery-keep-visible=true]";
 export function installGalleryChrome(doc=document, win=window) {
   const root=doc.documentElement;
@@ -24,7 +24,7 @@ export function installGalleryChrome(doc=document, win=window) {
   const visibleMatch=selector=>[...doc.querySelectorAll(selector)].some(rendered);
   const held=()=>reduced.matches || root.dataset.screen==="account" ||
     root.dataset.galleryPlaying==="true" || pointers.size>0 ||
-    Boolean(doc.activeElement?.matches?.(":focus-visible")&&doc.activeElement?.closest?.(CHROME)) ||
+    Boolean(doc.activeElement?.matches?.(":focus-visible")&&doc.activeElement?.closest?.(CHROME+",.axis-carousel,.axis-stepper")) ||
     (idle.visible&&hoverPoint!==null&&Boolean(doc.elementFromPoint(hoverPoint.x,hoverPoint.y)?.closest?.(CHROME))) ||
     visibleMatch(PROTECTED);
   const idle=createGalleryChromeIdle({schedule:(fn,ms)=>win.setTimeout(fn,ms),cancel:id=>win.clearTimeout(id),held,

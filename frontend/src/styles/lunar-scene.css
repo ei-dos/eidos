@@ -1,26 +1,8 @@
-/* Uniform pointillist animal artwork, matched to the lunar particle palette. */
-
-:root{--moon-particle-gold:var(--eidos-gold);--moon-particle-white:var(--eidos-warm-white);--moon-particle-dim:var(--eidos-dim);}
-.guide-animal .axis-glyph{color:var(--moon-particle-dim);filter:none;max-height:none;}
-.guide-animal[data-preview="true"] .axis-glyph,.guide-animal[aria-pressed="true"] .axis-glyph{color:var(--moon-particle-gold);filter:drop-shadow(0 0 2px color-mix(in srgb,var(--eidos-gold) 18.82%,transparent));}
-
-/* Small bright points trace the recognizable silhouette without drawing a line. */
-.guide-animal .axis-particle-highlight{stroke:var(--eidos-ivory);}
-
-.guide-animal[data-preview="true"] .axis-particle-highlight,.guide-animal[aria-pressed="true"] .axis-particle-highlight{stroke:var(--moon-particle-white);}
-
-/* The public guide and private moon share the spherical light shader; only
-   the front-facing individual particles are visible. Buttons remain accessible. */
-.guide-animal-points{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
-.guide-animal[data-gpu-anchor="true"]{aspect-ratio:84/64;opacity:1;transform:translate(-50%,-50%);}
-.guide-animal[data-gpu-anchor="true"]:not(:focus-visible){box-shadow:none;}
-
-/* Public axis focus uses the same white/gold convention in the list and the lunar guide. */
-.guide-animal:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph{color:var(--eidos-ivory);}
-
-/* Decorative rim glow is the proportion of currently displayed positive cells. */
-.sphere-halo{transition:opacity .3s ease-out;}
-@media(prefers-reduced-motion:reduce){.sphere-halo{transition:none;}}
+/* A single luminous canvas; no decorative animal fallback on the lunar surface. */
+.guide-constellation-points{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+.guide-constellation-points[data-ready="false"]{visibility:hidden;}
+.guide-constellation{aspect-ratio:84/64;}
+.gallery-lunar-render-status{position:absolute;inset:50% 8% auto;text-align:center;transform:translateY(-50%);margin:0;font:400 .72rem/1.5 var(--font-ui);color:var(--eidos-dim);pointer-events:none;}
 
 /* Matching under-moon action in public and personal Reflection. */
 
@@ -28,3 +10,8 @@
 
  .gallery-copy-content .representative-context-title{font:400 var(--reflection-question-size)/var(--gallery-headline-line,1.65) var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
  .gallery-copy-content .representative-context-title + .reflection-perspective{font:400 var(--gallery-copy-size)/var(--gallery-body-line,1.7) var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 18px;}
+
+.gallery-copy-content .gallery-detail-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px;margin-top:8px;}
+.gallery-copy-content .gallery-detail-actions:empty {display:none;}
+.gallery-copy-content .personal-observation strong {font-weight:500;color:var(--reflection-caption-ink);}
+.gallery-copy-content .gallery-detail-actions .animal-detail-request {margin:0;text-align:center;min-height:28px;}

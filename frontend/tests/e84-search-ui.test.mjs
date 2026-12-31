@@ -16,8 +16,8 @@ test("E84 submits visible-selection keyword/vector search to the fused API", () 
   assert.match(presentation, /similarity/);
   assert.match(explorer, /brightness/);
   assert.match(presentation, /slot_id == null/);
-  assert.match(explorer, /function SearchMatches\(\{ matches, onOpenCell \}\)/);
-  assert.match(explorer, /match\.slot_id != null && <button/);
+  assert.match(explorer, /function SearchMatches\(\{ matches, onOpenCell, scopeReady \}\)/);
+  assert.match(explorer, /match\.slot_id != null && scopeReady && <button/);
   assert.match(explorer, /onClick=\{\(\) => onOpenCell\(match\.slot_id\)\}/);
   assert.match(explorer, /onOpenCell=\{openCell\}/);
   assert.match(explorer, /fetch\([\s\S]*?\/v1\/moonphase\/current\/cells/);

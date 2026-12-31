@@ -4,7 +4,7 @@ export const AXIS_WHEEL_IDLE_MS=180;
 export const AXIS_WHEEL_THRESHOLD=180;
 export const AXIS_WHEEL_STEP_MS=360;
 const CONTINUOUS_MIN_DELTA=12;
-export const journeyZoomAllowed = ({screen,signedIn,phase}) => screen==="journey"&&signedIn===true&&phase==="done";
+export const journeyZoomAllowed = ({screen,signedIn,phase}) => screen==="journey"&&signedIn===true&&["idle","done","error"].includes(phase);
 export function createAxisWheelGesture() {
  let lastEvent=-Infinity, lastStep=-Infinity, total=0, advanced=false;
  return (delta, now) => {

@@ -1,3 +1,4 @@
+import {LUNAR_TERRAIN_LOW_GLSL,LUNAR_TERRAIN_HIGH_GLSL} from "./lunar-light-palette.js";
 import React,{useLayoutEffect,useRef,useState} from "react";
 import {bindWebGLContext} from "./webgl-context.js";
 import moonMap from "../assets/lroc_color_2k.jpg";
@@ -12,7 +13,11 @@ varying vec2 v_pos;
 void main(){v_pos=a_pos;gl_Position=vec4(a_pos,0.0,1.0);}
 `;
 const fragment=`
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 varying vec2 v_pos;
 uniform sampler2D u_map;
 uniform float u_radius;
@@ -32,7 +37,7 @@ void main(){
  float albedo=dot(tex,vec3(0.299,0.587,0.114));
  float relief=smoothstep(0.08,0.83,albedo);
  float shade=0.35+0.65*max(dot(n,normalize(vec3(-0.42,0.45,1.0))),0.0);
- vec3 color=mix(vec3(0.19,0.22,0.27),vec3(0.67,0.68,0.70),relief)*shade;
+ vec3 color=mix(${LUNAR_TERRAIN_LOW_GLSL},${LUNAR_TERRAIN_HIGH_GLSL},relief)*shade;
  float edge=smoothstep(0.01,0.28,z);
  gl_FragColor=vec4(color,0.24*edge);
 }
@@ -77,7 +82,13 @@ export default function GuideMoonSurface({rotation,active,radius=MOON_RADIUS_SCA
   image.onload=()=>{
    if(!alive||lost||gl.isContextLost())return;
    gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
-   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);loaded=true;render();
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);
+   const pot=n=>n>0&&(n&(n-1))===0;
+   if(pot(image.width)&&pot(image.height)){
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+   }
+   loaded=true;render();
   };
   image.src=moonMap;
   const observer=new ResizeObserver(render);observer.observe(node);

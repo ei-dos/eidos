@@ -44,7 +44,7 @@ test("stale or denied preview clears confirmation and refreshes remaining pilot 
 test("confirmed deletion immediately remounts partial progress and a stale file 404 refreshes files without logging out", () => {
   assert.match(explorer, /setPilotDataGeneration\(\(current\) => current \+ 1\)/);
   assert.match(explorer, /<PilotImportProgress key=\{pilotDataGeneration\} \/>/);
-  assert.match(importProgress, /setPreview\(committedPreview\?\.status === "partial" \? committedPreview : null\)/);
+  assert.doesNotMatch(importProgress, /committedPreviewMarkers|setPreview\(/);
   assert.match(deletionPanel, /previewError\.status === 404 && scope === "file"[\s\S]*?await loadFiles\(\{ quiet: true \}\)/);
   assert.match(deletionPanel, /confirmError\.status === 404 && scope === "file"[\s\S]*?await loadFiles\(\{ quiet: true \}\)/);
   assert.match(deletionPanel, /\[401, 403\]\.includes\(previewError\.status\)/);

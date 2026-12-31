@@ -90,3 +90,17 @@ export function createGalleryFocus(orbit,id){
  const start=phase,delta=signedAngle(target-start);
  return progress=>setGalleryOrbitPhase(start+delta*(1-Math.pow(1-progress,3)));
 }
+
+// Render at most 60 Hz using display timestamps, not a coarse 30 Hz threshold.
+// A small tolerance accommodates 59.94 Hz and timestamp jitter; elapsed time
+// drives rotation, never a fixed angular step. Resume without a catch-up jump.
+export function createGalleryFrameClock(){
+ const interval=1000/60,tolerance=1;
+ let last=null;
+ return {reset(){last=null;},sample(now){
+  if(last===null){last=now;return null;}
+  const elapsed=now-last;
+  if(elapsed<interval-tolerance)return null;
+  last=now;return Math.min(100,elapsed);
+ }};
+}

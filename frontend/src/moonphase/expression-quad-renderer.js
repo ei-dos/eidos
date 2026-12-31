@@ -1,4 +1,5 @@
-import {LUNAR_GOLD_GLSL} from "./lunar-light-palette.js";
+import {LUNAR_GOLD_GLSL,LUNAR_WHITE_GLSL} from "./lunar-light-palette.js";
+import {lunarGrainDiameterPx} from "./projection-style.js";
 // Continuous subpixel placement; draw only actual enabled expression cells.
 // GL_POINTS can round raster centers, causing rotating high-density moire.
 export function createExpressionQuadRenderer(gl){
@@ -14,31 +15,40 @@ export function createExpressionQuadRenderer(gl){
  uniform vec2 u_viewport;
  uniform float u_radius;
  uniform float u_zoom;
- uniform float u_diameter;
+ uniform mediump float u_diameter;
  varying vec2 v_corner;
  varying float v_intensity;
  varying float v_white;
  void main(){
   vec3 p=u_rotation*a_position;
   vec2 center=p.xy*u_radius*u_zoom;
-  vec2 offset=a_corner*u_diameter/u_viewport;
+  vec2 offset=a_corner*(u_diameter+1.0)/u_viewport;
   gl_Position=p.z>0.0?vec4(center+offset,0.0,1.0):vec4(2.0,2.0,0.0,1.0);
-  v_corner=a_corner;
+  v_corner=a_corner*(u_diameter+1.0)/u_diameter;
   v_intensity=a_intensity/100.0*mix(1.0,clamp(p.z*3.0,0.0,1.0),u_anchor);
   v_white=a_white;
  }
  `;
  const fs=`
+ #ifdef GL_FRAGMENT_PRECISION_HIGH
+ precision highp float;
+ #else
  precision mediump float;
+ #endif
+ uniform mediump float u_diameter;
  varying vec2 v_corner;
  varying float v_intensity;
  varying float v_white;
  void main(){
-  float radius=length(v_corner);
-  float edge=1.0-smoothstep(.48,1.0,radius);
+  // Average the four quarter-pixel positions of the unchanged radial kernel.
+  // A pixel's area stays continuous when a rotating grain crosses its boundary.
+  float d=.5/u_diameter;
+  vec4 r=vec4(length(v_corner+vec2(-d,-d)),length(v_corner+vec2(d,-d)),length(v_corner+vec2(-d,d)),length(v_corner+vec2(d,d)));
+  vec4 coverage=1.0-smoothstep(.48,1.0,r);
+  float edge=dot(coverage,vec4(.25));
   if(edge<=0.0)discard;
-  float core=1.0-smoothstep(.23,.34,radius);
-  vec3 white=mix(vec3(0.73,0.77,0.83),vec3(0.95,0.96,1.0),core);
+  float core=dot(coverage*(1.0-smoothstep(.23,.34,r)),vec4(.25))/edge;
+  vec3 white=${LUNAR_WHITE_GLSL};
   gl_FragColor=vec4(mix(${LUNAR_GOLD_GLSL},white,v_white),v_intensity*edge);
  }
  `;
@@ -66,6 +76,7 @@ export function createExpressionQuadRenderer(gl){
   gl.bindBuffer(gl.ARRAY_BUFFER,xyz);gl.bufferData(gl.ARRAY_BUFFER,p,gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER,intensity);gl.bufferData(gl.ARRAY_BUFFER,b,gl.DYNAMIC_DRAW);
  }
+ function clearExpressions(){count=0;}
  function updateAnchors(anchors){
   anchorCount=anchors.length;
   const p=new Float32Array(anchorCount*3),b=new Uint8Array(anchorCount),white=new Uint8Array(anchorCount);
@@ -86,12 +97,12 @@ export function createExpressionQuadRenderer(gl){
  }
  function draw({rotationMatrix,w,h,radius,zoom}){
   gl.useProgram(program);
-  bind(corner,cornerBuffer,2,gl.FLOAT,0);bind(position,xyz,3,gl.FLOAT,1);bind(light,intensity,1,gl.UNSIGNED_BYTE,1);
+  bind(corner,cornerBuffer,2,gl.FLOAT,0);
   gl.uniformMatrix3fv(rotation,false,rotationMatrix);gl.uniform2f(viewport,w,h);gl.uniform1f(rad,radius);gl.uniform1f(zoomLevel,zoom);
-  gl.uniform1f(diameter,Math.max(1,w*radius*.5*.003411089*1.48));
+  gl.uniform1f(diameter,lunarGrainDiameterPx(w,radius));
   gl.disableVertexAttribArray(whiteMode);gl.vertexAttrib1f(whiteMode,0);
   gl.uniform1f(anchorMode,0);
-  if(count)inst.drawArraysInstancedANGLE(gl.TRIANGLES,0,6,count);
+  if(count){bind(position,xyz,3,gl.FLOAT,1);bind(light,intensity,1,gl.UNSIGNED_BYTE,1);inst.drawArraysInstancedANGLE(gl.TRIANGLES,0,6,count);}
   if(anchorCount){
    bind(position,anchorXYZ,3,gl.FLOAT,1);bind(light,anchorIntensity,1,gl.UNSIGNED_BYTE,1);bind(whiteMode,anchorWhite,1,gl.UNSIGNED_BYTE,1);
    gl.uniform1f(anchorMode,1);inst.drawArraysInstancedANGLE(gl.TRIANGLES,0,6,anchorCount);
@@ -100,5 +111,5 @@ export function createExpressionQuadRenderer(gl){
   return count;
  }
  function dispose(){gl.deleteBuffer(cornerBuffer);gl.deleteBuffer(xyz);gl.deleteBuffer(intensity);gl.deleteBuffer(anchorXYZ);gl.deleteBuffer(anchorIntensity);gl.deleteBuffer(anchorWhite);gl.deleteProgram(program);gl.deleteShader(vertex);gl.deleteShader(fragment);}
- return {update,updateAnchors,draw,dispose,get anchorCount(){return anchorCount;}};
+ return {update,clearExpressions,updateAnchors,draw,dispose,get anchorCount(){return anchorCount;}};
 }
