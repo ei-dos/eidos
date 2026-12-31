@@ -12,7 +12,7 @@
  background:transparent;border:0;border-radius:0;
  width:var(--axis-rail-width);gap:0;padding:0;overflow:visible;
  height:calc(var(--axis-cell)*6);max-height:none;
- touch-action:auto;
+ touch-action:pan-x pinch-zoom;
 }
 .axis-carousel-viewport {
  position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:var(--axis-cell);
@@ -83,7 +83,6 @@
   container-type:inline-size;
   --axis-value-size:.8rem;
   height:calc(var(--axis-cell)*2);
-  touch-action:pan-x pinch-zoom;
  }
  .axis-carousel-viewport {
   grid-template-columns:repeat(3,minmax(0,1fr));

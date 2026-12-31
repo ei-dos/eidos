@@ -251,7 +251,10 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const wheel=async(dx,dy,count=1)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(surface)});const panel=n.closest(".guide-detail");if(panel&&${dy}>0&&Math.abs(${dy})>Math.abs(${dx}))panel.scrollTop=panel.scrollHeight;for(let i=0;i<${count};i++)n.dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaX:${dx},deltaY:${dy}}))})()`);
       if(width>720){
         await evalJS('document.querySelector(".axis-carousel").dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,deltaY:240}))');
-        assert.equal(await selectedAnimal(),original,"wide animal rail does not step from wheel");
+        await until(async()=>await selectedAnimal()!==original,"wide constellation rail advances by wheel");
+        await evalJS(`[...document.querySelectorAll(".axis-carousel button")].find(b=>b.ariaLabel===${JSON.stringify(original)}).click()`);
+        await until(async()=>await selectedAnimal()===original,"restore initial selection");
+        await sleep(400);
       }
       await wheel(120,0);assert.equal(await selectedAnimal(),original,"horizontal wheel never steps axes");
       await wheel(0,20,3);assert.equal(await selectedAnimal(),original,"small accidental wheel movement does not change selection");
@@ -268,7 +271,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await wheel(0,120);assert.equal(await selectedAnimal(),nextAnimal,"partial travel does not repeat");
       await sleep(70);await wheel(0,120);
       await until(async()=>await selectedAnimal()===nextContinuous,"continued deliberate travel advances exactly one further step");
-      if(width<=720){
+      {
         const nextSwipe=await evalJS('(()=>{const b=[...document.querySelectorAll(".axis-carousel button")];return b[b.findIndex(e=>e.ariaPressed==="true")+1].ariaLabel})()');
         await evalJS(`(()=>{const n=document.querySelector(".axis-carousel"),b=n.querySelector("button"),t=(y)=>new Touch({identifier:1,target:b,clientX:40,clientY:y});b.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[t(120)]}));b.dispatchEvent(new TouchEvent("touchmove",{bubbles:true,cancelable:true,touches:[t(55)]}));b.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[t(55)]}));})()`);
         await until(async()=>await selectedAnimal()===nextSwipe,"vertical swipe selects exactly next animal");

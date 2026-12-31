@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { adjacentAxis } from "./view.js";
 import { createAxisWheelGesture } from "./axis-wheel-gesture.js";
 import { AXIS_MOTION_MS, AXIS_MOTION_EASING } from "./axis-motion.js";
-import { GALLERY_COMPACT_MEDIA } from "./gallery-layout.js";
 
 const SWIPE_THRESHOLD = 55;
 
@@ -18,13 +17,12 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
     const observation = region.current;
     const node = observation?.closest(".gallery-frame");
     if (!node) return;
-    const media = window.matchMedia(GALLERY_COMPACT_MEDIA);
     const active = () => node.dataset.galleryMode === "reflection";
     const targetArea = target => {
       if(!active()||!target?.closest)return null;
       const panel=target.closest(".guide-detail,.axis-detail");
       if(panel&&panel.contains(observation))return panel;
-      return media.matches ? target.closest(".axis-carousel") : null;
+      return target.closest(".axis-carousel");
     };
     const canRead = (area,delta) => area.matches(".guide-detail,.axis-detail") &&
       area.scrollHeight>area.clientHeight+1 && (delta>0?area.scrollTop+area.clientHeight<area.scrollHeight-1:area.scrollTop>1);
@@ -87,7 +85,7 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
   }, []);
 }
 
-// The observation owns a single frame-wide gesture controller; the compact
+// The observation owns a single frame-wide gesture controller; the shared
 // carousel is an additional input surface, not a separate gesture state.
 export function AxisObservation({current,ids,onSelect,children}){
   const region=useRef(null),last=useRef(current);
