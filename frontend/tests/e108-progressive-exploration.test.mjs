@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { revealExploredAxis } from "../src/moonphase/view.js";
+import { allAxisIds, axisWindow, revealExploredAxis } from "../src/moonphase/view.js";
 import { journeyZoomAllowed } from "../src/moonphase/axis-wheel-gesture.js";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -32,9 +32,12 @@ test("hidden-axis preview replaces the prior focus instead of toggling stored li
   assert.doesNotMatch(panel, /toggleAxisSelection/);
 });
 
-test("axis preview keeps the approved compact 3x2 atlas and single-focus replacement", () => {
-  assert.match(axisGrid, /compact \? pairedAxisWindow\(ids,current\) : axisWindow\(ids,current,2,12\)/);
-  assert.match(axisStyles, /height:calc\(var\(--axis-cell\)\*12\);max-height:none/);
+test("axis preview keeps six desktop items, all twelve reachable, and the compact 3x2 atlas", () => {
+  const ids=allAxisIds();
+  assert.equal(axisWindow(ids,ids[0],2).length,6);
+  assert.equal(new Set(ids.flatMap(id=>axisWindow(ids,id,2))).size,12);
+  assert.match(axisGrid, /compact \? pairedAxisWindow\(ids,current\) : axisWindow\(ids,current,2\)/);
+  assert.match(axisStyles, /height:calc\(var\(--axis-cell\)\*6\);max-height:none/);
   assert.match(axisStyles, /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(axisStyles, /grid-template-rows:repeat\(2,var\(--axis-cell\)\)/);
   assert.doesNotMatch(axisStyles, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);

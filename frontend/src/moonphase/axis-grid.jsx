@@ -30,7 +30,7 @@ export default function AxisGrid({ ids, current, onSelect, counts, id }) {
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const visible = compact ? pairedAxisWindow(ids,current) : axisWindow(ids,current,2,12);
+  const visible = compact ? pairedAxisWindow(ids,current) : axisWindow(ids,current,2);
   const viewport=useRef(null),selectionFrame=useRef(null),previous=useRef(null);
   const animations=useRef([]),exitTimer=useRef(null);
   const [ghosts,setGhosts]=useState([]);
