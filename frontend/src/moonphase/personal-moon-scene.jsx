@@ -3,13 +3,13 @@ import GuideMoonSurface from "./guide-moon-surface.jsx";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import { getGalleryRotation } from "./guide-geometry.js";
 import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus,createGalleryFrameClock} from "./gallery-orbit.js";
-import { buildAnimalAnchorParticles } from "./animal-anchor-particles.js";
+import { buildConstellationParticles } from "./constellation-particles.js";
 import LunarPointCanvas from "./lunar-point-canvas.jsx";
 import {createExpressionBuffer,updateExpressionBuffer} from "./expression-buffer.js";
 
 export const personalGalleryOrbit=sharedGalleryOrbit(axis_centers);
 
-export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onReady,showAnimalAnchors=false,selectedAxis=null,animalRatios=null,activeAxes=null}){
+export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onReady,showConstellationAnchors=false,selectedAxis=null,constellationRatios=null,activeAxes=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const latest=useRef(getGalleryRotation()),moving=useRef(false);
  const consumedFocus=useRef(null);
@@ -18,7 +18,7 @@ export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeom
   try{return createExpressionBuffer(expressionGeometry.mapping);}catch{return null;}
  },[expressionGeometry]);
  const expressionReady=Boolean(expressionState&&expressionCurrent?.selection_generation===selectionGeneration&&expressionGeometry?.layout_version===expressionCurrent?.layout_version&&Array.isArray(expressionCurrent?.values));
-  const anchors=useMemo(()=>expressionReady&&showAnimalAnchors?buildAnimalAnchorParticles(selectedAxis,false,animalRatios,activeAxes):[],[expressionReady,showAnimalAnchors,selectedAxis,animalRatios,activeAxes]);
+  const anchors=useMemo(()=>expressionReady&&showConstellationAnchors?buildConstellationParticles(selectedAxis,false,constellationRatios,activeAxes):[],[expressionReady,showConstellationAnchors,selectedAxis,constellationRatios,activeAxes]);
  const expressionUpdate=useMemo(()=>expressionReady?updateExpressionBuffer(expressionState,expressionCurrent.values,activeAxes,expressionCurrent.display_profile):null,[expressionReady,expressionState,expressionCurrent,activeAxes]);
  latest.current=rotation;
  const readyChange=React.useCallback(value=>{setReady(value);onReady(value);},[onReady]);

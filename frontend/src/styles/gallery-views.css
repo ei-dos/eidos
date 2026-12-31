@@ -6,9 +6,9 @@ html[data-auth="signed-out"] #welcome-screen {display:block;position:relative;is
 html[data-auth="signed-out"] :is(#main,#eidos-app) {display:none!important;}
 .welcome-guide {color:var(--eidos-ivory);}
 .guide-plane {position:relative;aspect-ratio:1;touch-action:pan-y;user-select:none;cursor:default;}
-.guide-animal {position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;background:none;border:0;border-radius:8px;cursor:pointer;touch-action:none;}
-.guide-animal:hover,.guide-animal:focus-visible,.guide-animal[aria-pressed="true"] {opacity:1;color:var(--eidos-gold);outline:none;}
-.guide-animal:focus-visible {box-shadow:0 0 0 1px var(--eidos-gold);}
+.guide-constellation {position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;background:none;border:0;border-radius:8px;cursor:pointer;touch-action:none;}
+.guide-constellation:hover,.guide-constellation:focus-visible,.guide-constellation[aria-pressed="true"] {opacity:1;color:var(--eidos-gold);outline:none;}
+.guide-constellation:focus-visible {box-shadow:0 0 0 1px var(--eidos-gold);}
 .guide-moon-surface {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 /* The welcome Moonphase alone retains full decorative lunar brightness. */
 .gallery-frame {--gallery-lunar-opacity:.3;}

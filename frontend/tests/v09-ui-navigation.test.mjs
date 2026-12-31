@@ -24,8 +24,8 @@ test("public and personal views share gesture-based axis navigation with no inde
 test("public moon no longer renders decorative catalog boundaries, preserving animal GPU anchor and real evidence",()=>{
   assert.doesNotMatch(guide,/GuideDots/);
   assert.match(guide,/LunarPointCanvas/);
-  assert.doesNotMatch(guide,/<AxisGlyph|!animalGpuReady\s*&&/);
-  assert.match(guide,/animalGpuReady===false\s*&&<p className="gallery-lunar-render-status"/);
+  assert.doesNotMatch(guide,/<AxisGlyph|!constellationGpuReady\s*&&/);
+  assert.match(guide,/constellationGpuReady===false\s*&&<p className="gallery-lunar-render-status"/);
   assert.match(panel,/PersonalMoonScene expressionGeometry=/);
   assert.doesNotMatch(panel,/MoonParticles|sphere-slots|개 중심 셀 관측/);
   assert.match(panel,/expressionCurrent=\{viewingCurrent\}/);
@@ -122,7 +122,7 @@ test("reveal uses the left atlas rail for introduction, with no internal scroll 
 test("public and personal galleries share the action slot and button component",()=>{
   assert.match(guide,/<GalleryAction(?:>| secondaryAction=)/);
   assert.match(guide,/<GalleryActionControl href="#journey">마주하기/);
-  assert.match(guide,/<GalleryLunarAction aria-pressed=\{animalsMuted\}/);
+  assert.match(guide,/<GalleryLunarAction aria-pressed=\{constellationsMuted\}/);
   assert.match(panel,/<GalleryAction>/);
   assert.match(panel,/<GalleryActionControl/);
   assert.match(styles,/\.gallery-action-control \{min-width:76px;margin:0;padding:0;/);
@@ -139,7 +139,7 @@ test("all interface colors derive from the shared lunar palette",()=>{
   const declarations=[...styles.matchAll(/(?:[;{]\s*)(?:--[\w-]+|[\w-]+)\s*:\s*([^;{}]+)/g)].map(m=>m[1]);
   assert.equal([...styles.matchAll(/--eidos-[\w-]+-rgb:\d+ \d+ \d+;/g)].length,8);
   assert.doesNotMatch(declarations.join(" "),/#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\da-f])/i);
-  assert.doesNotMatch(styles,/--moon-particle-gold|\.guide-animal\s+\.axis-glyph/);
+  assert.doesNotMatch(styles,/--moon-particle-gold|\.guide-constellation\s+\.axis-glyph/);
   assert.match(styles,/--reflection-question-ink:var\(--eidos-ivory\)/);
   assert.match(panel,/stopColor="var\(--eidos-gold\)"/);
 });

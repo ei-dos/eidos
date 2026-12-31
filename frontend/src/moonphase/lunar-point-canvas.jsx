@@ -137,12 +137,12 @@ export default function LunarPointCanvas({rotation,zoom=1,active,anchors,express
    node.dataset.litCount=String(stored?.expressionUpdate?.activeCount||0);
    node.dataset.visibleCount=String(stored?.expressionUpdate?.visibleCount||0);
    node.dataset.enabledCount=String(stored?.expressionUpdate?.enabledCount||0);
-   node.dataset.animalCount=String(anchorCount);
+   node.dataset.constellationCount=String(anchorCount);
    node.dataset.brightnessProfile=stored?.expressionUpdate?.displayProfile||"";
    node.dataset.minDisplayBrightness=String(stored?.expressionUpdate?.minBrightness||0);
    node.dataset.maxDisplayBrightness=String(stored?.expressionUpdate?.maxBrightness||0);
-   node.dataset.animalRenderer=quads?"subpixel-quads":"point-fallback";
-   node.dataset.animalInstances=String(quads?quads.anchorCount:0);
+   node.dataset.constellationRenderer=quads?"subpixel-quads":"point-fallback";
+   node.dataset.constellationInstances=String(quads?quads.anchorCount:0);
   }
   renderer.current=draw;const observer=new ResizeObserver(draw);observer.observe(node);
   const detach=bindWebGLContext(node,()=>{lost=true;renderer.current=null;setReady(false);onReady?.(false);},()=>setContextEpoch(value=>value+1));

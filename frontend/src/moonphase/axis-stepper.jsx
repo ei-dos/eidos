@@ -105,5 +105,5 @@ export function AxisObservation({current,ids,onSelect,children}){
     const motion=copy.animate([{transform:`translateY(${direction*gap}px)`,opacity:.65},{transform:"translateY(0)",opacity:1}],{duration:AXIS_MOTION_MS,easing:AXIS_MOTION_EASING});
     return()=>motion.cancel();
   },[current]);
-  return <div className="axis-stepper" ref={region} tabIndex={0} aria-label="동물 설명: 위아래 스크롤 또는 방향키"><div className="axis-stepper-copy">{children}</div></div>;
+  return <div className="axis-stepper" ref={region} tabIndex={0} aria-label="별자리 설명: 위아래 스크롤 또는 방향키"><div className="axis-stepper-copy">{children}</div></div>;
 }

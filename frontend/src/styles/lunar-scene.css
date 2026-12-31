@@ -1,7 +1,7 @@
 /* A single luminous canvas; no decorative animal fallback on the lunar surface. */
-.guide-animal-points{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
-.guide-animal-points[data-ready="false"]{visibility:hidden;}
-.guide-animal{aspect-ratio:84/64;}
+.guide-constellation-points{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
+.guide-constellation-points[data-ready="false"]{visibility:hidden;}
+.guide-constellation{aspect-ratio:84/64;}
 .gallery-lunar-render-status{position:absolute;inset:50% 8% auto;text-align:center;transform:translateY(-50%);margin:0;font:400 .72rem/1.5 var(--font-ui);color:var(--eidos-dim);pointer-events:none;}
 
 /* Decorative rim glow is the proportion of currently displayed positive cells. */

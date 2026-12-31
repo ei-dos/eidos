@@ -85,7 +85,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
     if(process.env.EIDOS_GALLERY_FORCE_NO_GPU==="1"){
       await go("#main");await until(()=>evalJS('!!document.querySelector(".gallery-lunar-render-status")'),"honest lunar error state");
-      assert.equal(await evalJS('document.querySelectorAll(".guide-plane .guide-animal,.guide-plane .axis-glyph").length'),0);
+      assert.equal(await evalJS('document.querySelectorAll(".guide-plane .guide-constellation,.guide-plane .axis-glyph").length'),0);
       assert.equal(await evalJS('document.querySelectorAll("#welcome-screen .reflection-axis-grid button").length'),6);
       console.log("GPU failure has no alternative animal drawing; axis list remains available");return;
     }
@@ -106,8 +106,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     await go("#main");
     await until(()=>evalJS('!!document.querySelector("#main .journey-controls button:not([disabled])")'),"Journey button enabled for authorized expression");
     if(process.env.EIDOS_GALLERY_GPU_TEST==="1"){
-      try{await until(()=>evalJS('document.querySelector(".personal-moon-points")?.dataset.animalRenderer==="subpixel-quads"&&Number(document.querySelector(".personal-moon-points").dataset.animalInstances)>0'),"signed-in shared GPU renderer");}catch(e){console.log("GPU fixture state",await evalJS('(()=>{const c=document.querySelector(".personal-moon-points");return {dataset:c?{...c.dataset}:null,status:document.querySelector("#sphere-status")?.textContent,gl:c?.getContext("webgl")?.getError()}})()'));throw e;}
-      const privateGrain=await evalJS('(()=>{const d=document.querySelector(".personal-moon-points").dataset;return {expression:d.expressionRenderer,animal:d.animalRenderer,expressions:Number(d.expressionInstances),animals:Number(d.animalInstances),dpr:d.renderDpr}})()');
+      try{await until(()=>evalJS('document.querySelector(".personal-moon-points")?.dataset.constellationRenderer==="subpixel-quads"&&Number(document.querySelector(".personal-moon-points").dataset.constellationInstances)>0'),"signed-in shared GPU renderer");}catch(e){console.log("GPU fixture state",await evalJS('(()=>{const c=document.querySelector(".personal-moon-points");return {dataset:c?{...c.dataset}:null,status:document.querySelector("#sphere-status")?.textContent,gl:c?.getContext("webgl")?.getError()}})()'));throw e;}
+      const privateGrain=await evalJS('(()=>{const d=document.querySelector(".personal-moon-points").dataset;return {expression:d.expressionRenderer,animal:d.constellationRenderer,expressions:Number(d.expressionInstances),animals:Number(d.constellationInstances),dpr:d.renderDpr}})()');
       assert.equal(privateGrain.expression,privateGrain.animal);assert.ok(privateGrain.expressions>0&&privateGrain.animals>0);console.log("Personal shared renderer verified",privateGrain);
     }
     await evalJS('document.querySelector("#main .journey-controls button").click()');
@@ -127,11 +127,11 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"'),"fixture logged out after Journey");
     if(process.env.EIDOS_GALLERY_GPU_TEST==="1"){
       await go("#main");
-      await until(()=>evalJS('document.querySelector(".guide-animal-points")?.dataset.animalRenderer==="subpixel-quads"'),"public shared GPU renderer");
-      const publicGrain=await evalJS('(()=>{const d=document.querySelector(".guide-animal-points").dataset;return {renderer:d.animalRenderer,expressions:Number(d.expressionInstances),animals:Number(d.animalInstances),count:Number(d.animalCount),dpr:d.renderDpr}})()');
+      await until(()=>evalJS('document.querySelector(".guide-constellation-points")?.dataset.constellationRenderer==="subpixel-quads"'),"public shared GPU renderer");
+      const publicGrain=await evalJS('(()=>{const d=document.querySelector(".guide-constellation-points").dataset;return {renderer:d.constellationRenderer,expressions:Number(d.expressionInstances),animals:Number(d.constellationInstances),count:Number(d.constellationCount),dpr:d.renderDpr}})()');
       assert.equal(publicGrain.expressions,0);assert.ok(publicGrain.animals>0);assert.equal(publicGrain.animals,publicGrain.count);
       await evalJS('document.querySelector(".gallery-lunar-action").click()');
-      assert.equal(await evalJS('document.querySelector(".guide-animal-points").dataset.animalRenderer'),"subpixel-quads");
+      assert.equal(await evalJS('document.querySelector(".guide-constellation-points").dataset.constellationRenderer'),"subpixel-quads");
       await evalJS('document.querySelector(".gallery-lunar-action").click()');
       console.log("Public animal-only instanced draw verified",publicGrain);
     }
@@ -146,12 +146,12 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await go("#main");const publicReflection=await layout();
       assert.equal(await evalJS('(()=>{const a=document.querySelector(".gallery-lunar-action"),b=document.querySelector(".welcome-grid .gallery-action-control:not(.gallery-lunar-action)");const r=a.getBoundingClientRect(),m=a.closest(".guide-plane").getBoundingClientRect();return a.textContent==="감추기"&&b.textContent==="마주하기"&&r.bottom<=b.getBoundingClientRect().top&&Math.abs(r.x+r.width/2-m.x-m.width/2)<1&&r.top>=m.top+m.height*13/14-.5&&(innerWidth<=720||Math.abs(r.top-(m.top+m.height*13/14)-(b.getBoundingClientRect().top-(m.top+m.height*13/14)-r.height)*.33)<1.5)&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest(".gallery-lunar-action")===a})()'),true,"conceal above reveal");
       assert.equal(await evalJS('window.__publicMoonSurface===document.querySelector("#welcome-screen .guide-moon-surface") && window.__publicFrame===document.querySelector("#welcome-screen .gallery-frame")'),true,"public Reflection must preserve the Moonphase canvas and frame");
-      if(width===1440)assert.equal(await evalJS('document.querySelector("#welcome-screen .axis-carousel button[aria-pressed=true]")?.ariaLabel'),"여우 · 탐구","fresh gallery starts at fox");
+      if(width===1440)assert.equal(await evalJS('document.querySelector("#welcome-screen .axis-carousel button[aria-pressed=true]")?.ariaLabel'),"탐구","fresh gallery starts at fox");
 
       await evalJS('document.querySelector(".gallery-lunar-action").click()');
-      assert.equal(await evalJS('document.documentElement.dataset.publicScreen==="moon"&&document.querySelector(".welcome-grid").dataset.animalsMuted==="true"&&document.querySelector(".gallery-lunar-action").textContent==="드러내기"'),true,"conceal preserves Lumen and mutes animals");
+      assert.equal(await evalJS('document.documentElement.dataset.publicScreen==="moon"&&document.querySelector(".welcome-grid").dataset.constellationsMuted==="true"&&document.querySelector(".gallery-lunar-action").textContent==="드러내기"'),true,"conceal preserves Lumen and mutes animals");
       await evalJS('document.querySelector(".gallery-lunar-action").click()');
-      assert.equal(await evalJS('document.querySelector(".welcome-grid").dataset.animalsMuted==="false"'),true,"animals can be illuminated again");
+      assert.equal(await evalJS('document.querySelector(".welcome-grid").dataset.constellationsMuted==="false"'),true,"animals can be illuminated again");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".reflection-axis-grid")).scrollbarWidth'),"none");
       const verifyCarousel=async()=> {
         const rail=await evalJS('(()=>{const n=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#axis-nav":"#welcome-screen .axis-carousel"),r=n.getBoundingClientRect(),b=[...n.querySelectorAll("button")],q=b.map(e=>e.getBoundingClientRect()),selected=b.findIndex(e=>e.ariaPressed==="true"),horizontal=innerWidth<=720;const visible=t=>horizontal?(Math.min(t.right,r.right)-Math.max(t.left,r.left))/t.width:(Math.min(t.bottom,r.bottom)-Math.max(t.top,r.top))/t.height;const labels=b.map(e=>e.querySelector(".reflection-axis-value").getBoundingClientRect());const aligned=b.every(e=>{const i=e.querySelector(".axis-glyph").getBoundingClientRect(),t=e.querySelector(".reflection-axis-value").getBoundingClientRect();return Math.abs((i.top+i.bottom-t.top-t.bottom)/2)<1.5&&i.right<=t.left+.5});return {aligned,labels:labels.every(t=>t.left>=r.left-.5&&t.right<=r.right+.5&&t.top>=r.top-.5&&t.bottom<=r.bottom+.5),count:b.length,selected,first:visible(q[0]),last:visible(q.at(-1)),background:getComputedStyle(n).backgroundColor,overflow:getComputedStyle(n.querySelector(".axis-carousel-viewport")).overflow,track:!!document.querySelector(".axis-scroll-track"),glyphFirst:visible(b[0].querySelector(".axis-glyph").getBoundingClientRect()),glyphLast:visible(b.at(-1).querySelector(".axis-glyph").getBoundingClientRect()),hintTop:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").borderTopWidth,hintBottom:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::after").borderTopWidth,hintColor:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").borderTopColor,hintGap:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::before").top,lowerGap:getComputedStyle(n.closest(".gallery-frame").querySelector(".axis-gesture-cues"),"::after").bottom,selectedFrame:getComputedStyle(n.querySelector(".axis-selection-frame")).opacity,neutralFrames:n.querySelectorAll(".axis-selection-frame").length===1}})()');
@@ -195,7 +195,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const atlasCenter=await evalJS('(()=>{const n=document.querySelector("#welcome-screen .reflection-axis-grid"),r=n.getBoundingClientRect(),buttons=[...n.querySelectorAll("button")].map(b=>b.getBoundingClientRect());return {surface:(r.left+r.right)/2,group:(Math.min(...buttons.map(b=>b.left))+Math.max(...buttons.map(b=>b.right)))/2}})()');
       assert.ok(Math.abs(atlasCenter.surface-atlasCenter.group)<1,"whole atlas is centered independently of the indicator");
       const verifyAxisPalette=async()=>{
-        const colors=await evalJS('(()=>[...document.querySelectorAll(document.documentElement.dataset.auth==="signed-in"?"#main .reflection-axis-grid button":"#welcome-screen .reflection-axis-grid button")].map(b=>({selected:b.getAttribute("aria-pressed")==="true",text:getComputedStyle(b.querySelector(".reflection-axis-value")).color,glyph:getComputedStyle(b.querySelector(".axis-glyph")).color,stroke:getComputedStyle(b.querySelector(".axis-glyph path")).stroke,opacity:getComputedStyle(b.querySelector(".axis-glyph")).opacity})))()');
+        const colors=await evalJS('(()=>[...document.querySelectorAll(document.documentElement.dataset.auth==="signed-in"?"#main .reflection-axis-grid button":"#welcome-screen .reflection-axis-grid button")].map(b=>({selected:b.getAttribute("aria-pressed")==="true",text:getComputedStyle(b.querySelector(".reflection-axis-value")).color,glyph:getComputedStyle(b.querySelector(".axis-glyph")).color,stroke:getComputedStyle(b.querySelector(".axis-glyph circle")).stroke,opacity:getComputedStyle(b.querySelector(".axis-glyph")).opacity})))()');
         assert.equal(colors.length,6);
         assert.equal(colors.filter(c=>c.selected).length,1);
         for(const c of colors){
@@ -245,7 +245,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       }
       assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<(width<=320?8:2),"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       if(width<=720){
-        for(const [animal,question] of [["코끼리 · 판단","당신은 무엇을 기준 삼아 선택하나요?"],["바다거북 · 목적","당신은 무엇을 향해 나아가고 있나요?"]]){
+        for(const [animal,question] of [["판단","당신은 무엇을 기준 삼아 선택하나요?"],["목적","당신은 무엇을 향해 나아가고 있나요?"]]){
           await until(async()=>evalJS(`(()=>{const animal=${JSON.stringify(animal)};const buttons=[...document.querySelectorAll("#welcome-screen .reflection-axis-grid button")];const target=buttons.find(x=>x.ariaLabel===animal);if(target){if(target.ariaPressed!=="true")target.click();return true;}buttons.at(-1)?.click();return false;})()`),"animal reachable from shared list");
           await until(()=>evalJS(`document.querySelector(".guide-detail .gallery-copy-headline").textContent===${JSON.stringify(question)}`),"short philosophical question");
           const lines=await evalJS('(()=>{const n=document.querySelector(".guide-detail .gallery-copy-headline"),r=document.createRange();r.selectNodeContents(n);return new Set([...r.getClientRects()].map(b=>Math.round(b.top))).size})()');

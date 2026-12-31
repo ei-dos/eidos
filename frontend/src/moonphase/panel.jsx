@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current-evidence.js";
 import { allAxisIds, toggleAllAxes, revealExploredAxis, isSlotOnAxis, orderedProfileAxisIds, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
-import { axes } from "./animal-glyph.jsx";
+import { axes } from "./constellation-glyph.jsx";
 import { axisName } from "./guide-values.js";
 import PersonalMoonScene, {personalGalleryOrbit} from "./personal-moon-scene.jsx";
 import { AxisObservation } from "./axis-stepper.jsx";
@@ -30,7 +30,7 @@ function AxisDetail({ detail, profile, animalDetail, onRequest, onCollapse }) {
   const personal=axis&&animalDetail?.state==="result"?conciseObservationDetail(animalDetail.response):[];
   return <GalleryCopy headlineAs="div" captionAs="h3" caption={axis?(axisName(axis[0])||profile?.name||axis[1]):"나의 월상"} headline={<div className="reflection-copy personal-reflection-copy">
       {!detail.projected?<p>로그인하여 나의 월상을 살펴보세요.</p>
-       :!axis?<p>동물을 선택하여 나의 대화를 다양한 관점에서 들여다보세요.</p>
+       :!axis?<p>별자리를 선택하여 나의 대화를 다양한 관점에서 들여다보세요.</p>
        :personal.length?<p>{personal.join(" ")}</p>
        :contexts.length?<><h2 className="representative-context-title">{contexts[0].label}</h2><p className="reflection-perspective">나의 대화와 가장 가까운 문맥입니다.</p></>
        :!observed?<p>이 기간에는 관련 근거가 관측되지 않았습니다. 그 가치가 없다는 뜻은 아닙니다.</p>
@@ -243,7 +243,7 @@ export default function MoonphasePanel() {
   const expressionDetails=useMemo(()=>viewingCurrent?expressionSummary(viewingCurrent.values,viewingAxes):null,[viewingCurrent,viewingAxes]);
   const profileCounts=expressionDetails?.counts||{};
   const haloCoverage=expressionDetails?.halo??0;
-  const animalRatios=expressionDetails?.ratios??null;
+  const constellationRatios=expressionDetails?.ratios??null;
   const detail = { id: effectiveAxis, projected: Boolean(snapshot), mapVersion:snapshot?.map_version, cells: effectiveAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, effectiveAxis)) : observedCells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
   const selectedAnimalDetail = animalDetail?.axisId === effectiveAxis ? animalDetail : null;
@@ -269,7 +269,7 @@ export default function MoonphasePanel() {
     {screen === "moon" && !displayRecordState && !playingJourney && <AxisGrid id="axis-nav" ids={personalGalleryOrbit.ids} current={effectiveAxis} onSelect={exploreAxis} counts={profileCounts}/>}
     <section className="sphere-section" aria-labelledby="sphere-heading">
       <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout" data-zoom-input={canUseJourneyZoom?"true":undefined} onWheel={onJourneyWheel} onPointerDown={onJourneyPointerDown} onPointerMove={onJourneyPointerMove} onPointerUp={onJourneyPointerEnd} onPointerCancel={onJourneyPointerEnd}>
-        {signedIn && <PersonalMoonScene expressionGeometry={expressionGeometryState?.geometry || null} zoom={zoom} expressionCurrent={viewingCurrent} replaying={journey.phase==="playing"} selectionGeneration={snapshot?.selection_generation ?? null} showAnimalAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} animalRatios={animalRatios} activeAxes={viewingAxes} selectedAxis={screen==="moon"?selectedAxis:null} focusRequest={screen==="moon"&&!playingJourney?focusRequest:null} onFrontAxis={screen==="moon"&&!playingJourney&&!selectedAxis?setAutoAxis:null} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"&&!playingJourney} onReady={setGpuReady}/>}
+        {signedIn && <PersonalMoonScene expressionGeometry={expressionGeometryState?.geometry || null} zoom={zoom} expressionCurrent={viewingCurrent} replaying={journey.phase==="playing"} selectionGeneration={snapshot?.selection_generation ?? null} showConstellationAnchors={Boolean(snapshot)&&geometryMatches&&observedCells.length>0} constellationRatios={constellationRatios} activeAxes={viewingAxes} selectedAxis={screen==="moon"?effectiveAxis:null} focusRequest={screen==="moon"&&!playingJourney?focusRequest:null} onFrontAxis={screen==="moon"&&!playingJourney&&!selectedAxis?setAutoAxis:null} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"&&!playingJourney} onReady={setGpuReady}/>}
         <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" style={{"--moon-camera-zoom":zoom}} viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>
