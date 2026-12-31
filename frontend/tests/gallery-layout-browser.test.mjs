@@ -284,7 +284,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       }
       await evalJS('document.querySelector(".welcome-grid .gallery-action-control:not(.gallery-lunar-action)").click()');await until(()=>evalJS('document.documentElement.dataset.publicScreen==="journey"'),"public reveal routes to Journey");await sleep(80);
       assert.equal(await evalJS('window.__publicMoonSurface===document.querySelector("#welcome-screen .guide-moon-surface") && window.__publicFrame===document.querySelector("#welcome-screen .gallery-frame")'),true,"public Journey must preserve the same moon canvas and frame");
-      const publicJourney=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector("#welcome-screen .guide-moon-surface")).opacity'),"1");compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
+      const publicJourney=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector("#welcome-screen .guide-moon-surface")).opacity'),"0.8");compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
       if(width<=720){
         const metrics=await evalJS('(()=>{const aside=document.querySelector(".gallery-frame[data-intro=true] > .guide-detail"),list=aside.querySelector(".guide-onboarding-steps"),first=list.querySelector("li strong");return {asideTop:aside.getBoundingClientRect().top,listTop:list.getBoundingClientRect().top,firstTop:first.getBoundingClientRect().top,padding:getComputedStyle(aside).paddingTop,margin:getComputedStyle(list).marginTop}})()');
         assert.ok(Math.abs(metrics.asideTop-publicReflection.atlas[1])<1&&Math.abs(metrics.listTop-publicReflection.atlas[1])<1&&Math.abs(metrics.firstTop-publicReflection.atlas[1])<1,"signup first text starts at exact shared animal rail anchor "+JSON.stringify({width,metrics,animalTop:publicReflection.atlas[1]}));
@@ -321,12 +321,12 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const loadingAtlas=await layout();
       assert.equal(await evalJS('window.__loginFlashObserver.disconnect();window.__accountFlash'),false,"account must not flash after login");
       await until(()=>evalJS('!document.querySelector(".gallery-loading")'),"Moonphase initial loading finished");
-      await go("#moonphase");const privateMoon=await layout();
-      await go("#main");const privateReflection=await layout();
+      await go("#moonphase");const privateMoon=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-moon-surface")).opacity'),"0.3","privateMoon background");
+      await go("#main");const privateReflection=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-moon-surface")).opacity'),"0.3","privateReflection background");
       await evalJS('window.__sameMoonSurface=document.querySelector(".personal-moon-surface");[...document.querySelectorAll("#axis-nav button")].at(-1).click()');
       await go("#moonphase");await go("#main");
       assert.equal(await evalJS('window.__sameMoonSurface===document.querySelector(".personal-moon-surface")'),true,"signed-in gallery keeps its rendered moon on route changes");
-      await go("#journey");const privateJourney=await layout();
+      await go("#journey");const privateJourney=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-moon-surface")).opacity'),"0.3","privateJourney background");
       await evalJS('document.querySelector(".brand-link").click()');
       await until(()=>evalJS('document.documentElement.dataset.publicScreen==="moonphase"'),"personal brand returns to EIDOS");
       for(const item of [publicMoon,publicReflection,publicJourney,privateMoon,privateReflection,privateJourney]){

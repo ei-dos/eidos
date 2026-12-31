@@ -10,9 +10,9 @@ html[data-auth="signed-out"] :is(#main,#eidos-app) {display:none!important;}
 .guide-constellation:hover,.guide-constellation:focus-visible,.guide-constellation[aria-pressed="true"] {opacity:1;color:var(--eidos-gold);outline:none;}
 .guide-constellation:focus-visible {box-shadow:0 0 0 1px var(--eidos-gold);}
 .guide-moon-surface {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
-/* Only the public Moonphase destination uses full lunar surface brightness. */
+/* Shared 30% lunar surface; only signed-out Moonphase is brighter. */
 .gallery-frame {--gallery-lunar-opacity:.3;}
-#welcome-screen .gallery-frame[data-gallery-mode="journey"] {--gallery-lunar-opacity:1;}
+html[data-auth="signed-out"] #welcome-screen .gallery-frame[data-gallery-mode="journey"] {--gallery-lunar-opacity:.8;}
 .guide-moon-surface,.personal-moon-surface {opacity:var(--gallery-lunar-opacity);transition:opacity .6s ease;}
 @media(prefers-reduced-motion:reduce){.guide-moon-surface,.personal-moon-surface {transition:none;}}
 .sphere-layout > :is(.personal-moon-surface,.personal-moon-points,#moonphase-sphere) {grid-area:1/1;position:relative;inset:auto;aspect-ratio:1;}
