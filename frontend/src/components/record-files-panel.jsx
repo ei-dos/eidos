@@ -8,6 +8,6 @@ export default function RecordFilesPanel({ recordCount, onUpload, children }) {
       <div><h3 id="files-heading">기록 관리</h3><p>{Number.isInteger(recordCount)&&recordCount>0?recordCount.toLocaleString("ko-KR")+"개의 열람 가능한 대화":"등록 방법과 파일 관리"}</p></div>
       <button className="button button-secondary" type="button" disabled={!onUpload} onClick={onUpload}>등록 안내</button>
     </header>
-    {children}
+    <details className="record-management-details"><summary>등록 진행 상황 · 파일 및 삭제</summary>{children}</details>
   </section>;
 }

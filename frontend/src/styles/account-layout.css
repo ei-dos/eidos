@@ -21,3 +21,11 @@
 .popup-frame .product-credit a {color:inherit;text-underline-offset:3px;}
 .popup-frame .product-information .button {width:100%;margin:8px 0;}
 .popup-frame .product-information textarea {width:100%;resize:vertical;background:transparent;color:var(--popup-ink);border:1px solid var(--popup-line);padding:8px;box-sizing:border-box;}
+
+.popup-frame .record-management-details {margin-top:12px;border:1px solid var(--popup-line);border-radius:9px;padding:10px 12px;}
+.popup-frame .record-management-details > summary {cursor:pointer;color:var(--popup-muted);font-size:.78rem;}
+.popup-frame .record-management-details[open] > summary {margin-bottom:10px;}
+
+.popup-frame .e83-heading {flex-direction:row;align-items:center;margin-bottom:10px;}
+.popup-frame .e83-heading h2 {margin:0;}
+.popup-frame .e83-query-form input {margin:0;}

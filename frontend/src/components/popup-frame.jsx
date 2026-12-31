@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useRef } from "react";
 
 // One presentation and interaction contract for every account-related popup.
 // Keep children mounted to preserve authenticated state while the gallery spins.
 export default function PopupFrame({ open, title, size = "compact", variant = "default", onClose, focusSelector, children }) {
   const frame = useRef(null);
+  useLayoutEffect(()=>{if(open){const body=frame.current?.querySelector(".popup-body");if(body)body.scrollTop=0;}},[open,title]);
   useEffect(() => {
     if (!open) return;
     const panel = frame.current;

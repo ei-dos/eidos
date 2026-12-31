@@ -24,7 +24,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
   const geometryFixture=approvedCatalog?{status:"approved",geometry_version:approvedCatalog.geometry_version,map_version:approvedCatalog.source_map_version,slots:approvedCatalog.rows.map(row=>({slot_id:row.production_id,axis_id:row.axis_id,coordinates:row.coordinates}))}:null;
   const replaySnapshot={status:"ready",crosswalk_version:"pdm-crosswalk:approved-catalog-semantic:v2",selection_generation:42,journey_choice:"fixture-choice",start_utc:replayStart,end_utc:replayEnd,cell_states:[],profiles:[],expression:{layout_version:manifest.version,current:[final]}};
   if(geometryFixture){replaySnapshot.geometry_version=geometryFixture.geometry_version;replaySnapshot.map_version=geometryFixture.map_version;const slot=geometryFixture.slots.find(s=>s.slot_id===first.meaning_id)||geometryFixture.slots[0];replaySnapshot.cell_states=[{slot_id:slot.slot_id,coordinates:slot.coordinates,observation_count:1,frequency:1}];}
-  let replayRequests=0;let currentRequests=0;let searchRequest=null;let deletionConfirmRequests=0;let fixtureSession=false;let fixtureLogoutFails=false;let fixtureMode="error";
+  let replayRequests=0;let journeyDelay=0;let currentRequests=0;let searchRequest=null;let deletionConfirmRequests=0;let fixtureSession=false;let fixtureLogoutFails=false;let fixtureMode="error";
   const replayResponse={selection_generation:42,start_utc:replayStart,end_utc:replayEnd,expression:{layout_version:manifest.version,frames:[{source_time_utc:"2026-01-04T00:00:00Z",current:[first],final:false},{source_time_utc:null,current:[final],final:true}]}};
   const profile=await mkdtemp(join(tmpdir(),"eidos-gallery-layout-"));
   const browserPath=process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -34,7 +34,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     if(path.startsWith("/v1/")){
       if(path==="/v1/session/login"){fixtureSession=true;return res.writeHead(204).end();}
       if(path==="/v1/session/me")return res.writeHead(fixtureSession?200:401,{"content-type":"application/json"}).end(JSON.stringify(fixtureSession?{role:"user",user_id:"layout-fixture",profile_id:"fixture"}:{detail:"unauthorized"}));
-      if(path==="/v1/moonphase/journey"){replayRequests++;return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(replayResponse));}
+      if(path==="/v1/moonphase/journey"){replayRequests++;if(journeyDelay)await sleep(journeyDelay);return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(replayResponse));}
       if(path==="/v1/session/logout"){if(fixtureLogoutFails)return res.writeHead(503).end();fixtureSession=false;return res.writeHead(204).end();}
       if(path==="/v1/evidence/options"){
         await sleep(600);
@@ -87,6 +87,18 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     assert.equal(await evalJS('getComputedStyle(document.querySelector("#welcome-screen .gallery-copy-caption")).fontStyle'),"italic");
     await go("#moonphase");
     const indicator=await evalJS('(()=>{const a=document.querySelector(".gallery-nav-destinations [aria-current=page]").getBoundingClientRect(),b=document.querySelector(".gallery-nav-indicator").getBoundingClientRect();return Math.abs(a.x-b.x)<1&&Math.abs(a.width-b.width)<1})()');assert.equal(indicator,true,"shared moving underline aligns with current destination");
+    if(process.env.EIDOS_UX_FLOW_ONLY==="1"){
+      await send("Emulation.setDeviceMetricsOverride",{width:960,height:800,deviceScaleFactor:1,mobile:false});
+      await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
+      await go("#main");
+      const chosen=await evalJS('(()=>{const b=[...document.querySelectorAll("#welcome-screen .axis-item")].find(n=>n.ariaPressed!=="true");const id=b.dataset.axisId;b.click();return id;})()');
+      await sleep(1500);
+      assert.equal(await evalJS('document.querySelector("#welcome-screen .gallery-frame").dataset.axisReading'),"true");
+      assert.equal(await evalJS('document.querySelector("#welcome-screen .axis-item[aria-pressed=true]").dataset.axisId'),chosen,"reading holds the chosen constellation after focus");
+      await until(()=>evalJS('document.querySelector("#welcome-screen .gallery-frame").dataset.axisReading==="false"'),"guest orbit resumes after reading pause");
+      await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+      await go("#moonphase");
+    }
     if(process.env.EIDOS_GALLERY_NAV_ONLY==="1"){
       await send("Emulation.setDeviceMetricsOverride",{width:960,height:800,deviceScaleFactor:1,mobile:false});
       await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});await sleep(400);
@@ -129,6 +141,33 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="기록 등록"'),"only confirmed empty allows registration");
     fixtureMode="ready";await evalJS('document.dispatchEvent(new CustomEvent("eidos:retry-moonphase"));true');
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="들어가기"'),"actual current readback ready");
+    if(process.env.EIDOS_UX_FLOW_ONLY==="1"){
+      await go("#main");
+      await until(()=>evalJS('!!document.querySelector("#main .journey-controls button:not([disabled])")'),"signed-in controls ready");
+      assert.equal(await evalJS('(()=>{const root=document.querySelector("#main .journey-controls"),primary=getComputedStyle(root.querySelector("[data-emphasis=primary]")).color,secondary=[...root.querySelectorAll("[data-emphasis=secondary]")].map(n=>getComputedStyle(n).color);return primary==="rgb(255, 225, 129)"&&secondary.length===2&&secondary.every(c=>c!==primary)})()'),true,"only the forward action uses primary gold");
+
+      journeyDelay=1000;
+      const began=await evalJS('(()=>{const t=performance.now();document.querySelector("#main .journey-controls button").click();return t})()');
+      await until(()=>evalJS('document.querySelector(".journey-action-note")?.textContent.includes("불러오는 중")'),"loading acknowledgement");
+      const feedback=await evalJS('performance.now()')-began;
+      await until(async()=>replayRequests===1,"journey request started");
+      await evalJS('document.querySelector("#main .gallery-action-control").click()');
+      await sleep(1200);
+      assert.equal(await evalJS('document.querySelector("#main .gallery-frame").dataset.journeyPlaying'),"false","skipped pending journey does not restart");
+      assert.equal(await evalJS('document.querySelector("#main .journey-controls button:last-of-type").disabled'),false,"close view is available after skip");
+      journeyDelay=400;
+      const normal=await evalJS('(()=>{const t=performance.now();document.querySelector("#main .journey-controls button").click();return t})()');
+      await until(()=>evalJS('document.querySelector("#main .gallery-frame").dataset.journeyPlaying==="true"'),"first playable frame starts replay");
+      const first=await evalJS('performance.now()')-normal;
+      console.log("UX fixture: tap to loading",Math.round(feedback),"ms, tap to first playable",Math.round(first),"ms (400 ms fixture delay); Skip during fetch verified");
+      await evalJS('document.querySelector("#main .gallery-action-control").click()');
+      await go("#account-app");
+      await send("Emulation.setDeviceMetricsOverride",{width:393,height:852,deviceScaleFactor:1,mobile:false});
+      await evalJS('document.querySelector(".popup-body").scrollTop=document.querySelector(".popup-body").scrollHeight');
+      await go("#main");await go("#account-app");
+      assert.equal(await evalJS('document.querySelector(".popup-body").scrollTop'),0,"reopened mobile account starts with useful primary record controls");
+      return;
+    }
     if(process.env.EIDOS_PLATFORM_FLOW_ONLY==="1"){
       await send("Page.reload",{ignoreCache:true});
       await until(()=>evalJS('document.documentElement.dataset.auth==="signed-in"'),"server-validated session restored after refresh");
@@ -145,6 +184,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await until(async()=>searchRequest?.conversation_choice===1&&searchRequest?.start_utc==="2026-01-01T00:00:00Z","search scope applied");
       await until(()=>evalJS('document.querySelector(".e83-result h3")?.textContent==="일치 결과 없음"'),"search result shown");
       assert.equal(currentRequests,before,"search scope never reloads or clears current lunar snapshot");
+      await evalJS('document.querySelector(".record-management-details").open=true');
       await until(()=>evalJS('[...document.querySelectorAll(".e103-deletion-actions button")].some(b=>b.textContent==="전체 기록 삭제 검토"&&!b.disabled)'),"safe delete review available");
       await evalJS('[...document.querySelectorAll(".e103-deletion-actions button")].find(b=>b.textContent==="전체 기록 삭제 검토").click()');
       await until(()=>evalJS('!!document.querySelector(".e103-confirm-choice input")'),"delete impact displayed");

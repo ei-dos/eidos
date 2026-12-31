@@ -21,11 +21,12 @@ export function useExpressionJourney(snapshot,screen,manifest,onFinish){
    const steps=journeySteps(await response.json(),snapshot,manifest);
    if(!steps)throw new Error("현재 월상과 여정의 분석 범위가 일치하지 않습니다.");
    if(active.current!==job)return;
-   const started=performance.now();let last=-1;
+   let started=null,last=-1;
    const finish=()=>{active.current=null;setState({phase:"done",step:JOURNEY_SECONDS,values:null,snapshot});onFinish?.();};
    job.finish=finish;
    const tick=now=>{
     if(active.current!==job)return;
+    if(started===null)started=now;
     const step=Math.min(JOURNEY_SECONDS,Math.floor((now-started)/1000));
     if(step===JOURNEY_SECONDS){finish();return;}
     if(step!==last){last=step;setState({phase:"playing",step,values:steps[step],snapshot});}

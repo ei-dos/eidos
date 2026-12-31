@@ -109,10 +109,10 @@ export function GalleryLightToggle({visible,onToggle,subject="별자리의 빛"}
   return <GalleryLunarAction aria-pressed={visible} aria-label={subject+(visible?" 감추기":" 드러내기")} onClick={onToggle}>{visible?"감추기":"드러내기"}</GalleryLunarAction>;
 }
 export function GalleryLunarAction({children,...props}) {
-  return <GalleryActionControl {...props} className="gallery-lunar-action" style={{"--gallery-lunar-edge":`${(1+MOON_RADIUS_SCALE)*50}%`}}>{children}</GalleryActionControl>;
+  return <GalleryActionControl {...props} emphasis="quiet" className="gallery-lunar-action" style={{"--gallery-lunar-edge":`${(1+MOON_RADIUS_SCALE)*50}%`}}>{children}</GalleryActionControl>;
 }
-export function GalleryActionControl({ href, children, className="", ...props }) {
-  const common = { ...props, className: `gallery-action-control ${className}` };
+export function GalleryActionControl({ href, children, className="", emphasis="primary", ...props }) {
+  const common = { ...props, "data-emphasis":emphasis, className: `gallery-action-control ${className}` };
   return href ? <a {...common} href={href}>{children}</a> : <button {...common} type="button">{children}</button>;
 }
 

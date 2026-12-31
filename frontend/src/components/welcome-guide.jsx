@@ -1,6 +1,7 @@
 import React, {useEffect,useMemo,useRef,useState} from "react";
 import { axis_centers } from "../../../src/eidos/moonphase/geometry-approved.json";
 import GuideMoonSurface from "../moonphase/guide-moon-surface.jsx";
+import {useAxisReadingPause} from "../moonphase/use-axis-reading-pause.js";
 import { AxisObservation } from "../moonphase/axis-stepper.jsx";
 import AxisGrid from "../moonphase/axis-grid.jsx";
 import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryLightToggle, GalleryCopy, GalleryRail } from "../moonphase/gallery-frame.jsx";
@@ -69,9 +70,10 @@ export default function WelcomeGuide(){
   function choose(id){
     if(selected===id){returnToAll();return;}
     stopSpin();setPlaying(false);setPreview(id);setSelected(id);
-    face(id,650,()=>{if(motionAllowed)setSelected(null);setPlaying(true);});
+    face(id,650);
   }
   function returnToAll(){cancel();setSelected(null);setPreview(orbit.frontAt(latest.current));setPlaying(true);}
+  useAxisReadingPause({selected,active:visible&&screen==="moon"&&motionAllowed,onRelease:returnToAll});
   useEffect(()=>{
     const onNavigate=event=>{
 
@@ -87,7 +89,7 @@ export default function WelcomeGuide(){
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const reflection=screen==="moon",journey=screen==="journey";
   return <div className="welcome-guide" lang="ko">
-    <GalleryFrame mode={reflection?"reflection":screen} axisControls={reflection?{ids:orbit.ids,current:displayed,onSelect:choose}:null} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"} data-constellations-muted={reflection&&constellationsMuted}>
+    <GalleryFrame mode={reflection?"reflection":screen} axisControls={reflection?{ids:orbit.ids,current:displayed,onSelect:choose}:null} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"} data-constellations-muted={reflection&&constellationsMuted} data-axis-reading={reflection&&Boolean(selected)}>
       {screen==="journey" ? <GalleryRail className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">대화 속 관심과 가치를 발견하고, 나만의 달로 만나보세요.</p></GalleryCopy></GalleryRail> : !reflection && <div className="welcome-axis-spacer" aria-hidden="true"/>}
       <div key="moon" className="welcome-orbit"><div className="guide-plane gallery-lunar-host" role={reflection?"group":"img"} aria-label={reflection?"열두 가치 별자리 자동 탐색":"아직 밝혀지지 않은 공개 달"}>
         <GuideMoonSurface rotation={rotation} active={visible}/>
@@ -105,7 +107,7 @@ export default function WelcomeGuide(){
             <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 별자리는 그 모습을 비추는 서로 다른 관점입니다."}</p>
           </GalleryCopy>
         </AxisObservation>}
-      </GalleryRail> : journey ? <GalleryRail slot="axes" variant="onboarding" className="guide-detail"><WelcomeDescription/></GalleryRail> : <GalleryRail as="blockquote" variant="quote" className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="Martin Heidegger"/></GalleryRail>}
+      </GalleryRail> : journey ? <GalleryRail slot="axes" variant="onboarding" className="guide-detail"><WelcomeDescription/></GalleryRail> : <GalleryRail as="blockquote" variant="quote" className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="Martin Heidegger"><p className="guide-perspective-copy">당신의 기록이 하나의 달이 됩니다.</p></GalleryCopy></GalleryRail>}
       {reflection && <AxisGrid ids={orbit.ids} current={displayed} onSelect={choose}/>}
     </GalleryFrame>
   </div>;

@@ -149,7 +149,7 @@ html[data-screen="account"] #evidence-explorer { grid-area:records; min-width:0;
 html[data-screen="account"] #account-app { grid-area:settings; min-width:0; }
 html[data-screen="account"] .e83-explorer { margin-top:0; }
 
-/* Records starts with file management; search and filters are on demand. */
+/* Records lead with search; file management is a secondary disclosure. */
 .records-files { margin:14px 0; padding:14px 0; border-top:1px solid color-mix(in srgb,var(--eidos-white) 7.059%,transparent); }
 .records-files h3 { font-size:1rem; margin:0 0 8px; }
 

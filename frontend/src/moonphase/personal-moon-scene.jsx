@@ -10,7 +10,7 @@ import {createExpressionBuffer,updateExpressionBuffer} from "./expression-buffer
 
 export const personalGalleryOrbit=sharedGalleryOrbit(axis_centers);
 
-export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onSelectAxis,onReady,showConstellationAnchors=false,selectedAxis=null,constellationRatios=null,activeAxes=null}){
+export default function PersonalMoonScene({replaying=false,reading=false,zoom=1,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onSelectAxis,onReady,showConstellationAnchors=false,selectedAxis=null,constellationRatios=null,activeAxes=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const latest=useRef(getGalleryRotation()),moving=useRef(false);
  const consumedFocus=useRef(null);
@@ -50,7 +50,7 @@ export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeom
   let frame=0;
   const clock=createGalleryFrameClock(),advance=createGalleryOrbitStepper();
   const tick=now=>{
-   if(document.hidden||reduced.matches||moving.current||zoom>1.01){clock.reset();}
+   if(document.hidden||reduced.matches||moving.current||reading||zoom>1.01){clock.reset();}
    else {
     const elapsed=clock.sample(now);
     if(elapsed!==null){const next=advance(elapsed*(replaying?1.5:1));latest.current=next;setRotation(next);}
@@ -58,7 +58,7 @@ export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeom
    frame=requestAnimationFrame(tick);
   };
   frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
- },[active,ready,replaying,zoom]);
+ },[active,ready,replaying,reading,zoom]);
  return <>
   <GuideMoonSurface rotation={rotation} zoom={zoom} active={active} className="moonphase-sphere personal-moon-surface"/>
   <LunarPointCanvas rotation={rotation} zoom={zoom} active={active} anchors={anchors} expressionState={expressionReady?expressionState:null} expressionUpdate={expressionUpdate} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>

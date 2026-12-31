@@ -114,3 +114,9 @@
 
 .gallery-action-control:disabled {opacity:.45;cursor:default;}
 .gallery-action-control:focus-visible {outline:1px solid currentColor;outline-offset:5px;border-radius:3px;}
+
+/* Hierarchy without adding a box, a new colour or moving the action slot. */
+.gallery-action-control[data-emphasis="primary"] {color:var(--eidos-gold);text-decoration-color:color-mix(in srgb,var(--eidos-gold) 55%,transparent);}
+.gallery-action-control[data-emphasis="secondary"] {color:var(--eidos-white-glow);text-decoration-color:color-mix(in srgb,var(--eidos-white-glow) 40%,transparent);}
+.gallery-action-control[data-emphasis="quiet"] {color:var(--eidos-dim);}
+.gallery-action-control:not(:disabled):is(:hover,:focus-visible) {color:var(--eidos-ivory);text-decoration-color:currentColor;}
