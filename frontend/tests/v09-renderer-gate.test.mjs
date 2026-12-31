@@ -11,7 +11,7 @@ test("shared GPU packing separates static XYZ from compact brightness and flags"
     { camera: [1, 0, 0], brightness: 99, emphasized: true },
     { camera: [0, 1, 0], brightness: 37, emphasized: false },
   ], [
-    { camera: [0, 0, 1], light: 0.8, on: 1, decor: 2 },
+    { camera: [0, 0, 1], light: 0.8, on: 1, decor: 2, screenOffset:[.125,-.25] },
   ]);
   assert.ok(packed.positions instanceof Float32Array);
   assert.ok(packed.attributes instanceof Uint8Array);
@@ -20,6 +20,7 @@ test("shared GPU packing separates static XYZ from compact brightness and flags"
   assert.deepEqual([...packed.positions], [0, 0, 1, 1, 0, 0, 0, 1, 0]);
   assert.deepEqual([...packed.attributes], [80, 5, 99, 1, 37, 0]);
   assert.equal(packed.activeCount, 2);
+  assert.deepEqual([...packed.offsets],[.125,-.25,0,0,0,0]);
 });
 
 test("inactive evidence stays zero-brightness and anchors preserve compact flags", () => {
@@ -35,7 +36,7 @@ test("inactive evidence stays zero-brightness and anchors preserve compact flags
 test("subpixel renderer uses common fixed diameter and continuous radial coverage",()=>{
  const quad=readFileSync(new URL("../src/moonphase/expression-quad-renderer.js",import.meta.url),"utf8");
  assert.match(quad,/uniform mediump float u_diameter/);
- assert.match(quad,/p\.xy\*u_radius\*u_zoom/);
+ assert.match(quad,/\(p\.xy\+a_offset\*u_anchor\)\*u_radius\*u_zoom/);
  assert.match(quad,/a_corner\*\(u_diameter\+1\.0\)\/u_viewport/);
  assert.match(quad,/smoothstep\(\.48,1\.0,r\)/);
  assert.match(quad,/drawArraysInstancedANGLE/);

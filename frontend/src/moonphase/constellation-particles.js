@@ -9,6 +9,6 @@ export function buildConstellationParticles(selectedAxis=null,highlightOnly=fals
   const muted=constellationAxisMuted(activeAxes,id),selected=selectedAxis===id;
   const points=layouts.get(id)[selected&&!muted?1:0];
   const intensity=ratios?constellationLightIntensity(ratios[id]??0):1;
-  return points.map(p=>({...p,light:muted?mutedConstellationIntensity(ratios?ratios[id]??0:1)*p.light:p.light*intensity,on:muted?0:1,decor:!muted&&highlightOnly&&!selected?2:1}));
+  return points.map(p=>({...p,light:muted?mutedConstellationIntensity(ratios?ratios[id]??0:1)*p.light:p.light*intensity,on:muted?0:1,decor:p.white||(!muted&&highlightOnly&&!selected)?2:1}));
  });
 }

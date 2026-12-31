@@ -23,21 +23,17 @@ export function constellationSamples(id,connected=false){
  const shape=constellations[id];if(!shape)return [];
  const result=[];
  for(const [starIndex,[x,y,size]] of shape.stars.entries()){
-  // Unequal apparent magnitudes; a golden-angle microcluster gives the larger
-  // stars a bright nucleus and smooth, non-ringed falloff. All grains retain
-  // the same renderer diameter. Nothing moves or twinkles per frame.
-  const core=[.48,.76,1][size-1];
-  result.push({x,y,light:core,kind:"star"});
-  const count=[2,12,36][size-1],radius=[.018,.046,.076][size-1],goldenAngle=Math.PI*(3-Math.sqrt(5));
+  // An apparent stellar point-spread profile: a compact bright center and
+  // overlapping, rapidly fading grains, with no artificial diffraction spikes.
+  // Denser sampling avoids perceiving individual grains as a dotted rosette.
+  const core=[.72,.90,1][size-1];
+  result.push({x,y,light:core,kind:"star",white:true,center:[x,y]});
+  const count=[8,40,144][size-1],radius=[.013,.028,.052][size-1],goldenAngle=Math.PI*(3-Math.sqrt(5));
   const phase=(starIndex+1)*.73;
   for(let i=1;i<=count;i++){
-   const t=Math.sqrt(i/count),r=radius*t,theta=phase+i*goldenAngle;
-   result.push({x:x+r*Math.cos(theta),y:y+r*Math.sin(theta),light:core*.9*Math.exp(-4.4*t*t),kind:"star"});
-  }
-  // Only the brightest stars acquire a delicate optical-diffraction accent.
-  // These are real fixed-size presentation grains, not a separate sprite.
-  if(size===3)for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])for(let i=1;i<=3;i++){
-   const r=radius*(.47+i*.19);result.push({x:x+dx*r,y:y+dy*r,light:.20*Math.exp(-i*.54),kind:"star"});
+   // A center-weighted sampling density approximates an optical PSF.
+   const t=Math.pow(i/count,.72),r=radius*t,theta=phase+i*goldenAngle;
+   result.push({x:x+r*Math.cos(theta),y:y+r*Math.sin(theta),light:core*.91*Math.exp(-4.8*t*t),kind:"star",white:t<.43,center:[x,y]});
   }
  }
  if(connected)for(const [a,b] of shape.edges){const [x,y]=shape.stars[a],[xx,yy]=shape.stars[b];const length=Math.hypot(xx-x,yy-y),n=Math.ceil(length/.012);for(let i=2;i<n-1;i++){const f=i/n;result.push({x:x+(xx-x)*f,y:y+(yy-y)*f,light:.10,kind:"line"});}}
