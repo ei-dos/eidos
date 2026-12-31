@@ -145,15 +145,11 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         **kwargs: object,
     ) -> dict[str, list[dict[str, object]] | None]:
         bulk_read = getattr(repository, "get_snapshot_cells_evidence", None)
-        if callable(bulk_read):
-            return bulk_read(
-                tenant_id, stored_snapshot_id, request_id, item_order, slot_ids, **kwargs,
-            )
-        return {
-            slot_id: repository.get_snapshot_cell_evidence(
-                tenant_id, stored_snapshot_id, request_id, item_order, slot_id, **kwargs,
-            ) for slot_id in slot_ids
-        }
+        if not callable(bulk_read):
+            raise HTTPException(404, "current Moonphase evidence is unavailable")
+        return bulk_read(
+            tenant_id, stored_snapshot_id, request_id, item_order, slot_ids, **kwargs,
+        )
 
     def snapshot_cell_lineages(
         repository: PostgresRepository,
@@ -164,14 +160,11 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
         targets: tuple[SnapshotLineageTarget, ...],
     ) -> tuple[dict[str, object] | None, ...]:
         bulk_read = getattr(repository, "get_snapshot_cell_lineages", None)
-        if callable(bulk_read):
-            return bulk_read(
-                tenant_id, stored_snapshot_id, request_id, item_order, targets,
-            )
-        return tuple(repository.get_snapshot_cell_lineage(
-            tenant_id, stored_snapshot_id, request_id, item_order,
-            target.slot_id, target.evidence_id, observation_id=target.observation_id,
-        ) for target in targets)
+        if not callable(bulk_read):
+            raise HTTPException(404, "current Moonphase lineage is unavailable")
+        return bulk_read(
+            tenant_id, stored_snapshot_id, request_id, item_order, targets,
+        )
 
     detail_service = getattr(app.state, "animal_observation_detail_service", None)
     if detail_service is None:

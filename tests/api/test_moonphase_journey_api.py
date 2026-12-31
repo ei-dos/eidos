@@ -287,3 +287,47 @@ def test_journey_uses_bounded_bulk_lineage_reads(journey_client):
     assert lineage_calls == [1]
     assert scalar_evidence_calls == []
     assert scalar_lineage_calls == []
+
+
+def test_current_and_journey_do_not_fallback_to_scalar_snapshot_reads(journey_client):
+    client, repository = journey_client
+    scalar_evidence_calls = []
+    scalar_lineage_calls = []
+    original_evidence = repository.get_snapshot_cell_evidence
+    original_lineage = repository.get_snapshot_cell_lineage
+
+    def counted_evidence(*args, **kwargs):
+        scalar_evidence_calls.append(args)
+        return original_evidence(*args, **kwargs)
+
+    def counted_lineage(*args, **kwargs):
+        scalar_lineage_calls.append(args)
+        return original_lineage(*args, **kwargs)
+
+    repository.get_snapshot_cells_evidence = None
+    repository.get_snapshot_cell_lineages = None
+    repository.get_snapshot_cell_evidence = counted_evidence
+    repository.get_snapshot_cell_lineage = counted_lineage
+
+    current = client.get("/v1/moonphase/current?conversation_choice=1&selection_generation=1")
+    journey = client.get("/v1/moonphase/journey?conversation_choice=1&selection_generation=1")
+
+    assert scalar_evidence_calls == []
+    assert current.status_code == 404
+    assert journey.status_code == 404
+    assert current.headers["cache-control"] == "no-store"
+    assert journey.headers["cache-control"] == "no-store"
+
+    repository.get_snapshot_cells_evidence = lambda *_args, **_kwargs: {
+        SLOT_ID: [{
+            "observation_id": "journey-api-observation", "evidence_id": EVIDENCE_ID,
+            "request_id": REQUEST_ID, "item_order": 0,
+        }],
+    }
+    journey_without_bulk_lineage = client.get(
+        "/v1/moonphase/journey?conversation_choice=1&selection_generation=1",
+    )
+    assert scalar_evidence_calls == []
+    assert scalar_lineage_calls == []
+    assert journey_without_bulk_lineage.status_code == 404
+    assert journey_without_bulk_lineage.headers["cache-control"] == "no-store"
