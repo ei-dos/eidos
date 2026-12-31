@@ -11,3 +11,6 @@ export function balancedGalleryAction({viewportHeight,navBottom,moonTop,moonBott
  const baseTop=actionTop-inset;
  return Math.max(0,Math.min(moonTop+moonBottom-navBottom-baseTop-textInset,viewportHeight-baseTop-actionHeight-4));
 }
+
+// Place the lunar action one third of the usable space after the visible edge.
+export const lunarActionOffset=(edge,end,height)=>Math.max(0,end-edge-height)*.33;

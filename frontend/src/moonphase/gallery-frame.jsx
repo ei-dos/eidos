@@ -1,6 +1,6 @@
 import React, {useLayoutEffect,useRef} from "react";
 import {MOON_RADIUS_SCALE} from "./projection-style.js";
-import {GALLERY_COMPACT_MAX,galleryLayoutFactors,balancedGalleryAction} from "./gallery-layout.js";
+import {GALLERY_COMPACT_MAX,galleryLayoutFactors,balancedGalleryAction,lunarActionOffset} from "./gallery-layout.js";
 
 // One layout contract for public/personal Moonphase and Reflection.
 // Renderers and evidence stay in their existing components.
@@ -32,7 +32,17 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
             const contentBottom=Math.max(...animals.map(n=>top(n)+n.offsetHeight));
             const lowerGap=top(cue)+cue.offsetHeight-inset-size-contentBottom;
             const desired=top(headline)-top(cue)-size-lowerGap;
-            const upper=Math.max(size/2,desired);
+            const lunarAction=frame.querySelector(".gallery-lunar-action");
+            if(lunarAction){
+              const moon=lunarAction.closest(".guide-plane"),caption=frame.querySelector(".gallery-copy-caption");
+              const maxShift=caption?Math.max(0,top(caption)-top(headline)-headline.offsetHeight-1):0;
+              const maxUpper=Math.max(size/2,desired+maxShift);
+              const edge=top(moon)+moon.offsetHeight*(1+MOON_RADIUS_SCALE)/2;
+              const gap=lunarActionOffset(edge,top(cue)+maxUpper,lunarAction.offsetHeight);
+              set("--gallery-lunar-action-gap",gap.toFixed(2)+"px");
+            }else frame.style.removeProperty("--gallery-lunar-action-gap");
+            const lunarClearance=lunarAction?top(lunarAction)+lunarAction.offsetHeight-top(cue):0;
+            const upper=Math.max(size/2,desired,lunarClearance);
             set("--axis-compact-upper-cue-top",upper.toFixed(2)+"px");
             // Only the heading's ink shifts when the cue would touch the moon.
             // Caption, description, atlas and footer keep their shared anchors.
@@ -57,6 +67,12 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
       const moonBottom=m.bottom+window.scrollY;
       const offset=balancedGalleryAction({viewportHeight:window.innerHeight,navBottom:n.bottom,moonTop:m.top+window.scrollY,moonBottom,actionTop:moonBottom,actionHeight:a.height,inset:0,textInset});
       set("--gallery-action-fixed-top",(moonBottom+offset).toFixed(2)+"px");
+      const lunarAction=frame.querySelector(".gallery-lunar-action");
+      if(lunarAction&&control){
+        const edge=m.top+m.height*(1+MOON_RADIUS_SCALE)/2;
+        const gap=lunarActionOffset(edge,control.getBoundingClientRect().top,lunarAction.offsetHeight);
+        set("--gallery-lunar-action-gap",gap.toFixed(2)+"px");
+      }else frame.style.removeProperty("--gallery-lunar-action-gap");
     };
     const request=()=>{if(!scheduled)scheduled=requestAnimationFrame(measure);};
     const observer=new ResizeObserver(request);
