@@ -1,22 +1,8 @@
-/* Uniform pointillist animal artwork, matched to the lunar particle palette. */
-
-:root{--moon-particle-gold:var(--eidos-gold);--moon-particle-white:var(--eidos-warm-white);--moon-particle-dim:var(--eidos-dim);}
-.guide-animal .axis-glyph{color:var(--moon-particle-dim);filter:none;max-height:none;}
-.guide-animal[data-preview="true"] .axis-glyph,.guide-animal[aria-pressed="true"] .axis-glyph{color:var(--moon-particle-gold);filter:drop-shadow(0 0 2px color-mix(in srgb,var(--eidos-gold) 18.82%,transparent));}
-
-/* Small bright points trace the recognizable silhouette without drawing a line. */
-.guide-animal .axis-particle-highlight{stroke:var(--eidos-ivory);}
-
-.guide-animal[data-preview="true"] .axis-particle-highlight,.guide-animal[aria-pressed="true"] .axis-particle-highlight{stroke:var(--moon-particle-white);}
-
-/* The public guide and private moon share the spherical light shader; only
-   the front-facing individual particles are visible. Buttons remain accessible. */
+/* A single luminous canvas; no decorative animal fallback on the lunar surface. */
 .guide-animal-points{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
-.guide-animal[data-gpu-anchor="true"]{aspect-ratio:84/64;opacity:1;transform:translate(-50%,-50%);}
-.guide-animal[data-gpu-anchor="true"]:not(:focus-visible){box-shadow:none;}
-
-/* Public axis focus uses the same white/gold convention in the list and the lunar guide. */
-.guide-animal:not([data-preview="true"]):not([aria-pressed="true"]) .axis-glyph{color:var(--eidos-ivory);}
+.guide-animal-points[data-ready="false"]{visibility:hidden;}
+.guide-animal{aspect-ratio:84/64;}
+.gallery-lunar-render-status{position:absolute;inset:50% 8% auto;text-align:center;transform:translateY(-50%);margin:0;font:400 .72rem/1.5 var(--font-ui);color:var(--eidos-dim);pointer-events:none;}
 
 /* Decorative rim glow is the proportion of currently displayed positive cells. */
 .sphere-halo{transition:opacity .3s ease-out;}
@@ -28,7 +14,3 @@
 
  .gallery-copy-content .representative-context-title{font:400 var(--reflection-question-size)/var(--gallery-headline-line,1.65) var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
  .gallery-copy-content .representative-context-title + .reflection-perspective{font:400 var(--gallery-copy-size)/var(--gallery-body-line,1.7) var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 18px;}
-
-/* A concealed public animal uses the same unlit trace palette as personal animals. */
-[data-animals-muted="true"] .guide-animal .axis-glyph {color:var(--moon-particle-dim);filter:none;opacity:.35;}
-[data-animals-muted="true"] .guide-animal .axis-particle-highlight {stroke:var(--moon-particle-dim);}

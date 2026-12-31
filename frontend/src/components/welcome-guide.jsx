@@ -8,13 +8,12 @@ import { JourneyControls } from "../moonphase/journey-guide.jsx";
 import LunarPointCanvas from "../moonphase/lunar-point-canvas.jsx";
 import {buildAnimalAnchorParticles} from "../moonphase/animal-anchor-particles.js";
 import { axisClearance } from "eidos:guide-cells";
-import { axes, AxisGlyph } from "../moonphase/animal-glyph.jsx";
+import { axes } from "../moonphase/animal-glyph.jsx";
 import { values, axisName } from "../moonphase/guide-values.js";
 import { getGalleryRotation, projectAxis } from "../moonphase/guide-geometry.js";
 
 import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus,createGalleryFrameClock} from "../moonphase/gallery-orbit.js";
 const orbit=sharedGalleryOrbit(axis_centers);
-const emptyEvidencePoints=[];
 const coordinates=new Map(axis_centers.map(a=>[a.axis_id,a.coordinates]));
 
 function WelcomeDescription(){
@@ -51,7 +50,7 @@ export default function WelcomeGuide(){
     return()=>{observer.disconnect();document.removeEventListener("visibilitychange",refresh);media.removeEventListener("change",motion);stopSpin();cancel();};
   },[]);
   useEffect(()=>{
-    if(screen!=="moon"){setSelected(null);setPlaying(true);}
+    if(screen!=="moon"){setSelected(null);setPlaying(true);setAnimalGpuReady(null);}
   },[screen]);
   useEffect(()=>{
     if(!visible||!motionAllowed||!playing)return;
@@ -83,7 +82,7 @@ export default function WelcomeGuide(){
     return()=>document.removeEventListener("eidos:gallery-navigate",onNavigate);
   },[]);
   const displayed=selected||preview;
-  const [animalGpuReady,setAnimalGpuReady]=useState(false);
+  const [animalGpuReady,setAnimalGpuReady]=useState(null);
   const [animalsMuted,setAnimalsMuted]=useState(false);
   const animalAnchors=useMemo(()=>screen==="moon"?buildAnimalAnchorParticles(displayed,true,null,animalsMuted?[]:null):[],[screen,displayed,animalsMuted]);
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
@@ -95,10 +94,9 @@ export default function WelcomeGuide(){
       <div key="moon" className="welcome-orbit"><div className="guide-plane" role={reflection?"group":"img"} aria-label={reflection?"열두 동물의 관점 자동 탐색":"아직 밝혀지지 않은 공개 달"}>
         <GuideMoonSurface rotation={rotation} active={visible}/>
         {reflection && <>
-          <LunarPointCanvas rotation={rotation} active={visible} points={emptyEvidencePoints} anchors={animalAnchors} onReady={setAnimalGpuReady} className="guide-animal-points"/>
-          {projected.map(({a:[id,ego,animal,shape],x,y,depth})=><button key={id} type="button" className="guide-animal" data-gpu-anchor={animalGpuReady} tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} data-preview={preview===id?"true":"false"} aria-pressed={selected===id} aria-label={axisName(id)} style={{left:x+"%",top:y+"%",width:(axisClearance[id]?.artworkPercent||8.3)+"%",padding:0,zIndex:Math.round((depth+1)*100)+1,"--depth-opacity":depth<0?Math.max(0,.30+depth*2):.42+.58*depth,"--depth-scale":.83+.17*Math.max(0,depth),visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}>
-            {!animalGpuReady&&<AxisGlyph id={id} shape={shape}/>}
-          </button>)}
+          <LunarPointCanvas rotation={rotation} active={visible} anchors={animalAnchors} onReady={setAnimalGpuReady} className="guide-animal-points"/>
+          {animalGpuReady===true&&projected.map(({a:[id],x,y,depth})=><button key={id} type="button" className="guide-animal" tabIndex={depth<0?-1:0} aria-hidden={depth<0?true:undefined} aria-pressed={selected===id} aria-label={axisName(id)} style={{left:x+"%",top:y+"%",width:(axisClearance[id]?.artworkPercent||8.3)+"%",padding:0,zIndex:Math.round((depth+1)*100)+1,visibility:depth<-.15?"hidden":"visible",pointerEvents:depth<0?"none":"auto"}} onClick={()=>choose(id)}/>)}
+          {animalGpuReady===false&&<p className="gallery-lunar-render-status" role="status">동물의 빛을 불러오지 못했습니다.</p>}
         </>}
         {reflection&&<GalleryLunarAction aria-pressed={animalsMuted} onClick={()=>setAnimalsMuted(current=>!current)}>{animalsMuted?"드러내기":"감추기"}</GalleryLunarAction>}
       </div></div>

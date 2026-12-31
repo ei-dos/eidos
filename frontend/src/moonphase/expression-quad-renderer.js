@@ -1,4 +1,5 @@
-import {LUNAR_GOLD_GLSL,LUNAR_WHITE_GLSL,LUNAR_DIM_GLSL} from "./lunar-light-palette.js";
+import {LUNAR_GOLD_GLSL,LUNAR_WHITE_GLSL} from "./lunar-light-palette.js";
+import {lunarGrainDiameterPx} from "./projection-style.js";
 // Continuous subpixel placement; draw only actual enabled expression cells.
 // GL_POINTS can round raster centers, causing rotating high-density moire.
 export function createExpressionQuadRenderer(gl){
@@ -75,6 +76,7 @@ export function createExpressionQuadRenderer(gl){
   gl.bindBuffer(gl.ARRAY_BUFFER,xyz);gl.bufferData(gl.ARRAY_BUFFER,p,gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER,intensity);gl.bufferData(gl.ARRAY_BUFFER,b,gl.DYNAMIC_DRAW);
  }
+ function clearExpressions(){count=0;}
  function updateAnchors(anchors){
   anchorCount=anchors.length;
   const p=new Float32Array(anchorCount*3),b=new Uint8Array(anchorCount),white=new Uint8Array(anchorCount);
@@ -95,12 +97,12 @@ export function createExpressionQuadRenderer(gl){
  }
  function draw({rotationMatrix,w,h,radius,zoom}){
   gl.useProgram(program);
-  bind(corner,cornerBuffer,2,gl.FLOAT,0);bind(position,xyz,3,gl.FLOAT,1);bind(light,intensity,1,gl.UNSIGNED_BYTE,1);
+  bind(corner,cornerBuffer,2,gl.FLOAT,0);
   gl.uniformMatrix3fv(rotation,false,rotationMatrix);gl.uniform2f(viewport,w,h);gl.uniform1f(rad,radius);gl.uniform1f(zoomLevel,zoom);
-  gl.uniform1f(diameter,Math.max(1,w*radius*.5*.003411089*1.48));
+  gl.uniform1f(diameter,lunarGrainDiameterPx(w,radius));
   gl.disableVertexAttribArray(whiteMode);gl.vertexAttrib1f(whiteMode,0);
   gl.uniform1f(anchorMode,0);
-  if(count)inst.drawArraysInstancedANGLE(gl.TRIANGLES,0,6,count);
+  if(count){bind(position,xyz,3,gl.FLOAT,1);bind(light,intensity,1,gl.UNSIGNED_BYTE,1);inst.drawArraysInstancedANGLE(gl.TRIANGLES,0,6,count);}
   if(anchorCount){
    bind(position,anchorXYZ,3,gl.FLOAT,1);bind(light,anchorIntensity,1,gl.UNSIGNED_BYTE,1);bind(whiteMode,anchorWhite,1,gl.UNSIGNED_BYTE,1);
    gl.uniform1f(anchorMode,1);inst.drawArraysInstancedANGLE(gl.TRIANGLES,0,6,anchorCount);
@@ -109,5 +111,5 @@ export function createExpressionQuadRenderer(gl){
   return count;
  }
  function dispose(){gl.deleteBuffer(cornerBuffer);gl.deleteBuffer(xyz);gl.deleteBuffer(intensity);gl.deleteBuffer(anchorXYZ);gl.deleteBuffer(anchorIntensity);gl.deleteBuffer(anchorWhite);gl.deleteProgram(program);gl.deleteShader(vertex);gl.deleteShader(fragment);}
- return {update,updateAnchors,draw,dispose,get anchorCount(){return anchorCount;}};
+ return {update,clearExpressions,updateAnchors,draw,dispose,get anchorCount(){return anchorCount;}};
 }

@@ -19,7 +19,11 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
   const replayStart="2026-01-01T00:00:00Z",replayEnd="2026-01-16T00:00:00Z";
   const first={meaning_id:manifest.meaning_ids[0],active_count:25,brightness:50,evidence_count:1};
   const final={...first,active_count:58,evidence_count:2};
+  const gpuFixture=process.env.EIDOS_GALLERY_GPU_TEST==="1";
+  const approvedCatalog=gpuFixture?JSON.parse(await readFile(new URL("../../src/eidos/moonphase/geometry-approved.json",import.meta.url),"utf8")):null;
+  const geometryFixture=approvedCatalog?{status:"approved",geometry_version:approvedCatalog.geometry_version,map_version:approvedCatalog.source_map_version,slots:approvedCatalog.rows.map(row=>({slot_id:row.production_id,axis_id:row.axis_id,coordinates:row.coordinates}))}:null;
   const replaySnapshot={status:"ready",crosswalk_version:"pdm-crosswalk:approved-catalog-semantic:v2",selection_generation:42,journey_choice:"fixture-choice",start_utc:replayStart,end_utc:replayEnd,cell_states:[],profiles:[],expression:{layout_version:manifest.version,current:[final]}};
+  if(geometryFixture){replaySnapshot.geometry_version=geometryFixture.geometry_version;replaySnapshot.map_version=geometryFixture.map_version;const slot=geometryFixture.slots.find(s=>s.slot_id===first.meaning_id)||geometryFixture.slots[0];replaySnapshot.cell_states=[{slot_id:slot.slot_id,coordinates:slot.coordinates,observation_count:1,frequency:1}];}
   let replayRequests=0;let fixtureMode="error";
   const replayResponse={selection_generation:42,start_utc:replayStart,end_utc:replayEnd,expression:{layout_version:manifest.version,frames:[{source_time_utc:"2026-01-04T00:00:00Z",current:[first],final:false},{source_time_utc:null,current:[final],final:true}]}};
   const profile=await mkdtemp(join(tmpdir(),"eidos-gallery-layout-"));
@@ -36,6 +40,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         if(fixtureMode==="error")return res.writeHead(503,{"content-type":"application/json"}).end(JSON.stringify({detail:"fixture unavailable"}));
         return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({selection_generation:42,conversations:fixtureMode==="empty"?[]:[{choice:1,label:"Conversation 1",time_options:[{label:"Any time",start_utc:null,end_utc:null}]}]}));
       }
+      if(path==="/v1/moonphase/geometry"&&geometryFixture)return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(geometryFixture));
       if(path==="/v1/moonphase/current")return res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify(replaySnapshot));
       const payload=path==="/v1/pilot/deletion/files"?{files:[]}:{};
       return res.writeHead(path==="/v1/moonphase/geometry"?404:200,{"content-type":"application/json"}).end(JSON.stringify(payload));
@@ -50,7 +55,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
   });
   await new Promise(r=>server.listen(0,"127.0.0.1",r));
   const url="http://127.0.0.1:"+server.address().port+"/ui/";
-  const child=spawn(browserPath,["--headless","--disable-gpu","--disable-background-networking","--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],{stdio:"ignore"});
+  const child=spawn(browserPath,["--headless",...(process.env.EIDOS_GALLERY_GPU_TEST==="1"?["--use-angle=swiftshader","--enable-unsafe-swiftshader"]:["--disable-gpu"]),"--disable-background-networking","--no-first-run","--remote-debugging-port=0","--user-data-dir="+profile,"about:blank"],{stdio:"ignore"});
   let ws;
   try {
     const port=await until(async()=>Number((await readFile(join(profile,"DevToolsActivePort"),"utf8")).split("\n")[0]),"CDP");
@@ -62,6 +67,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
     const evalJS=async expression=>{const r=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(r.exceptionDetails)throw new Error("Browser expression failed: "+JSON.stringify(r.exceptionDetails.exception?.description||r.exceptionDetails.text));return r.result.value;};
     await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+    if(process.env.EIDOS_GALLERY_FORCE_NO_GPU==="1")await send("Page.addScriptToEvaluateOnNewDocument",{source:'const originalGetContext=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return type==="webgl"||type==="webgl2"?null:originalGetContext.call(this,type,...args)}'});
     await send("Page.navigate",{url});
     await until(()=>evalJS('!!document.querySelector(".gallery-nav-destinations")'),"nav mounted");
     assert.equal(await evalJS('getComputedStyle(document.documentElement).scrollbarWidth'),"none");
@@ -77,6 +83,12 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     })()`);
     const input=async(selector,value)=>evalJS(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(n,${JSON.stringify(value)});n.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
     const compare=(a,b,label)=>{assert.deepEqual(a,b,label)};
+    if(process.env.EIDOS_GALLERY_FORCE_NO_GPU==="1"){
+      await go("#main");await until(()=>evalJS('!!document.querySelector(".gallery-lunar-render-status")'),"honest lunar error state");
+      assert.equal(await evalJS('document.querySelectorAll(".guide-plane .guide-animal,.guide-plane .axis-glyph").length'),0);
+      assert.equal(await evalJS('document.querySelectorAll("#welcome-screen .reflection-axis-grid button").length'),6);
+      console.log("GPU failure has no alternative animal drawing; axis list remains available");return;
+    }
     // Isolated functional regression: actual React buttons and real Journey hook,
     // with deterministic synthetic evidence, not the owner's active session or DB.
     await send("Emulation.setDeviceMetricsOverride",{width:960,height:800,deviceScaleFactor:1,mobile:false});
@@ -93,6 +105,11 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="감상하기"'),"actual current readback ready");
     await go("#main");
     await until(()=>evalJS('!!document.querySelector("#main .journey-controls button:not([disabled])")'),"Journey button enabled for authorized expression");
+    if(process.env.EIDOS_GALLERY_GPU_TEST==="1"){
+      try{await until(()=>evalJS('document.querySelector(".personal-moon-points")?.dataset.animalRenderer==="subpixel-quads"&&Number(document.querySelector(".personal-moon-points").dataset.animalInstances)>0'),"signed-in shared GPU renderer");}catch(e){console.log("GPU fixture state",await evalJS('(()=>{const c=document.querySelector(".personal-moon-points");return {dataset:c?{...c.dataset}:null,status:document.querySelector("#sphere-status")?.textContent,gl:c?.getContext("webgl")?.getError()}})()'));throw e;}
+      const privateGrain=await evalJS('(()=>{const d=document.querySelector(".personal-moon-points").dataset;return {expression:d.expressionRenderer,animal:d.animalRenderer,expressions:Number(d.expressionInstances),animals:Number(d.animalInstances),dpr:d.renderDpr}})()');
+      assert.equal(privateGrain.expression,privateGrain.animal);assert.ok(privateGrain.expressions>0&&privateGrain.animals>0);console.log("Personal shared renderer verified",privateGrain);
+    }
     await evalJS('document.querySelector("#main .journey-controls button").click()');
     await until(()=>evalJS('document.querySelector("#main .gallery-frame").dataset.journeyPlaying==="true"'),"replay actually playing");
     assert.equal(replayRequests,1);assert.equal(await evalJS('document.querySelector("#main .gallery-action-control").textContent'),"건너뛰기");
@@ -108,6 +125,16 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     console.log("Journey start, real fetch, skip, near/far, pure Moonphase verified");
     await go("#account-app");await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');
     await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"'),"fixture logged out after Journey");
+    if(process.env.EIDOS_GALLERY_GPU_TEST==="1"){
+      await go("#main");
+      await until(()=>evalJS('document.querySelector(".guide-animal-points")?.dataset.animalRenderer==="subpixel-quads"'),"public shared GPU renderer");
+      const publicGrain=await evalJS('(()=>{const d=document.querySelector(".guide-animal-points").dataset;return {renderer:d.animalRenderer,expressions:Number(d.expressionInstances),animals:Number(d.animalInstances),count:Number(d.animalCount),dpr:d.renderDpr}})()');
+      assert.equal(publicGrain.expressions,0);assert.ok(publicGrain.animals>0);assert.equal(publicGrain.animals,publicGrain.count);
+      await evalJS('document.querySelector(".gallery-lunar-action").click()');
+      assert.equal(await evalJS('document.querySelector(".guide-animal-points").dataset.animalRenderer'),"subpixel-quads");
+      await evalJS('document.querySelector(".gallery-lunar-action").click()');
+      console.log("Public animal-only instanced draw verified",publicGrain);
+    }
     if(process.env.EIDOS_JOURNEY_ONLY==="1")return;
     let compactMeasure=null;
     for(const [width,height] of (process.env.EIDOS_GALLERY_NARROW_ONLY==="1"?[[320,740]]:[[1440,900],[960,800],[960,1100],[760,800],[432,852],[393,852],[390,667],[320,740],[1024,600]])){
@@ -219,7 +246,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<(width<=320?8:2),"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       if(width<=720){
         for(const [animal,question] of [["코끼리 · 판단","당신은 무엇을 기준 삼아 선택하나요?"],["바다거북 · 목적","당신은 무엇을 향해 나아가고 있나요?"]]){
-          await evalJS(`[...document.querySelectorAll(".guide-animal")].find(x=>x.ariaLabel===${JSON.stringify(animal)}).click()`);
+          await until(async()=>evalJS(`(()=>{const animal=${JSON.stringify(animal)};const buttons=[...document.querySelectorAll("#welcome-screen .reflection-axis-grid button")];const target=buttons.find(x=>x.ariaLabel===animal);if(target){if(target.ariaPressed!=="true")target.click();return true;}buttons.at(-1)?.click();return false;})()`),"animal reachable from shared list");
           await until(()=>evalJS(`document.querySelector(".guide-detail .gallery-copy-headline").textContent===${JSON.stringify(question)}`),"short philosophical question");
           const lines=await evalJS('(()=>{const n=document.querySelector(".guide-detail .gallery-copy-headline"),r=document.createRange();r.selectNodeContents(n);return new Set([...r.getClientRects()].map(b=>Math.round(b.top))).size})()');
           assert.equal(lines,1,"compact philosophical question fits on one line at "+width);

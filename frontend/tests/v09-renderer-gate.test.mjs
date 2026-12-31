@@ -41,7 +41,12 @@ test("subpixel renderer uses common fixed diameter and continuous radial coverag
  assert.match(quad,/drawArraysInstancedANGLE/);
  assert.match(quad,/anchorCount\)\{/);
  assert.match(canvasSource,/quads\.draw/);
- assert.match(canvasSource,/expressionUploaded&&anchorCount&&!quads/);
+ assert.match(canvasSource,/if\(quads\)\{instanceCount=quads\.draw/);
+ assert.match(canvasSource,/else\{[\s\S]*if\(anchorCount\)\{bindPoints/);
+ assert.match(canvasSource,/lunarGrainDiameterPx\(w,MOON_RADIUS_SCALE\)/);
+ assert.match(quad,/lunarGrainDiameterPx\(w,radius\)/);
+ assert.match(canvasSource,/hasParticles=Boolean\(data.current\?\.expressionState\|\|data.current\?\.anchors\?\.length\)/);
+ assert.doesNotMatch(canvasSource,/u_expression|densityScale|emptyEvidencePoints/);
  assert.doesNotMatch(quad,/u_active_scale|activeDensityScale/);
 });
 test("Chrome gate varies zoom during rotation and captures paired glow frames", () => {
