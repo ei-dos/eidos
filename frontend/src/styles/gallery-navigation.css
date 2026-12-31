@@ -2,8 +2,15 @@
 /* Shell dimensions are shared by navigation, all galleries and their actions. */
 :root {
  --gallery-shell-max:96.25rem;
- --gallery-shell-gutter:clamp(1.5rem,calc(1.5rem + (100vw - 1080px)/3),9rem);
+ --gallery-desktop-gutter-min:1.5rem;
+ --gallery-shell-gutter:clamp(var(--gallery-desktop-gutter-min),calc(var(--gallery-desktop-gutter-min) + (100vw - 1080px)/3),9rem);
  --gallery-header-height:4rem;
+ --gallery-nav-font-size:.85rem;
+ --gallery-nav-line-height:1.3;
+ --gallery-nav-padding-block:11px;
+ --gallery-nav-border-width:1px;
+ --gallery-nav-control-height:calc(var(--gallery-nav-font-size)*var(--gallery-nav-line-height) + 2 * var(--gallery-nav-padding-block) + var(--gallery-nav-border-width));
+ --gallery-nav-bottom:calc((var(--gallery-header-height) + var(--gallery-nav-control-height))/2);
  --gallery-shell-width:min(var(--gallery-shell-max),calc(100% - var(--gallery-shell-gutter)));
 }
 html {scroll-padding-top:calc(var(--gallery-header-height) + 6px);}
@@ -17,7 +24,7 @@ html {scroll-padding-top:calc(var(--gallery-header-height) + 6px);}
 .top-nav .brand {margin:0;font:400 1.58rem var(--font-ui);letter-spacing:.28em;white-space:nowrap;justify-self:start;}
 .top-nav .brand-link,.top-nav .brand-link:hover {display:block;font:inherit;letter-spacing:inherit;color:var(--reflection-question-ink);padding:0;border:0;text-decoration:none;}
 .gallery-nav-destinations {position:relative;display:flex;align-items:center;gap:clamp(22px,2.4vw,34px);justify-content:center;}
-.top-nav a {color:var(--eidos-dim);text-decoration:none;font:400 .85rem/1.3 var(--font-ui);letter-spacing:.035em;padding:11px 4px;border-bottom:1px solid transparent;white-space:nowrap;}
+.top-nav a {color:var(--eidos-dim);text-decoration:none;font:400 var(--gallery-nav-font-size)/var(--gallery-nav-line-height) var(--font-ui);letter-spacing:.035em;padding:var(--gallery-nav-padding-block) 4px;border-bottom:var(--gallery-nav-border-width) solid transparent;white-space:nowrap;}
 .top-nav a[aria-current="page"],.top-nav a:hover {color:var(--eidos-ivory);border-color:color-mix(in srgb,var(--eidos-caption) 53.33%,transparent);}
 .gallery-nav-destinations a[aria-current="page"],.gallery-nav-destinations a:hover {border-color:transparent;}
 .gallery-nav-indicator {position:absolute;left:0;bottom:0;width:var(--nav-indicator-width,0px);height:1px;transform:translateX(var(--nav-indicator-x,0px));background:color-mix(in srgb,var(--eidos-caption) 53.33%,transparent);pointer-events:none;}
@@ -31,21 +38,21 @@ html[data-auth="signed-in"]:is([data-public-screen="moon"],[data-public-screen="
 }
 html[data-auth="signed-out"] #main.layout {display:none;}
 @media(max-width:720px) {
- :root {--gallery-shell-gutter:1.75rem;}
+ :root {--gallery-shell-gutter:1.75rem;--gallery-nav-font-size:clamp(.63rem,2.85vw,.78rem);--gallery-nav-padding-block:9px;}
  .top-nav {gap:clamp(5px,1.4vw,10px);padding:0 2px;}
  .top-nav .brand {font-size:clamp(.80rem,3.55vw,1.15rem);letter-spacing:.12em;}
  .gallery-nav-destinations {gap:clamp(6px,2.1vw,12px);}
- .top-nav a {font-size:clamp(.63rem,2.85vw,.78rem);padding:9px 1px;}
+ .top-nav a {padding-inline:1px;}
  .top-nav .gallery-nav-account {width:clamp(47px,15vw,60px);padding:6px 4px;font-size:clamp(.68rem,3vw,.79rem);}
 }
 
 
 /* One passive-view treatment for both fixed bars, with reserved stage space. */
 :root {--gallery-chrome-fade:1s;}
-:is(.top-nav,.gallery-action,.gallery-lunar-action) {opacity:1;transition:opacity var(--gallery-chrome-fade) ease;}
-html[data-gallery-chrome="hidden"] :is(.top-nav,.gallery-action,.gallery-lunar-action) {opacity:0;pointer-events:none;}
-html[data-gallery-chrome="hidden"] :is(.top-nav,.gallery-action,.gallery-lunar-action) * {pointer-events:none;}
-@media(prefers-reduced-motion:reduce){:is(.top-nav,.gallery-action,.gallery-lunar-action){transition:none;}}
+[data-gallery-chrome-part] {opacity:1;transition:opacity var(--gallery-chrome-fade) ease;}
+html[data-gallery-chrome="hidden"] [data-gallery-chrome-part] {opacity:0;pointer-events:none;}
+html[data-gallery-chrome="hidden"] [data-gallery-chrome-part] * {pointer-events:none;}
+@media(prefers-reduced-motion:reduce){[data-gallery-chrome-part]{transition:none;}}
 
 /* The brand links home; three destinations share the central nav. */
 .top-nav .brand-link[aria-current="page"] {color:var(--eidos-ivory);border:0;}

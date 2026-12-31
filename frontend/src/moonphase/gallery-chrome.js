@@ -13,7 +13,7 @@ export function createGalleryChromeIdle({schedule, cancel, held, setVisible, idl
     dispose(){clear();},
   };
 }
-const CHROME=".top-nav,.gallery-action,.gallery-lunar-action";
+const CHROME="[data-gallery-chrome-part]";
 const PROTECTED=".gallery-loading,.moonphase-import-status,#live-status[data-kind=error],[data-gallery-keep-visible=true]";
 export function installGalleryChrome(doc=document, win=window) {
   const root=doc.documentElement;

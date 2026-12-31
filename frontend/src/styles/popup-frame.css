@@ -1,10 +1,10 @@
 /* All account popups share the same quiet surface, header and control tokens. */
-.popup-overlay {position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:clamp(14px,3vw,24px);background:color-mix(in srgb,var(--eidos-space) 30%,transparent);backdrop-filter:blur(8px);}
+.popup-overlay {--popup-inline-padding:24px;--popup-header-top:20px;--popup-header-bottom:12px;--popup-body-top:18px;--popup-body-bottom:24px;--popup-overlay-inset:clamp(14px,3vw,24px);position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:var(--popup-overlay-inset);background:color-mix(in srgb,var(--eidos-space) 30%,transparent);backdrop-filter:blur(8px);}
 .popup-overlay[hidden],.popup-frame [hidden] {display:none!important;}
 html[data-screen="account"] body {overflow:hidden;}
 html[data-auth="signed-out"] #main.layout {display:none;}
 .popup-frame {
- --popup-screen-inset:48px;--popup-control-height:44px;--popup-control-radius:7px;--popup-control-font:.8rem;
+ --popup-screen-inset:calc(var(--popup-overlay-inset)*2);--popup-control-height:44px;--popup-control-radius:7px;--popup-control-font:.8rem;
  --popup-line:color-mix(in srgb,var(--eidos-caption) 15.69%,transparent);--popup-ink:var(--eidos-ivory);--popup-muted:var(--eidos-dim);--popup-surface:color-mix(in srgb,var(--eidos-surface) 96%,transparent);
  display:flex;flex-direction:column;min-width:0;width:min(410px,100%);max-height:calc(100svh - var(--popup-screen-inset));
  overflow:hidden;border:1px solid var(--popup-line);border-radius:18px;background:var(--popup-surface);
@@ -13,11 +13,11 @@ html[data-auth="signed-out"] #main.layout {display:none;}
 .popup-frame[data-size="wide"] {width:min(680px,100%);}
 .popup-frame[data-variant="auth"] {height:min(450px,calc(100svh - var(--popup-screen-inset)));}
 .popup-frame[data-variant="auth"] .popup-body {align-content:start;flex:1;}
-.popup-header {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px 24px 12px;border-bottom:1px solid var(--popup-line);}
+.popup-header {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:var(--popup-header-top) var(--popup-inline-padding) var(--popup-header-bottom);border-bottom:1px solid var(--popup-line);}
 .popup-header h2 {font:400 1.2rem/1.4 var(--font-ui);letter-spacing:.015em;margin:0;}
 .popup-close {display:grid;place-items:center;flex:0 0 34px;min-height:34px;border:0;border-radius:6px;background:transparent;color:var(--popup-muted);font-size:1.45rem;line-height:1;cursor:pointer;}
 .popup-close:hover {background:color-mix(in srgb,var(--eidos-caption) 6.275%,transparent);color:var(--popup-ink);}
-.popup-body {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;overflow:auto;overscroll-behavior:contain;min-height:0;padding:18px 24px 24px;}
+.popup-body {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;overflow:auto;overscroll-behavior:contain;min-height:0;padding:var(--popup-body-top) var(--popup-inline-padding) var(--popup-body-bottom);}
 .popup-frame[data-size="wide"] .popup-body {grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:22px;align-items:start;}
 .popup-frame #account-records,.popup-frame #account-coverage,.popup-frame #account-app {min-width:0;}
 html[data-screen="account"] .popup-frame #account-app {grid-area:auto;width:100%;max-height:none;overflow:visible;padding:0;border:0;background:transparent;box-shadow:none;}
@@ -39,11 +39,10 @@ html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"
 .popup-frame .settings-row select {max-width:116px;}
 .popup-frame .e98-login-wrap {margin:0;padding:0;background:transparent;}
 @media(max-width:720px) {
+ .popup-overlay {--popup-header-top:15px;--popup-header-bottom:10px;--popup-inline-padding:18px;--popup-body-top:16px;--popup-body-bottom:20px;}
  .popup-frame {--popup-screen-inset:28px;}
  .popup-frame[data-size="wide"] {width:min(410px,100%);}
  .popup-frame[data-size="wide"] .popup-body {grid-template-columns:minmax(0,1fr);gap:20px;}
- .popup-header {padding:15px 18px 10px;}
- .popup-body {padding:16px 18px 20px;}
  html[data-auth="signed-in"][data-screen="account"] .popup-frame[data-size="wide"] #account-app {border-left:0;border-top:1px solid var(--popup-line);padding:16px 0 0;}
 }
 

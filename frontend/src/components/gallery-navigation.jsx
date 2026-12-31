@@ -24,14 +24,14 @@ export default function GalleryNavigation() {
   },[navigation.gallery]);
   useEffect(()=>installGalleryChrome(),[]);
   useEffect(() => {
-    const refresh = () => setNavigation(readNavigation());
+    const refresh = () => { const next=readNavigation();setNavigation(previous=>previous.authenticated===next.authenticated&&previous.screen===next.screen&&previous.gallery===next.gallery?previous:next); };
     const observer = new MutationObserver(refresh);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-auth", "data-screen", "data-public-screen"] });
     refresh();
     return () => observer.disconnect();
   }, []);
   const select = id => document.dispatchEvent(new CustomEvent("eidos:gallery-navigate", { detail: { id } }));
-  return <nav className="top-nav" aria-label="상단 메뉴">
+  return <nav className="top-nav" data-gallery-chrome-part="navigation" aria-label="상단 메뉴">
     <h1 id="welcome-heading" className="brand"><a className="brand-link" href={home.href} onClick={()=>select(home.id)} aria-label="EIDOS · 첫 화면">EIDOS</a></h1>
     <div ref={destinationsRef} className="gallery-nav-destinations">
       {destinations.map(({id, href, label}) => <a key={id} href={href} data-screen-link={id}

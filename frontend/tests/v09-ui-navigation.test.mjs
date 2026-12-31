@@ -93,7 +93,7 @@ test("narrow galleries reserve the same action slot below the animal atlas",()=>
 });
 
 test("middle gallery keeps compact one-column axis list, only narrow uses three columns",()=>{
-  assert.match(styles,/--gallery-side-width:clamp\(120px,14.5vw,152px\)/);
+  assert.match(styles,/--gallery-side-width:clamp\(var\(--gallery-middle-rail-min\),14.5vw,152px\)/);
   assert.match(styles,/--gallery-grid-columns:var\(--gallery-side-width, minmax\(180px,238px\)\) minmax\(0,1fr\) var\(--gallery-side-width, minmax\(180px,238px\)\)/);
   assert.match(styles,/\[data-gallery-slot="axes"\] \{\s*grid-area:axes;/);
   assert.match(styles,/--axis-glyph-to-label:3\.1;/);

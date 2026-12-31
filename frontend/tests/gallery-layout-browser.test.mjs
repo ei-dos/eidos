@@ -337,7 +337,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     }
     if(process.env.EIDOS_JOURNEY_ONLY==="1")return;
     let compactMeasure=null;
-    for(const [width,height] of (process.env.EIDOS_GALLERY_NARROW_ONLY==="1"?[[320,740]]:[[1440,900],[960,800],[960,1100],[760,800],[432,852],[393,852],[390,667],[393,640],[320,740],[1024,600]])){
+    const largeWebViewports=[[1920,1080],[2560,900]];
+    for(const [width,height] of (process.env.EIDOS_GALLERY_WIDE_ONLY==="1"?largeWebViewports:process.env.EIDOS_GALLERY_NARROW_ONLY==="1"?[[320,740]]:[[1440,900],[960,800],[960,1100],[760,800],[432,852],[393,852],[390,667],[393,640],[320,740],[1024,600],...largeWebViewports])){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector("#welcome-screen .guide-moon-surface")).opacity'),"0.3");
       await evalJS('(()=>{window.__publicMoonSurface=document.querySelector("#welcome-screen .guide-moon-surface");window.__publicFrame=document.querySelector("#welcome-screen .gallery-frame");return true})()');
@@ -519,7 +520,7 @@ assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-mo
           compare(item.moon,publicMoon.moon,"one compact lunar geometry at "+width);
           assert.ok(Math.abs(item.moon[2]*6/7-publicMoon.moon[2]*6/7)<1,"equal projected disc diameter");
         }
-        if(item.control)compare(item.action,publicMoon.action,"action slot geometry at "+width);
+        compare(item.action,publicMoon.action,"shared action slot geometry at "+width);
         const topGap=item.moon[1]-(width>720?item.navLink[1]+item.navLink[3]:item.nav[1]+item.nav[3]);
         const bottomGap=width>720?item.control?item.control[1]-(item.moon[1]+item.moon[3]):topGap:height-(item.action[1]+item.action[3]);
         assert.ok(topGap>=24 && (width>720?Math.abs(topGap-bottomGap)<2:Math.abs(topGap-bottomGap-Math.min(12,Math.max(8,height*.014)))<2),"visible or compact outer breathing room at "+width+" "+JSON.stringify({topGap,bottomGap}));
@@ -534,7 +535,11 @@ assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-mo
       const privateAtlasCenter=await evalJS('(()=>{const n=document.querySelector("#axis-nav"),r=n.getBoundingClientRect(),buttons=[...n.querySelectorAll("button")].map(b=>b.getBoundingClientRect());return {surface:(r.left+r.right)/2,group:(Math.min(...buttons.map(b=>b.left))+Math.max(...buttons.map(b=>b.right)))/2}})()');
       assert.ok(Math.abs(privateAtlasCenter.surface-privateAtlasCenter.group)<1,"personal atlas is centered independently of indicator");
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
-      if(width>720)compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
+      if(width>720){
+        compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
+        assert.ok(Math.abs(publicReflection.copy[2]-publicReflection.atlas[2])<1,"web side rails share equal width");
+        assert.ok(Math.abs(publicReflection.copy[1]+publicReflection.copy[3]/2-publicReflection.atlas[1]-publicReflection.atlas[3]/2)<1,"web side rails share one vertical center");
+      }
       else{
         compare(publicMoon.moon,privateMoon.moon,"same copy-only lunar geometry");
         compare(publicReflection.moon,privateReflection.moon,"same atlas and copy lunar geometry");

@@ -18,12 +18,14 @@ test("all account variants share one React popup frame and keep authorized recor
 });
 test("shared popup preserves focus, background isolation, close controls and responsive body",()=>{
   assert.match(frame,/role="dialog" aria-modal=\{open \? true : undefined\}/);
-  assert.match(frame,/aria-labelledby="account-dialog-title"/);
+  assert.match(frame,/aria-labelledby=\{`\$\{id\}-dialog-title`\}/);
   assert.match(frame,/node.inert = true/);
   assert.match(frame,/node.inert = oldInert\[index\]/);
   assert.match(frame,/event.key === "Escape"/);
   assert.match(frame,/event.key !== "Tab"/);
   assert.match(frame,/previouslyFocused.focus/);
+  assert.match(frame,/closeRef.current\(\)/);
+  assert.match(frame,/\}, \[open\]\);/);
   assert.match(styles,/\.popup-overlay\[hidden\],\.popup-frame \[hidden\]/);
   assert.match(styles,/\.popup-frame\[data-size="wide"\] \.popup-body \{grid-template-columns:minmax\(0,1fr\)/);
 });
