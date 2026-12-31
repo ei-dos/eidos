@@ -92,6 +92,17 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('!!document.querySelector("#e110-display-quality")'),false,"quality choice is hidden while signed out");
     }
     if(process.env.EIDOS_UX_FLOW_ONLY==="1"){
+      // Invitation guidance and keyboard dismissal.
+      await send("Emulation.setDeviceMetricsOverride",{width:393,height:852,deviceScaleFactor:1,mobile:false});
+      assert.match(await evalJS('document.querySelector(".welcome-quote").textContent'),/당신의 대화가 하나의 달/);
+      await go("#journey");
+      assert.match(await evalJS('document.querySelector(".guide-onboarding-steps").textContent'),/초대 계정만/);
+      await go("#account-signup");
+      await until(()=>evalJS('!!document.querySelector(".auth-signup-preview")'),"invitation clearly stated before login");
+      assert.match(await evalJS('document.querySelector(".auth-signup-preview").textContent'),/공개 회원가입은 준비 중/);
+      await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape"});
+      await until(()=>evalJS('document.documentElement.dataset.screen==="journey"'),"keyboard closes signup and returns to prior moon");
+      console.log("Public invitation guide and keyboard close verified");
       await send("Emulation.setDeviceMetricsOverride",{width:960,height:800,deviceScaleFactor:1,mobile:false});
       await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"no-preference"}]});
       await go("#main");
@@ -99,7 +110,13 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await sleep(1500);
       assert.equal(await evalJS('document.querySelector("#welcome-screen .gallery-frame").dataset.axisReading'),"true");
       assert.equal(await evalJS('document.querySelector("#welcome-screen .axis-item[aria-pressed=true]").dataset.axisId'),chosen,"reading holds the chosen constellation after focus");
-      await until(()=>evalJS('document.querySelector("#welcome-screen .gallery-frame").dataset.axisReading==="false"'),"guest orbit resumes after reading pause");
+      const pos=await evalJS('(()=>{const r=document.querySelector("#welcome-screen .axis-stepper").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
+      await send("Input.dispatchMouseEvent",{type:"mouseMoved",...pos});
+      await sleep(6500);
+      assert.equal(await evalJS('document.querySelector("#welcome-screen .axis-item[aria-pressed=true]").dataset.axisId'),chosen,"reader hovering the explanation is not interrupted");
+      await send("Input.dispatchMouseEvent",{type:"mouseMoved",x:2,y:2});
+      await until(()=>evalJS('document.querySelector("#welcome-screen .gallery-frame").dataset.axisReading==="false"'),"guest orbit resumes after reader leaves");
+      console.log("Reading stabilizes selection beyond ordinary 6.5s dwell");
       await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
       await go("#moonphase");
     }
@@ -143,6 +160,16 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     assert.equal(await evalJS('document.querySelector("#main .gallery-action-control")?.getAttribute("href")'),null);
     fixtureMode="empty";await evalJS('document.querySelector("#main .gallery-action-control").click()');
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="기록 등록"'),"only confirmed empty allows registration");
+    if(process.env.EIDOS_UX_FLOW_ONLY==="1"){
+      await evalJS('document.querySelector("#main .gallery-action-control").click()');
+      await until(()=>evalJS('!!document.querySelector(".registration-guide")'),"empty new account has actionable registration guidance");
+      assert.match(await evalJS('document.querySelector(".registration-guide").textContent'),/직접 파일 등록을 지원하지 않습니다/);
+      assert.equal(await evalJS('document.querySelectorAll(".registration-guide input[type=file]").length'),0);
+      await evalJS('[...document.querySelectorAll(".registration-providers button")].find(b=>b.textContent.includes("Claude")).click()');
+      assert.match(await evalJS('document.querySelector(".registration-guide").textContent'),/지원 준비 중/);
+      await go("#moonphase");
+      console.log("Empty and unsupported registration states verified without upload");
+    }
     fixtureMode="ready";await evalJS('document.dispatchEvent(new CustomEvent("eidos:retry-moonphase"));true');
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="들어가기"'),"actual current readback ready");
     if(process.env.EIDOS_QUALITY_MODE_TEST==="1"){
@@ -197,6 +224,9 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       const normal=await evalJS('(()=>{const t=performance.now();document.querySelector("#main .journey-controls button").click();return t})()');
       await until(()=>evalJS('document.querySelector("#main .gallery-frame").dataset.journeyPlaying==="true"'),"first playable frame starts replay");
       const first=await evalJS('performance.now()')-normal;
+      assert.equal(await evalJS('document.querySelector("[role=progressbar]").getAttribute("aria-valuemax")'),"15");
+      await until(()=>evalJS('Number(document.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow"))>=1'),"visible replay progress");
+      console.log("Replay duration, elapsed time and skip verified");
       console.log("UX fixture: tap to loading",Math.round(feedback),"ms, tap to first playable",Math.round(first),"ms (400 ms fixture delay); Skip during fetch verified");
       await evalJS('document.querySelector("#main .gallery-action-control").click()');
       await go("#account-app");
@@ -214,6 +244,11 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await until(()=>evalJS('!!document.querySelector("#e83-query")'),"search primary visible");
       assert.equal(await evalJS('document.querySelector("#e83-query").getClientRects().length>0'),true);
       assert.equal(await evalJS('document.querySelector(".product-information summary").textContent'),"EIDOS 안내 및 출처");
+      await evalJS('document.querySelector(".product-information").open=true');
+      assert.match(await evalJS('document.querySelector(".product-information").textContent'),/빛의 개수는 기록에서 관측된 빈도/);
+      assert.match(await evalJS('document.querySelector(".product-information").textContent'),/가치가 없다는 뜻이 아닙니다/);
+      assert.match(await evalJS('document.querySelector(".product-information").textContent'),/기록이나 분석 결과는 삭제되지 않습니다/);
+      console.log("Lighting legend and non-destructive concealment verified");
       const before=currentRequests;
       await evalJS('(()=>{document.querySelector(".records-query-details").open=true;const select=document.querySelector("#e83-conversation");select.value="1";select.dispatchEvent(new Event("change",{bubbles:true}));})()');
       await evalJS('(()=>{const t=document.querySelector("#e83-time");t.value="1";t.dispatchEvent(new Event("change",{bubbles:true}));})()');
@@ -221,7 +256,14 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await evalJS('document.querySelector(".e102-pilot-search button").click()');
       await until(async()=>searchRequest?.conversation_choice===1&&searchRequest?.start_utc==="2026-01-01T00:00:00Z","search scope applied");
       await until(()=>evalJS('document.querySelector(".e83-result h3")?.textContent==="일치 결과 없음"'),"search result shown");
+      await evalJS('document.querySelector(".records-query-details").open=false');
+      assert.match(await evalJS('document.querySelector(".search-scope-value").textContent'),/2026-01-01/);
+      const widen=await evalJS('[...document.querySelectorAll(".e83-result button")].find(b=>b.textContent==="전체 기록으로 범위 변경")?.textContent');
+      assert.equal(widen,"전체 기록으로 범위 변경");
+      await evalJS('[...document.querySelectorAll(".e83-result button")].find(b=>b.textContent==="전체 기록으로 범위 변경").click()');
+      assert.match(await evalJS('document.querySelector(".search-scope-value").textContent'),/전체 기록/);
       assert.equal(currentRequests,before,"search scope never reloads or clears current lunar snapshot");
+      console.log("Collapsed search scope and no-results recovery verified");
       await evalJS('document.querySelector(".record-management-details").open=true');
       await until(()=>evalJS('[...document.querySelectorAll(".e103-deletion-actions button")].some(b=>b.textContent==="전체 기록 삭제 검토"&&!b.disabled)'),"safe delete review available");
       await evalJS('[...document.querySelectorAll(".e103-deletion-actions button")].find(b=>b.textContent==="전체 기록 삭제 검토").click()');
@@ -231,6 +273,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await evalJS('[...document.querySelectorAll(".e103-impact button")].find(b=>b.textContent==="취소").click()');
       await until(()=>evalJS('!document.querySelector(".e103-impact")'),"cancel clears impact and confirmation");
       assert.equal(deletionConfirmRequests,0,"cancel never sends a delete confirmation");
+      console.log("Impact preview and cancellation preserved data");
       await go("#moonphase");await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="들어가기"'),"unchanged whole moon on return");
       await go("#account-app");fixtureLogoutFails=true;
       await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');
@@ -241,7 +284,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       await go("#account-app");
       await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"&&!!document.querySelector("#e98-user-id")'),"logout remains signed out after refresh");
       assert.equal(fixtureSession,false,"reload retries interrupted logout instead of restoring session");
-      console.log("Session restore, search and lunar separation, logout and deletion cancel verified");return;
+      console.log("Session restore and interrupted logout recovery verified");return;
     }
     await go("#main");
     await until(()=>evalJS('!!document.querySelector("#main .journey-controls button:not([disabled])")'),"Journey button enabled for authorized expression");
