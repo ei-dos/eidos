@@ -135,6 +135,44 @@ class ExpressionCurrentResponse(BaseModel):
 
 
 def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_version: str) -> None:
+    def snapshot_cells_evidence(
+        repository: PostgresRepository,
+        tenant_id: str,
+        stored_snapshot_id: str,
+        request_id: str,
+        item_order: int,
+        slot_ids: tuple[str, ...],
+        **kwargs: object,
+    ) -> dict[str, list[dict[str, object]] | None]:
+        bulk_read = getattr(repository, "get_snapshot_cells_evidence", None)
+        if callable(bulk_read):
+            return bulk_read(
+                tenant_id, stored_snapshot_id, request_id, item_order, slot_ids, **kwargs,
+            )
+        return {
+            slot_id: repository.get_snapshot_cell_evidence(
+                tenant_id, stored_snapshot_id, request_id, item_order, slot_id, **kwargs,
+            ) for slot_id in slot_ids
+        }
+
+    def snapshot_cell_lineages(
+        repository: PostgresRepository,
+        tenant_id: str,
+        stored_snapshot_id: str,
+        request_id: str,
+        item_order: int,
+        targets: tuple[SnapshotLineageTarget, ...],
+    ) -> tuple[dict[str, object] | None, ...]:
+        bulk_read = getattr(repository, "get_snapshot_cell_lineages", None)
+        if callable(bulk_read):
+            return bulk_read(
+                tenant_id, stored_snapshot_id, request_id, item_order, targets,
+            )
+        return tuple(repository.get_snapshot_cell_lineage(
+            tenant_id, stored_snapshot_id, request_id, item_order,
+            target.slot_id, target.evidence_id, observation_id=target.observation_id,
+        ) for target in targets)
+
     detail_service = getattr(app.state, "animal_observation_detail_service", None)
     if detail_service is None:
         detail_service = AnimalObservationDetailService()
@@ -355,8 +393,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 source_locator=stored.get("request_provenance", {}).get("source_locator"),
             ):
                 raise HTTPException(404, "current visible evidence is unavailable")
-            evidence_by_slot = repository.get_snapshot_cells_evidence(
-                principal.tenant_id, stored_snapshot_id, request_id, item_order,
+            evidence_by_slot = snapshot_cells_evidence(
+                repository, principal.tenant_id, stored_snapshot_id, request_id, item_order,
                 tuple(cell.slot_id for cell in snapshot.cell_states),
             )
             for cell in snapshot.cell_states:
@@ -425,8 +463,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 owner_local_rights_provider=owner_provider,
             ) is None:
                 raise HTTPException(404, "current visible evidence is unavailable")
-            cell_evidence_by_slot = repository.get_snapshot_cells_evidence(
-                principal.tenant_id, stored_snapshot_id, alias_request_id,
+            cell_evidence_by_slot = snapshot_cells_evidence(
+                repository, principal.tenant_id, stored_snapshot_id, alias_request_id,
                 alias_item_order, tuple(cell.slot_id for cell in snapshot.cell_states),
             )
             for cell in snapshot.cell_states:
@@ -465,8 +503,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS,
         }
         observed: dict[tuple[str, str], dict[str, object]] = {}
-        evidence_by_slot = repository.get_snapshot_cells_evidence(
-            principal.tenant_id, stored_snapshot_id, request_id, item_order,
+        evidence_by_slot = snapshot_cells_evidence(
+            repository, principal.tenant_id, stored_snapshot_id, request_id, item_order,
             tuple(cell.slot_id for cell in snapshot.cell_states),
             **({"all_selected": True} if whole_snapshot else {}),
         )
@@ -485,8 +523,8 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 ), cell, item))
         checked_lineages: list[tuple[object, dict[str, object], dict[str, object] | None]] = []
         for (alias_request_id, alias_item_order), entries in targets_by_alias.items():
-            lineages = repository.get_snapshot_cell_lineages(
-                principal.tenant_id, stored_snapshot_id, alias_request_id, alias_item_order,
+            lineages = snapshot_cell_lineages(
+                repository, principal.tenant_id, stored_snapshot_id, alias_request_id, alias_item_order,
                 tuple(target for target, _, _ in entries),
             )
             if len(lineages) != len(entries):
