@@ -127,6 +127,7 @@ export default function LunarPointCanvas({rotation,zoom=1,quality="auto",active,
    const rotationMatrix=new Float32Array([[1,0,0],[0,1,0],[0,0,1]].flatMap(v=>rotate(latest.current,v)));
    const zoomValue=Math.max(0.5,Math.min(2,Number(latestZoom.current)||1));
    let instanceCount=0,renderDrawCalls=0;
+   const renderSubmitStart=performance.now();
    if(quads){instanceCount=quads.draw({rotationMatrix,w,h,radius:MOON_RADIUS_SCALE,zoom:zoomValue});renderDrawCalls=(instanceCount>0?1:0)+(anchorCount>0?1:0);}
    else{
     // Shared point fallback only when hardware lacks instanced rendering.
@@ -136,6 +137,7 @@ export default function LunarPointCanvas({rotation,zoom=1,quality="auto",active,
     if(expressionUploaded&&count){bindPoints(positionBuffer,attributeBuffer);gl.drawArrays(gl.POINTS,0,count);renderDrawCalls++;}
     if(anchorCount){bindPoints(anchorPositions,anchorAttributes);gl.drawArrays(gl.POINTS,0,anchorCount);renderDrawCalls++;}
    }
+   const renderSubmitMs=performance.now()-renderSubmitStart;
    node.dataset.expressionRenderer=quads?"subpixel-quads":"point-fallback";
    node.dataset.expressionInstances=String(instanceCount);
    node.dataset.positionCount=String(count);
@@ -145,6 +147,7 @@ export default function LunarPointCanvas({rotation,zoom=1,quality="auto",active,
    node.dataset.autoResolutionScale=profile.autoScale.toFixed(2);
    node.dataset.renderFrameMs=lastFrameInterval>0&&lastFrameInterval<100?lastFrameInterval.toFixed(2):"";
    node.dataset.renderDrawCalls=String(renderDrawCalls);
+   node.dataset.renderSubmitMs=renderSubmitMs.toFixed(4);
    node.dataset.renderBudgetLimited=String(profile.budgetLimited);
    node.dataset.layoutVersion=expressionUploaded?.layoutVersion||"";
    node.dataset.litCount=String(stored?.expressionUpdate?.activeCount||0);

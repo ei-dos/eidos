@@ -5,6 +5,7 @@ import { packLunarPointBuffer } from "../src/moonphase/lunar-point-buffer.js";
 
 const canvasSource = readFileSync(new URL("../src/moonphase/lunar-point-canvas.jsx", import.meta.url), "utf8");
 const profileSource = readFileSync(new URL("../perf/v09-renderer-gate.mjs", import.meta.url), "utf8");
+const entrySource = readFileSync(new URL("../perf/v09-renderer-entry.jsx", import.meta.url), "utf8");
 
 test("shared GPU packing separates static XYZ from compact brightness and flags", () => {
   const packed = packLunarPointBuffer([
@@ -50,17 +51,21 @@ test("subpixel renderer uses common fixed diameter and continuous radial coverag
  assert.doesNotMatch(quad,/u_active_scale|activeDensityScale/);
 });
 test("Chrome gate varies zoom during rotation and captures paired glow frames", () => {
-  assert.match(profileSource, /const nextZoom=1\.125\+0\.125\*Math\.sin\(n\*2\*Math\.PI\/sampleFrames\)/);
-  assert.match(profileSource, /zoomSamples\.push\(nextZoom\);setZoom\(nextZoom\)/);
+  assert.match(entrySource, /const nextZoom=1\.125\+0\.125\*Math\.sin\(n\*2\*Math\.PI\/sampleFrames\)/);
+  assert.match(entrySource, /zoomSamples\.push\(nextZoom\);setZoom\(nextZoom\)/);
   assert.match(profileSource, /capture\("baseline",1,0\)/);
   assert.match(profileSource, /capture\("zoom-rotation",1\.25,1\.1\)/);
-  assert.match(profileSource, /fragmentShaderSha256:glowShaderSha256/);
-  assert.match(profileSource, /centralSpacing/);
-  assert.match(profileSource, /activeSpacing/);
-  assert.match(profileSource, /requestedActivePointDiameterPx=1/);
-  assert.match(profileSource, /ALIASED_POINT_SIZE_RANGE/);
-  assert.match(profileSource, /requestedDiameterOverSpacing/);
-  assert.match(profileSource, /Math\.floor\(i\s*\*\s*activeCount\s*\/\s*count\)\s*>\s*Math\.floor\(\(i-1\)\s*\*\s*activeCount\s*\/\s*count\)/);
+  assert.match(entrySource, /glowShaderSha256/);
+  assert.match(entrySource, /frameP50Ms/);
+  assert.match(entrySource, /frameP95Ms/);
+  assert.match(entrySource, /submitP50Ms/);
+  assert.match(entrySource, /submitP95Ms/);
+  assert.match(entrySource, /uploadedBufferBytes/);
+  assert.match(entrySource, /expressionState=\{expressionState\}/);
+  assert.match(entrySource, /expressionUpdate=\{expressionUpdate\}/);
+  assert.match(profileSource, /qualityModes=process\.env\.E105_PROFILE_MODE/);
+  assert.match(profileSource, /deviceScaleFactor/);
+  assert.doesNotMatch(profileSource+entrySource,/LunarPointCanvas\([^)]*\bpoints\b/);
 });
 
 test("sparse stress addresses are selected deterministically across the sphere", () => {
