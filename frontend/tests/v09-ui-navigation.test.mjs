@@ -9,7 +9,7 @@ test("public and personal views share gesture-based axis navigation with no inde
   assert.match(stepper,/useAxisStepper\(region,\{ids,current,onSelect\}\)/);
   assert.doesNotMatch(grid,/useAxisStepper/);
   assert.doesNotMatch(panel,/axis-light-toggle|toggleAxisSelection|data-axis-toggle/);
-  assert.match(panel,/onToggleLights=\{selectAll\}/);
+  assert.match(panel,/<GalleryLightToggle visible=\{allLightsOn\} subject="모든 월상 빛" onToggle=\{selectAll\}/);
   assert.match(panel,/setSelectedAxes\(current => revealExploredAxis\(current,axisId\)\)/);
   assert.match(styles,/\.axis-stepper \{display:grid;/);
   assert.match(stepper,/addEventListener\("wheel", wheel/);
@@ -67,7 +67,7 @@ test("Reflection observation and glyph sizes have stable responsive bounds",()=>
 
 test("Moonphase quote and animal captions share one editorial component and typography",()=>{
   assert.match(guide,/<GalleryCopy philosophical headlineAs="p"[^>]+captionAs="cite"/);
-  assert.match(panel,/<GalleryCopy headlineAs="div" captionAs="h3"/);
+  assert.match(panel,/<GalleryCopy philosophical captionItalic=/);
   assert.match(styles,/\.gallery-copy-content \.gallery-copy-caption \{font:500 var\(--reflection-caption-size\)[^}]+color:var\(--reflection-caption-ink\)/);
   assert.match(styles,/\.gallery-copy-content\[data-philosophical="true"\] \.gallery-copy-headline \{font-style:italic;font-family:var\(--font-philosophy\)/);
 });
@@ -122,7 +122,7 @@ test("reveal uses the left atlas rail for introduction, with no internal scroll 
 test("public and personal galleries share the action slot and button component",()=>{
   assert.match(guide,/<GalleryAction(?:>| secondaryAction=)/);
   assert.match(guide,/<GalleryActionControl href="#journey">마주하기/);
-  assert.match(guide,/<GalleryLunarAction aria-pressed=\{constellationsMuted\}/);
+  assert.match(guide,/<GalleryLightToggle visible=\{!constellationsMuted\}/);
   assert.match(panel,/<GalleryAction>/);
   assert.match(panel,/<GalleryActionControl/);
   assert.match(styles,/\.gallery-action-control \{min-width:76px;margin:0;padding:0;/);
@@ -141,13 +141,13 @@ test("all interface colors derive from the shared lunar palette",()=>{
   assert.doesNotMatch(declarations.join(" "),/#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\da-f])/i);
   assert.doesNotMatch(styles,/--moon-particle-gold|\.guide-constellation\s+\.axis-glyph/);
   assert.match(styles,/--reflection-question-ink:var\(--eidos-ivory\)/);
-  assert.match(panel,/stopColor="var\(--eidos-gold\)"/);
+  assert.doesNotMatch(panel,/sphere-halo|moonphase-sphere-glow/);
 });
 
 test("Reflection navigation never replays an explicit axis rotation",async()=>{
   const scene=await readFile(new URL("../src/moonphase/personal-moon-scene.jsx",import.meta.url),"utf8");
   assert.match(panel,/if\(next!=="moon"\)\{setFocusRequest\(null\);setSelectedAxis\(null\);setAutoAxis\(null\);/);
-  assert.match(panel,/focusRequest=\{screen==="moon"&&!playingJourney\?focusRequest:null\}/);
+  assert.match(panel,/focusRequest=\{screen==="moon"&&!replayBusy\?focusRequest:null\}/);
   assert.match(scene,/consumedFocus\.current===focusRequest/);
   assert.match(scene,/consumedFocus\.current=focusRequest/);
   assert.match(scene,/<GuideMoonSurface rotation=\{rotation\}/);

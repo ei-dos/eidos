@@ -43,8 +43,10 @@ test("axis preview keeps six desktop items, all twelve reachable, and the compac
   assert.doesNotMatch(axisStyles, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
 });
 
-test("Journey wheel and pinch wait for replay completion and reset on context changes", () => {
+test("Journey wheel and pinch work without mandatory replay and reset on context changes", () => {
   assert.equal(journeyZoomAllowed({screen:"journey",signedIn:true,phase:"done"}), true);
+  assert.equal(journeyZoomAllowed({screen:"journey",signedIn:true,phase:"idle"}), true);
+  assert.equal(journeyZoomAllowed({screen:"journey",signedIn:true,phase:"loading"}), false);
   assert.equal(journeyZoomAllowed({screen:"journey",signedIn:true,phase:"playing"}), false);
   assert.equal(journeyZoomAllowed({screen:"journey",signedIn:false,phase:"done"}), false);
   assert.equal(journeyZoomAllowed({screen:"moon",signedIn:true,phase:"done"}), false);

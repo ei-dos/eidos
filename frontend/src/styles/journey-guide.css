@@ -8,6 +8,3 @@
  .gallery-frame > [data-gallery-rail="onboarding"] {height:auto;min-height:0;padding:0;justify-content:flex-start;}
  .gallery-frame [data-gallery-rail="onboarding"] .guide-onboarding-steps {gap:8px;text-align:left;width:fit-content;max-width:100%;align-self:center;}
 }
-
-.gallery-frame[data-journey-playing="true"] .sphere-layout {filter:brightness(var(--journey-light,1));transition:filter 1s ease;}
-@media(prefers-reduced-motion:reduce){.gallery-frame[data-journey-playing="true"] .sphere-layout{transition:none;}}

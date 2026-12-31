@@ -5,11 +5,12 @@ import { getGalleryRotation } from "./guide-geometry.js";
 import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus,createGalleryFrameClock} from "./gallery-orbit.js";
 import { buildConstellationParticles } from "./constellation-particles.js";
 import LunarPointCanvas from "./lunar-point-canvas.jsx";
+import ConstellationTargets from "./constellation-targets.jsx";
 import {createExpressionBuffer,updateExpressionBuffer} from "./expression-buffer.js";
 
 export const personalGalleryOrbit=sharedGalleryOrbit(axis_centers);
 
-export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onReady,showConstellationAnchors=false,selectedAxis=null,constellationRatios=null,activeAxes=null}){
+export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeometry=null,expressionCurrent=null,snapshotCells=[],selectionGeneration=null,focusRequest,onFrontAxis,active,interactive,onSelectAxis,onReady,showConstellationAnchors=false,selectedAxis=null,constellationRatios=null,activeAxes=null}){
  const [rotation,setRotation]=useState(getGalleryRotation),[ready,setReady]=useState(false);
  const latest=useRef(getGalleryRotation()),moving=useRef(false);
  const consumedFocus=useRef(null);
@@ -52,7 +53,7 @@ export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeom
    if(document.hidden||reduced.matches||moving.current||zoom>1.01){clock.reset();}
    else {
     const elapsed=clock.sample(now);
-    if(elapsed!==null){const next=advance(elapsed*(replaying?4:1));latest.current=next;setRotation(next);}
+    if(elapsed!==null){const next=advance(elapsed*(replaying?1.5:1));latest.current=next;setRotation(next);}
    }
    frame=requestAnimationFrame(tick);
   };
@@ -61,5 +62,6 @@ export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeom
  return <>
   <GuideMoonSurface rotation={rotation} zoom={zoom} active={active} className="moonphase-sphere personal-moon-surface"/>
   <LunarPointCanvas rotation={rotation} zoom={zoom} active={active} anchors={anchors} expressionState={expressionReady?expressionState:null} expressionUpdate={expressionUpdate} onReady={readyChange} className="moonphase-sphere personal-moon-points"/>
+  {interactive&&ready&&onSelectAxis&&<ConstellationTargets rotation={rotation} selected={selectedAxis} onSelect={onSelectAxis} zoom={zoom}/>}
  </>;
 }

@@ -4,13 +4,14 @@
 .guide-constellation{aspect-ratio:84/64;}
 .gallery-lunar-render-status{position:absolute;inset:50% 8% auto;text-align:center;transform:translateY(-50%);margin:0;font:400 .72rem/1.5 var(--font-ui);color:var(--eidos-dim);pointer-events:none;}
 
-/* Decorative rim glow is the proportion of currently displayed positive cells. */
-.sphere-halo{transition:opacity .3s ease-out;}
-@media(prefers-reduced-motion:reduce){.sphere-halo{transition:none;}}
-
 /* Matching under-moon action in public and personal Reflection. */
 
  .gallery-copy-content .animal-detail-request{display:inline-block;width:auto;color:var(--eidos-dim);font-size:.76rem;text-align:left;margin:8px 0;min-height:24px;}
 
  .gallery-copy-content .representative-context-title{font:400 var(--reflection-question-size)/var(--gallery-headline-line,1.65) var(--font-ui);letter-spacing:-.01em;color:var(--reflection-question-ink);margin:0 0 12px;word-break:keep-all;overflow-wrap:anywhere;}
  .gallery-copy-content .representative-context-title + .reflection-perspective{font:400 var(--gallery-copy-size)/var(--gallery-body-line,1.7) var(--font-ui);color:var(--gallery-copy-ink);margin:0 0 18px;}
+
+.gallery-copy-content .gallery-detail-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px;margin-top:8px;}
+.gallery-copy-content .gallery-detail-actions:empty {display:none;}
+.gallery-copy-content .personal-observation strong {font-weight:500;color:var(--reflection-caption-ink);}
+.gallery-copy-content .gallery-detail-actions .animal-detail-request {margin:0;text-align:center;min-height:28px;}

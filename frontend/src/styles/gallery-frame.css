@@ -48,16 +48,16 @@
 }
 .gallery-frame > .gallery-action > .moonphase-import-status {position:absolute;top:100%;margin:0;width:100%;max-width:100%;}
 .gallery-action-control {min-width:76px;margin:0;padding:0;border:0;background:none;position:relative;color:var(--eidos-white-glow);cursor:pointer;font:400 .80rem/1.5 var(--font-ui);letter-spacing:.08em;text-align:center;text-decoration:underline;text-underline-offset:5px;text-decoration-color:color-mix(in srgb,var(--eidos-caption) 45%,transparent);transition:color .2s ease,text-decoration-color .2s ease;}
-.gallery-lunar-action {position:absolute;inset-block-start:calc(var(--gallery-lunar-edge) + var(--gallery-lunar-action-gap));left:50%;transform:translateX(-50%);z-index:40;color:var(--eidos-dim);}
+.gallery-lunar-action {position:absolute;inset-block-start:calc(var(--gallery-lunar-edge) + var(--gallery-lunar-action-gap));left:50%;transform:translateX(-50%);z-index:220;color:var(--eidos-dim);}
 .gallery-action-control.gallery-lunar-action::after {inset:-5px -14px;}
-.gallery-action-control:hover,.gallery-action-control:focus-visible {color:var(--eidos-ivory);text-decoration-color:currentColor;}
+.gallery-action-control:not(:disabled):hover,.gallery-action-control:focus-visible {color:var(--eidos-ivory);text-decoration-color:currentColor;}
 .gallery-action-control::after {content:"";position:absolute;inset:-13px -14px;}
 .gallery-loading {margin:0;color:var(--eidos-dim);font:400 .72rem/1.5 var(--font-ui);letter-spacing:.05em;text-align:center;}
 .gallery-frame > .welcome-orbit > .guide-plane,
 .gallery-frame .sphere-section .moonphase-sphere {
  width:var(--gallery-diameter);max-width:100%;height:auto;aspect-ratio:1;
 }
-.gallery-frame > .sphere-section .sphere-layout {width:100%;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--gallery-diameter);gap:0;justify-items:center;}
+.gallery-frame > .sphere-section .sphere-layout {position:relative;width:var(--gallery-diameter);max-width:100%;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--gallery-diameter);gap:0;justify-items:center;}
 .gallery-frame .axis-stepper {position:relative;grid-template-columns:minmax(0,1fr);}
 @media(max-width:720px){
  .gallery-frame {
@@ -111,3 +111,6 @@
 @media(max-width:720px) and (max-height:700px){
  .gallery-frame {--gallery-compact-top:clamp(20px,5svh,40px);--gallery-atlas-height:clamp(126px,18svh,148px);}
 }
+
+.gallery-action-control:disabled {opacity:.45;cursor:default;}
+.gallery-action-control:focus-visible {outline:1px solid currentColor;outline-offset:5px;border-radius:3px;}

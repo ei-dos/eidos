@@ -124,30 +124,39 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     fixtureMode="empty";await evalJS('document.querySelector("#main .gallery-action-control").click()');
     await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="기록 등록"'),"only confirmed empty allows registration");
     fixtureMode="ready";await evalJS('document.dispatchEvent(new CustomEvent("eidos:retry-moonphase"));true');
-    await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="감상하기"'),"actual current readback ready");
+    await until(()=>evalJS('document.querySelector("#main .gallery-action-control")?.textContent==="들어가기"'),"actual current readback ready");
     await go("#main");
     await until(()=>evalJS('!!document.querySelector("#main .journey-controls button:not([disabled])")'),"Journey button enabled for authorized expression");
     if(process.env.EIDOS_GALLERY_GPU_TEST==="1"){
       try{await until(()=>evalJS('document.querySelector(".personal-moon-points")?.dataset.constellationRenderer==="subpixel-quads"&&Number(document.querySelector(".personal-moon-points").dataset.constellationInstances)>0'),"signed-in shared GPU renderer");}catch(e){console.log("GPU fixture state",await evalJS('(()=>{const c=document.querySelector(".personal-moon-points");return {dataset:c?{...c.dataset}:null,status:document.querySelector("#sphere-status")?.textContent,gl:c?.getContext("webgl")?.getError()}})()'));throw e;}
       const privateGrain=await evalJS('(()=>{const d=document.querySelector(".personal-moon-points").dataset;return {expression:d.expressionRenderer,animal:d.constellationRenderer,expressions:Number(d.expressionInstances),animals:Number(d.constellationInstances),dpr:d.renderDpr}})()');
       assert.equal(privateGrain.expression,privateGrain.animal);assert.ok(privateGrain.expressions>0&&privateGrain.animals>0);console.log("Personal shared renderer verified",privateGrain);
+      await until(()=>evalJS('!!document.querySelector("#main .guide-constellation:not([aria-hidden=true])")'),"personal lunar selection targets available");
+      const targetLabel=await evalJS('(()=>{const r=[...document.querySelectorAll("#main .guide-constellation:not([aria-hidden=true])")].find(b=>b.ariaPressed!=="true");if(!r)return null;const id=r.dataset.axisId;r.click();return id})()');
+      if(targetLabel)await until(()=>evalJS(`document.querySelector("#axis-nav button[aria-pressed=true]")?.dataset.axisId===${JSON.stringify(targetLabel)}`),"personal moon click selects the same axis rail");
       const litBefore=await evalJS('Number(document.querySelector(".personal-moon-points").dataset.litCount)');
-      await evalJS('[...document.querySelectorAll("#main .journey-controls button")].find(b=>b.ariaLabel==="모든 월상 빛 감추기").click()');
+      await evalJS('[...document.querySelectorAll("#main .gallery-lunar-action")].find(b=>b.ariaLabel==="모든 월상 빛 감추기").click()');
       await until(()=>evalJS('Number(document.querySelector(".personal-moon-points").dataset.enabledCount)===0'),"hide personal expression lights");
       assert.equal(await evalJS('Number(document.querySelector(".personal-moon-points").dataset.litCount)'),litBefore);
       assert.ok(await evalJS('Number(document.querySelector(".personal-moon-points").dataset.constellationInstances)')>0,"fixed traces remain without counting as active cells");
-      await evalJS('[...document.querySelectorAll("#main .journey-controls button")].find(b=>b.ariaLabel==="모든 월상 빛 드러내기").click()');
+      await evalJS('[...document.querySelectorAll("#main .gallery-lunar-action")].find(b=>b.ariaLabel==="모든 월상 빛 드러내기").click()');
     }
+    assert.equal(await evalJS('document.querySelector("#main .journey-controls a").textContent'),"마주하기");
+    assert.equal(await evalJS('document.querySelector("#main .journey-controls a").getAttribute("href")'),"#journey");
+    assert.equal(await evalJS('document.querySelector("#main .journey-controls button:last-of-type").disabled'),false,"near view not gated by replay");
+    await evalJS('document.querySelector("#main .journey-controls button:last-of-type").click()');
+    assert.equal(await evalJS('document.querySelector("#moonphase-sphere").style.getPropertyValue("--moon-camera-zoom")'),"1.45");
+    await evalJS('document.querySelector("#main .journey-controls button:last-of-type").click()');
     await evalJS('document.querySelector("#main .journey-controls button").click()');
     await until(()=>evalJS('document.querySelector("#main .gallery-frame").dataset.journeyPlaying==="true"'),"replay actually playing");
     assert.equal(replayRequests,1);assert.equal(await evalJS('document.querySelector("#main .gallery-action-control").textContent'),"건너뛰기");
     assert.equal(await evalJS('document.querySelectorAll("#main .gallery-action-control").length'),1);
     await evalJS('document.querySelector("#main .gallery-action-control").click()');
     await until(()=>evalJS('document.querySelector("#main .sphere-layout").dataset.zoomInput==="true"'),"zoom enabled after skip");
-    await evalJS('document.querySelector("#main .journey-controls button:nth-child(2)").click()');
-    assert.equal(await evalJS('document.querySelector("#main .journey-controls button:nth-child(2)").textContent'),"전체 보기");
+    await evalJS('document.querySelector("#main .journey-controls button:last-of-type").click()');
+    assert.equal(await evalJS('document.querySelector("#main .journey-controls button:last-of-type").textContent'),"전체 보기");
     assert.equal(await evalJS('document.querySelector("#moonphase-sphere").style.getPropertyValue("--moon-camera-zoom")'),"1.45");
-    await evalJS('document.querySelector("#main .journey-controls button:nth-child(2)").click()');
+    await evalJS('document.querySelector("#main .journey-controls button:last-of-type").click()');
     assert.equal(await evalJS('document.querySelector("#moonphase-sphere").style.getPropertyValue("--moon-camera-zoom")'),"1");
     await go("#journey");assert.equal(await evalJS('document.querySelectorAll("#main .gallery-action-control,#main #axis-nav").length'),0,"signed-in Moonphase is pure viewing");
     console.log("Journey start, real fetch, skip, near/far, pure Moonphase verified");
@@ -174,7 +183,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".brand-link")).color'),await evalJS('getComputedStyle(document.querySelector(".welcome-quote .gallery-copy-headline")).color'));
       const moonCaption=await evalJS('(()=>{const n=document.querySelector(".gallery-copy-caption");const b=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:b.x+b.width/2,y:b.y+b.height/2,size:s.fontSize,weight:s.fontWeight,lineHeight:s.lineHeight,style:s.fontStyle,color:s.color}})()');
       await go("#main");const publicReflection=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector("#welcome-screen .guide-moon-surface")).opacity'),"0.3");
-      assert.equal(await evalJS('(()=>{const a=document.querySelector(".gallery-lunar-action"),b=document.querySelector(".welcome-grid .gallery-action-control:not(.gallery-lunar-action)");const r=a.getBoundingClientRect(),m=a.closest(".guide-plane").getBoundingClientRect();return a.textContent==="감추기"&&b.textContent==="마주하기"&&r.bottom<=b.getBoundingClientRect().top&&Math.abs(r.x+r.width/2-m.x-m.width/2)<1&&r.top>=m.top+m.height*13/14-.5&&(innerWidth<=720||Math.abs(r.top-(m.top+m.height*13/14)-(b.getBoundingClientRect().top-(m.top+m.height*13/14)-r.height)*.33)<1.5)&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest(".gallery-lunar-action")===a})()'),true,"conceal above reveal");
+      assert.equal(await evalJS('(()=>{const a=document.querySelector(".gallery-lunar-action"),b=document.querySelector(".welcome-grid .gallery-action-control:not(.gallery-lunar-action)");const r=a.getBoundingClientRect(),m=a.closest(".guide-plane").getBoundingClientRect();return a.textContent==="감추기"&&b.textContent==="마주하기"&&r.bottom<=b.getBoundingClientRect().top&&Math.abs(r.x+r.width/2-m.x-m.width/2)<1&&r.top>=m.top+m.height*13/14-.5&&(innerWidth<=720||Math.abs(r.top-(m.top+m.height*13/14)-(b.getBoundingClientRect().top-(m.top+m.height*13/14)-r.height)*.33)<1.5)&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest(".gallery-lunar-action")===a})()'),true,"conceal above reveal at "+width+" "+JSON.stringify(await evalJS('(()=>{const a=document.querySelector(".gallery-lunar-action"),r=a.getBoundingClientRect(),m=a.closest(".guide-plane").getBoundingClientRect(),b=document.querySelector(".welcome-grid .gallery-action-control:not(.gallery-lunar-action)").getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {text:a.textContent,hit:hit?.className,r:[r.x,r.y,r.width,r.height],m:[m.x,m.y,m.width,m.height],b:[b.x,b.y,b.width,b.height]}})()')));
       assert.equal(await evalJS('window.__publicMoonSurface===document.querySelector("#welcome-screen .guide-moon-surface") && window.__publicFrame===document.querySelector("#welcome-screen .gallery-frame")'),true,"public Reflection must preserve the Moonphase canvas and frame");
       if(width===1440)assert.equal(await evalJS('document.querySelector("#welcome-screen .axis-carousel button[aria-pressed=true]")?.ariaLabel'),"탐구","fresh gallery starts at fox");
 
@@ -325,7 +334,10 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('window.__loginFlashObserver.disconnect();window.__accountFlash'),false,"account must not flash after login");
       await until(()=>evalJS('!document.querySelector(".gallery-loading")'),"Moonphase initial loading finished");
       await go("#moonphase");const privateMoon=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-moon-surface")).opacity'),"0.3","privateMoon background");
-      await go("#main");const privateReflection=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-moon-surface")).opacity'),"0.3","privateReflection background");
+      await go("#main");const privateReflection=await layout();
+      assert.equal(await evalJS('(()=>{const a=document.querySelector("#main .gallery-lunar-action"),b=document.querySelector("#main .journey-controls a"),m=a.closest(".gallery-lunar-host").getBoundingClientRect(),r=a.getBoundingClientRect();return a.textContent==="감추기"&&b.textContent==="마주하기"&&Math.abs(r.x+r.width/2-m.x-m.width/2)<1&&r.bottom<b.getBoundingClientRect().top&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest(".gallery-lunar-action")===a})()'),true,"signed-in lunar toggle is centered and clickable at "+width);
+      assert.equal(await evalJS('getComputedStyle(document.querySelector("#axis-detail .gallery-copy-headline")).fontStyle'),"italic");
+assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-moon-surface")).opacity'),"0.3","privateReflection background");
       await evalJS('window.__sameMoonSurface=document.querySelector(".personal-moon-surface");[...document.querySelectorAll("#axis-nav button")].at(-1).click()');
       await go("#moonphase");await go("#main");
       assert.equal(await evalJS('window.__sameMoonSurface===document.querySelector(".personal-moon-surface")'),true,"signed-in gallery keeps its rendered moon on route changes");

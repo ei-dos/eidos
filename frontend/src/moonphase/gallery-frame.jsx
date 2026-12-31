@@ -36,7 +36,7 @@ export default function GalleryFrame({ as: Element = "div", mode, axisControls, 
             const desired=top(headline)-top(cue)-size-lowerGap;
             const lunarAction=frame.querySelector(".gallery-lunar-action");
             if(lunarAction){
-              const moon=lunarAction.closest(".guide-plane"),caption=frame.querySelector(".gallery-copy-caption");
+              const moon=lunarAction.closest(".gallery-lunar-host"),caption=frame.querySelector(".gallery-copy-caption");
               const maxShift=caption?Math.max(0,top(caption)-top(headline)-headline.offsetHeight-1):0;
               const maxUpper=Math.max(size/2,desired+maxShift);
               const edge=top(moon)+moon.offsetHeight*(1+MOON_RADIUS_SCALE)/2;
@@ -104,6 +104,9 @@ export function GalleryRail({as: Element = "aside", slot = "copy", variant = "ed
 // One action slot and typography contract for all gallery states.
 export function GalleryAction({ children }) {
   return <div className="gallery-action">{children}</div>;
+}
+export function GalleryLightToggle({visible,onToggle,subject="별자리의 빛"}) {
+  return <GalleryLunarAction aria-pressed={visible} aria-label={subject+(visible?" 감추기":" 드러내기")} onClick={onToggle}>{visible?"감추기":"드러내기"}</GalleryLunarAction>;
 }
 export function GalleryLunarAction({children,...props}) {
   return <GalleryActionControl {...props} className="gallery-lunar-action" style={{"--gallery-lunar-edge":`${(1+MOON_RADIUS_SCALE)*50}%`}}>{children}</GalleryActionControl>;

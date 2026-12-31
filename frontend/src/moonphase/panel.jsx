@@ -12,11 +12,11 @@ import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current
 import { allAxisIds, toggleAllAxes, revealExploredAxis, isSlotOnAxis, orderedProfileAxisIds, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 import { axes } from "./constellation-glyph.jsx";
-import { axisName, axisEnglishName } from "./guide-values.js";
+import { axisEnglishName, values } from "./guide-values.js";
 import PersonalMoonScene, {personalGalleryOrbit} from "./personal-moon-scene.jsx";
 import { AxisObservation } from "./axis-stepper.jsx";
 import AxisGrid from "./axis-grid.jsx";
-import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryCopy, GalleryRail } from "./gallery-frame.jsx";
+import GalleryFrame, { GalleryAction, GalleryActionControl, GalleryLightToggle, GalleryCopy, GalleryRail } from "./gallery-frame.jsx";
 import LoadingAtlas from "./loading-atlas.jsx";
 import { JourneyControls } from "./journey-guide.jsx";
 import meaningLabels,{mapVersion as labelMapVersion} from "eidos:meaning-labels";
@@ -28,16 +28,19 @@ function AxisDetail({ detail, profile, animalDetail, onRequest, onCollapse }) {
   const contexts=detail.projected&&detail.mapVersion===labelMapVersion?representativeContextEntries(detail.cells,meaningLabels):[];
   const observed=Boolean(detail.projected&&detail.cells.length);
   const personal=axis&&animalDetail?.state==="result"?conciseObservationDetail(animalDetail.response):[];
-  return <GalleryCopy headlineAs="div" captionAs="h3" captionItalic={Boolean(axis)} caption={axis?axisEnglishName(axis[0]):"나의 월상"} headline={<div className="reflection-copy personal-reflection-copy">
-      {!detail.projected?<p>로그인하여 나의 월상을 살펴보세요.</p>
-       :!axis?<p>별자리를 선택하여 나의 대화를 다양한 관점에서 들여다보세요.</p>
-       :personal.length?<p>{personal.join(" ")}</p>
-       :contexts.length?<><h2 className="representative-context-title">{contexts[0].label}</h2><p className="reflection-perspective">나의 대화와 가장 가까운 문맥입니다.</p></>
-       :!observed?<p>이 기간에는 관련 근거가 관측되지 않았습니다. 그 가치가 없다는 뜻은 아닙니다.</p>
-       :<p>이 관점과 가까운 문맥이 관찰되었습니다.</p>}
-    </div>}>
+  return <GalleryCopy philosophical captionItalic={Boolean(axis)} caption={axis?axisEnglishName(axis[0]):"나의 월상"} headline={axis?values[axis[0]].question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"}>
+    <p className="guide-perspective-copy personal-observation">
+      {!detail.projected?"로그인하여 나의 월상을 살펴보세요."
+       :!axis?"별자리를 선택하여 나의 대화를 다양한 관점에서 들여다보세요."
+       :personal.length?personal.join(" ")
+       :contexts.length?<><strong>{contexts[0].label}</strong><br/>나의 대화와 가장 가까운 문맥입니다.</>
+       :!observed?"이 기간에는 관련 근거가 관측되지 않았습니다. 그 가치가 없다는 뜻은 아닙니다."
+       :"이 관점과 가까운 문맥이 관찰되었습니다."}
+    </p>
+    <div className="gallery-detail-actions">
     {axis&&observed&&<button className="welcome-entry-link animal-detail-request" type="button" aria-label={personal.length?"간략히 보기":"개인화 설명 요청"} disabled={animalDetail?.state==="pending"} onClick={personal.length?onCollapse:()=>onRequest(axis[0])}>{personal.length?"간략히 보기":"조금 더 알아보기"}</button>}
     {contexts.length>0&&<button className="welcome-entry-link animal-detail-request evidence-direct-link" type="button" onClick={()=>openCurrentCellEvidence(contexts[0].slotId)}>근거 보기</button>}
+    </div>
     {axis&&animalDetail?.state==="pending"&&<p className="reflection-status" role="status">대화의 문맥을 살펴보는 중…</p>}
     {axis&&animalDetail?.state==="error"&&<p className="reflection-status animal-detail-error" role="alert">{messageKo(animalDetail.message)}</p>}
   </GalleryCopy>;
@@ -204,7 +207,7 @@ export default function MoonphasePanel() {
     const best=Object.entries(summary.counts).sort((a,b)=>b[1]-a[1])[0];
     if(best?.[1]>0)setFocusRequest({axisId:best[0]});
   });
-  const canUseJourneyZoom=journeyZoomAllowed({screen:screen==="moon"?"journey":null,signedIn,phase:journey.phase});
+  const canUseJourneyZoom=Boolean(expressionCurrent&&expressionGeometryState?.geometry)&&journeyZoomAllowed({screen:screen==="moon"?"journey":null,signedIn,phase:journey.phase});
   useEffect(()=>{resetJourneyZoom();},[screen,snapshot,signedIn,journey.phase]);
   const clampZoom = value => Math.max(1,Math.min(1.55,value));
   const toggleJourneyZoom = () => {if(canUseJourneyZoom)setZoom(value => value > 1.01 ? 1 : 1.45);};
@@ -239,10 +242,11 @@ export default function MoonphasePanel() {
   };
   const viewingCurrent=journey.phase==="playing"&&screen==="moon"?{...expressionCurrent,values:journey.values}:expressionCurrent;
   const playingJourney=screen==="moon"&&journey.phase==="playing";
+  const replayBusy=screen==="moon"&&["loading","playing"].includes(journey.phase);
+  useEffect(()=>{const root=document.documentElement;if(replayBusy)root.dataset.galleryPlaying="true";else delete root.dataset.galleryPlaying;return()=>{delete root.dataset.galleryPlaying;};},[replayBusy]);
   const viewingAxes=playingJourney?null:displayAxes;
   const expressionDetails=useMemo(()=>viewingCurrent?expressionSummary(viewingCurrent.values,viewingAxes):null,[viewingCurrent,viewingAxes]);
   const profileCounts=expressionDetails?.counts||{};
-  const haloCoverage=expressionDetails?.halo??0;
   const constellationRatios=expressionDetails?.ratios??null;
   const detail = { id: effectiveAxis, projected: Boolean(snapshot), mapVersion:snapshot?.map_version, cells: effectiveAxis ? observedCells.filter(cell => isSlotOnAxis(cell.slot_id, effectiveAxis)) : observedCells,
     activeCount: snapshot?.active_cell_count, unknownTimeCount: snapshot?.unknown_time_observation_count, unassignedCount: snapshot?.unassigned_count };
@@ -258,42 +262,29 @@ export default function MoonphasePanel() {
   const displayRecordState=recordState || (signedIn&&snapshot&& !(expressionCurrent&&expressionGeometryState?.geometry)?"error":null);
   const collapseAnimalDetail = () => { setAnimalDetail(null); document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail")); };
   const requestAnimalDetail = (axisId) => { setSelectedAxis(axisId); document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } })); };
-  return <GalleryFrame as="section" axisControls={{ids:personalGalleryOrbit.ids,current:effectiveAxis,onSelect:exploreAxis}} mode={screen === "moon" && !playingJourney ? "reflection" : screen === "moon" ? "journey" : screen} id="moonphase" data-projected={Boolean(snapshot)} data-journey-playing={journey.phase==="playing"} style={journey.phase==="playing"?{"--journey-light":1+.08*Math.sin(journey.step*Math.PI/15)}:undefined} className="panel results-panel" aria-labelledby="results-heading">
+  return <GalleryFrame as="section" axisControls={screen==="moon"&&!displayRecordState&&!replayBusy?{ids:personalGalleryOrbit.ids,current:effectiveAxis,onSelect:exploreAxis}:null} mode={screen === "moon" && !replayBusy ? "reflection" : screen === "moon" ? "journey" : screen} id="moonphase" data-projected={Boolean(snapshot)} data-journey-playing={journey.phase==="playing"} className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>
-    <GalleryRail as="section" variant="reflection" hidden={Boolean(displayRecordState)||playingJourney} id="axis-detail" className="axis-detail" aria-live="polite"><AxisObservation current={effectiveAxis} ids={personalGalleryOrbit.ids} onSelect={exploreAxis}><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></AxisObservation></GalleryRail>
+    <GalleryRail as="section" variant="reflection" hidden={Boolean(displayRecordState)||replayBusy} id="axis-detail" className="axis-detail" aria-live="polite"><AxisObservation current={effectiveAxis} ids={personalGalleryOrbit.ids} onSelect={exploreAxis}><AxisDetail detail={detail} profile={selectedProfile} animalDetail={selectedAnimalDetail} onRequest={requestAnimalDetail} onCollapse={collapseAnimalDetail}/></AxisObservation></GalleryRail>
     {signedIn&&displayRecordState&&<GalleryRecordStatus state={displayRecordState}/>}
     {screen==="moonphase"&&signedIn&&snapshot&&!displayRecordState&&<GalleryRail className="gallery-record-status"><GalleryCopy philosophical headline="당신의 달이 준비되었습니다"><p className="guide-perspective-copy">완성된 월상을 감상하거나 여정을 들여다보세요.</p></GalleryCopy></GalleryRail>}
     {signedIn && (isRecordLoading(displayRecordState) || importStatus?.running) && <LoadingAtlas label={importStatus?.running ? importStatus.label : "월상을 불러오는 중…"} completed={importStatus?.running ? importStatus.completed : null} total={importStatus?.running ? importStatus.total : null}/>}
-    {screen === "moon" && !displayRecordState && !playingJourney && <AxisGrid id="axis-nav" ids={personalGalleryOrbit.ids} current={effectiveAxis} onSelect={exploreAxis} counts={profileCounts}/>}
+    {screen === "moon" && !displayRecordState && !replayBusy && <AxisGrid id="axis-nav" ids={personalGalleryOrbit.ids} current={effectiveAxis} onSelect={exploreAxis} counts={profileCounts}/>}
     <section className="sphere-section" aria-labelledby="sphere-heading">
-      <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout" data-zoom-input={canUseJourneyZoom?"true":undefined} onWheel={onJourneyWheel} onPointerDown={onJourneyPointerDown} onPointerMove={onJourneyPointerMove} onPointerUp={onJourneyPointerEnd} onPointerCancel={onJourneyPointerEnd}>
-        {signedIn && <PersonalMoonScene expressionGeometry={expressionGeometryState?.geometry || null} zoom={zoom} expressionCurrent={viewingCurrent} replaying={journey.phase==="playing"} selectionGeneration={snapshot?.selection_generation ?? null} showConstellationAnchors={screen==="moon"||Boolean(snapshot)&&geometryMatches&&observedCells.length>0} constellationRatios={constellationRatios} activeAxes={viewingAxes} selectedAxis={screen==="moon"?effectiveAxis:null} focusRequest={screen==="moon"&&!playingJourney?focusRequest:null} onFrontAxis={screen==="moon"&&!playingJourney&&!selectedAxis?setAutoAxis:null} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"&&!playingJourney} onReady={setGpuReady}/>}
+      <h3 id="sphere-heading" className="visually-hidden">Moonphase</h3><div className="sphere-layout gallery-lunar-host" data-zoom-input={canUseJourneyZoom?"true":undefined} onWheel={onJourneyWheel} onPointerDown={onJourneyPointerDown} onPointerMove={onJourneyPointerMove} onPointerUp={onJourneyPointerEnd} onPointerCancel={onJourneyPointerEnd}>
+        {signedIn && <PersonalMoonScene expressionGeometry={expressionGeometryState?.geometry || null} zoom={zoom} expressionCurrent={viewingCurrent} replaying={journey.phase==="playing"} selectionGeneration={snapshot?.selection_generation ?? null} showConstellationAnchors={screen==="moon"&&!replayBusy} constellationRatios={constellationRatios} activeAxes={viewingAxes} selectedAxis={screen==="moon"?effectiveAxis:null} focusRequest={screen==="moon"&&!replayBusy?focusRequest:null} onFrontAxis={screen==="moon"&&!replayBusy&&!selectedAxis?setAutoAxis:null} active={screen === "moonphase" || screen === "journey" || screen === "moon"} interactive={screen === "moon"&&!replayBusy&&!displayRecordState} onSelectAxis={exploreAxis} onReady={setGpuReady}/>}
         <svg id="moonphase-sphere" data-gpu-ready={signedIn && gpuReady} className="moonphase-sphere" style={{"--moon-camera-zoom":zoom}} viewBox="0 0 280 280" role="img" aria-labelledby="sphere-title sphere-description">
           <title id="sphere-title">월상 구체</title>
           <desc id="sphere-description">저장된 셀 좌표와 밝기를 표시하는 달입니다.</desc>
-          <defs>
-            <radialGradient id="moonphase-slot-glow">
-              <stop offset="0%" stopColor="var(--eidos-warm-white)" stopOpacity=".70"/>
-              <stop offset="32%" stopColor="var(--eidos-gold)" stopOpacity=".48"/>
-              <stop offset="62%" stopColor="var(--eidos-gold-glow)" stopOpacity=".19"/>
-              <stop offset="100%" stopColor="var(--eidos-gold-glow)" stopOpacity="0"/>
-            </radialGradient>
-            <radialGradient id="moonphase-sphere-glow">
-              <stop offset="80%" stopColor="var(--eidos-gold)" stopOpacity="0"/>
-              <stop offset="89.2%" stopColor="var(--eidos-gold)" stopOpacity=".18"/>
-              <stop offset="100%" stopColor="var(--eidos-gold)" stopOpacity="0"/>
-            </radialGradient>
-          </defs>
-          <circle className="sphere-halo" cx="140" cy="140" r="139" fill="url(#moonphase-sphere-glow)" style={{opacity:haloCoverage}} aria-hidden="true" pointerEvents="none"/>
           <circle className="sphere-body" cx="140" cy="140" r={MOON_RADIUS+4}/>
         </svg>
+        {screen==="moon"&&!replayBusy&&!displayRecordState&&<GalleryLightToggle visible={allLightsOn} subject="모든 월상 빛" onToggle={selectAll}/>}
         <p id="sphere-status" className="sphere-status" aria-live="polite">{!snapshot ? "월상을 불러올 기록을 확인하세요." : expressionDetails && expressionGeometryState?.geometry && gpuReady ? `${expressionDetails.enabled.toLocaleString("ko-KR")} / ${expressionDetails.positionCount.toLocaleString("ko-KR")}개 셀 점등` : displayRecordState==="error"||expressionGeometryState?.error||gpuReady===false ? "108만 셀 월상을 불러오지 못했습니다. 다시 불러와 주세요." : "108만 셀 월상을 불러오는 중…"}</p>
       </div>
     </section>
     <GalleryAction>
-        {isRecordLoading(displayRecordState)&&!importStatus?.running ? <p className="gallery-loading" role="status">월상을 불러오는 중…</p> : displayRecordState==="error" ? <GalleryActionControl onClick={retryMoonphase}>다시 불러오기</GalleryActionControl> : displayRecordState==="empty" ? <GalleryActionControl href="#record-registration">기록 등록</GalleryActionControl> : screen === "moon" ? <JourneyControls signedIn={signedIn} journey={{...journey,start:()=>{setSelectedAxes(allAxisIds());void journey.start();}}} available={Boolean(expressionCurrent&&snapshot?.journey_choice&&expressionGeometryState?.geometry)} zoom={zoom} onToggleZoom={toggleJourneyZoom} onToggleLights={selectAll} allLightsOn={allLightsOn}/> : screen === "moonphase" && snapshot ? <GalleryActionControl href="#journey">감상하기</GalleryActionControl> : null}
+        {isRecordLoading(displayRecordState)&&!importStatus?.running ? <p className="gallery-loading" role="status">월상을 불러오는 중…</p> : displayRecordState==="error" ? <GalleryActionControl onClick={retryMoonphase}>다시 불러오기</GalleryActionControl> : displayRecordState==="empty" ? <GalleryActionControl href="#record-registration">기록 등록</GalleryActionControl> : screen === "moon" ? <JourneyControls signedIn={signedIn} journey={{...journey,start:()=>{setSelectedAxes(allAxisIds());void journey.start();}}} available={Boolean(expressionCurrent&&snapshot?.journey_choice&&expressionGeometryState?.geometry)} zoom={zoom} onToggleZoom={toggleJourneyZoom}/> : screen === "moonphase" && snapshot ? <GalleryActionControl href="#main">들어가기</GalleryActionControl> : null}
         {screen==="moonphase"&&signedIn&&importStatus?.running&&<p className="gallery-loading" role="status">{importStatus.label}</p>}
         {screen==="moonphase"&&signedIn&&importStatus?.notice&&<p className="moonphase-import-status" role="status">{importStatus.notice} <button type="button" className="welcome-entry-link" onClick={()=>setImportStatus(current=>({...current,notice:null}))}>확인</button></p>}
     </GalleryAction>
