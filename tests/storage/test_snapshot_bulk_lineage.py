@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from datetime import date
+from datetime import date, datetime, timezone
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -200,6 +200,97 @@ def test_bulk_evidence_preserves_unobserved_vs_unavailable_cell_semantics(monkey
     assert len(result[observed]) == 1
     assert result[unobserved] == []
     assert result[unavailable] is None
+
+
+def test_guarded_bulk_reads_keep_membership_rows_scoped_to_each_cell_slot(guarded_engine):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "environment"))
+    from eidos.application import import_native_exports
+    from eidos.hlm.resolver import resolve_native_catalog_utterance
+    from eidos.moonphase.aggregate import _aggregate
+    from eidos.moonphase.domain import GEOMETRY_VERSION, SLOT_COORDINATES
+    from eidos.pdm.crosswalk import (
+        CAREER_DATA_ENGINEERING_SLOT,
+        CROSSWALK_VERSION,
+        MAP_VERSION,
+        MUSIC_PREFERENCE_SLOT,
+        OBSERVATION_RULE_VERSION,
+        CrosswalkProjection,
+    )
+    from eidos.pdm.domain import Membership, observation_from_evidence
+    from eidos.storage.evidence import _rehydrate_stored_evidence
+    from eidos.storage.repository import PostgresRepository
+
+    tenant = f"e110-multislot-{uuid4()}"
+    request_id = f"e110-multislot-request-{uuid4()}"
+    repository = PostgresRepository(guarded_engine)
+    source = (Path(__file__).parent / "fixtures" / "native_unicode_music.json").read_bytes()
+    result = import_native_exports(
+        [("native-unicode-music.json", source)], export_namespace="eidos-e110-multislot-test",
+        tenant_id=tenant, request_id=request_id, repository=repository,
+        import_intent="eidos-m6-multislot-lineage-test",
+    )
+    assert result.request.status == "completed"
+    repository.set_active_import_selection(tenant, [(request_id, 0)])
+    stored = repository.get_request_import(tenant, request_id, 0)
+    assert stored is not None
+    messages, spans = _rehydrate_stored_evidence(stored)
+    imported = stored["import"]
+    observation = None
+    for evidence_id, span in spans.items():
+        message = messages[span.source_message_id]
+        resolution = resolve_native_catalog_utterance(evidence_id, message.role, span.text)
+        if resolution.decision == "mapped":
+            observation = observation_from_evidence(
+                message, span, observation_id=f"e110-multislot:{evidence_id}",
+                observation_type="direct_user", observation_version=OBSERVATION_RULE_VERSION,
+                source_id=imported["source_id"], source_revision=imported["source_revision"],
+                precomputed_resolution=resolution,
+            )
+            break
+    assert observation is not None
+    slots = (MUSIC_PREFERENCE_SLOT, CAREER_DATA_ENGINEERING_SLOT)
+    projection = CrosswalkProjection(
+        (observation,),
+        tuple(Membership(
+            observation.observation_id, slot, MAP_VERSION, CROSSWALK_VERSION,
+            "fixture_direct_support", 0.5,
+        ) for slot in slots),
+        (),
+    )
+    repository.persist_pdm_projection(
+        tenant, imported["import_id"], projection,
+        map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION,
+    )
+    snapshot = _aggregate(
+        (observation,), projection.memberships, (), selection_version="e110-multislot-v1",
+        start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc), timezone_name="UTC",
+        map_version=MAP_VERSION, crosswalk_version=CROSSWALK_VERSION,
+        geometry_version=GEOMETRY_VERSION, coordinates=SLOT_COORDINATES,
+    )
+    saved = repository.persist_moonphase_snapshot(tenant, snapshot, [(request_id, 0)])
+
+    expected = {
+        slot: repository.get_snapshot_cell_evidence(tenant, saved.stored_snapshot_id, request_id, 0, slot)
+        for slot in slots
+    }
+    assert all(len(rows or ()) == 1 for rows in expected.values())
+    assert repository.get_snapshot_cells_evidence(
+        tenant, saved.stored_snapshot_id, request_id, 0, slots,
+    ) == expected
+    targets = tuple(
+        snapshot_lineage.SnapshotLineageTarget(slot, rows[0]["evidence_id"], rows[0]["observation_id"])
+        for slot, rows in expected.items() if rows
+    )
+    scalar_lineages = tuple(
+        repository.get_snapshot_cell_lineage(
+            tenant, saved.stored_snapshot_id, request_id, 0,
+            target.slot_id, target.evidence_id, observation_id=target.observation_id,
+        ) for target in targets
+    )
+    assert repository.get_snapshot_cell_lineages(
+        tenant, saved.stored_snapshot_id, request_id, 0, targets,
+    ) == scalar_lineages
 
 
 def test_guarded_postgres_bulk_reads_match_scalar_and_keep_tenant_selection_fences(guarded_engine):
