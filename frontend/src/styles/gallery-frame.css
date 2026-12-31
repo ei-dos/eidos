@@ -26,7 +26,7 @@
 }
 .gallery-frame > .welcome-orbit {display:contents;}
 .gallery-frame > .welcome-orbit > .guide-plane {grid-area:moon;justify-self:center;align-self:center;}
-.gallery-frame > .sphere-section {grid-area:moon;display:grid;place-items:center;align-self:center;min-width:0;min-height:0;height:auto;margin:0;padding:0;border:0;background:transparent;}
+.gallery-frame > .sphere-section {grid-area:moon;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;justify-self:center;align-self:center;width:var(--gallery-diameter);min-width:0;min-height:0;height:auto;margin:0;padding:0;border:0;background:transparent;}
 /* Shared content rail: one box and padding across every page/auth state. */
 .gallery-frame > [data-gallery-slot="copy"] {
  grid-area:copy;box-sizing:border-box;width:100%;height:var(--gallery-copy-height);

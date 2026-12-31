@@ -514,7 +514,7 @@ assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-mo
           compare(item.stage,publicMoon.stage,"stage geometry at "+width);
           compare(item.moon,publicMoon.moon,"moon geometry at "+width);
         }else{
-          assert.ok(Math.abs(item.moon[0]+item.moon[2]/2-publicMoon.moon[0]-publicMoon.moon[2]/2)<1,"one compact lunar center");
+          assert.ok(Math.abs(item.moon[0]+item.moon[2]/2-publicMoon.moon[0]-publicMoon.moon[2]/2)<1,"one compact lunar center at "+width+" "+JSON.stringify({actual:item,expected:publicMoon}));
           assert.ok(Math.abs(item.moon[1]-publicMoon.moon[1])<1,"one compact lunar top anchor");
         }
         if(item.control)compare(item.action,publicMoon.action,"action slot geometry at "+width);
