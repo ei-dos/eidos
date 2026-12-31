@@ -35,6 +35,7 @@ class JourneyRepository:
         self.revoked = False
         self.snapshot = SimpleNamespace(
             snapshot_id="journey-api-content-snapshot",
+            status="ready",
             map_version=APPROVED_MAP_VERSION,
             crosswalk_version=BRIDGE_CROSSWALK_VERSION,
             geometry_version=APPROVED_GEOMETRY_VERSION,
@@ -83,6 +84,15 @@ class JourneyRepository:
         return [{"observation_id": "journey-api-observation", "evidence_id": EVIDENCE_ID,
                  "request_id": REQUEST_ID, "item_order": 0}]
 
+    def get_snapshot_cells_evidence(
+        self, tenant_id, stored_id, request_id, item_order, slot_ids, **kwargs,
+    ):
+        return {
+            slot_id: self.get_snapshot_cell_evidence(
+                tenant_id, stored_id, request_id, item_order, slot_id, **kwargs,
+            ) for slot_id in slot_ids
+        }
+
     def get_snapshot_cell_lineage(self, tenant_id, *_args, observation_id=None):
         if tenant_id != TENANT or self.revoked:
             return None
@@ -101,6 +111,14 @@ class JourneyRepository:
                 "geometry_version": APPROVED_GEOMETRY_VERSION,
             },
         }
+
+    def get_snapshot_cell_lineages(self, tenant_id, stored_id, request_id, item_order, targets):
+        return tuple(
+            self.get_snapshot_cell_lineage(
+                tenant_id, stored_id, request_id, item_order, target.slot_id,
+                target.evidence_id, observation_id=target.observation_id,
+            ) for target in targets
+        )
 
 
 def test_journey_unknown_time_is_no_data_and_inconsistent_lineage_fails_closed(journey_client):
@@ -219,3 +237,53 @@ def test_authenticated_journey_uses_current_lineage_and_fails_closed_after_revoc
     withdrawn = client.get(path)
     assert withdrawn.status_code == 404
     assert withdrawn.headers["cache-control"] == "no-store"
+
+
+def test_journey_uses_bounded_bulk_lineage_reads(journey_client):
+    client, repository = journey_client
+    evidence_calls = []
+    lineage_calls = []
+    scalar_evidence_calls = []
+    scalar_lineage_calls = []
+    original_evidence = repository.get_snapshot_cell_evidence
+    original_lineage = repository.get_snapshot_cell_lineage
+
+    def bulk_evidence(tenant_id, snapshot_id, request_id, item_order, slots, **kwargs):
+        evidence_calls.append((len(slots), kwargs))
+        return {
+            slot: original_evidence(tenant_id, snapshot_id, request_id, item_order, slot, **kwargs)
+            for slot in slots
+        }
+
+    def bulk_lineage(tenant_id, snapshot_id, request_id, item_order, targets):
+        lineage_calls.append(len(targets))
+        return tuple(
+            original_lineage(
+                tenant_id, snapshot_id, request_id, item_order, target.slot_id,
+                target.evidence_id, observation_id=target.observation_id,
+            )
+            for target in targets
+        )
+
+    def counted_evidence(*args, **kwargs):
+        scalar_evidence_calls.append(args[4])
+        return original_evidence(*args, **kwargs)
+
+    def counted_lineage(*args, **kwargs):
+        scalar_lineage_calls.append(args)
+        return original_lineage(*args, **kwargs)
+
+    repository.get_snapshot_cells_evidence = bulk_evidence
+    repository.get_snapshot_cell_lineages = bulk_lineage
+    repository.get_snapshot_cell_evidence = counted_evidence
+    repository.get_snapshot_cell_lineage = counted_lineage
+
+    journey = client.get("/v1/moonphase/journey?conversation_choice=1&selection_generation=1")
+
+    assert journey.status_code == 200, journey.text
+    assert journey.json()["frames"][-1]["cells"][0]["slot_id"] == SLOT_ID
+    assert EVIDENCE_ID not in journey.text
+    assert evidence_calls == [(1, {}), (1, {})]
+    assert lineage_calls == [1]
+    assert scalar_evidence_calls == []
+    assert scalar_lineage_calls == []

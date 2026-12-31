@@ -115,6 +115,15 @@ class ExpressionRepository:
             "request_id": REQUEST_ID, "item_order": 0,
         } for row in self.rows]
 
+    def get_snapshot_cells_evidence(
+        self, tenant_id, stored_id, request_id, item_order, slot_ids, **kwargs,
+    ):
+        return {
+            slot_id: self.get_snapshot_cell_evidence(
+                tenant_id, stored_id, request_id, item_order, slot_id, **kwargs,
+            ) for slot_id in slot_ids
+        }
+
     def search_music_preference_evidence(self, tenant_id, request_id, item_order, **_kwargs):
         if tenant_id != TENANT or request_id != REQUEST_ID or item_order != 0 or self.revoked:
             return None
@@ -141,6 +150,14 @@ class ExpressionRepository:
                          "crosswalk_version": MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
                          "geometry_version": APPROVED_GEOMETRY_VERSION},
         }
+
+    def get_snapshot_cell_lineages(self, tenant_id, stored_id, request_id, item_order, targets):
+        return tuple(
+            self.get_snapshot_cell_lineage(
+                tenant_id, stored_id, request_id, item_order, target.slot_id,
+                target.evidence_id, observation_id=target.observation_id,
+            ) for target in targets
+        )
 
 
 @pytest.fixture
@@ -185,6 +202,33 @@ def test_current_and_journey_use_distinct_evidence_ids_and_match_final_expressio
     assert replay_expression["frames"][-1]["final"] is True
     assert not ({"request_id", "item_order", "import_id", "stored_snapshot_id",
                  "evidence_id", "observation_id"} & set(current.json()))
+
+
+def test_current_and_journey_dispatch_evidence_and_lineage_through_bulk_reads(expression_client):
+    client, repository = expression_client
+    evidence_batches = []
+    lineage_batches = []
+    bulk_evidence = repository.get_snapshot_cells_evidence
+    bulk_lineages = repository.get_snapshot_cell_lineages
+
+    def count_evidence(*args, **kwargs):
+        evidence_batches.append(len(args[4]))
+        return bulk_evidence(*args, **kwargs)
+
+    def count_lineages(*args, **kwargs):
+        lineage_batches.append(len(args[4]))
+        return bulk_lineages(*args, **kwargs)
+
+    repository.get_snapshot_cells_evidence = count_evidence
+    repository.get_snapshot_cell_lineages = count_lineages
+    selector = "conversation_choice=1&selection_generation=7"
+    current = client.get("/v1/moonphase/current?" + selector)
+    journey = client.get("/v1/moonphase/journey?" + selector)
+
+    assert current.status_code == journey.status_code == 200
+    assert current.json()["expression"]["current"] == journey.json()["expression"]["frames"][-1]["current"]
+    assert evidence_batches == [1, 1]
+    assert lineage_batches == [2, 2]
 
 
 def test_duplicate_evidence_ids_do_not_inflate_current_or_journey(expression_client, monkeypatch):

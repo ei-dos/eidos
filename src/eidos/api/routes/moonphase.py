@@ -65,6 +65,7 @@ from eidos.pdm.catalog_matching import CATALOG_CROSSWALK_VERSION, SEMANTIC_CROSS
 from eidos.pdm.meaning_catalog import APPROVED_MAP_VERSION, load_approved_catalog
 from eidos.moonphase import utc_bounds_for_local_dates
 from eidos.storage import PostgresRepository
+from eidos.storage.repositories.snapshot_lineage import SnapshotLineageTarget
 from eidos.storage.directional_cache import DirectionalCacheConflict, DirectionalSparseCache
 from eidos.storage.repositories.common import native_span_source_allowed
 
@@ -348,16 +349,18 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                             source_locator=alias_item.get("source_locator")):
                         raise HTTPException(404, "current visible evidence is unavailable")
                 return stored_snapshot_id, request_id, item_order, snapshot
+            if not synthetic_allowed and not current_owner_local_operation_allowed(
+                owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
+                source_sha256=source_sha256, operation="read", request_id=request_id,
+                source_locator=stored.get("request_provenance", {}).get("source_locator"),
+            ):
+                raise HTTPException(404, "current visible evidence is unavailable")
+            evidence_by_slot = repository.get_snapshot_cells_evidence(
+                principal.tenant_id, stored_snapshot_id, request_id, item_order,
+                tuple(cell.slot_id for cell in snapshot.cell_states),
+            )
             for cell in snapshot.cell_states:
-                if not synthetic_allowed and not current_owner_local_operation_allowed(
-                    owner_provider, tenant_id=principal.tenant_id, source_id=source_id,
-                    source_sha256=source_sha256, operation="read", request_id=request_id,
-                    source_locator=stored.get("request_provenance", {}).get("source_locator"),
-                ):
-                    raise HTTPException(404, "current visible evidence is unavailable")
-                evidence = repository.get_snapshot_cell_evidence(
-                    principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
-                )
+                evidence = evidence_by_slot.get(cell.slot_id)
                 if (not evidence or (cell.evidence_ids and
                         tuple(sorted(item["evidence_id"] for item in evidence)) != cell.evidence_ids)):
                     raise HTTPException(404, "current visible evidence is unavailable")
@@ -422,11 +425,12 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
                 owner_local_rights_provider=owner_provider,
             ) is None:
                 raise HTTPException(404, "current visible evidence is unavailable")
+            cell_evidence_by_slot = repository.get_snapshot_cells_evidence(
+                principal.tenant_id, stored_snapshot_id, alias_request_id,
+                alias_item_order, tuple(cell.slot_id for cell in snapshot.cell_states),
+            )
             for cell in snapshot.cell_states:
-                cell_evidence = repository.get_snapshot_cell_evidence(
-                    principal.tenant_id, stored_snapshot_id, alias_request_id,
-                    alias_item_order, cell.slot_id,
-                )
+                cell_evidence = cell_evidence_by_slot.get(cell.slot_id)
                 indexed = repository.search_music_preference_evidence(
                     principal.tenant_id,
                     alias_request_id,
@@ -461,52 +465,67 @@ def register_moonphase_routes(app: FastAPI, engine: Engine, demo_embedding_versi
             SEMANTIC_CROSSWALK_VERSION, *SIMILARITY_CROSSWALK_VERSIONS,
         }
         observed: dict[tuple[str, str], dict[str, object]] = {}
+        evidence_by_slot = repository.get_snapshot_cells_evidence(
+            principal.tenant_id, stored_snapshot_id, request_id, item_order,
+            tuple(cell.slot_id for cell in snapshot.cell_states),
+            **({"all_selected": True} if whole_snapshot else {}),
+        )
+        targets_by_alias: dict[tuple[str, int], list[tuple[SnapshotLineageTarget, object, dict[str, object]]]] = {}
         for cell in snapshot.cell_states:
-            evidence = repository.get_snapshot_cell_evidence(
-                principal.tenant_id, stored_snapshot_id, request_id, item_order, cell.slot_id,
-                **({"all_selected": True} if whole_snapshot else {}),
-            )
+            evidence = evidence_by_slot.get(cell.slot_id)
             if evidence is None or (not evidence and snapshot.status != "no_data"):
                 raise HTTPException(404, "current Moonphase lineage is unavailable")
             if (cell.evidence_ids and
                     tuple(sorted(item["evidence_id"] for item in evidence)) != cell.evidence_ids):
                 raise HTTPException(404, "current Moonphase lineage is unavailable")
             for item in evidence:
-                lineage = repository.get_snapshot_cell_lineage(
-                    principal.tenant_id, stored_snapshot_id,
-                    item.get("request_id", request_id), item.get("item_order", item_order),
-                    cell.slot_id, item["evidence_id"], observation_id=item.get("observation_id"),
-                )
-                if not isinstance(lineage, dict):
-                    raise HTTPException(404, "current Moonphase lineage is unavailable")
-                message, pdm, versions = (
-                    lineage.get("message"), lineage.get("pdm"), lineage.get("snapshot"),
-                )
-                if (not isinstance(message, dict) or not isinstance(pdm, dict)
-                        or not isinstance(versions, dict)
-                        or versions.get("active_selection_generation") != selection_generation
-                        or versions.get("snapshot_id") != snapshot.snapshot_id
-                        or versions.get("map_version") != snapshot.map_version
-                        or versions.get("crosswalk_version") != snapshot.crosswalk_version
-                        or versions.get("geometry_version") != snapshot.geometry_version
-                        or pdm.get("observation_id") != item.get("observation_id")
-                        or message.get("source_time_state") != pdm.get("observation_time_state")
-                        or message.get("source_time_utc") != pdm.get("observation_time_utc")):
-                    raise HTTPException(404, "current Moonphase lineage is unavailable")
-                event = {
-                    "slot_id": cell.slot_id,
-                    "observation_id": item["observation_id"],
-                    "evidence_id": item["evidence_id"],
-                    "source_time_state": pdm.get("observation_time_state"),
-                    "source_time_utc": pdm.get("observation_time_utc"),
-                    "membership_weight": pdm.get("membership_weight"),
-                    "cosine_similarity": pdm.get("cosine_similarity"),
-                }
-                key = (cell.slot_id, item["observation_id"])
-                prior = observed.get(key)
-                if prior is not None and prior != event:
-                    raise HTTPException(404, "current Moonphase lineage is unavailable")
-                observed[key] = event
+                alias = (item.get("request_id", request_id), item.get("item_order", item_order))
+                targets_by_alias.setdefault(alias, []).append((SnapshotLineageTarget(
+                    cell.slot_id, item["evidence_id"], item.get("observation_id"),
+                ), cell, item))
+        checked_lineages: list[tuple[object, dict[str, object], dict[str, object] | None]] = []
+        for (alias_request_id, alias_item_order), entries in targets_by_alias.items():
+            lineages = repository.get_snapshot_cell_lineages(
+                principal.tenant_id, stored_snapshot_id, alias_request_id, alias_item_order,
+                tuple(target for target, _, _ in entries),
+            )
+            if len(lineages) != len(entries):
+                raise HTTPException(404, "current Moonphase lineage is unavailable")
+            checked_lineages.extend(
+                (cell, item, lineage)
+                for (_, cell, item), lineage in zip(entries, lineages)
+            )
+        for cell, item, lineage in checked_lineages:
+            if not isinstance(lineage, dict):
+                raise HTTPException(404, "current Moonphase lineage is unavailable")
+            message, pdm, versions = (
+                lineage.get("message"), lineage.get("pdm"), lineage.get("snapshot"),
+            )
+            if (not isinstance(message, dict) or not isinstance(pdm, dict)
+                    or not isinstance(versions, dict)
+                    or versions.get("active_selection_generation") != selection_generation
+                    or versions.get("snapshot_id") != snapshot.snapshot_id
+                    or versions.get("map_version") != snapshot.map_version
+                    or versions.get("crosswalk_version") != snapshot.crosswalk_version
+                    or versions.get("geometry_version") != snapshot.geometry_version
+                    or pdm.get("observation_id") != item.get("observation_id")
+                    or message.get("source_time_state") != pdm.get("observation_time_state")
+                    or message.get("source_time_utc") != pdm.get("observation_time_utc")):
+                raise HTTPException(404, "current Moonphase lineage is unavailable")
+            event = {
+                "slot_id": cell.slot_id,
+                "observation_id": item["observation_id"],
+                "evidence_id": item["evidence_id"],
+                "source_time_state": pdm.get("observation_time_state"),
+                "source_time_utc": pdm.get("observation_time_utc"),
+                "membership_weight": pdm.get("membership_weight"),
+                "cosine_similarity": pdm.get("cosine_similarity"),
+            }
+            key = (cell.slot_id, item["observation_id"])
+            prior = observed.get(key)
+            if prior is not None and prior != event:
+                raise HTTPException(404, "current Moonphase lineage is unavailable")
+            observed[key] = event
         return tuple(observed.values())
 
     @app.get("/v1/moonphase/current", response_model=VisibleExpressionCurrentResponse)
