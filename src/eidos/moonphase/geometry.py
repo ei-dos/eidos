@@ -293,8 +293,10 @@ def _adjacency_edges(centers: list[dict[str, object]]) -> list[list[str]]:
     return edges
 
 
-def build_approved_geometry(approved: ApprovedCatalog) -> ApprovedGeometry:
-    """Derive PM01-frozen coordinates without activating any cell."""
+def _derive_geometry_rows(
+    approved: ApprovedCatalog,
+) -> tuple[tuple[GeometrySlot, ...], tuple[RegionBoundary, ...]]:
+    """Compute authoring-time candidate rows; this does not grant approval."""
     if approved.map_version != APPROVED_MAP_VERSION or approved.candidate_version != APPROVED_CANDIDATE_VERSION:
         raise ValueError("geometry requires the exact approved M4 map")
     if len(approved.meanings) != 10800 or set(_AXIS_PLACEMENT) != set(EXPECTED_AXES):
@@ -322,8 +324,12 @@ def build_approved_geometry(approved: ApprovedCatalog) -> ApprovedGeometry:
                     coordinates=_direction(basis, neighbors, azimuth, (row + 0.5) / 10),
                 ))
                 index += 1
-    result = tuple(slots)
-    region_result = tuple(regions)
+    return tuple(slots), tuple(regions)
+
+
+def build_approved_geometry(approved: ApprovedCatalog) -> ApprovedGeometry:
+    """Require exact reference-platform reproduction of the frozen approval."""
+    result, region_result = _derive_geometry_rows(approved)
     table_sha256 = _table_hash(_rows(result), _region_rows(region_result))
     if table_sha256 != APPROVED_TABLE_SHA256:
         raise ValueError("approved geometry table hash differs from PM01 freeze")

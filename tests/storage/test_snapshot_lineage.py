@@ -38,22 +38,25 @@ class _Connection:
         self.statements.append(sql)
         if "SELECT stored_snapshot_id,content_snapshot_id" in sql:
             return _Result([self.snapshot])
-        if "WITH targets(target_index,slot_id,evidence_id,observation_id)" in sql:
+        if "WITH targets AS (SELECT * FROM unnest(" in sql:
             params = params or {}
             rows = []
-            target_indexes = sorted(
-                int(key.removeprefix("target_index_"))
-                for key in params if key.startswith("target_index_")
+            # Model the current bulk SQL's parallel arrays, including the alias
+            # identity, instead of the removed per-index target placeholders.
+            targets = zip(
+                params["indices"], params["requests"], params["orders"],
+                params["imports"], params["slots"], params["evidence"],
+                params["observations"], strict=True,
             )
-            for index in target_indexes:
+            for index, request, order, import_id, slot, evidence, observation in targets:
                 for row in self.rows:
                     if (
-                        row["evidence_id"] == params[f"target_evidence_{index}"]
-                        and row["membership_slot_id"] == params[f"target_slot_{index}"]
-                        and (
-                            params[f"target_observation_{index}"] is None
-                            or row["observation_id"] == params[f"target_observation_{index}"]
-                        )
+                        row["request_id"] == request
+                        and row["item_order"] == order
+                        and row["import_id"] == import_id
+                        and row["evidence_id"] == evidence
+                        and row["membership_slot_id"] == slot
+                        and (observation is None or row["observation_id"] == observation)
                     ):
                         rows.append({"target_index": index, **row})
             return _Result(rows)

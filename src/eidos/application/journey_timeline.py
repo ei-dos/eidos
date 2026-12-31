@@ -7,11 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
-from eidos.pdm.catalog_matching import (
-    MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
-    SIMILARITY_CROSSWALK_VERSIONS,
-    SEMANTIC_CROSSWALK_VERSION,
-)
+from eidos.pdm.catalog_matching import SEMANTIC_AGGREGATE_CROSSWALK_VERSIONS
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,12 +22,6 @@ class JourneyTimeline:
     frames: tuple[JourneyFrame, ...]
     unknown_time_count: int
 
-
-_SIMILARITY_CROSSWALKS = {
-    SEMANTIC_CROSSWALK_VERSION,
-    MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
-    *SIMILARITY_CROSSWALK_VERSIONS,
-}
 
 
 def _utc(value: Any) -> datetime:
@@ -79,7 +69,7 @@ def build_journey_timeline(snapshot: Any, events: Sequence[Mapping[str, Any]]) -
         at = _utc(instant)
         if not start <= at < end:
             raise ValueError("journey evidence lies outside the current snapshot period")
-        if snapshot.crosswalk_version in _SIMILARITY_CROSSWALKS:
+        if snapshot.crosswalk_version in SEMANTIC_AGGREGATE_CROSSWALK_VERSIONS:
             if (isinstance(similarity, bool) or not isinstance(similarity, (int, float))
                     or not math.isfinite(similarity) or not 0 <= similarity <= 1):
                 raise ValueError("journey similarity lineage is invalid")
@@ -93,20 +83,26 @@ def build_journey_timeline(snapshot: Any, events: Sequence[Mapping[str, Any]]) -
     totals: dict[str, float] = defaultdict(float)
     similarity_totals: dict[str, list[float]] = defaultdict(list)
     frames: list[JourneyFrame] = []
-    semantic = snapshot.crosswalk_version in _SIMILARITY_CROSSWALKS
+    current_values: dict[str, float] = {}
+    semantic = snapshot.crosswalk_version in SEMANTIC_AGGREGATE_CROSSWALK_VERSIONS
     for instant in sorted(grouped):
         # The whole tie group is applied before emitting a frame, so replay never
         # invents an order between observations with equal source timestamps.
+        changed: set[str] = set()
         for event in grouped[instant]:
             slot_id = event["slot_id"]
             totals[slot_id] += float(event["membership_weight"])
             if semantic:
                 similarity_totals[slot_id].append(float(event["cosine_similarity"]))
-        cell_values = tuple(
-            (slot_id, round(min(.99, sum(similarity_totals[slot_id]) / len(similarity_totals[slot_id])), 4)
-             if semantic else round(weight / (weight + 1.0), 4))
-            for slot_id, weight in sorted(totals.items())
-        )
+            changed.add(slot_id)
+        for slot_id in changed:
+            if semantic:
+                values = similarity_totals[slot_id]
+                current_values[slot_id] = round(min(.99, sum(values) / len(values)), 4)
+            else:
+                weight = totals[slot_id]
+                current_values[slot_id] = round(weight / (weight + 1.0), 4)
+        cell_values = tuple(sorted(current_values.items()))
         frames.append(JourneyFrame(
             source_time_utc=instant,
             active_cell_count=len(totals),

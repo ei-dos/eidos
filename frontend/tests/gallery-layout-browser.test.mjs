@@ -446,7 +446,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         await evalJS(`(()=>{const n=document.querySelector(".axis-carousel"),b=n.querySelector("button"),t=(y)=>new Touch({identifier:1,target:b,clientX:40,clientY:y});b.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[t(120)]}));b.dispatchEvent(new TouchEvent("touchmove",{bubbles:true,cancelable:true,touches:[t(55)]}));b.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[t(55)]}));})()`);
         await until(async()=>await selectedAnimal()===nextSwipe,"vertical swipe selects exactly next animal");
       }
-      assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs(reflectedCaption.y-moonCaption.y)<(width<=320?8:2),"caption positions match at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
+      assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs((reflectedCaption.y-moonCaption.y)-(width<=720?publicReflection.moon[3]-publicMoon.moon[3]:0))<(width<=720?12:2),"caption follows the shared lunar edge at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       if(width<=720){
         for(const [animal,question] of [["판단","당신은 무엇을 기준 삼아 선택하나요?"],["목적","당신은 무엇을 향해 나아가고 있나요?"]]){
           await until(async()=>evalJS(`(()=>{const animal=${JSON.stringify(animal)};const buttons=[...document.querySelectorAll("#welcome-screen .reflection-axis-grid button")];const target=buttons.find(x=>x.ariaLabel===animal);if(target){if(target.ariaPressed!=="true")target.click();return true;}buttons.at(-1)?.click();return false;})()`),"animal reachable from shared list");
@@ -510,8 +510,13 @@ assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-mo
         for(let i=1;i<item.header.length;i++)assert.ok(item.header[i][0]>=item.header[i-1][0]+item.header[i-1][2],"nav controls do not overlap at "+width);
         assert.ok(item.header[2][0]-(item.header[1][0]+item.header[1][2])>=(width>720?22:6)-.2,"wider nav spacing at "+width);
         compare(item.nav,publicMoon.nav,"nav geometry at "+width);
-        compare(item.stage,publicMoon.stage,"stage geometry at "+width);
-        compare(item.moon,publicMoon.moon,"moon geometry at "+width);
+        if(width>720){
+          compare(item.stage,publicMoon.stage,"stage geometry at "+width);
+          compare(item.moon,publicMoon.moon,"moon geometry at "+width);
+        }else{
+          assert.ok(Math.abs(item.moon[0]+item.moon[2]/2-publicMoon.moon[0]-publicMoon.moon[2]/2)<1,"one compact lunar center");
+          assert.ok(Math.abs(item.moon[1]-publicMoon.moon[1])<1,"one compact lunar top anchor");
+        }
         if(item.control)compare(item.action,publicMoon.action,"action slot geometry at "+width);
         const topGap=item.moon[1]-(width>720?item.navLink[1]+item.navLink[3]:item.nav[1]+item.nav[3]);
         const bottomGap=width>720?item.control?item.control[1]-(item.moon[1]+item.moon[3]):topGap:height-(item.action[1]+item.action[3]);
@@ -527,13 +532,20 @@ assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-mo
       const privateAtlasCenter=await evalJS('(()=>{const n=document.querySelector("#axis-nav"),r=n.getBoundingClientRect(),buttons=[...n.querySelectorAll("button")].map(b=>b.getBoundingClientRect());return {surface:(r.left+r.right)/2,group:(Math.min(...buttons.map(b=>b.left))+Math.max(...buttons.map(b=>b.right)))/2}})()');
       assert.ok(Math.abs(privateAtlasCenter.surface-privateAtlasCenter.group)<1,"personal atlas is centered independently of indicator");
       compare(privateReflection.copy,publicReflection.copy,"Reflection copy geometry at "+width);
-      compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
+      if(width>720)compare(publicMoon.copy,publicReflection.copy,"Moonphase quote geometry at "+width);
+      else{
+        compare(publicMoon.moon,privateMoon.moon,"same copy-only lunar geometry");
+        compare(publicReflection.moon,privateReflection.moon,"same atlas and copy lunar geometry");
+        assert.ok(publicMoon.moon[2]>=publicReflection.moon[2],"unoccupied atlas cannot shrink a quiet view");
+        assert.ok(privateJourney.moon[2]>=publicMoon.moon[2],"pure view cannot shrink a quiet view");
+        if(width===393&&height===640)assert.ok(publicMoon.moon[2]*6/7>=width*.80,"short iPhone viewport gives the visible Moon at least 80% viewport width");
+      }
       compare(publicJourney.copy,publicReflection.copy,"public Moonphase copy geometry at "+width);
       assert.equal(privateJourney.copy,null,"signed-in Moonphase has no editorial rail");
       compare(privateReflection.atlas,publicReflection.atlas,"Reflection atlas geometry at "+width);
       const loader=loadingAtlas.atlas;
       assert.ok(loader && Math.abs(loader[0]-privateReflection.atlas[0])<1 && Math.abs(loader[1]-privateReflection.atlas[1])<2 && Math.abs(loader[2]-privateReflection.atlas[2])<1 && Math.abs(loader[3]-privateReflection.atlas[3])<2,"loading atlas uses identical frame at "+width+" "+JSON.stringify({loader,reflection:privateReflection.atlas}));
-      console.log(JSON.stringify({width,header:publicMoon.header,moon:publicMoon.moon,action:publicMoon.action,copy:publicReflection.copy,atlas:publicReflection.atlas}));
+      console.log(JSON.stringify({width,height,header:publicMoon.header,moon:publicMoon.moon,visibleDiscDiameter:Math.round(publicMoon.moon[2]*6/7*10)/10,reflectionDiscDiameter:Math.round(publicReflection.moon[2]*6/7*10)/10,action:publicMoon.action,copy:publicReflection.copy,atlas:publicReflection.atlas}));
       await go("#account-app");
       await evalJS('[...document.querySelectorAll("#account-app button")].find(b=>b.textContent==="로그아웃").click()');
       await until(()=>evalJS('document.documentElement.dataset.auth==="signed-out"'),"fixture logged out");

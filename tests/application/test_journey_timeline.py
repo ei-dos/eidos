@@ -51,3 +51,55 @@ def test_timeline_counts_distinct_observations_even_when_evidence_ids_repeat() -
 
     assert len(timeline.frames) == 1
     assert timeline.frames[0].cell_values == (("axis/a", 0.6667),)
+
+
+def test_all_semantic_crosswalks_use_same_similarity_replay_contract():
+    from eidos.pdm.catalog_matching import (
+        MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
+        SEMANTIC_CROSSWALK_VERSION,
+        SIMILARITY_CROSSWALK_VERSION,
+        SINGLE_SIMILARITY_CROSSWALK_VERSION,
+    )
+
+    instant = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    events = tuple({
+        "slot_id": "meaning/a", "observation_id": f"o-{index}",
+        "evidence_id": f"e-{index}", "source_time_state": "known",
+        "source_time_utc": instant, "membership_weight": 1.0,
+        "cosine_similarity": similarity,
+    } for index, similarity in enumerate((0.2, 0.8)))
+    for version in (
+        SEMANTIC_CROSSWALK_VERSION, SINGLE_SIMILARITY_CROSSWALK_VERSION,
+        SIMILARITY_CROSSWALK_VERSION, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
+    ):
+        snapshot = SimpleNamespace(
+            start_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            end_utc=datetime(2026, 1, 2, tzinfo=timezone.utc),
+            crosswalk_version=version,
+        )
+        timeline = build_journey_timeline(snapshot, events)
+        assert timeline.frames[0].cell_values == (("meaning/a", 0.5),)
+
+
+def test_every_replay_frame_matches_independent_prefix_for_both_formula_families():
+    from datetime import timedelta
+
+    from eidos.pdm.catalog_matching import MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION
+
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    events = tuple({
+        "slot_id": f"meaning/{i % 11}", "observation_id": f"o-{i}",
+        "evidence_id": f"e-{i}", "source_time_state": "known",
+        "source_time_utc": start + timedelta(minutes=i // 3),
+        "membership_weight": (i % 7 + 1) / 7,
+        "cosine_similarity": (i % 101) / 100,
+    } for i in range(120))
+    for version in ("fixture-bridge-v1", MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION):
+        snapshot = SimpleNamespace(
+            start_utc=start, end_utc=start + timedelta(days=1),
+            crosswalk_version=version,
+        )
+        timeline = build_journey_timeline(snapshot, events)
+        for frame in timeline.frames:
+            prefix = tuple(item for item in events if item["source_time_utc"] <= frame.source_time_utc)
+            assert frame == build_journey_timeline(snapshot, prefix).frames[-1]

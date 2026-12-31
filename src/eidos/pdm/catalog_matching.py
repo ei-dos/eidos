@@ -201,7 +201,16 @@ def project_semantic_catalog(observations, catalog, *, evidence_texts, candidate
 # the assertion that a composed condition is true or a fixed personality trait.
 SINGLE_SIMILARITY_CROSSWALK_VERSION = "pdm-crosswalk:approved-catalog-resemblance:v3"
 SIMILARITY_CROSSWALK_VERSION = MULTI_SIMILARITY_CROSSWALK_VERSION
-SIMILARITY_CROSSWALK_VERSIONS = frozenset({SINGLE_SIMILARITY_CROSSWALK_VERSION, SIMILARITY_CROSSWALK_VERSION, MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION})
+SIMILARITY_CROSSWALK_VERSIONS = frozenset({
+    SINGLE_SIMILARITY_CROSSWALK_VERSION,
+    SIMILARITY_CROSSWALK_VERSION,
+    MULTILINGUAL_SIMILARITY_CROSSWALK_VERSION,
+})
+# Semantic snapshots aggregate all selected aliases and use similarity-based
+# intensity, including the stricter semantic crosswalk that predates resemblance.
+SEMANTIC_AGGREGATE_CROSSWALK_VERSIONS = SIMILARITY_CROSSWALK_VERSIONS | {
+    SEMANTIC_CROSSWALK_VERSION,
+}
 MULTILINGUAL_OBSERVATION_VERSION = "pdm-observation-rule:approved-catalog-ko-en:v3"
 MULTILINGUAL_SELECTION_VERSION = "pdm-selection:approved-catalog-resemblance:v5"
 SIMILARITY_SELECTION_VERSION = "pdm-selection:approved-catalog-resemblance:v4"

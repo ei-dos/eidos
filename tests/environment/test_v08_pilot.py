@@ -122,7 +122,7 @@ def test_local_profile_is_optional_and_pins_isolated_vector_database() -> None:
     assert '"127.0.0.1:${EIDOS_V08_DB_PORT:?use tests/environment/.env.v08.example}:5432"' in compose
     assert "eidos_v08_synthetic_pgdata" in compose
     assert "pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782" in compose
-    service_db = compose.split("  db:\n", 1)[1].split("  batch-db:\n", 1)[0]
+    service_db = compose.split("  db:\n", 1)[1].split("  v08-db:\n", 1)[0]
     assert "profiles:" not in service_db
 
 

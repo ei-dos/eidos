@@ -73,9 +73,10 @@
   --gallery-compact-action-extra:clamp(8px,1.4dvh,12px);
   --gallery-compact-bottom:max(env(safe-area-inset-bottom,0px),calc(var(--gallery-top) - var(--gallery-compact-action-extra)));
   --gallery-compact-budget:calc(100dvh - var(--gallery-header-height) - var(--gallery-top) - var(--gallery-compact-bottom) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height));
-  --gallery-phone-diameter:min(calc((393px - var(--gallery-shell-gutter))*.98),max(140px,var(--gallery-compact-budget)));
+  --gallery-lunar-side-clearance:12px;
+  --gallery-phone-diameter:min(calc(393px - var(--gallery-lunar-side-clearance)),max(140px,var(--gallery-compact-budget)));
   --gallery-interpolated-diameter:calc(var(--gallery-phone-diameter) + (var(--gallery-boundary-diameter) - var(--gallery-phone-diameter)) * var(--gallery-compact-blend,0));
-  --gallery-diameter:min(calc((100vw - var(--gallery-shell-gutter))*.98),var(--gallery-boundary-diameter),max(140px,var(--gallery-interpolated-diameter),var(--gallery-compact-budget)));
+  --gallery-diameter:min(calc(100vw - var(--gallery-lunar-side-clearance)),var(--gallery-boundary-diameter),max(140px,var(--gallery-interpolated-diameter),var(--gallery-compact-budget)));
   --gallery-action-offset:calc(max(0px,calc(var(--gallery-compact-budget) - var(--gallery-diameter))) + var(--gallery-compact-action-extra));
  }
  .gallery-frame {
@@ -86,9 +87,26 @@
   --gallery-column-gap:0;
   --gallery-stage-bottom:calc(var(--gallery-action-offset) + var(--gallery-top) - var(--gallery-compact-action-extra));
  }
+ /* Vertical rails reserve space only when actual visible content occupies
+    the semantic slot. A quiet lunar view must not pay for an absent atlas. */
+ .gallery-frame:not(:has(> [data-gallery-slot="axes"]:not([hidden]))) {
+  --gallery-atlas-height:0px;
+  --gallery-copy-height:clamp(114px,17dvh,155px);
+  --gallery-copy-visible-height:calc(var(--gallery-copy-height) - var(--gallery-copy-top));
+ }
+ .gallery-frame:not(:has(> [data-gallery-slot="copy"]:not([hidden]))) {
+  --gallery-copy-height:0px;
+  --gallery-copy-top:0px;
+  --gallery-copy-visible-height:0px;
+ }
  .gallery-frame > [data-gallery-slot="copy"] {
   align-self:start;margin-block-start:var(--gallery-copy-top);height:var(--gallery-copy-visible-height);
  }
+ /* The lunar projection itself has transparent padding. Let that padding
+    extend past editorial gutters, while the actual disc stays safely inset. */
+ .gallery-frame > .welcome-orbit > .guide-plane,
+ .gallery-frame > .sphere-section .sphere-layout,
+ .gallery-frame .sphere-section .moonphase-sphere {max-width:none;}
  /* Keep the shared primary action reachable even when the compact content
     needs vertical scrolling; the reserved grid row/padding clears the footer. */
  .gallery-frame > .gallery-action {

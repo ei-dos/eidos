@@ -101,6 +101,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "fastapi" },
+    { name = "numpy" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "sqlalchemy" },
@@ -122,6 +123,7 @@ embedding = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.20.1,<1.21" },
     { name = "fastapi", specifier = ">=0.166,<0.167" },
+    { name = "numpy", specifier = ">=2.5.5,<2.6" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10,<3.4" },
     { name = "pydantic", specifier = ">=2.14.4,<2.15" },
     { name = "sqlalchemy", specifier = ">=2.1.10,<2.2" },

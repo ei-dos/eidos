@@ -11,6 +11,7 @@ import pytest
 
 from eidos.moonphase.geometry import (
     _axis_basis,
+    _derive_geometry_rows,
     approved_table_payload,
     build_approved_geometry,
     load_approved_geometry,
@@ -22,8 +23,9 @@ CATALOG_ROOT = Path(__file__).parents[2] / "docs/ontology/base-meanings"
 
 def test_approved_ids_have_deterministic_unique_unit_coordinates_and_version_hash():
     approved = load_approved_catalog(CATALOG_ROOT)
-    first = build_approved_geometry(approved)
-    second = build_approved_geometry(approved)
+    # Runtime always consumes the exact immutable artifact, on every OS.
+    first = load_approved_geometry(approved)
+    second = load_approved_geometry(approved)
 
     assert first == second
     assert first.source_map_version == approved.map_version
@@ -48,7 +50,20 @@ def test_saved_proposal_has_pinned_table_hash_and_icosahedral_adjacency():
     saved = json.loads((Path(__file__).parents[2] / "src/eidos/moonphase/geometry-approved.json")
                        .read_text(encoding="utf-8"))
 
-    assert saved == approved_table_payload(geometry)
+    # Runtime-loaded rows and approval identity must be byte-pinned. The
+    # authoring metadata contains libm-derived floating-point values, compared
+    # numerically separately so the reference freeze is never overwritten.
+    generated = approved_table_payload(geometry)
+    for field in saved.keys() - {"axis_centers", "voronoi_cells"}:
+        assert saved[field] == generated[field]
+    for reference, candidate in zip(saved["axis_centers"], generated["axis_centers"], strict=True):
+        assert reference["axis_id"] == candidate["axis_id"]
+        assert candidate["coordinates"] == pytest.approx(reference["coordinates"], abs=1e-12, rel=0)
+    for reference, candidate in zip(saved["voronoi_cells"], generated["voronoi_cells"], strict=True):
+        assert reference["axis_id"] == candidate["axis_id"]
+        assert candidate["area_steradians"] == pytest.approx(reference["area_steradians"], abs=1e-12, rel=0)
+        for expected, actual in zip(reference["vertices"], candidate["vertices"], strict=True):
+            assert actual == pytest.approx(expected, abs=1e-12, rel=0)
     assert saved["table_sha256"] == "171b7e0c676ec4cd7d212f0538ef75360b0812e69336e55ba00bb272138b6961"
     assert saved["source_map_version"] == approved.map_version
     assert saved["status"] == "PM01_frozen_approved_geometry"
@@ -147,3 +162,33 @@ def test_runtime_geometry_loads_pinned_artifact_without_regenerating(monkeypatch
     swapped = (approved.meanings[1], approved.meanings[0], *approved.meanings[2:])
     with pytest.raises(ValueError, match="order or ID"):
         load_approved_geometry(replace(approved, meanings=swapped))
+
+
+def test_numeric_authoring_matches_frozen_geometry_without_changing_its_identity():
+    approved = load_approved_catalog(CATALOG_ROOT)
+    frozen = load_approved_geometry(approved)
+    slots, regions = _derive_geometry_rows(approved)
+    assert len(slots) == len(frozen.slots) == 10_800
+    assert len(regions) == len(frozen.regions) == 108
+    for actual, reference in zip(slots, frozen.slots, strict=True):
+        assert (actual.production_id, actual.axis_id, actual.region_number, actual.slot_number) == (
+            reference.production_id, reference.axis_id, reference.region_number, reference.slot_number,
+        )
+        assert actual.coordinates == pytest.approx(reference.coordinates, abs=1e-12, rel=0)
+    for actual, reference in zip(regions, frozen.regions, strict=True):
+        assert (actual.axis_id, actual.region_number) == (reference.axis_id, reference.region_number)
+        assert (actual.start_azimuth, actual.end_azimuth, actual.area_steradians) == pytest.approx(
+            (reference.start_azimuth, reference.end_azimuth, reference.area_steradians), abs=1e-12, rel=0,
+        )
+        assert actual.representative_direction == pytest.approx(reference.representative_direction, abs=1e-12, rel=0)
+
+
+def test_authoring_rejects_different_digest_even_for_numerically_valid_rows(monkeypatch):
+    from eidos.moonphase import geometry
+
+    approved = load_approved_catalog(CATALOG_ROOT)
+    frozen = load_approved_geometry(approved)
+    monkeypatch.setattr(geometry, "_derive_geometry_rows", lambda _: (frozen.slots, frozen.regions))
+    monkeypatch.setattr(geometry, "_table_hash", lambda *_: "0" * 64)
+    with pytest.raises(ValueError, match="hash differs from PM01 freeze"):
+        build_approved_geometry(approved)

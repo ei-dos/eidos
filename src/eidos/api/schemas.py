@@ -611,3 +611,67 @@ class SnapshotCellLineageResponse(BaseModel):
     hlm: SnapshotLineageHlm
     pdm: SnapshotLineagePdm
     snapshot: SnapshotLineageSnapshot
+
+
+class JourneyCellValue(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    slot_id: str
+    brightness: float
+
+
+class JourneyFrameResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source_time_utc: datetime
+    active_cell_count: int
+    cells: tuple[JourneyCellValue, ...]
+
+
+class MoonphaseJourneyResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: Literal["ready", "no_data"]
+    selection_generation: int
+    start_utc: datetime
+    end_utc: datetime
+    unknown_time_observation_count: int
+    frames: tuple[JourneyFrameResponse, ...]
+    expression: "ExpressionJourneyResponse | None" = None
+
+
+class ExpressionCellResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    meaning_id: str
+    active_count: int
+    brightness: int
+    evidence_count: int
+
+
+class ExpressionJourneyFrameResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source_time_utc: datetime | None
+    current: tuple[ExpressionCellResponse, ...]
+    final: bool
+
+
+class ExpressionJourneyResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    layout_version: str
+    frames: tuple[ExpressionJourneyFrameResponse, ...]
+    unknown_time_evidence_count: int
+
+
+class VisibleExpressionCurrentResponse(VisibleMoonphaseSnapshotResponse):
+    expression: "ExpressionCurrentResponse | None" = None
+
+
+class ExpressionCurrentResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    layout_version: str
+    current: tuple[ExpressionCellResponse, ...]
+    unknown_time_evidence_count: int

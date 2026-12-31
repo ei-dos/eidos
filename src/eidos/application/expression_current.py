@@ -47,6 +47,7 @@ class ExpressionFrame:
 
 @dataclass(frozen=True, slots=True)
 class ExpressionJourney:
+    layout_version: str
     frames: tuple[ExpressionFrame, ...]
     unknown_time_evidence_count: int
 
@@ -138,7 +139,7 @@ def build_expression_current(snapshot: Any, events: Sequence[Mapping[str, Any]])
 
 def build_expression_journey(snapshot: Any, events: Sequence[Mapping[str, Any]]) -> ExpressionJourney:
     """Accumulate distinct evidence by source time; unknown evidence is terminal."""
-    _, records, unknown_count = prepare_expression_evidence(snapshot, events)
+    version, records, unknown_count = prepare_expression_evidence(snapshot, events)
     known: dict[datetime, list[ExpressionEvidence]] = defaultdict(list)
     unknown: list[ExpressionEvidence] = []
     for record in records:
@@ -146,15 +147,28 @@ def build_expression_journey(snapshot: Any, events: Sequence[Mapping[str, Any]])
             unknown.append(record)
         else:
             known[record.source_time_utc].append(record)
-    accumulated: list[ExpressionEvidence] = []
+    # Prepared records are unique by meaning/evidence. Update only the meanings
+    # touched at each instant, reusing immutable summaries for every other cell.
+    similarities: dict[str, dict[str, float]] = defaultdict(dict)
+    current: dict[str, ExpressionCell] = {}
     frames: list[ExpressionFrame] = []
+
+    def append_frame(instant: datetime | None, additions: Sequence[ExpressionEvidence]) -> None:
+        changed: set[str] = set()
+        for record in additions:
+            similarities[record.meaning_id][record.evidence_id] = record.similarity
+            changed.add(record.meaning_id)
+        for meaning_id in changed:
+            current[meaning_id] = expression_cell(meaning_id, similarities[meaning_id])
+        frames.append(ExpressionFrame(
+            instant, tuple(current[key] for key in sorted(current)), False,
+        ))
+
     for instant in sorted(known):
-        accumulated.extend(known[instant])
-        frames.append(ExpressionFrame(instant, expression_cells(accumulated), False))
+        append_frame(instant, known[instant])
     if unknown:
-        accumulated.extend(unknown)
-        frames.append(ExpressionFrame(None, expression_cells(accumulated), False))
+        append_frame(None, unknown)
     if frames:
         last = frames[-1]
         frames[-1] = ExpressionFrame(last.source_time_utc, last.current, True)
-    return ExpressionJourney(tuple(frames), unknown_count)
+    return ExpressionJourney(version, tuple(frames), unknown_count)
