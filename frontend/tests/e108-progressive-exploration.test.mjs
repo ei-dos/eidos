@@ -33,7 +33,8 @@ test("hidden-axis preview replaces the prior focus instead of toggling stored li
 });
 
 test("axis preview keeps the approved compact 3x2 atlas and single-focus replacement", () => {
-  assert.match(axisGrid, /compact \? pairedAxisWindow\(ids,current\) : axisWindow\(ids,current,2\)/);
+  assert.match(axisGrid, /compact \? pairedAxisWindow\(ids,current\) : axisWindow\(ids,current,2,12\)/);
+  assert.match(axisStyles, /height:calc\(var\(--axis-cell\)\*12\);max-height:none/);
   assert.match(axisStyles, /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(axisStyles, /grid-template-rows:repeat\(2,var\(--axis-cell\)\)/);
   assert.doesNotMatch(axisStyles, /grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
