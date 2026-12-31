@@ -1,10 +1,11 @@
 import React, {useLayoutEffect,useRef} from "react";
+import {adjacentAxis} from "./view.js";
 import {MOON_RADIUS_SCALE} from "./projection-style.js";
 import {GALLERY_COMPACT_MAX,galleryLayoutFactors,balancedGalleryAction,lunarActionOffset} from "./gallery-layout.js";
 
 // One layout contract for public/personal Moonphase and Reflection.
 // Renderers and evidence stay in their existing components.
-export default function GalleryFrame({ as: Element = "div", mode, className = "", children, ...props }) {
+export default function GalleryFrame({ as: Element = "div", mode, axisControls, className = "", children, ...props }) {
   const ref=useRef(null);
   useLayoutEffect(()=>{
     const frame=ref.current;
@@ -28,7 +29,8 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
             // the existing lower cue's distance to the visible content, not
             // the larger, empty copy and atlas containers.
             const top=node=>{let y=0;for(let n=node;n;n=n.offsetParent)y+=n.offsetTop;return y;};
-            const lower=getComputedStyle(cue,"::after"),size=parseFloat(lower.height),inset=parseFloat(lower.bottom);
+            const lowerButton=cue.querySelector(".axis-cue-next");if(!lowerButton)return;
+            const lower=getComputedStyle(lowerButton),size=parseFloat(lower.height),inset=parseFloat(lower.bottom);
             const contentBottom=Math.max(...animals.map(n=>top(n)+n.offsetHeight));
             const lowerGap=top(cue)+cue.offsetHeight-inset-size-contentBottom;
             const desired=top(headline)-top(cue)-size-lowerGap;
@@ -88,7 +90,10 @@ export default function GalleryFrame({ as: Element = "div", mode, className = ""
     measure();
     return()=>{cancelAnimationFrame(scheduled);observer.disconnect();changes.disconnect();window.removeEventListener("resize",request);};
   },[mode]);
-  return <Element {...props} ref={ref} className={`gallery-frame ${className}`} data-gallery-mode={mode}>{children}{mode==="reflection"&&<div className="axis-gesture-cues" aria-hidden="true"/>}</Element>;
+  return <Element {...props} ref={ref} className={`gallery-frame ${className}`} data-gallery-mode={mode}>{children}{mode==="reflection"&&axisControls&&<div className="axis-gesture-cues" aria-label="별자리 이동">
+    <button type="button" className="axis-cue-button axis-cue-prev" aria-label="이전 별자리" onClick={()=>axisControls.onSelect(adjacentAxis(axisControls.ids,axisControls.current,-1))}/>
+    <button type="button" className="axis-cue-button axis-cue-next" aria-label="다음 별자리" onClick={()=>axisControls.onSelect(adjacentAxis(axisControls.ids,axisControls.current,1))}/>
+  </div>}</Element>;
 }
 
 // Explicit semantic slots: content, not route names, determines placement.
@@ -110,8 +115,8 @@ export function GalleryActionControl({ href, children, className="", ...props })
 
 // Shared editorial copy: a fixed central caption anchor keeps quotations and
 // axis observations aligned across responsive gallery rails.
-export function GalleryCopy({headline, headlineAs: Heading="h2", caption, captionAs: Caption="p", philosophical=false, children}) {
-  return <div className="gallery-copy-content" data-philosophical={philosophical} data-caption={caption!=null}>
+export function GalleryCopy({headline, headlineAs: Heading="h2", caption, captionAs: Caption="p", philosophical=false, captionItalic=false, children}) {
+  return <div className="gallery-copy-content" data-philosophical={philosophical} data-caption={caption!=null} data-caption-italic={captionItalic}>
     <div className="gallery-copy-head"><Heading className="gallery-copy-headline">{headline}</Heading></div>
     {caption!=null&&<Caption className="gallery-copy-caption">{caption||" "}</Caption>}
     <div className="gallery-copy-body">{children}</div>

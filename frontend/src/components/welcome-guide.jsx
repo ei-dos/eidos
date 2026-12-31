@@ -10,7 +10,7 @@ import {constellationCap} from "../moonphase/constellation-geometry.js";
 import {MOON_RADIUS_SCALE} from "../moonphase/projection-style.js";
 import {buildConstellationParticles} from "../moonphase/constellation-particles.js";
 import { axes } from "../moonphase/constellation-glyph.jsx";
-import { values, axisName } from "../moonphase/guide-values.js";
+import { values, axisName, axisEnglishName } from "../moonphase/guide-values.js";
 import { getGalleryRotation, projectAxis } from "../moonphase/guide-geometry.js";
 
 import {sharedGalleryOrbit,createGalleryOrbitStepper,createGalleryFocus,createGalleryFrameClock} from "../moonphase/gallery-orbit.js";
@@ -91,7 +91,7 @@ export default function WelcomeGuide(){
   const projected=axes.map(a=>({a,...projectAxis(rotation,coordinates.get(a[0]))})).sort((a,b)=>a.depth-b.depth);
   const reflection=screen==="moon",journey=screen==="journey";
   return <div className="welcome-guide" lang="ko">
-    <GalleryFrame mode={reflection?"reflection":screen} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"} data-constellations-muted={reflection&&constellationsMuted}>
+    <GalleryFrame mode={reflection?"reflection":screen} axisControls={reflection?{ids:orbit.ids,current:displayed,onSelect:choose}:null} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"} data-constellations-muted={reflection&&constellationsMuted}>
       {screen==="journey" ? <GalleryRail className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">대화 속 관심과 가치를 발견하고, 나만의 달로 만나보세요.</p></GalleryCopy></GalleryRail> : !reflection && <div className="welcome-axis-spacer" aria-hidden="true"/>}
       <div key="moon" className="welcome-orbit"><div className="guide-plane" role={reflection?"group":"img"} aria-label={reflection?"열두 가치 별자리 자동 탐색":"아직 밝혀지지 않은 공개 달"}>
         <GuideMoonSurface rotation={rotation} active={visible}/>
@@ -105,11 +105,11 @@ export default function WelcomeGuide(){
       <GalleryAction>{reflection ? <GalleryActionControl href="#journey">마주하기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들어가기</GalleryActionControl>}</GalleryAction>
       {reflection ? <GalleryRail variant="reflection" className="guide-detail" aria-live={selected?"polite":"off"}>
         {<AxisObservation current={displayed} ids={orbit.ids} onSelect={choose}>
-          <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} caption={axis?axisName(displayed):""}>
+          <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} captionItalic caption={axis?axisEnglishName(displayed):""}>
             <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 별자리는 그 모습을 비추는 서로 다른 관점입니다."}</p>
           </GalleryCopy>
         </AxisObservation>}
-      </GalleryRail> : journey ? <GalleryRail slot="axes" variant="onboarding" className="guide-detail"><WelcomeDescription/></GalleryRail> : <GalleryRail as="blockquote" variant="quote" className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="마르틴 하이데거"/></GalleryRail>}
+      </GalleryRail> : journey ? <GalleryRail slot="axes" variant="onboarding" className="guide-detail"><WelcomeDescription/></GalleryRail> : <GalleryRail as="blockquote" variant="quote" className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="Martin Heidegger"/></GalleryRail>}
       {reflection && <AxisGrid ids={orbit.ids} current={displayed} onSelect={choose}/>}
     </GalleryFrame>
   </div>;

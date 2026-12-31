@@ -81,7 +81,7 @@ test("all four gallery destinations reuse one frame and common moon anchor",()=>
   assert.equal([...guide.matchAll(/<GalleryFrame /g)].length,1);
   assert.match(guide,/<GalleryFrame mode=\{reflection\?"reflection":screen\}/);
   assert.equal([...guide.matchAll(/<GuideMoonSurface /g)].length,1);
-  assert.match(panel,/<GalleryFrame as="section" mode=/);
+  assert.match(panel,/<GalleryFrame as="section" axisControls=/);
   assert.match(styles,/--gallery-grid-rows:var\(--gallery-diameter\) var\(--gallery-action-height\)/);
   assert.match(styles,/--gallery-grid-areas:"moon" "copy" "axes" "action"/);
 });

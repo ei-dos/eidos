@@ -12,7 +12,7 @@ import { getApprovedMoonphaseGeometry, openCurrentCellEvidence } from "./current
 import { allAxisIds, toggleAllAxes, revealExploredAxis, isSlotOnAxis, orderedProfileAxisIds, updateApprovedSlotCoordinates, updateKnownSlotCoordinates } from "./view.js";
 
 import { axes } from "./constellation-glyph.jsx";
-import { axisName } from "./guide-values.js";
+import { axisName, axisEnglishName } from "./guide-values.js";
 import PersonalMoonScene, {personalGalleryOrbit} from "./personal-moon-scene.jsx";
 import { AxisObservation } from "./axis-stepper.jsx";
 import AxisGrid from "./axis-grid.jsx";
@@ -28,7 +28,7 @@ function AxisDetail({ detail, profile, animalDetail, onRequest, onCollapse }) {
   const contexts=detail.projected&&detail.mapVersion===labelMapVersion?representativeContextEntries(detail.cells,meaningLabels):[];
   const observed=Boolean(detail.projected&&detail.cells.length);
   const personal=axis&&animalDetail?.state==="result"?conciseObservationDetail(animalDetail.response):[];
-  return <GalleryCopy headlineAs="div" captionAs="h3" caption={axis?(axisName(axis[0])||profile?.name||axis[1]):"나의 월상"} headline={<div className="reflection-copy personal-reflection-copy">
+  return <GalleryCopy headlineAs="div" captionAs="h3" captionItalic={Boolean(axis)} caption={axis?axisEnglishName(axis[0]):"나의 월상"} headline={<div className="reflection-copy personal-reflection-copy">
       {!detail.projected?<p>로그인하여 나의 월상을 살펴보세요.</p>
        :!axis?<p>별자리를 선택하여 나의 대화를 다양한 관점에서 들여다보세요.</p>
        :personal.length?<p>{personal.join(" ")}</p>
@@ -258,7 +258,7 @@ export default function MoonphasePanel() {
   const displayRecordState=recordState || (signedIn&&snapshot&& !(expressionCurrent&&expressionGeometryState?.geometry)?"error":null);
   const collapseAnimalDetail = () => { setAnimalDetail(null); document.dispatchEvent(new CustomEvent("eidos:clear-animal-detail")); };
   const requestAnimalDetail = (axisId) => { setSelectedAxis(axisId); document.dispatchEvent(new CustomEvent("eidos:request-animal-detail", { detail: { axisId } })); };
-  return <GalleryFrame as="section" mode={screen === "moon" && !playingJourney ? "reflection" : screen === "moon" ? "journey" : screen} id="moonphase" data-projected={Boolean(snapshot)} data-journey-playing={journey.phase==="playing"} style={journey.phase==="playing"?{"--journey-light":1+.08*Math.sin(journey.step*Math.PI/15)}:undefined} className="panel results-panel" aria-labelledby="results-heading">
+  return <GalleryFrame as="section" axisControls={{ids:personalGalleryOrbit.ids,current:effectiveAxis,onSelect:exploreAxis}} mode={screen === "moon" && !playingJourney ? "reflection" : screen === "moon" ? "journey" : screen} id="moonphase" data-projected={Boolean(snapshot)} data-journey-playing={journey.phase==="playing"} style={journey.phase==="playing"?{"--journey-light":1+.08*Math.sin(journey.step*Math.PI/15)}:undefined} className="panel results-panel" aria-labelledby="results-heading">
     <div className="section-heading"><div><p className="eyebrow">현재 월상</p><h2 id="results-heading">셀과 근거</h2></div>
       <span id="snapshot-status" className={snapshot && snapshot.status !== "empty" ? "pill" : "pill pill-muted"}>{!snapshot ? "월상 없음" : snapshot.status === "empty" ? "선택 기간에 관측 없음" : "현재 월상"}</span></div>
     <p id="live-status" className="live-status" role="status" aria-live="polite">{messageKo(message)}</p>

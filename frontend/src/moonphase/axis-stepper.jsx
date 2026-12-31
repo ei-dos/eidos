@@ -61,7 +61,7 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
     };
     const cancelTouch = () => { touch = null; };
     const keydown=event=>{
-      if(!active()||!event.target?.closest?.(".axis-carousel,.axis-stepper")||event.target?.matches?.("input,select,textarea,[contenteditable=true]"))return;
+      if(!active()||!event.target?.closest?.(".axis-carousel,.axis-stepper,.axis-cue-button")||event.target?.matches?.("input,select,textarea,[contenteditable=true]"))return;
       if(!["ArrowUp","ArrowDown","Home","End"].includes(event.key))return;
       event.preventDefault();
       const focusItem=Boolean(event.target?.closest(".axis-item"));

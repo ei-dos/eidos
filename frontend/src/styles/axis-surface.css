@@ -57,14 +57,17 @@
  grid-area:copy;position:relative;align-self:center;justify-self:stretch;
  height:calc(var(--axis-cell)*6);pointer-events:none;z-index:1;
 }
-.axis-gesture-cues::before,.axis-gesture-cues::after {
- content:"";position:absolute;left:50%;width:var(--axis-cue-size);height:var(--axis-cue-size);
- border-block-start:1.5px solid var(--eidos-white);
- border-inline-start:1.5px solid var(--eidos-white);
- opacity:1;pointer-events:none;
+.axis-cue-button {
+ position:absolute;left:50%;width:var(--axis-cue-size);height:var(--axis-cue-size);
+ padding:0;margin:0;border:0;background:transparent;color:var(--eidos-white);
+ border-block-start:1.5px solid currentColor;border-inline-start:1.5px solid currentColor;
+ opacity:1;pointer-events:auto;cursor:pointer;transition:color .18s ease,scale .18s ease;
 }
-.axis-gesture-cues::before {top:calc(-1 * var(--axis-cue-gap));transform:translateX(-50%) rotate(45deg);}
-.axis-gesture-cues::after {bottom:calc(-1 * var(--axis-cue-gap));transform:translateX(-50%) rotate(225deg);}
+.axis-cue-button::after {content:"";position:absolute;inset:calc((var(--axis-cue-size) - 44px)/2);}
+.axis-cue-button:hover,.axis-cue-button:focus-visible {color:var(--eidos-gold);scale:1.18;}
+.axis-cue-button:focus-visible {outline:1px solid currentColor;outline-offset:6px;}
+.axis-cue-prev {top:calc(-1 * var(--axis-cue-gap));transform:translateX(-50%) rotate(45deg);}
+.axis-cue-next {bottom:calc(-1 * var(--axis-cue-gap));transform:translateX(-50%) rotate(225deg);}
 @media(min-width:721px) and (max-width:1079px) {
  .gallery-frame > .reflection-axis-grid.axis-carousel {--axis-value-size:clamp(.8rem,1.2vw,.94rem);}
 }
@@ -95,12 +98,12 @@
  /* The visible heading mirrors the lower cue's distance; only the heading
     moves if the cue would touch the moon, preserving the caption anchor. */
  .gallery-frame[data-gallery-mode="reflection"] .gallery-copy-head {transform:translateY(var(--axis-compact-heading-shift,0px));}
- .axis-gesture-cues::before {top:var(--axis-compact-upper-cue-top,var(--axis-cue-gap));}
- .axis-gesture-cues::after {bottom:calc(-1.5 * var(--axis-cue-gap));}
+ .axis-cue-prev {top:var(--axis-compact-upper-cue-top,var(--axis-cue-gap));}
+ .axis-cue-next {bottom:calc(-1.5 * var(--axis-cue-gap));}
 
 
 }
-@media(prefers-reduced-motion:reduce){.axis-item,.axis-selection-frame{transition:none;}.axis-item-exit{animation:none;}}
+@media(prefers-reduced-motion:reduce){.axis-item,.axis-selection-frame,.axis-cue-button{transition:none;}.axis-item-exit{animation:none;}}
 
 @supports(width:1cqi) {
  @media(max-width:720px) {
