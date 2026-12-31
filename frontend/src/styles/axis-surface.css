@@ -5,7 +5,7 @@
  --axis-rail-width:100%;
  --axis-cue-gap:16px;--axis-cue-size:7px;
 }
-.gallery-frame > .reflection-axis-grid.axis-carousel {
+.gallery-content > .reflection-axis-grid.axis-carousel {
  --axis-glyph-to-label:3.1;
  --axis-value-size:clamp(.84rem,1.05vw,.98rem);
  position:relative;display:block;
@@ -69,7 +69,7 @@
 .axis-cue-prev {top:calc(-1 * var(--axis-cue-gap));transform:translateX(-50%) rotate(45deg);}
 .axis-cue-next {bottom:calc(-1 * var(--axis-cue-gap));transform:translateX(-50%) rotate(225deg);}
 @media(min-width:721px) and (max-width:1079px) {
- .gallery-frame > .reflection-axis-grid.axis-carousel {--axis-value-size:clamp(.8rem,1.2vw,.94rem);}
+ .gallery-content > .reflection-axis-grid.axis-carousel {--axis-value-size:clamp(.8rem,1.2vw,.94rem);}
 }
 @media(max-width:720px) {
  .gallery-frame {
@@ -79,7 +79,7 @@
   --axis-cell:3rem;
   --axis-rail-width:min(var(--gallery-shell-width),var(--axis-compact-max));
  }
- .gallery-frame > .reflection-axis-grid.axis-carousel {
+ .gallery-content > .reflection-axis-grid.axis-carousel {
   container-type:inline-size;
   --axis-value-size:.8rem;
   height:calc(var(--axis-cell)*2);
@@ -91,14 +91,11 @@
  }
  .axis-item-content {gap:3px;}
  .axis-gesture-cues {
-  grid-row:copy-start / axes-end;grid-column:1;align-self:start;
-  height:calc(var(--gallery-copy-height) + var(--gallery-atlas-top) + var(--axis-cell)*2);
+  grid-area:axes;align-self:start;height:var(--gallery-atlas-height);
  }
- /* The visible heading mirrors the lower cue's distance; only the heading
-    moves if the cue would touch the moon, preserving the caption anchor. */
- .gallery-frame[data-gallery-mode="reflection"] .gallery-copy-head {transform:translateY(var(--axis-compact-heading-shift,0px));}
- .axis-cue-prev {top:var(--axis-compact-upper-cue-top,var(--axis-cue-gap));}
- .axis-cue-next {bottom:calc(-1.5 * var(--axis-cue-gap));}
+ .axis-cue-prev {top:calc((var(--gallery-atlas-top) - var(--axis-cue-size))/2);}
+ .axis-cue-next {bottom:calc((var(--gallery-atlas-height) - var(--gallery-atlas-top) - var(--axis-cell)*2 - var(--axis-cue-size))/2);}
+
 
 
 }

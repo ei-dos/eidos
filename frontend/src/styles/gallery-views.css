@@ -21,7 +21,7 @@ html[data-auth="signed-out"] #welcome-screen .gallery-frame[data-gallery-mode="j
 .sphere-layout > .personal-moon-points {z-index:2;pointer-events:none;height:auto;align-self:center;}
 .personal-moon-points[data-ready="false"] {visibility:hidden;}
 .moonphase-sphere .sphere-body {fill:none;}
-.gallery-frame:not([data-gallery-mode="reflection"]) > #axis-detail {display:none;}
+.gallery-frame:not([data-gallery-mode="reflection"]) .gallery-content > #axis-detail {display:none;}
 .welcome-axis-spacer {grid-area:axes;visibility:hidden;pointer-events:none;}
 @media(max-width:1079px){.welcome-axis-spacer {display:none;}}
 .welcome-quote {overflow-wrap:anywhere;word-break:keep-all;}

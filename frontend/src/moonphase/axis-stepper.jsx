@@ -24,8 +24,10 @@ export function useAxisStepper(region, { ids, current, onSelect }) {
       if(panel&&panel.contains(observation))return panel;
       return target.closest(".axis-carousel");
     };
+    const scrollable = (area,delta) => area && area.scrollHeight>area.clientHeight+1 &&
+      (delta>0?area.scrollTop+area.clientHeight<area.scrollHeight-1:area.scrollTop>1);
     const canRead = (area,delta) => area.matches(".guide-detail,.axis-detail") &&
-      area.scrollHeight>area.clientHeight+1 && (delta>0?area.scrollTop+area.clientHeight<area.scrollHeight-1:area.scrollTop>1);
+      (scrollable(area,delta) || scrollable(area.closest(".gallery-content"),delta));
     const stepWheel=createAxisWheelGesture();
     let touch=null;
     const wheel = event => {

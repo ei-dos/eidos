@@ -365,24 +365,25 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         assert.ok(Math.abs(rail.first-1)<.04 && Math.abs(rail.last-1)<.04,"all edge cells are fully visible: "+JSON.stringify(rail));
         assert.equal(rail.background,"rgba(0, 0, 0, 0)");
         assert.equal(rail.overflow,"hidden");assert.equal(rail.track,false);
-        assert.ok(parseFloat(rail.hintTop)>=1&&parseFloat(rail.hintBottom)>=1);assert.equal(rail.hintColor,"rgb(242, 245, 255)");if(width>720)assert.equal(rail.hintGap,"-16px");assert.equal(rail.lowerGap,width<=720?"-24px":"-16px");assert.equal(rail.selectedFrame,"1");assert.ok(rail.neutralFrames);
+        assert.ok(parseFloat(rail.hintTop)>=1&&parseFloat(rail.hintBottom)>=1);assert.equal(rail.hintColor,"rgb(242, 245, 255)");if(width>720){assert.equal(rail.hintGap,"-16px");assert.equal(rail.lowerGap,"-16px");}else assert.ok(Math.abs(parseFloat(rail.hintGap)-parseFloat(rail.lowerGap))<1,"compact arrow gaps share the same responsive margin");assert.equal(rail.selectedFrame,"1");assert.ok(rail.neutralFrames);
         assert.ok(rail.aligned,"icon and value must share one center and order "+width+" "+JSON.stringify(rail));
         const cueBounds=await evalJS('(()=>{const f=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#main .gallery-frame":"#welcome-screen .gallery-frame"),c=f.querySelector(".axis-gesture-cues").getBoundingClientRect(),n=f.querySelector(".axis-carousel").getBoundingClientRect(),d=f.querySelector(".axis-stepper").closest(".guide-detail,.axis-detail").getBoundingClientRect();return {cue:[c.x+c.width/2,c.top,c.bottom],axis:[n.x+n.width/2,n.top,n.bottom],copy:[d.x+d.width/2,d.top,d.bottom]}})()');
-        assert.ok(Math.abs(cueBounds.cue[0]-cueBounds.copy[0])<1,"cue centered on description");
-        if(width<=720) {const detail=await evalJS('(()=>{const f=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#main .gallery-frame":"#welcome-screen .gallery-frame"),cue=f.querySelector(".axis-gesture-cues"),c=cue.getBoundingClientRect(),h=f.querySelector(".gallery-copy-headline").getBoundingClientRect(),items=[...f.querySelectorAll(".axis-item-content")].map(n=>n.getBoundingClientRect()),moon=f.querySelector(".guide-plane,.personal-moon-surface").getBoundingClientRect();const before=getComputedStyle(cue.querySelector(".axis-cue-prev")),after=getComputedStyle(cue.querySelector(".axis-cue-next"));return {head:h.top,moon:moon.bottom,cue:c.top,top:parseFloat(before.top),bottom:c.bottom,contentBottom:Math.max(...items.map(n=>n.bottom)),lower:parseFloat(after.bottom),size:parseFloat(before.height),auth:document.documentElement.dataset.auth}})()');
-          const upperGap=detail.head-detail.cue-detail.top-detail.size;
-          const lowerGap=detail.bottom-detail.lower-detail.size-detail.contentBottom;
-          assert.ok(Math.abs(upperGap-lowerGap)<2,"compact visible content gaps match: "+JSON.stringify({width,detail,upperGap,lowerGap}));
-          assert.ok(detail.cue+detail.top>=detail.moon,"compact upper cue remains outside moon");
+        if(width>720){
+          assert.ok(Math.abs(cueBounds.cue[0]-cueBounds.copy[0])<1,"wide cue centered on description");
+          assert.ok(Math.abs(cueBounds.cue[1]-cueBounds.axis[1])<1&&Math.abs(cueBounds.cue[2]-cueBounds.axis[2])<1,"wide arrows keep rail height");
+        }else{
+          assert.ok(Math.abs(cueBounds.cue[0]-cueBounds.axis[0])<1,"compact cue centered on shared primary atlas");
+          assert.ok(cueBounds.cue[1]<=cueBounds.axis[1]&&cueBounds.cue[2]>=cueBounds.axis[2],"compact arrows frame the entire atlas");
+          const region=await evalJS('(()=>{const n=document.querySelector(document.documentElement.dataset.auth==="signed-in"?"#main .gallery-content":"#welcome-screen .gallery-content"),r=n.getBoundingClientRect(),a=n.querySelector(".axis-carousel").getBoundingClientRect(),m=n.closest(".gallery-frame").querySelector(".guide-plane,.personal-moon-surface").getBoundingClientRect();return {top:r.top,bottom:r.bottom,axisTop:a.top,moonBottom:m.bottom,scrollHeight:n.scrollHeight,height:n.clientHeight}})()');
+          assert.ok(region.top>=region.moonBottom-.5&&region.axisTop>=region.top-.5,"compact content starts after the same lunar edge");
+          assert.ok(region.height>0&&region.bottom<=height,"content remains in viewport");
         }
-        if(width>720)assert.ok(Math.abs(cueBounds.cue[1]-cueBounds.axis[1])<1&&Math.abs(cueBounds.cue[2]-cueBounds.axis[2])<1,"wide arrows keep original animal rail height");
-        else assert.ok(cueBounds.cue[1]+16<=cueBounds.copy[1]+.5&&Math.abs(cueBounds.cue[2]-cueBounds.axis[2])<1&&Math.abs(cueBounds.axis[1]-cueBounds.copy[2])<1,"compact cues frame adjoining copy and animal rail");
         assert.ok(Math.abs(rail.glyphFirst-1)<.05&&Math.abs(rail.glyphLast-1)<.05,"both edge animals fully visible");
         const proportions=await evalJS('(()=>[...document.querySelectorAll(document.documentElement.dataset.auth==="signed-in"?"#axis-nav .axis-item":"#welcome-screen .axis-item")].map(b=>{const g=b.querySelector(".axis-glyph").getBoundingClientRect(),v=b.querySelector(".reflection-axis-value"),r=b.getBoundingClientRect(),c=b.querySelector(".axis-item-content").getBoundingClientRect();return {ratio:g.width/parseFloat(getComputedStyle(v).fontSize),aspect:g.height/g.width,fits:c.left>=r.left-.5&&c.right<=r.right+.5}}))()');
         assert.equal(proportions.length,6);
         for(const p of proportions){assert.ok(Math.abs(p.ratio-3.1)<.02&&Math.abs(p.aspect-.83)<.02&&p.fits,"shared glyph-to-label ratio and fit at "+width+" "+JSON.stringify(p));}
       };
-      assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid > .guide-detail")).scrollbarWidth'),"none");
+      assert.equal(await evalJS('getComputedStyle(document.querySelector(".welcome-grid .gallery-content > .guide-detail")).scrollbarWidth'),"none");
       await evalJS('document.querySelector(".reflection-axis-grid button").click()');await sleep(150);
       await verifyCarousel();
       if(width<=720){
@@ -446,7 +447,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
         await evalJS(`(()=>{const n=document.querySelector(".axis-carousel"),b=n.querySelector("button"),t=(y)=>new Touch({identifier:1,target:b,clientX:40,clientY:y});b.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[t(120)]}));b.dispatchEvent(new TouchEvent("touchmove",{bubbles:true,cancelable:true,touches:[t(55)]}));b.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[t(55)]}));})()`);
         await until(async()=>await selectedAnimal()===nextSwipe,"vertical swipe selects exactly next animal");
       }
-      assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && Math.abs((reflectedCaption.y-moonCaption.y)-(width<=720?publicReflection.moon[3]-publicMoon.moon[3]:0))<(width<=720?12:2),"caption follows the shared lunar edge at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
+      assert.ok(Math.abs(reflectedCaption.x-moonCaption.x)<1 && (width<=720?reflectedCaption.y>=moonCaption.y-1:Math.abs(reflectedCaption.y-moonCaption.y)<2),"caption follows the shared lunar edge at "+width+" "+JSON.stringify({moonCaption,reflectedCaption}));
       if(width<=720){
         for(const [animal,question] of [["판단","당신은 무엇을 기준 삼아 선택하나요?"],["목적","당신은 무엇을 향해 나아가고 있나요?"]]){
           await until(async()=>evalJS(`(()=>{const animal=${JSON.stringify(animal)};const buttons=[...document.querySelectorAll("#welcome-screen .reflection-axis-grid button")];const target=buttons.find(x=>x.ariaLabel===animal);if(target){if(target.ariaPressed!=="true")target.click();return true;}buttons.at(-1)?.click();return false;})()`),"animal reachable from shared list");
@@ -459,13 +460,13 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(await evalJS('window.__publicMoonSurface===document.querySelector("#welcome-screen .guide-moon-surface") && window.__publicFrame===document.querySelector("#welcome-screen .gallery-frame")'),true,"public Journey must preserve the same moon canvas and frame");
       const publicJourney=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector("#welcome-screen .guide-moon-surface")).opacity'),"0.8");compare(publicJourney.action,publicReflection.action,"Journey action stays put at "+width);compare(publicJourney.moon,publicReflection.moon,"Journey moon stays put at "+width);
       if(width<=720){
-        const metrics=await evalJS('(()=>{const aside=document.querySelector(".gallery-frame[data-intro=true] > .guide-detail"),list=aside.querySelector(".guide-onboarding-steps"),first=list.querySelector("li strong");return {asideTop:aside.getBoundingClientRect().top,listTop:list.getBoundingClientRect().top,firstTop:first.getBoundingClientRect().top,padding:getComputedStyle(aside).paddingTop,margin:getComputedStyle(list).marginTop}})()');
+        const metrics=await evalJS('(()=>{const aside=document.querySelector(".gallery-frame[data-intro=true] .gallery-content > .guide-detail"),list=aside.querySelector(".guide-onboarding-steps"),first=list.querySelector("li strong");return {asideTop:aside.getBoundingClientRect().top,listTop:list.getBoundingClientRect().top,firstTop:first.getBoundingClientRect().top,padding:getComputedStyle(aside).paddingTop,margin:getComputedStyle(list).marginTop}})()');
         assert.ok(Math.abs(metrics.asideTop-publicReflection.atlas[1])<1&&Math.abs(metrics.listTop-publicReflection.atlas[1])<1&&Math.abs(metrics.firstTop-publicReflection.atlas[1])<1,"signup first text starts at exact shared animal rail anchor "+JSON.stringify({width,metrics,animalTop:publicReflection.atlas[1]}));
         assert.equal(metrics.padding,"0px");assert.equal(metrics.margin,"0px");
       }
       assert.equal(await evalJS('document.querySelector(".welcome-grid .gallery-action-control").textContent'),"회원가입");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-intro-lead")).gridArea'),"copy");
-      assert.equal(await evalJS('getComputedStyle(document.querySelector(".gallery-frame[data-intro=true] > .guide-detail")).gridArea'),"axes");
+      assert.equal(await evalJS('getComputedStyle(document.querySelector(".gallery-frame[data-intro=true] .gallery-content > .guide-detail")).gridArea'),"axes");
       assert.equal(await evalJS('getComputedStyle(document.querySelector(".guide-onboarding-steps")).textAlign'),"left");
       assert.equal(await evalJS('document.querySelector(".guide-intro-lead .gallery-copy-headline").textContent'),"당신의 모습을 마주할 준비가 되었나요?");
       await go("#account-app");await until(()=>evalJS('!!document.querySelector("#e98-user-id")'),"login input");
@@ -515,7 +516,8 @@ assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-mo
           compare(item.moon,publicMoon.moon,"moon geometry at "+width);
         }else{
           assert.ok(Math.abs(item.moon[0]+item.moon[2]/2-publicMoon.moon[0]-publicMoon.moon[2]/2)<1,"one compact lunar center at "+width+" "+JSON.stringify({actual:item,expected:publicMoon}));
-          assert.ok(Math.abs(item.moon[1]-publicMoon.moon[1])<1,"one compact lunar top anchor");
+          compare(item.moon,publicMoon.moon,"one compact lunar geometry at "+width);
+          assert.ok(Math.abs(item.moon[2]*6/7-publicMoon.moon[2]*6/7)<1,"equal projected disc diameter");
         }
         if(item.control)compare(item.action,publicMoon.action,"action slot geometry at "+width);
         const topGap=item.moon[1]-(width>720?item.navLink[1]+item.navLink[3]:item.nav[1]+item.nav[3]);
@@ -536,9 +538,21 @@ assert.equal(await evalJS('getComputedStyle(document.querySelector(".personal-mo
       else{
         compare(publicMoon.moon,privateMoon.moon,"same copy-only lunar geometry");
         compare(publicReflection.moon,privateReflection.moon,"same atlas and copy lunar geometry");
-        assert.ok(publicMoon.moon[2]>=publicReflection.moon[2],"unoccupied atlas cannot shrink a quiet view");
-        assert.ok(privateJourney.moon[2]>=publicMoon.moon[2],"pure view cannot shrink a quiet view");
-        if(width===393&&height===640)assert.ok(publicMoon.moon[2]*6/7>=width*.80,"short iPhone viewport gives the visible Moon at least 80% viewport width");
+        compare(publicReflection.moon,publicMoon.moon,"Atlas never changes the common Moon");
+        assert.ok(Math.abs(publicMoon.copy[1]-publicReflection.atlas[1])<1,"quote and selector share one primary content anchor at "+width);
+        compare(privateJourney.moon,publicMoon.moon,"Pure view never changes the common Moon");
+        if(width===393&&height===640){
+          assert.ok(publicMoon.moon[2]*6/7>=width*.80,"short iPhone viewport gives the visible Moon at least 80% viewport width");
+          const fixed=await layout();
+          await until(()=>evalJS('!!document.querySelector("#main .gallery-content-jump")'),"short gallery gives a visible content jump");
+          await evalJS('document.querySelector("#main .gallery-content-jump").click()');
+          await until(()=>evalJS('document.querySelector("#main .gallery-content").scrollTop>50'),"secondary description reachable in the inner rail");
+          const afterJump=await layout();
+          compare(afterJump.moon,fixed.moon,"inner content scroll preserves moon");
+          compare(afterJump.action,fixed.action,"inner content scroll preserves footer");
+          await evalJS('document.querySelector("#main .gallery-content-jump").click()');
+          await until(()=>evalJS('document.querySelector("#main .gallery-content").scrollTop<1'),"primary selector reachable again");
+        }
       }
       compare(publicJourney.copy,publicReflection.copy,"public Moonphase copy geometry at "+width);
       assert.equal(privateJourney.copy,null,"signed-in Moonphase has no editorial rail");

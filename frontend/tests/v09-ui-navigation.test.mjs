@@ -41,7 +41,7 @@ test("record guide does not accept or send unsupported participant data",()=>{
 test("public and personal Reflection use one shared six-axis cyclic atlas with one step per gesture",()=>{
   assert.doesNotMatch(styles,/\.reflection-axis-grid \{grid-template-columns:repeat\(4,/);
   assert.match(styles,/--gallery-grid-areas:"axes moon copy" "axes action copy"/);
-  assert.match(styles,/--gallery-grid-areas:"moon" "copy" "axes" "action"/);
+  assert.match(styles,/--gallery-grid-areas:"moon" "content" "action"/);
   assert.doesNotMatch(styles,/grid-template-areas:"axes orbit guide"|"orbit" "guide" "axes"|"moon" "detail" "axes"/);
   assert.match(grid,/reflection-axis-value/);
   assert.match(panel,/<AxisGrid id="axis-nav" ids=\{personalGalleryOrbit.ids\}/);
@@ -79,17 +79,17 @@ test("Reflection description remains centered in the stable observation frame",(
 
 test("all four gallery destinations reuse one frame and common moon anchor",()=>{
   assert.equal([...guide.matchAll(/<GalleryFrame /g)].length,1);
-  assert.match(guide,/<GalleryFrame mode=\{reflection\?"reflection":screen\}/);
+  assert.match(guide,/<GalleryFrame content=\{galleryContent\} mode=\{reflection\?"reflection":screen\}/);
   assert.equal([...guide.matchAll(/<GuideMoonSurface /g)].length,1);
-  assert.match(panel,/<GalleryFrame as="section" axisControls=/);
+  assert.match(panel,/<GalleryFrame as="section" content=\{galleryContent\} axisControls=/);
   assert.match(styles,/--gallery-grid-rows:var\(--gallery-diameter\) var\(--gallery-action-height\)/);
-  assert.match(styles,/--gallery-grid-areas:"moon" "copy" "axes" "action"/);
+  assert.match(styles,/--gallery-grid-areas:"moon" "content" "action"/);
 });
 
 test("narrow galleries reserve the same action slot below the animal atlas",()=>{
-  assert.match(styles,/--gallery-grid-areas:"moon" "copy" "axes" "action"/);
-  assert.match(styles,/--gallery-grid-rows:var\(--gallery-diameter\) var\(--gallery-copy-height\) var\(--gallery-atlas-height\) var\(--gallery-action-height\)/);
-  assert.match(styles,/--gallery-atlas-height:calc\(var\(--axis-cell\)\*2 \+ 30px\)/);
+  assert.match(styles,/--gallery-grid-areas:"moon" "content" "action"/);
+  assert.match(styles,/--gallery-grid-rows:var\(--gallery-diameter\) var\(--gallery-content-height\) var\(--gallery-action-height\)/);
+  assert.match(styles,/--gallery-atlas-height:calc\(var\(--axis-cell\)\*2 \+ 2 \* var\(--gallery-atlas-top\)\)/);
 });
 
 test("middle gallery keeps compact one-column axis list, only narrow uses three columns",()=>{

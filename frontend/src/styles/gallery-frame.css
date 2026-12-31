@@ -27,18 +27,20 @@
 .gallery-frame > .welcome-orbit {display:contents;}
 .gallery-frame > .welcome-orbit > .guide-plane {grid-area:moon;justify-self:center;align-self:center;}
 .gallery-frame > .sphere-section {grid-area:moon;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;justify-self:center;align-self:center;width:var(--gallery-diameter);min-width:0;min-height:0;height:auto;margin:0;padding:0;border:0;background:transparent;}
-/* Shared content rail: one box and padding across every page/auth state. */
-.gallery-frame > [data-gallery-slot="copy"] {
+/* Shared content region: desktop grid slots, compact independent reading area. */
+.gallery-content {display:contents;}
+.gallery-content-jump {display:none;}
+.gallery-content > [data-gallery-slot="copy"] {
  grid-area:copy;box-sizing:border-box;width:100%;height:var(--gallery-copy-height);
  min-width:0;min-height:0;max-height:none;margin:0;padding:var(--gallery-copy-pad-y) var(--gallery-copy-pad-x);
  align-self:center;text-align:center;
 }
-.gallery-frame > [data-gallery-rail="reflection"] {
+.gallery-content > [data-gallery-rail="reflection"] {
  border:0;background:transparent;box-shadow:none;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
 }
-.gallery-frame > [data-gallery-rail="quote"] {display:grid;align-content:center;justify-items:center;}
-.gallery-frame > [data-gallery-rail="editorial"] {display:flex;flex-direction:column;justify-content:center;}
-.gallery-frame > [data-gallery-slot="axes"] {
+.gallery-content > [data-gallery-rail="quote"] {display:grid;align-content:center;justify-items:center;}
+.gallery-content > [data-gallery-rail="editorial"] {display:flex;flex-direction:column;justify-content:center;}
+.gallery-content > [data-gallery-slot="axes"] {
  grid-area:axes;align-self:var(--gallery-atlas-align,center);margin:var(--gallery-atlas-top,0px) 0 0;
  justify-self:center;width:var(--axis-rail-width);min-width:0;
 }
@@ -64,42 +66,52 @@
   /* Compact stage uses the current visible height rather than the browser's
      smallest toolbar-expanded viewport; each occupied rail keeps a common budget. */
   --gallery-action-height:48px;
-  --gallery-atlas-height:calc(var(--axis-cell)*2 + 30px);
-  --gallery-atlas-align:start;--gallery-copy-top:var(--axis-cue-gap);--gallery-atlas-top:calc(var(--gallery-copy-top) - var(--axis-cue-gap)/2);
-  --gallery-copy-visible-height:calc(var(--gallery-copy-height) - var(--axis-cue-gap)/2);
+  --gallery-atlas-top:clamp(8px,calc((var(--gallery-content-height) - var(--axis-cell)*2)/2),var(--axis-cue-gap));
+  --gallery-atlas-height:calc(var(--axis-cell)*2 + 2 * var(--gallery-atlas-top));
+  --gallery-atlas-align:start;--gallery-copy-top:var(--gallery-atlas-top);
+  --gallery-copy-visible-height:calc(var(--gallery-copy-height) - var(--gallery-copy-top)/2);
   --gallery-copy-height:clamp(126px,17dvh,155px);
+  --gallery-quiet-copy-height:clamp(114px,17dvh,155px);
   --gallery-boundary-diameter:min(max(140px,calc(100svh - 186px - (var(--gallery-action-height) - 44px))),433px);
   --gallery-top:var(--gallery-compact-top);
   --gallery-compact-action-extra:clamp(8px,1.4dvh,12px);
   --gallery-compact-bottom:max(env(safe-area-inset-bottom,0px),calc(var(--gallery-top) - var(--gallery-compact-action-extra)));
-  --gallery-compact-budget:calc(100dvh - var(--gallery-header-height) - var(--gallery-top) - var(--gallery-compact-bottom) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height));
+  --gallery-compact-budget:calc(100dvh - var(--gallery-header-height) - var(--gallery-top) - var(--gallery-compact-bottom) - var(--gallery-quiet-copy-height) - var(--gallery-action-height));
   --gallery-lunar-side-clearance:12px;
   --gallery-phone-diameter:min(calc(393px - var(--gallery-lunar-side-clearance)),max(140px,var(--gallery-compact-budget)));
   --gallery-interpolated-diameter:calc(var(--gallery-phone-diameter) + (var(--gallery-boundary-diameter) - var(--gallery-phone-diameter)) * var(--gallery-compact-blend,0));
   --gallery-diameter:min(calc(100vw - var(--gallery-lunar-side-clearance)),var(--gallery-boundary-diameter),max(140px,var(--gallery-interpolated-diameter),var(--gallery-compact-budget)));
-  --gallery-action-offset:calc(max(0px,calc(var(--gallery-compact-budget) - var(--gallery-diameter))) + var(--gallery-compact-action-extra));
+  --gallery-content-height:max(0px,calc(100dvh - var(--gallery-header-height) - var(--gallery-top) - var(--gallery-compact-bottom) - var(--gallery-diameter) - var(--gallery-action-height)));
+  --gallery-action-offset:var(--gallery-compact-action-extra);
  }
  .gallery-frame {
   --gallery-grid-columns:minmax(0,1fr);
-  --gallery-grid-areas:"moon" "copy" "axes" "action";
-  --gallery-grid-rows:var(--gallery-diameter) var(--gallery-copy-height) var(--gallery-atlas-height) var(--gallery-action-height);
+  --gallery-grid-areas:"moon" "content" "action";
+  --gallery-grid-rows:var(--gallery-diameter) var(--gallery-content-height) var(--gallery-action-height);
   --gallery-stage-min:0;
   --gallery-column-gap:0;
-  --gallery-stage-bottom:calc(var(--gallery-action-offset) + var(--gallery-top) - var(--gallery-compact-action-extra));
+  --gallery-stage-bottom:var(--gallery-compact-bottom);
  }
- /* Vertical rails reserve space only when actual visible content occupies
-    the semantic slot. A quiet lunar view must not pay for an absent atlas. */
- .gallery-frame:not(:has(> [data-gallery-slot="axes"]:not([hidden]))) {
-  --gallery-atlas-height:0px;
-  --gallery-copy-height:clamp(114px,17dvh,155px);
-  --gallery-copy-visible-height:calc(var(--gallery-copy-height) - var(--gallery-copy-top));
+ /* The first moon defines the common diameter. Only the lower content
+    scrolls when the viewport cannot contain both editorial and atlas rows. */
+ .gallery-content {
+  grid-area:content;display:grid;grid-template-columns:minmax(0,1fr);
+  grid-template-areas:"axes" "copy";grid-template-rows:var(--gallery-atlas-height) var(--gallery-copy-height);
+  align-content:start;align-self:stretch;min-width:0;min-height:0;
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:none;
  }
- .gallery-frame:not(:has(> [data-gallery-slot="copy"]:not([hidden]))) {
-  --gallery-copy-height:0px;
-  --gallery-copy-top:0px;
-  --gallery-copy-visible-height:0px;
+ .gallery-content::-webkit-scrollbar {display:none;}
+ .gallery-content-jump {
+  grid-area:content;display:block;justify-self:end;align-self:start;
+  min-width:44px;min-height:44px;padding:0;border:0;background:transparent;
+  color:var(--eidos-dim);font:400 .65rem/1.35 var(--font-ui);
+  cursor:pointer;z-index:3;text-decoration:underline;text-underline-offset:3px;
  }
- .gallery-frame > [data-gallery-slot="copy"] {
+ .gallery-content-jump:is(:hover,:focus-visible) {color:var(--eidos-gold);}
+
+ .gallery-content:not(:has(> [data-gallery-slot="axes"]:not([hidden]))) {grid-template-rows:0px var(--gallery-copy-height);}
+ .gallery-content:not(:has(> [data-gallery-slot="copy"]:not([hidden]))) {grid-template-rows:var(--gallery-atlas-height) 0px;}
+ .gallery-content > [data-gallery-slot="copy"] {
   align-self:start;margin-block-start:var(--gallery-copy-top);height:var(--gallery-copy-visible-height);
  }
  /* The lunar projection itself has transparent padding. Let that padding

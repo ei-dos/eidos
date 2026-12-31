@@ -88,9 +88,19 @@ export default function WelcomeGuide(){
   const constellationAnchors=useMemo(()=>screen==="moon"?buildConstellationParticles(displayed,true,null,constellationsMuted?[]:null):[],[screen,displayed,constellationsMuted]);
   const axis=axes.find(a=>a[0]===displayed),selectedValue=values[displayed];
   const reflection=screen==="moon",journey=screen==="journey";
-  return <div className="welcome-guide" lang="ko">
-    <GalleryFrame mode={reflection?"reflection":screen} axisControls={reflection?{ids:orbit.ids,current:displayed,onSelect:choose}:null} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"} data-constellations-muted={reflection&&constellationsMuted} data-axis-reading={reflection&&Boolean(selected)}>
+  const galleryContent=<>
       {screen==="journey" ? <GalleryRail className="guide-intro-lead"><GalleryCopy philosophical headline="당신의 모습을 마주할 준비가 되었나요?"><p className="guide-perspective-copy">대화 속 관심과 가치를 발견하고, 나만의 달로 만나보세요.</p></GalleryCopy></GalleryRail> : !reflection && <div className="welcome-axis-spacer" aria-hidden="true"/>}
+      {reflection ? <GalleryRail variant="reflection" className="guide-detail" aria-live={selected?"polite":"off"}>
+        {<AxisObservation current={displayed} ids={orbit.ids} onSelect={choose}>
+          <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} captionItalic caption={axis?axisEnglishName(displayed):""}>
+            <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 별자리는 그 모습을 비추는 서로 다른 관점입니다."}</p>
+          </GalleryCopy>
+        </AxisObservation>}
+      </GalleryRail> : journey ? <GalleryRail slot="axes" variant="onboarding" className="guide-detail"><WelcomeDescription/></GalleryRail> : <GalleryRail as="blockquote" variant="quote" className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="Martin Heidegger"><p className="guide-perspective-copy">당신의 대화가 하나의 달이 됩니다.</p></GalleryCopy></GalleryRail>}
+      {reflection && <AxisGrid ids={orbit.ids} current={displayed} onSelect={choose}/>}
+  </>;
+  return <div className="welcome-guide" lang="ko">
+    <GalleryFrame content={galleryContent} mode={reflection?"reflection":screen} axisControls={reflection?{ids:orbit.ids,current:displayed,onSelect:choose}:null} className={`welcome-grid${reflection?"":" welcome-moonphase"}`} data-intro={screen==="journey"} data-constellations-muted={reflection&&constellationsMuted} data-axis-reading={reflection&&Boolean(selected)}>
       <div key="moon" className="welcome-orbit"><div className="guide-plane gallery-lunar-host" role={reflection?"group":"img"} aria-label={reflection?"열두 가치 별자리 자동 탐색":"아직 밝혀지지 않은 공개 달"}>
         <GuideMoonSurface rotation={rotation} active={visible}/>
         {reflection && <>
@@ -101,14 +111,6 @@ export default function WelcomeGuide(){
         {reflection&&<GalleryLightToggle visible={!constellationsMuted} onToggle={()=>setConstellationsMuted(current=>!current)}/>}
       </div></div>
       <GalleryAction>{reflection ? <GalleryActionControl href="#journey">마주하기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들어가기</GalleryActionControl>}</GalleryAction>
-      {reflection ? <GalleryRail variant="reflection" className="guide-detail" aria-live={selected?"polite":"off"}>
-        {<AxisObservation current={displayed} ids={orbit.ids} onSelect={choose}>
-          <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} captionItalic caption={axis?axisEnglishName(displayed):""}>
-            <p className="guide-perspective-copy">{axis?selectedValue.description:"당신의 대화에는 완성되어가는 당신의 흔적이 담겨 있습니다. 열두 별자리는 그 모습을 비추는 서로 다른 관점입니다."}</p>
-          </GalleryCopy>
-        </AxisObservation>}
-      </GalleryRail> : journey ? <GalleryRail slot="axes" variant="onboarding" className="guide-detail"><WelcomeDescription/></GalleryRail> : <GalleryRail as="blockquote" variant="quote" className="welcome-quote"><GalleryCopy philosophical headlineAs="p" headline="“언어는 존재의 집이다”" captionAs="cite" caption="Martin Heidegger"><p className="guide-perspective-copy">당신의 대화가 하나의 달이 됩니다.</p></GalleryCopy></GalleryRail>}
-      {reflection && <AxisGrid ids={orbit.ids} current={displayed} onSelect={choose}/>}
     </GalleryFrame>
   </div>;
 }
