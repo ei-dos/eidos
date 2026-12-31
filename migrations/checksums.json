@@ -17,5 +17,6 @@
   "0016_pilot_jobs.py": "c5c76ae3c2ce665625fce59d7a1f4428badc0148935ee0d1f2486f03c5f29f76",
   "0017_versioned_observation_refs.py": "e27a076aae0a6761a0f35146369241204c5235625f5e33a40359f34f22191670",
   "0018_m7_deletion_ledger.py": "bba30533f05819a8299941899e8128bf2d05ebbb7eced8b0c7ca74cda8a6929f",
-  "0019_directional_cache.py": "591ff009a92ce03b1ee9a005dc424cef2d4b0fa9a51ea6aaac92e72e0ebf46e8"
+  "0019_directional_cache.py": "591ff009a92ce03b1ee9a005dc424cef2d4b0fa9a51ea6aaac92e72e0ebf46e8",
+  "0020_whole_directional_snapshot.py": "6e20f9aaf646c18db2438dc9e7074841bebf45266576cdbe09bab7902d59c6a6"
 }

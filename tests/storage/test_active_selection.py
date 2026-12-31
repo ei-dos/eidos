@@ -7,6 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
+from urllib.parse import urlparse
 from uuid import uuid4
 
 import pytest
@@ -31,6 +32,23 @@ _TENANTS: set[str] = set()
 
 @pytest.fixture(scope="session")
 def engine():
+    task_url = os.environ.get("EIDOS_M6_TEST_DATABASE_URL")
+    if task_url:
+        parsed = urlparse(task_url)
+        assert (parsed.scheme, parsed.hostname, parsed.port, parsed.path, parsed.username) == (
+            "postgresql+psycopg", "127.0.0.1", 55447, "/eidos_m6_e110_test", "eidos_m6_e110_app",
+        )
+        created = create_engine(task_url, pool_pre_ping=True)
+        with created.connect() as connection:
+            identity = connection.execute(text(
+                "SELECT current_database(),current_user,current_setting('server_version_num')::int,"
+                "(SELECT extversion FROM pg_extension WHERE extname='vector'),"
+                "(SELECT rolsuper FROM pg_roles WHERE rolname=current_user)"
+            )).one()
+        assert identity == ("eidos_m6_e110_test", "eidos_m6_e110_app", 180007, "0.8.7", False)
+        yield created
+        created.dispose()
+        return
     values = read_env_file(ROOT / ".env")
     validate_config(values)
     url = os.environ.get("DATABASE_URL", values["EIDOS_DATABASE_URL"])
@@ -254,9 +272,22 @@ def test_selection_and_request_delete_race_leaves_no_deleted_alias(repo):
 
 def test_migration_head_and_checksum(engine):
     migration = ROOT / "migrations/versions/0007_import_job_outbox.py"
+    snapshot_migration = ROOT / "migrations/versions/0020_whole_directional_snapshot.py"
     manifest = json.loads((ROOT / "migrations/checksums.json").read_text(encoding="utf-8"))
+    script = ScriptDirectory.from_config(Config(str(ROOT / "migrations/alembic.ini")))
+    assert script.get_heads() == ["0020_whole_directional_snapshot"]
+    assert script.get_current_head() == "0020_whole_directional_snapshot"
+    assert script.get_revision("0020_whole_directional_snapshot").down_revision == "0019_directional_cache"
+    assert script.get_revision("0019_directional_cache").down_revision == "0018_m7_deletion_ledger"
+    snapshot_sha256 = hashlib.sha256(snapshot_migration.read_bytes()).hexdigest()
+    assert manifest[snapshot_migration.name] == snapshot_sha256 == (
+        "6e20f9aaf646c18db2438dc9e7074841bebf45266576cdbe09bab7902d59c6a6"
+    )
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == ScriptDirectory.from_config(Config(str(ROOT / "migrations/alembic.ini"))).get_current_head()
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == script.get_current_head()
         assert connection.execute(text(
             "SELECT sha256 FROM eidos_migration_checksums WHERE revision='0007_import_job_outbox'"
         )).scalar_one() == manifest[migration.name] == hashlib.sha256(migration.read_bytes()).hexdigest()
+        assert connection.execute(text(
+            "SELECT sha256 FROM eidos_migration_checksums WHERE revision='0020_whole_directional_snapshot'"
+        )).scalar_one() == snapshot_sha256
