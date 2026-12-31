@@ -89,7 +89,7 @@ test("all four gallery destinations reuse one frame and common moon anchor",()=>
 test("narrow galleries reserve the same action slot below the animal atlas",()=>{
   assert.match(styles,/--gallery-grid-areas:"moon" "copy" "axes" "action"/);
   assert.match(styles,/--gallery-grid-rows:var\(--gallery-diameter\) var\(--gallery-copy-height\) var\(--gallery-atlas-height\) var\(--gallery-action-height\)/);
-  assert.match(styles,/--gallery-atlas-height:clamp\(148px,18svh,166px\)/);
+  assert.match(styles,/--gallery-atlas-height:calc\(var\(--axis-cell\)\*2 \+ 30px\)/);
 });
 
 test("middle gallery keeps compact one-column axis list, only narrow uses three columns",()=>{

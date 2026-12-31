@@ -2,7 +2,7 @@
    viewport anchors the moon; additional Reflection atlas/content cannot move it. */
 .gallery-frame {
  --gallery-stage-height:max(220px,calc(100svh - var(--gallery-header-height) - 18px));
- --gallery-compact-top:clamp(40px,5svh,48px);
+ --gallery-compact-top:clamp(24px,3.8dvh,40px);
  --gallery-column-gap:clamp(12px,calc(12px + (100vw - 1080px)*.0167),18px);
  --gallery-grid-areas:"axes moon copy" "axes action copy";
  --gallery-grid-rows:var(--gallery-diameter) var(--gallery-action-height);
@@ -61,17 +61,22 @@
 .gallery-frame .axis-stepper {position:relative;grid-template-columns:minmax(0,1fr);}
 @media(max-width:720px){
  .gallery-frame {
-  --gallery-atlas-height:clamp(148px,18svh,166px);
+  /* Compact stage uses the current visible height rather than the browser's
+     smallest toolbar-expanded viewport; each occupied rail keeps a common budget. */
+  --gallery-action-height:48px;
+  --gallery-atlas-height:calc(var(--axis-cell)*2 + 30px);
   --gallery-atlas-align:start;--gallery-copy-top:var(--axis-cue-gap);--gallery-atlas-top:calc(var(--gallery-copy-top) - var(--axis-cue-gap)/2);
   --gallery-copy-visible-height:calc(var(--gallery-copy-height) - var(--axis-cue-gap)/2);
-  --gallery-copy-height:max(130px,calc(clamp(155px,22svh,220px) - 2 * max(0px,var(--gallery-top) - 30px)));
+  --gallery-copy-height:clamp(126px,17dvh,155px);
   --gallery-boundary-diameter:min(max(140px,calc(100svh - 186px - (var(--gallery-action-height) - 44px))),433px);
   --gallery-top:var(--gallery-compact-top);
-  --gallery-phone-diameter:min(calc((393px - var(--gallery-shell-gutter))*.96),max(140px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-compact-top) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
+  --gallery-compact-action-extra:clamp(8px,1.4dvh,12px);
+  --gallery-compact-bottom:max(env(safe-area-inset-bottom,0px),calc(var(--gallery-top) - var(--gallery-compact-action-extra)));
+  --gallery-compact-budget:calc(100dvh - var(--gallery-header-height) - var(--gallery-top) - var(--gallery-compact-bottom) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height));
+  --gallery-phone-diameter:min(calc((393px - var(--gallery-shell-gutter))*.98),max(140px,var(--gallery-compact-budget)));
   --gallery-interpolated-diameter:calc(var(--gallery-phone-diameter) + (var(--gallery-boundary-diameter) - var(--gallery-phone-diameter)) * var(--gallery-compact-blend,0));
-  --gallery-diameter:min(calc((100vw - var(--gallery-shell-gutter))*.96),var(--gallery-boundary-diameter),max(140px,var(--gallery-interpolated-diameter),calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))));
-  --gallery-compact-action-extra:clamp(8px,1.4svh,12px);
-  --gallery-action-offset:calc(max(0px,calc(100svh - var(--gallery-header-height) - 2 * var(--gallery-top) - var(--gallery-diameter) - var(--gallery-copy-height) - var(--gallery-atlas-height) - var(--gallery-action-height))) + var(--gallery-compact-action-extra));
+  --gallery-diameter:min(calc((100vw - var(--gallery-shell-gutter))*.98),var(--gallery-boundary-diameter),max(140px,var(--gallery-interpolated-diameter),var(--gallery-compact-budget)));
+  --gallery-action-offset:calc(max(0px,calc(var(--gallery-compact-budget) - var(--gallery-diameter))) + var(--gallery-compact-action-extra));
  }
  .gallery-frame {
   --gallery-grid-columns:minmax(0,1fr);
@@ -87,7 +92,7 @@
  /* Keep the shared primary action reachable even when the compact content
     needs vertical scrolling; the reserved grid row/padding clears the footer. */
  .gallery-frame > .gallery-action {
-  position:fixed;inset-block-start:auto;inset-block-end:max(env(safe-area-inset-bottom,0px),calc(var(--gallery-top) - var(--gallery-compact-action-extra)));
+  position:fixed;inset-block-start:auto;inset-block-end:var(--gallery-compact-bottom);padding-block-end:8px;
   left:50%;transform:translateX(-50%);width:var(--gallery-shell-width);z-index:4;
   background:linear-gradient(transparent,var(--eidos-space) 20%,var(--eidos-space) 80%,transparent);
   pointer-events:none;
@@ -106,11 +111,6 @@
  .gallery-frame {--gallery-column-gap:12px;}
 }
 
-/* Short compact viewports keep the same four semantic rows, with less empty
-   space before the Moon and below the atlas. Normal 33/mobile is unchanged. */
-@media(max-width:720px) and (max-height:700px){
- .gallery-frame {--gallery-compact-top:clamp(20px,5svh,40px);--gallery-atlas-height:clamp(126px,18svh,148px);}
-}
 
 .gallery-action-control:disabled {opacity:.45;cursor:default;}
 .gallery-action-control:focus-visible {outline:1px solid currentColor;outline-offset:5px;border-radius:3px;}

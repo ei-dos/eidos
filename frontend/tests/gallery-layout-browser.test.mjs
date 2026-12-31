@@ -337,7 +337,7 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
     }
     if(process.env.EIDOS_JOURNEY_ONLY==="1")return;
     let compactMeasure=null;
-    for(const [width,height] of (process.env.EIDOS_GALLERY_NARROW_ONLY==="1"?[[320,740]]:[[1440,900],[960,800],[960,1100],[760,800],[432,852],[393,852],[390,667],[320,740],[1024,600]])){
+    for(const [width,height] of (process.env.EIDOS_GALLERY_NARROW_ONLY==="1"?[[320,740]]:[[1440,900],[960,800],[960,1100],[760,800],[432,852],[393,852],[390,667],[393,640],[320,740],[1024,600]])){
       await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
       await go("#moonphase");const publicMoon=await layout();assert.equal(await evalJS('getComputedStyle(document.querySelector("#welcome-screen .guide-moon-surface")).opacity'),"0.3");
       await evalJS('(()=>{window.__publicMoonSurface=document.querySelector("#welcome-screen .guide-moon-surface");window.__publicFrame=document.querySelector("#welcome-screen .gallery-frame");return true})()');
