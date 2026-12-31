@@ -18,24 +18,10 @@ export const constellations=Object.freeze({
  relationship_style:shape([[-.75,.42,2],[-.65,-.43,1],[-.12,-.05,3],[.34,.47,1],[.76,.17,3],[.37,-.55,2],[.06,.68,1]],[[0,2],[1,2],[2,3],[3,4],[2,5],[5,4],[3,6]]),
 });
 export const constellationIds=Object.keys(constellations);
-// Each star is formed from fixed-size lunar particles, never a larger pixel.
+// Star size is a count of fixed expression-cell addresses, not an optical halo.
 export function constellationSamples(id,connected=false){
  const shape=constellations[id];if(!shape)return [];
- const result=[];
- for(const [starIndex,[x,y,size]] of shape.stars.entries()){
-  // An apparent stellar point-spread profile: a compact bright center and
-  // overlapping, rapidly fading grains, with no artificial diffraction spikes.
-  // Denser sampling avoids perceiving individual grains as a dotted rosette.
-  const core=[.72,.90,1][size-1];
-  result.push({x,y,light:core,kind:"star",center:[x,y]});
-  const count=[8,40,144][size-1],radius=[.013,.028,.052][size-1],goldenAngle=Math.PI*(3-Math.sqrt(5));
-  const phase=(starIndex+1)*.73;
-  for(let i=1;i<=count;i++){
-   // A center-weighted sampling density approximates an optical PSF.
-   const t=Math.pow(i/count,.72),r=radius*t,theta=phase+i*goldenAngle;
-   result.push({x:x+r*Math.cos(theta),y:y+r*Math.sin(theta),light:core*.91*Math.exp(-4.8*t*t),kind:"star",center:[x,y]});
-  }
- }
- if(connected)for(const [a,b] of shape.edges){const [x,y]=shape.stars[a],[xx,yy]=shape.stars[b];const length=Math.hypot(xx-x,yy-y),n=Math.ceil(length/.012);for(let i=2;i<n-1;i++){const f=i/n;result.push({x:x+(xx-x)*f,y:y+(yy-y)*f,light:.10,kind:"line"});}}
+ const result=shape.stars.map(([x,y,size])=>({x,y,size,light:[.62,.84,1][size-1],kind:"star"}));
+ if(connected)for(const [a,b] of shape.edges){const [x,y]=shape.stars[a],[xx,yy]=shape.stars[b];const length=Math.hypot(xx-x,yy-y),n=Math.ceil(length/.014);for(let i=1;i<n;i++){const f=i/n;result.push({x:x+(xx-x)*f,y:y+(yy-y)*f,light:.10,kind:"line"});}}
  return result;
 }

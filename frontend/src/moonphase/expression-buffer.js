@@ -1,11 +1,10 @@
 import {urbanDisplayBrightness,URBAN_BRIGHTNESS_PROFILE} from "./urban-brightness.js";
-import {fibonacciSphere,CELL_COUNT} from "./expression-sphere.js";
+import {expressionCameraPositions,CELL_COUNT} from "./expression-sphere.js";
 import approvedGeometry from "../../../src/eidos/moonphase/geometry-approved.json" with {type:"json"};
 const axisIds=approvedGeometry.axis_centers.map(a=>a.axis_id);
 export function createExpressionBuffer(mapping){
  if(!(mapping instanceof ArrayBuffer)||mapping.byteLength!==CELL_COUNT*3)throw new Error("invalid expression layout");
- const positions=fibonacciSphere();const sqrt2=Math.SQRT2,sqrt6=Math.sqrt(6),sqrt3=Math.sqrt(3);
- for(let i=0;i<positions.length;i+=3){const x=positions[i],y=positions[i+1],z=positions[i+2];positions[i]=(x-y)/sqrt2;positions[i+1]=(x+y-2*z)/sqrt6;positions[i+2]=(x+y+z)/sqrt3}
+ const positions=expressionCameraPositions();
  return {positions,meaning:new Uint16Array(mapping,0,CELL_COUNT),rank:new Uint8Array(mapping,CELL_COUNT*2,CELL_COUNT),active:new Uint8Array(CELL_COUNT*2),positionCount:CELL_COUNT,layoutVersion:"expression-layout:v0.9:urban-v4"};
 }
 export function updateExpressionBuffer(state,values,selectedAxes=null,displayProfile=null){

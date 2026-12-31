@@ -109,6 +109,12 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       try{await until(()=>evalJS('document.querySelector(".personal-moon-points")?.dataset.constellationRenderer==="subpixel-quads"&&Number(document.querySelector(".personal-moon-points").dataset.constellationInstances)>0'),"signed-in shared GPU renderer");}catch(e){console.log("GPU fixture state",await evalJS('(()=>{const c=document.querySelector(".personal-moon-points");return {dataset:c?{...c.dataset}:null,status:document.querySelector("#sphere-status")?.textContent,gl:c?.getContext("webgl")?.getError()}})()'));throw e;}
       const privateGrain=await evalJS('(()=>{const d=document.querySelector(".personal-moon-points").dataset;return {expression:d.expressionRenderer,animal:d.constellationRenderer,expressions:Number(d.expressionInstances),animals:Number(d.constellationInstances),dpr:d.renderDpr}})()');
       assert.equal(privateGrain.expression,privateGrain.animal);assert.ok(privateGrain.expressions>0&&privateGrain.animals>0);console.log("Personal shared renderer verified",privateGrain);
+      const litBefore=await evalJS('Number(document.querySelector(".personal-moon-points").dataset.litCount)');
+      await evalJS('[...document.querySelectorAll("#main .journey-controls button")].find(b=>b.ariaLabel==="모든 월상 빛 감추기").click()');
+      await until(()=>evalJS('Number(document.querySelector(".personal-moon-points").dataset.enabledCount)===0'),"hide personal expression lights");
+      assert.equal(await evalJS('Number(document.querySelector(".personal-moon-points").dataset.litCount)'),litBefore);
+      assert.ok(await evalJS('Number(document.querySelector(".personal-moon-points").dataset.constellationInstances)')>0,"fixed traces remain without counting as active cells");
+      await evalJS('[...document.querySelectorAll("#main .journey-controls button")].find(b=>b.ariaLabel==="모든 월상 빛 드러내기").click()');
     }
     await evalJS('document.querySelector("#main .journey-controls button").click()');
     await until(()=>evalJS('document.querySelector("#main .gallery-frame").dataset.journeyPlaying==="true"'),"replay actually playing");
@@ -132,6 +138,8 @@ test("isolated six-state gallery uses identical header and stage geometry", {ski
       assert.equal(publicGrain.expressions,0);assert.ok(publicGrain.animals>0);assert.equal(publicGrain.animals,publicGrain.count);
       await evalJS('document.querySelector(".gallery-lunar-action").click()');
       assert.equal(await evalJS('document.querySelector(".guide-constellation-points").dataset.constellationRenderer'),"subpixel-quads");
+      const hidden=await evalJS('Number(document.querySelector(".guide-constellation-points").dataset.constellationInstances)');
+      assert.ok(hidden>0&&hidden<publicGrain.animals,"conceal removes selected lines but retains the fixed stellar trace");
       await evalJS('document.querySelector(".gallery-lunar-action").click()');
       console.log("Public animal-only instanced draw verified",publicGrain);
     }

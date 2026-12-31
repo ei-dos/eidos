@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { centerClearance } from "./src/moonphase/center-clearance.js";
+import { buildConstellationAddressLayout } from "./src/moonphase/constellation-address-layout.js";
 import { readStyleSource } from "./style-source.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -37,16 +37,16 @@ const guideCellsPlugin = {
       }
       return {contents:"export const mapVersion="+JSON.stringify(approval.map_version)+";export default "+JSON.stringify(labels)+";",loader:"js"};
     });
-    builder.onResolve({ filter: /^eidos:guide-cells$/ }, () => ({path:"guide-cells",namespace:"public-geometry"}));
-    builder.onLoad({ filter: /.*/, namespace: "public-geometry" }, async () => {
+    builder.onResolve({filter:/^eidos:constellation-layout$/},()=>({path:"constellation-layout",namespace:"public-constellations"}));
+    builder.onLoad({filter:/.*/,namespace:"public-constellations"},async()=>{
+      const assetDir=process.env.EIDOS_CONSTELLATION_ASSET_DIR||resolve(root,"../src/eidos/moonphase");
       const catalog=JSON.parse(await readFile(resolve(root,"../src/eidos/moonphase/geometry-approved.json"),"utf8"));
-      if(!Array.isArray(catalog.rows)||catalog.rows.length!==10800)throw new Error("Approved guide geometry must contain 10,800 coordinates");
-      for(const row of catalog.rows){
-        if(!Array.isArray(row.coordinates)||row.coordinates.length!==3||!row.coordinates.every(Number.isFinite))throw new Error("Invalid public guide coordinate");
-      }
-      // Public guides need only safe animal-anchor clearance, not decorative catalog dots.
-      const clearance=centerClearance(catalog.axis_centers,catalog.rows);
-      return {contents:'export const axisClearance='+JSON.stringify(clearance)+';',loader:"js"};
+      const manifest=JSON.parse(await readFile(resolve(assetDir,"expression-layout-draft.json"),"utf8"));
+      const packed=await readFile(resolve(assetDir,"expression-layout-draft.bin"));
+      if(createHash("sha256").update(packed).digest("hex")!==manifest.packed_sha256)throw Error("Constellation layout checksum mismatch");
+      const mapping=packed.buffer.slice(packed.byteOffset,packed.byteOffset+packed.byteLength);
+      const layouts=buildConstellationAddressLayout(catalog.axis_centers,manifest,mapping);
+      return {contents:"export default "+JSON.stringify(layouts)+";",loader:"js"};
     });
   }
 };

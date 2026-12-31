@@ -11,3 +11,6 @@ export function fibonacciSphere(n=CELL_COUNT){
  }
  return points;
 }
+
+// Exact shared camera coordinates for both authoritative cells and visual references.
+export function expressionCameraPositions(n=CELL_COUNT){const points=fibonacciSphere(n),sqrt2=Math.SQRT2,sqrt6=Math.sqrt(6),sqrt3=Math.sqrt(3);for(let i=0;i<points.length;i+=3){const x=points[i],y=points[i+1],z=points[i+2];points[i]=(x-y)/sqrt2;points[i+1]=(x+y-2*z)/sqrt6;points[i+2]=(x+y+z)/sqrt3;}return points;}

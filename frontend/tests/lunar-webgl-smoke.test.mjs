@@ -6,16 +6,16 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {LUNAR_GOLD_GLSL} from '../src/moonphase/lunar-light-palette.js';
+import {LUNAR_GOLD_GLSL,LUNAR_WHITE_GLSL} from '../src/moonphase/lunar-light-palette.js';
 import {lunarGrainDiameterPx} from '../src/moonphase/projection-style.js';
 const run=promisify(execFile);
 test('approved expression shader compiles, draws and preserves smooth subpixel energy', {skip:process.env.EIDOS_LUNAR_WEBGL_TEST!=='1'}, async()=>{
  const dir=await mkdtemp(join(tmpdir(),'eidos-lunar-webgl-'));
  try{
   const source=await readFile(new URL('../src/moonphase/expression-quad-renderer.js',import.meta.url),'utf8');
-  const palette=Object.entries({LUNAR_GOLD_GLSL}).map(([key,value])=>`const ${key}=${JSON.stringify(value)};`).join('\n');
+  const palette=Object.entries({LUNAR_GOLD_GLSL,LUNAR_WHITE_GLSL}).map(([key,value])=>`const ${key}=${JSON.stringify(value)};`).join('\n');
   const fallbackSource=await readFile(new URL("../src/moonphase/lunar-point-canvas.jsx",import.meta.url),"utf8");
-  const fallbackShaders=[...fallbackSource.matchAll(/const (vertex|fragment)=`([\s\S]*?)`;/g)].map(m=>m[2].replaceAll("${LUNAR_GOLD_GLSL}",LUNAR_GOLD_GLSL));
+  const fallbackShaders=[...fallbackSource.matchAll(/const (vertex|fragment)=`([\s\S]*?)`;/g)].map(m=>m[2].replaceAll("${LUNAR_GOLD_GLSL}",LUNAR_GOLD_GLSL).replaceAll("${LUNAR_WHITE_GLSL}",LUNAR_WHITE_GLSL));
   const program=palette+'\n'+lunarGrainDiameterPx.toString()+'\n'+source.replace(/^import[^\n]*\n/gm,'').replace('export function','function');
   const html=`<!doctype html><canvas id="moon" width="1024" height="1024"></canvas><pre id="result">pending</pre><script>${program}
   try {

@@ -2,20 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {constellations,constellationSamples} from "../src/moonphase/constellation-model.js";
-import {constellationAnchorPoints,constellationCap} from "../src/moonphase/constellation-geometry.js";
-import {cameraVector} from "../src/moonphase/guide-geometry.js";
-const {axis_centers}=JSON.parse(readFileSync(new URL("../../src/eidos/moonphase/geometry-approved.json",import.meta.url),"utf8"));
-test("twelve distinct value asterisms cover disjoint caps; stars cluster and lines exist only on selection",()=>{
- assert.equal(Object.keys(constellations).length,12);
- for(const axis of axis_centers){const id=axis.axis_id,shape=constellations[id],cap=constellationCap(axis,axis_centers),stars=constellationSamples(id),selected=constellationSamples(id,true);
- assert.ok(shape.stars.every(p=>Math.hypot(p[0],p[1])<.95));assert.ok(stars.length>shape.stars.length);assert.ok(selected.length>stars.length&&selected.some(p=>p.kind==="line"));assert.ok(stars.every(p=>p.kind==="star"));assert.ok(stars.some(p=>p.center&&Math.hypot(p.x-p.center[0],p.y-p.center[1])>0));assert.ok(cap>.35);
- for(const p of constellationAnchorPoints(axis.coordinates,cap,selected)){assert.ok(Math.abs(Math.hypot(...p.camera)-1)<1e-9);assert.ok(p.camera.reduce((a,v,i)=>a+v*cameraVector(axis.coordinates)[i],0)>=Math.cos(cap)-1e-9);assert.equal(p.evidenceId,undefined);assert.ok(p.screenOffset.every(Number.isFinite));}
+import {buildConstellationAddressLayout} from "../src/moonphase/constellation-address-layout.js";
+import {expressionCameraPositions} from "../src/moonphase/expression-sphere.js";
+const dir=new URL("../../src/eidos/moonphase/",import.meta.url);
+const {axis_centers}=JSON.parse(readFileSync(new URL("geometry-approved.json",dir),"utf8"));
+const manifest=JSON.parse(readFileSync(new URL("expression-layout-draft.json",dir),"utf8"));
+const packed=readFileSync(new URL("expression-layout-draft.bin",dir));
+const mapping=packed.buffer.slice(packed.byteOffset,packed.byteOffset+packed.byteLength);
+test("all decorative stars and lines use distinct existing fixed cell addresses in their own value axis",()=>{
+ const layout=buildConstellationAddressLayout(axis_centers,manifest,mapping),positions=expressionCameraPositions(),meaning=new Uint16Array(mapping,0,manifest.count);
+ assert.equal(Object.keys(layout).length,12);const all=new Set();
+ for(const [id,{stars,lines}] of Object.entries(layout)){
+  assert.equal(stars.length,constellations[id].stars.reduce((sum,p)=>sum+[1,7,31][p[2]-1],0));assert.ok(lines.length>0);
+  const axis=manifest.axes.findIndex(a=>a.axis_id===id);
+  for(const point of [...stars,...lines]){assert.ok(Number.isInteger(point.address));assert.ok(!all.has(point.address));all.add(point.address);assert.equal(Math.floor(meaning[point.address]/900),axis);assert.deepEqual(point.camera,Array.from(positions.subarray(point.address*3,point.address*3+3)));assert.equal(point.screenOffset,undefined);assert.equal(point.evidenceId,undefined);}
+  assert.ok(stars.every(p=>p.kind==="star"));assert.ok(lines.every(p=>p.kind==="line"));
  }
 });
-
-test("each optical halo shares its star center; projected grain offsets are independent of sphere foreshortening",()=>{
- const axis=axis_centers[0],cap=constellationCap(axis,axis_centers),samples=constellationSamples(axis.axis_id);
- const center=samples[0].center;const group=samples.filter(p=>p.center?.every((v,i)=>v===center[i]));assert.ok(group.length>1);
- const points=constellationAnchorPoints(axis.coordinates,cap,group);assert.ok(points.every(p=>p.camera.every((v,i)=>v===points[0].camera[i])));
- assert.ok(points.some(p=>Math.hypot(...p.screenOffset)>0));assert.deepEqual(points[0].screenOffset,[0,0]);
-});
+test("selection alone adds connecting samples",()=>{for(const id of Object.keys(constellations)){assert.ok(constellationSamples(id).every(p=>p.kind==="star"));assert.ok(constellationSamples(id,true).some(p=>p.kind==="line"));}});

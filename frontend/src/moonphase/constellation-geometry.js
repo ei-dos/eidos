@@ -10,5 +10,5 @@ export function constellationCap(axis,centers){
 }
 export function constellationAnchorPoints(coordinates,angularRadius,samples){
  const n=unit(cameraVector(coordinates)),ref=Math.abs(n[1])>.96?[0,0,1]:[0,1,0],u=unit(cross(ref,n)),v=cross(n,u),cap=Math.sin(angularRadius);
- return samples.filter(p=>p.x*p.x+p.y*p.y<=1).map(({x,y,light,kind,center})=>{const [cx,cy]=center??[x,y];const a=cx*cap,b=cy*cap,h=Math.sqrt(1-a*a-b*b);return {camera:n.map((t,i)=>t*h+u[i]*a+v[i]*b),screenOffset:[(x-cx)*cap,(y-cy)*cap],light,kind};});
+ return samples.filter(p=>p.x*p.x+p.y*p.y<=1).map(({x,y,light,kind,size})=>{const a=x*cap,b=y*cap,h=Math.sqrt(1-a*a-b*b);return {camera:n.map((t,i)=>t*h+u[i]*a+v[i]*b),light,kind,size};});
 }

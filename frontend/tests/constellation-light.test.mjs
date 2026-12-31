@@ -15,8 +15,8 @@ test("private off axes use uniform non-emissive state and full Moonphase restore
  assert.equal(constellationAxisMuted(null,"core_values"),false);
 });
 
-test("muted golden stars remain visible with zero observational coverage",()=>{
- assert.equal(mutedConstellationIntensity(0),.10);
- assert.ok(Math.abs(mutedConstellationIntensity(.16)-.128)<1e-10);
- assert.ok(Math.abs(mutedConstellationIntensity(1)-.17)<1e-10);
+test("muted reference stars remain visible with zero observational coverage",()=>{
+ assert.equal(mutedConstellationIntensity(0),.06);
+ assert.ok(Math.abs(mutedConstellationIntensity(.16)-.076)<1e-10);
+ assert.ok(Math.abs(mutedConstellationIntensity(1)-.10)<1e-10);
 });

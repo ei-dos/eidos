@@ -1,14 +1,11 @@
-import {axis_centers} from "../../../src/eidos/moonphase/geometry-approved.json";
-import {constellationIds,constellationSamples} from "./constellation-model.js";
-import {constellationCap,constellationAnchorPoints} from "./constellation-geometry.js";
+import layouts from "eidos:constellation-layout";
+import {constellationIds} from "./constellation-model.js";
 import {constellationLightIntensity,constellationAxisMuted,mutedConstellationIntensity} from "./constellation-light.js";
-const centers=new Map(axis_centers.map(axis=>[axis.axis_id,axis]));
-const layouts=new Map(constellationIds.map(id=>{const axis=centers.get(id),cap=constellationCap(axis,axis_centers);return [id,[false,true].map(connected=>constellationAnchorPoints(axis.coordinates,cap,constellationSamples(id,connected)))];}));
 export function buildConstellationParticles(selectedAxis=null,publicGuide=false,ratios=null,activeAxes=null){
  return constellationIds.flatMap(id=>{
   const muted=constellationAxisMuted(activeAxes,id),selected=selectedAxis===id;
-  const points=layouts.get(id)[selected&&!muted?1:0];
+  const {stars,lines}=layouts[id],points=selected&&!muted?[...stars,...lines]:stars;
   const intensity=publicGuide?1:constellationLightIntensity(ratios?.[id]??0);
-  return points.map(p=>({...p,light:muted?mutedConstellationIntensity(publicGuide?1:ratios?.[id]??0)*p.light:p.light*intensity,on:muted?0:1,decor:1}));
+  return points.map(p=>({...p,light:muted?mutedConstellationIntensity(publicGuide?1:ratios?.[id]??0)*p.light:p.light*intensity,on:muted?0:1,decor:muted||!selected?2:1}));
  });
 }

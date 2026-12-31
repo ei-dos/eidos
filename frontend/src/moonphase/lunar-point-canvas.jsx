@@ -1,4 +1,4 @@
-import {LUNAR_GOLD_GLSL} from "./lunar-light-palette.js";
+import {LUNAR_GOLD_GLSL,LUNAR_WHITE_GLSL} from "./lunar-light-palette.js";
 import React,{useLayoutEffect,useMemo,useRef,useState} from "react";
 import {MOON_RADIUS_SCALE,lunarGrainDiameterPx} from "./projection-style.js";
 import {createExpressionQuadRenderer} from "./expression-quad-renderer.js";
@@ -10,21 +10,22 @@ const vertex=`
 attribute vec3 a_xyz;
 attribute float a_brightness;
 attribute float a_flags;
-attribute vec2 a_offset;
 uniform mat3 u_rotation;
 uniform float u_diameter;
 uniform float u_zoom;
 uniform float u_radius;
 varying float v_alpha;
+varying float v_white;
 void main(){
  vec3 p=u_rotation*a_xyz;
- gl_Position=p.z>0.0?vec4((p.xy+a_offset)*u_radius*u_zoom,0.0,1.0):vec4(2.0,2.0,0.0,1.0);
+ gl_Position=p.z>0.0?vec4(p.xy*u_radius*u_zoom,0.0,1.0):vec4(2.0,2.0,0.0,1.0);
  float on=mod(a_flags,2.0);
  float decor=floor(a_flags/2.0);
  float brightness=clamp(a_brightness/100.0,0.0,1.0);
  float anchor=step(.5,decor);
  // Same transfer as the instanced anchor buffer; inactive expression cells stay dark.
  v_alpha=mix(brightness*on,mix(brightness,sqrt(brightness),on)*clamp(p.z*3.0,0.0,1.0),anchor);
+ v_white=max(step(1.5,decor),anchor*(1.0-on));
  gl_PointSize=u_diameter;
 }
 `;
@@ -35,12 +36,13 @@ precision highp float;
 precision mediump float;
 #endif
 varying float v_alpha;
+varying float v_white;
 void main(){
  float r=length(gl_PointCoord-.5)*2.0;
  float edge=1.0-smoothstep(.48,1.0,r);
  float core=1.0-smoothstep(.23,.34,r);
  if(edge<=0.0||v_alpha<=0.0)discard;
- gl_FragColor=vec4(${LUNAR_GOLD_GLSL},edge*v_alpha);
+ gl_FragColor=vec4(mix(${LUNAR_GOLD_GLSL},${LUNAR_WHITE_GLSL},v_white),edge*v_alpha);
 }
 `;
 function compile(gl,type,code){
@@ -61,20 +63,18 @@ export default function LunarPointCanvas({rotation,zoom=1,active,anchors,express
   const program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);setReady(false);onReady?.(false);return;}
   const quads=createExpressionQuadRenderer(gl);
-  const positionBuffer=gl.createBuffer(),attributeBuffer=gl.createBuffer(),anchorPositions=gl.createBuffer(),anchorAttributes=gl.createBuffer(),anchorOffsets=gl.createBuffer();gl.useProgram(program);
+  const positionBuffer=gl.createBuffer(),attributeBuffer=gl.createBuffer(),anchorPositions=gl.createBuffer(),anchorAttributes=gl.createBuffer();gl.useProgram(program);
   const xyz=gl.getAttribLocation(program,"a_xyz");gl.enableVertexAttribArray(xyz);
   const brightness=gl.getAttribLocation(program,"a_brightness");gl.enableVertexAttribArray(brightness);
   const flags=gl.getAttribLocation(program,"a_flags");gl.enableVertexAttribArray(flags);
-  const offset=gl.getAttribLocation(program,"a_offset");
   const matrix=gl.getUniformLocation(program,"u_rotation"),diameter=gl.getUniformLocation(program,"u_diameter"),zoomLevel=gl.getUniformLocation(program,"u_zoom"),radius=gl.getUniformLocation(program,"u_radius");
   gl.uniform1f(radius,MOON_RADIUS_SCALE);
   gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   let count=0,stored=null,expressionUploaded=null,uploadedAnchors=null,anchorCount=0,lost=false,presentationUpdate=null;
-  function bindPoints(p,a,o=null){
+  function bindPoints(p,a){
    gl.enableVertexAttribArray(xyz);gl.enableVertexAttribArray(brightness);gl.enableVertexAttribArray(flags);
    gl.bindBuffer(gl.ARRAY_BUFFER,p);gl.vertexAttribPointer(xyz,3,gl.FLOAT,false,12,0);
    gl.bindBuffer(gl.ARRAY_BUFFER,a);gl.vertexAttribPointer(brightness,1,gl.UNSIGNED_BYTE,false,2,0);gl.vertexAttribPointer(flags,1,gl.UNSIGNED_BYTE,false,2,1);
-   if(o){gl.enableVertexAttribArray(offset);gl.bindBuffer(gl.ARRAY_BUFFER,o);gl.vertexAttribPointer(offset,2,gl.FLOAT,false,8,0);}else{gl.disableVertexAttribArray(offset);gl.vertexAttrib2f(offset,0,0);}
   }
   function draw(){
    if(lost||gl.isContextLost()||!node.clientWidth||!node.clientHeight)return;
@@ -114,7 +114,6 @@ export default function LunarPointCanvas({rotation,zoom=1,active,anchors,express
      quads?.updateAnchors(stored.anchors);
      gl.bindBuffer(gl.ARRAY_BUFFER,anchorPositions);gl.bufferData(gl.ARRAY_BUFFER,packed.positions,gl.DYNAMIC_DRAW);
      gl.bindBuffer(gl.ARRAY_BUFFER,anchorAttributes);gl.bufferData(gl.ARRAY_BUFFER,packed.attributes,gl.DYNAMIC_DRAW);
-     gl.bindBuffer(gl.ARRAY_BUFFER,anchorOffsets);gl.bufferData(gl.ARRAY_BUFFER,packed.offsets,gl.DYNAMIC_DRAW);
     }
    }
    const rotationMatrix=new Float32Array([[1,0,0],[0,1,0],[0,0,1]].flatMap(v=>rotate(latest.current,v)));
@@ -127,7 +126,7 @@ export default function LunarPointCanvas({rotation,zoom=1,active,anchors,express
     gl.uniformMatrix3fv(matrix,false,rotationMatrix);
     gl.uniform1f(diameter,lunarGrainDiameterPx(w,MOON_RADIUS_SCALE));gl.uniform1f(zoomLevel,zoomValue);
     if(expressionUploaded&&count){bindPoints(positionBuffer,attributeBuffer);gl.drawArrays(gl.POINTS,0,count);}
-    if(anchorCount){bindPoints(anchorPositions,anchorAttributes,anchorOffsets);gl.drawArrays(gl.POINTS,0,anchorCount);}
+    if(anchorCount){bindPoints(anchorPositions,anchorAttributes);gl.drawArrays(gl.POINTS,0,anchorCount);}
    }
    node.dataset.expressionRenderer=quads?"subpixel-quads":"point-fallback";
    node.dataset.expressionInstances=String(instanceCount);
@@ -148,7 +147,7 @@ export default function LunarPointCanvas({rotation,zoom=1,active,anchors,express
   renderer.current=draw;const observer=new ResizeObserver(draw);observer.observe(node);
   const detach=bindWebGLContext(node,()=>{lost=true;renderer.current=null;setReady(false);onReady?.(false);},()=>setContextEpoch(value=>value+1));
   draw();setReady(true);onReady?.(true);
-  return()=>{observer.disconnect();detach();renderer.current=null;if(!lost){quads?.dispose();gl.deleteBuffer(positionBuffer);gl.deleteBuffer(attributeBuffer);gl.deleteBuffer(anchorPositions);gl.deleteBuffer(anchorAttributes);gl.deleteBuffer(anchorOffsets);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);}};
+  return()=>{observer.disconnect();detach();renderer.current=null;if(!lost){quads?.dispose();gl.deleteBuffer(positionBuffer);gl.deleteBuffer(attributeBuffer);gl.deleteBuffer(anchorPositions);gl.deleteBuffer(anchorAttributes);gl.deleteProgram(program);gl.deleteShader(vs);gl.deleteShader(fs);}};
  },[active,onReady,contextEpoch]);
  useLayoutEffect(()=>{renderer.current?.();},[rotation,zoom,renderData]);
  return <canvas ref={canvas} className={className} width={280} height={280}
