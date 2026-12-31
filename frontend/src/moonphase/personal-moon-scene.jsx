@@ -18,7 +18,7 @@ export default function PersonalMoonScene({replaying=false,zoom=1,expressionGeom
   try{return createExpressionBuffer(expressionGeometry.mapping);}catch{return null;}
  },[expressionGeometry]);
  const expressionReady=Boolean(expressionState&&expressionCurrent?.selection_generation===selectionGeneration&&expressionGeometry?.layout_version===expressionCurrent?.layout_version&&Array.isArray(expressionCurrent?.values));
-  const anchors=useMemo(()=>expressionReady&&showConstellationAnchors?buildConstellationParticles(selectedAxis,false,constellationRatios,activeAxes):[],[expressionReady,showConstellationAnchors,selectedAxis,constellationRatios,activeAxes]);
+  const anchors=useMemo(()=>showConstellationAnchors?buildConstellationParticles(selectedAxis,false,constellationRatios,activeAxes):[],[showConstellationAnchors,selectedAxis,constellationRatios,activeAxes]);
  const expressionUpdate=useMemo(()=>expressionReady?updateExpressionBuffer(expressionState,expressionCurrent.values,activeAxes,expressionCurrent.display_profile):null,[expressionReady,expressionState,expressionCurrent,activeAxes]);
  latest.current=rotation;
  const readyChange=React.useCallback(value=>{setReady(value);onReady(value);},[onReady]);

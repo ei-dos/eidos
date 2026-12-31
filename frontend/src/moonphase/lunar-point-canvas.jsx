@@ -1,4 +1,4 @@
-import {LUNAR_GOLD_GLSL,LUNAR_WHITE_GLSL} from "./lunar-light-palette.js";
+import {LUNAR_GOLD_GLSL} from "./lunar-light-palette.js";
 import React,{useLayoutEffect,useMemo,useRef,useState} from "react";
 import {MOON_RADIUS_SCALE,lunarGrainDiameterPx} from "./projection-style.js";
 import {createExpressionQuadRenderer} from "./expression-quad-renderer.js";
@@ -16,7 +16,6 @@ uniform float u_diameter;
 uniform float u_zoom;
 uniform float u_radius;
 varying float v_alpha;
-varying float v_white;
 void main(){
  vec3 p=u_rotation*a_xyz;
  gl_Position=p.z>0.0?vec4((p.xy+a_offset)*u_radius*u_zoom,0.0,1.0):vec4(2.0,2.0,0.0,1.0);
@@ -26,7 +25,6 @@ void main(){
  float anchor=step(.5,decor);
  // Same transfer as the instanced anchor buffer; inactive expression cells stay dark.
  v_alpha=mix(brightness*on,mix(brightness,sqrt(brightness),on)*clamp(p.z*3.0,0.0,1.0),anchor);
- v_white=max(step(1.5,decor),anchor*(1.0-on));
  gl_PointSize=u_diameter;
 }
 `;
@@ -37,13 +35,12 @@ precision highp float;
 precision mediump float;
 #endif
 varying float v_alpha;
-varying float v_white;
 void main(){
  float r=length(gl_PointCoord-.5)*2.0;
  float edge=1.0-smoothstep(.48,1.0,r);
  float core=1.0-smoothstep(.23,.34,r);
  if(edge<=0.0||v_alpha<=0.0)discard;
- gl_FragColor=vec4(mix(${LUNAR_GOLD_GLSL},${LUNAR_WHITE_GLSL},v_white),edge*v_alpha);
+ gl_FragColor=vec4(${LUNAR_GOLD_GLSL},edge*v_alpha);
 }
 `;
 function compile(gl,type,code){
