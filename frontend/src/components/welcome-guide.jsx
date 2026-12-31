@@ -100,7 +100,7 @@ export default function WelcomeGuide(){
           </button>)}
         </>}
       </div></div>
-      <GalleryAction>{reflection ? <GalleryActionControl href="#journey">드러내기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">여정 시작</GalleryActionControl>}</GalleryAction>
+      <GalleryAction>{reflection ? <GalleryActionControl href="#journey">드러내기</GalleryActionControl> : journey ? <JourneyControls signedIn={false}/> : <GalleryActionControl href="#main">들어가기</GalleryActionControl>}</GalleryAction>
       {reflection ? <GalleryRail variant="reflection" className="guide-detail" aria-live={selected?"polite":"off"}>
         {<AxisObservation current={displayed} ids={orbit.ids} onSelect={choose}>
           <GalleryCopy philosophical headline={axis?selectedValue.question:"당신의 대화에는 어떤 당신이 담겨 있을까요?"} caption={axis?axisName(displayed):""}>
